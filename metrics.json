@@ -1,0 +1,41 @@
+{
+ "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+ "settings": {
+  "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "epochs": 3.0,
+  "lr": 0.0002,
+  "rank": 16,
+  "max_length": 4096,
+  "batch": 1,
+  "accumulate": 8,
+  "four_bit": true,
+  "adapter": "/root/adapter",
+  "smoke": false
+ },
+ "train_examples": 850,
+ "eval_examples": 186,
+ "train_loss": null,
+ "train_seconds": 0.0,
+ "gpu": "NVIDIA RTX A5000",
+ "held_out": {
+  "parts_recall": 0.338,
+  "parts_precision": 0.318,
+  "parts_f1": 0.304,
+  "arrow_recall": 0.08,
+  "bad_lines": 6.043
+ },
+ "held_out_v1": {
+  "parts_recall": 0.394,
+  "parts_precision": 0.328,
+  "parts_f1": 0.33,
+  "arrow_recall": 0.109,
+  "bad_lines": 7.647,
+  "examples": 34
+ },
+ "baseline_v1": {
+  "deepseek-chat": {
+   "parts_f1": 0.382,
+   "arrow_recall": 0.155
+  }
+ }
+}

@@ -1,0 +1,71 @@
+== box ==
+NVIDIA RTX A5000, 24564 MiB, 610.57.04
+Python 3.11.11
+
+== python packages ==
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+  /tmp/pip-build-env-sz0ro_qn/overlay/lib/python3.11/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+  !!
+  
+          ********************************************************************************
+          Please be careful with folders in your working directory with the same
+          name as your package as they may take precedence during imports.
+          ********************************************************************************
+  
+  !!
+    with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+== data ==
+{"repositories": 676, "examples": 1036, "train": 850, "eval": 186}
+{"train": 850, "eval": 186}
+
+== train (or score a trained adapter) ==
+Fetching 4 files:   0%|          | 0/4 [00:00<?, ?it/s]Fetching 4 files:  25%|██▌       | 1/4 [07:50<23:30, 470.23s/it]Fetching 4 files: 100%|██████████| 4/4 [07:50<00:00, 117.56s/it]
+Loading checkpoint shards:   0%|          | 0/4 [00:00<?, ?it/s]Loading checkpoint shards:  25%|██▌       | 1/4 [00:04<00:13,  4.41s/it]Loading checkpoint shards:  50%|█████     | 2/4 [00:09<00:09,  4.79s/it]Loading checkpoint shards:  75%|███████▌  | 3/4 [00:14<00:04,  4.75s/it]Loading checkpoint shards: 100%|██████████| 4/4 [00:14<00:00,  2.95s/it]Loading checkpoint shards: 100%|██████████| 4/4 [00:14<00:00,  3.59s/it]
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+{"model": "Qwen/Qwen2.5-Coder-7B-Instruct", "settings": {"model": "Qwen/Qwen2.5-Coder-7B-Instruct", "epochs": 3.0, "lr": 0.0002, "rank": 16, "max_length": 4096, "batch": 1, "accumulate": 8, "four_bit": true, "adapter": "/root/adapter", "smoke": false}, "train_examples": 850, "eval_examples": 186, "train_loss": null, "train_seconds": 0.0, "gpu": "NVIDIA RTX A5000", "held_out": {"parts_recall": 0.338, "parts_precision": 0.318, "parts_f1": 0.304, "arrow_recall": 0.08, "bad_lines": 6.043}, "held_out_v1": {"parts_recall": 0.394, "parts_precision": 0.328, "parts_f1": 0.33, "arrow_recall": 0.109, "bad_lines": 7.647, "examples": 34}, "baseline_v1": {"deepseek-chat": {"parts_f1": 0.382, "arrow_recall": 0.155}}}
+
+== done ==
+{
+ "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+ "settings": {
+  "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "epochs": 3.0,
+  "lr": 0.0002,
+  "rank": 16,
+  "max_length": 4096,
+  "batch": 1,
+  "accumulate": 8,
+  "four_bit": true,
+  "adapter": "/root/adapter",
+  "smoke": false
+ },
+ "train_examples": 850,
+ "eval_examples": 186,
+ "train_loss": null,
+ "train_seconds": 0.0,
+ "gpu": "NVIDIA RTX A5000",
+ "held_out": {
+  "parts_recall": 0.338,
+  "parts_precision": 0.318,
+  "parts_f1": 0.304,
+  "arrow_recall": 0.08,
+  "bad_lines": 6.043
+ },
+ "held_out_v1": {
+  "parts_recall": 0.394,
+  "parts_precision": 0.328,
+  "parts_f1": 0.33,
+  "arrow_recall": 0.109,
+  "bad_lines": 7.647,
+  "examples": 34
+ },
+ "baseline_v1": {
+  "deepseek-chat": {
+   "parts_f1": 0.382,
+   "arrow_recall": 0.155
+  }
+ }
+}
