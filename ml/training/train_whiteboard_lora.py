@@ -38,9 +38,9 @@ def read_rows(path: Path) -> list[dict]:
 
 # Input: argv (list[str] | None)
 # Output: int
-# Processing: Train LoRA adapters, generate answers for the held-out prompts the way the whiteboard will (greedy, repetition penalty, repeated lines dropped), score them overall and on the first eval set, and save adapter, predictions and metrics.
+# Processing: Train LoRA adapters (or load trained ones with --adapter), generate answers for the held-out prompts the way the whiteboard will (greedy, repetition penalty, repeated lines dropped), score them overall and on the first eval set, and save adapter, predictions and metrics.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-11-28
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="Qwen/Qwen2.5-Coder-1.5B-Instruct")
@@ -51,15 +51,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", type=int, default=1)
     parser.add_argument("--accumulate", type=int, default=8)
     parser.add_argument("--four-bit", action="store_true", help="load the base model in 4-bit (for 7B on a 24 GB card)")
+    parser.add_argument("--adapter", default=None,
+                        help="score an already trained adapter (a directory) instead of training a new one")
     parser.add_argument("--smoke", action="store_true",
                         help="check the whole pipeline on a CPU in minutes: full precision, 2 steps, 2 held-out prompts")
     args = parser.parse_args(argv)
 
     import torch
-    from datasets import Dataset
-    from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    from trl import SFTConfig, SFTTrainer
 
     from ml.whiteboard_data.evaluate import score_sketch
     from ml.whiteboard_data.harvest import EXAMPLES
@@ -85,6 +84,56 @@ def main(argv: list[str] | None = None) -> int:
     model = AutoModelForCausalLM.from_pretrained(args.model, **load)
 
     started = time.time()
+    if args.adapter:
+        from peft import PeftModel
+
+        scored = PeftModel.from_pretrained(model, args.adapter)
+        train_loss, train_seconds = None, 0.0
+    else:
+        scored, train_loss, train_seconds = train(args, model, tokenizer, train_rows, started)
+    scored.eval()
+    predictions, scores = [], []
+    for row in eval_rows:
+        prompt = tokenizer.apply_chat_template(row["messages"][:2], tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=args.max_length).to(scored.device)
+        # Autocast: after 4-bit training some layers hand float32 to the bfloat16 output layer, which the
+        # first 7B run crashed on ("expected scalar type BFloat16 but found Float").
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=not args.smoke):
+            # Same decoding as when the whiteboard calls the served model: greedy, with a repetition penalty.
+            output = scored.generate(**inputs, max_new_tokens=40 if args.smoke else 600, do_sample=False,
+                                     repetition_penalty=1.1, pad_token_id=tokenizer.pad_token_id)
+        answer = tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+        answer = "\n".join(list(dict.fromkeys(l.strip() for l in answer.splitlines() if l.strip()))[:40])  # as board_ai.draw does
+        score = score_sketch(answer, charts[(row["repo"], row["diagram"])])
+        scores.append(score)
+        predictions.append({"repo": row["repo"], "diagram": row["diagram"], "answer": answer, **score})
+        with (OUT / "predictions.jsonl").open("a" if len(predictions) > 1 else "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(predictions[-1]) + "\n")  # as it goes, so a crash keeps what was scored
+    keys = ("parts_recall", "parts_precision", "parts_f1", "arrow_recall", "bad_lines")
+    mean = {k: round(sum(s[k] for s in scores) / len(scores), 3) for k in keys} if scores else {}
+    first = set(json.loads((ROOT / "ml" / "whiteboard_data" / "eval_v1.json").read_text())["repositories"])
+    v1 = [p for p in predictions if p["repo"] in first]  # the projects the DeepSeek baseline was scored on
+    mean_v1 = {k: round(sum(p[k] for p in v1) / len(v1), 3) for k in keys} if v1 else {}
+    metrics = {"model": args.model, "settings": vars(args), "train_examples": len(train_rows),
+               "eval_examples": len(eval_rows), "train_loss": train_loss,
+               "train_seconds": train_seconds, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+               "held_out": mean, "held_out_v1": {**mean_v1, "examples": len(v1)},
+               "baseline_v1": {"deepseek-chat": {"parts_f1": 0.382, "arrow_recall": 0.155}}}
+    (OUT / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
+    print(json.dumps(metrics))
+    return 0
+
+
+# Input: args (argparse.Namespace), model (PreTrainedModel), tokenizer (PreTrainedTokenizer), train_rows (list[dict]), started (float)
+# Output: tuple[PreTrainedModel, float, float]
+# Processing: Train LoRA adapters on the train split and save them to OUT/adapter; returns the trained model, its loss and seconds taken.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def train(args: argparse.Namespace, model, tokenizer, train_rows: list[dict], started: float):
+    from datasets import Dataset
+    from peft import LoraConfig
+    from trl import SFTConfig, SFTTrainer
+
     trainer = SFTTrainer(
         model=model,
         processing_class=tokenizer,
@@ -102,37 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     train_seconds = round(time.time() - started, 1)
     trainer.model.save_pretrained(OUT / "adapter")
     tokenizer.save_pretrained(OUT / "adapter")
-
-    trainer.model.eval()
-    predictions, scores = [], []
-    for row in eval_rows:
-        prompt = tokenizer.apply_chat_template(row["messages"][:2], tokenize=False, add_generation_prompt=True)
-        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=args.max_length).to(trainer.model.device)
-        with torch.no_grad():
-            # Same decoding as when the whiteboard calls the served model: greedy, with a repetition penalty.
-            output = trainer.model.generate(**inputs, max_new_tokens=40 if args.smoke else 600, do_sample=False,
-                                            repetition_penalty=1.1, pad_token_id=tokenizer.pad_token_id)
-        answer = tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
-        answer = "\n".join(list(dict.fromkeys(l.strip() for l in answer.splitlines() if l.strip()))[:40])  # as board_ai.draw does
-        score = score_sketch(answer, charts[(row["repo"], row["diagram"])])
-        scores.append(score)
-        predictions.append({"repo": row["repo"], "diagram": row["diagram"], "answer": answer, **score})
-    with (OUT / "predictions.jsonl").open("w", encoding="utf-8") as handle:
-        for p in predictions:
-            handle.write(json.dumps(p) + "\n")
-    keys = ("parts_recall", "parts_precision", "parts_f1", "arrow_recall", "bad_lines")
-    mean = {k: round(sum(s[k] for s in scores) / len(scores), 3) for k in keys} if scores else {}
-    first = set(json.loads((ROOT / "ml" / "whiteboard_data" / "eval_v1.json").read_text())["repositories"])
-    v1 = [p for p in predictions if p["repo"] in first]  # the projects the DeepSeek baseline was scored on
-    mean_v1 = {k: round(sum(p[k] for p in v1) / len(v1), 3) for k in keys} if v1 else {}
-    metrics = {"model": args.model, "settings": vars(args), "train_examples": len(train_rows),
-               "eval_examples": len(eval_rows), "train_loss": round(result.training_loss, 4),
-               "train_seconds": train_seconds, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-               "held_out": mean, "held_out_v1": {**mean_v1, "examples": len(v1)},
-               "baseline_v1": {"deepseek-chat": {"parts_f1": 0.382, "arrow_recall": 0.155}}}
-    (OUT / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
-    print(json.dumps(metrics))
-    return 0
+    trainer.model.config.use_cache = True  # turned off for gradient checkpointing; generating without it is far slower
+    return trainer.model, round(result.training_loss, 4), train_seconds
 
 
 if __name__ == "__main__":

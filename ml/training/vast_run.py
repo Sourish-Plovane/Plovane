@@ -460,6 +460,8 @@ def run(args: argparse.Namespace) -> int:
     }
     if job == "whiteboard":
         body["env"]["WB_KEY"] = model_key() if args.yes else "<WB_KEY>"
+        if getattr(args, "score_release", None):  # score a trained adapter, no training
+            body["env"]["WB_ADAPTER_URL"] = adapter_release(args.score_release)[1]
     if args.dry_run:
         shown = dict(body, env={**body["env"], "GH_TOKEN": "<redacted>",
                                 **({"WB_KEY": "<redacted>"} if "WB_KEY" in body["env"] else {})})
@@ -733,6 +735,8 @@ def main() -> int:
     run_parser.add_argument("--model", default=None, help="whiteboard job: base model (default Qwen2.5-Coder-1.5B-Instruct)")
     run_parser.add_argument("--epochs", default=None, help="whiteboard job: training epochs (default 3)")
     run_parser.add_argument("--flags", default=None, help="whiteboard job: extra training flags, e.g. \"--four-bit\" for a 7B model")
+    run_parser.add_argument("--score-release", default=None,
+                            help="whiteboard job: score this trained adapter release (e.g. whiteboard-lora-20261128T192134Z) instead of training")
     run_parser.add_argument("--yes", action="store_true", help="actually rent (costs money)")
     run_parser.add_argument("--dry-run", action="store_true", help="show the request, rent nothing")
     run_parser.add_argument("--max-price", type=float, default=0.20, help="$/hr cap (default 0.20)")

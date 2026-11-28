@@ -33,10 +33,19 @@ python3 -m ml.whiteboard_data.harvest --from-manifest
 python3 -m ml.whiteboard_data.prepare
 
 echo
-echo "== train =="
+echo "== train (or score a trained adapter) =="
+# WB_ADAPTER_URL: score an already trained (encrypted) adapter instead of training a new one.
+ADAPTER_FLAG=""
+if [ -n "${WB_ADAPTER_URL:-}" ]; then
+  curl -sSL -o /root/adapter.tar.gz.enc "$WB_ADAPTER_URL"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:WB_KEY \
+    -in /root/adapter.tar.gz.enc -out /root/adapter.tar.gz
+  tar xzf /root/adapter.tar.gz -C /root && rm -f /root/adapter.tar.gz /root/adapter.tar.gz.enc
+  ADAPTER_FLAG="--adapter /root/adapter"
+fi
 python3 ml/training/train_whiteboard_lora.py \
   --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \
-  --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-}
+  --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-} $ADAPTER_FLAG
 
 echo
 echo "== done =="
