@@ -165,13 +165,39 @@ class TestFinalWeights:
 
 # Input: none
 # Output: None
-# Processing: The serving box fetches the adapter, serves it under the whiteboard's model name behind the key, and destroys itself when idle or when the server stops.
+# Processing: The serving box fetches and decrypts the adapter, serves it under the whiteboard's model name behind the key, and destroys itself when idle or when the server stops.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-11-28
 def test_serving_box_stops_itself_when_idle(vast):
     script = vast.build_serve_onstart("https://example.com/a.tar.gz", idle_minutes=30, max_hours=4)
-    assert 'curl -sSL -o adapter.tar.gz "https://example.com/a.tar.gz"' in script
+    assert 'curl -sSL -o adapter.tar.gz.enc "https://example.com/a.tar.gz"' in script
+    assert "openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:WB_KEY" in script
     assert "--lora-modules plovane-whiteboard=/root/adapter" in script and '--api-key "$VLLM_KEY"' in script
     assert "timeout 14400 " in script and "-gt 1800 ]" in script and "kill -0 $SERVER" in script
     assert script.rstrip().endswith('"https://console.vast.ai/api/v0/instances/${CONTAINER_ID}/" || true')
-    assert "VLLM_KEY=" not in script  # the key travels in the environment, never in the script
+    assert "VLLM_KEY=" not in script and "WB_KEY=" not in script  # keys travel in the environment, never in the script
+
+
+# Input: vast (module)
+# Output: None
+# Processing: The trained adapter leaves the training box only encrypted with WB_KEY, under the encrypted asset name; the plain copy is removed and never uploaded.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def test_adapter_is_uploaded_encrypted_only(vast):
+    script = vast.build_onstart("run1", max_hours=1, job="whiteboard")
+    assert "-pass env:WB_KEY" in script and "WB_KEY=" not in script
+    assert "--data-binary @/root/whiteboard_lora_adapter.tar.gz.enc" in script
+    assert "assets?name=whiteboard_lora_adapter.tar.gz.enc" in script
+    assert "@/root/whiteboard_lora_plain" not in script and "rm -f /root/whiteboard_lora_plain.tar.gz" in script
+
+
+# Input: vast (module), tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: The key is made once, readable only by its owner, and the same key comes back every time.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def test_model_key_is_made_once_and_private(vast, tmp_path, monkeypatch):
+    monkeypatch.setattr(vast, "KEY_FILE", tmp_path / "model_key")
+    first = vast.model_key()
+    assert len(first) >= 40 and vast.model_key() == first
+    assert (tmp_path / "model_key").stat().st_mode & 0o777 == 0o600

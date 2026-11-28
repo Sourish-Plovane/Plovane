@@ -60,6 +60,10 @@ API = "https://console.vast.ai/api/v0"
 REPO_PATH = "github.com/Sourish-Plovane/Plovane.git"
 REPO_SLUG = "Sourish-Plovane/Plovane"
 BRANCH = "Sourish"
+ADAPTER_ASSET = "whiteboard_lora_adapter.tar.gz.enc"
+"""The trained adapter's release asset: encrypted, because the repository's releases are public."""
+KEY_FILE = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model_key"
+"""The key the adapter is encrypted with. Mode 600; lose it and the trained model cannot be opened."""
 
 # CUDA 12.4 build: covers Ampere (sm_80/86) and Ada (sm_89). Blackwell
 # (sm_120, the RTX 50 series) needs a 12.8+ build, so compute_cap is capped
@@ -215,8 +219,8 @@ def choose_offer(offers: list[dict], *, max_price: float) -> dict:
 # Input: run_id (str), max_hours (float)
 # Output: str
 # Processing: The script the box runs on boot.
-# Changed by: Sourish
-# Date: 2026-10-16
+# Changed by: Claude Code
+# Date: 2026-11-28
 def build_onstart(run_id: str, *, max_hours: float, job: str = "cross-encoder") -> str:
     """The script the box runs on boot.
 
@@ -232,7 +236,7 @@ def build_onstart(run_id: str, *, max_hours: float, job: str = "cross-encoder") 
 exec > /root/onstart.log 2>&1
 # No `set -x`: it would echo $REPO with the token expanded into the log.
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq git curl >/dev/null
+apt-get update -qq && apt-get install -y -qq git curl openssl >/dev/null
 export REPO="https://x-access-token:${{GH_TOKEN}}@{REPO_PATH}"
 export WORKDIR=/root/plovane BRANCH={BRANCH}
 git clone --branch {BRANCH} --depth 50 "$REPO" "$WORKDIR"
@@ -282,21 +286,30 @@ if [ -s ml/artifacts/cross_encoder_final.pt ]; then
 fi
 # The whiteboard job's LoRA adapter (tens of MB) goes up as a release asset too.
 if [ -d ml/artifacts/whiteboard_lora/adapter ]; then
-  tar -czf /root/whiteboard_lora_adapter.tar.gz -C ml/artifacts/whiteboard_lora adapter
+  # The repository is public, so the adapter is encrypted with the key from the Mac that rented the box
+  # (WB_KEY, never echoed). Without the key the release asset is unreadable; no key, no upload.
+  tar -czf /root/whiteboard_lora_plain.tar.gz -C ml/artifacts/whiteboard_lora adapter
+  if [ -n "${{WB_KEY:-}}" ]; then
+    openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:WB_KEY \
+      -in /root/whiteboard_lora_plain.tar.gz -out /root/whiteboard_lora_adapter.tar.gz.enc
+  fi
+  rm -f /root/whiteboard_lora_plain.tar.gz
+fi
+if [ -s /root/whiteboard_lora_adapter.tar.gz.enc ]; then
   curl -s -X POST -H "Authorization: Bearer ${{GH_TOKEN}}" \\
     -H "Accept: application/vnd.github+json" \\
     "https://api.github.com/repos/{REPO_SLUG}/releases" \\
-    -d '{{"tag_name":"whiteboard-lora-{run_id}","target_commitish":"{BRANCH}","name":"Whiteboard LoRA {run_id}","prerelease":true,"body":"LoRA adapter from GPU run {run_id}. Settings and held-out scores are in metrics.json on branch {result_branch}."}}' \\
+    -d '{{"tag_name":"whiteboard-lora-{run_id}","target_commitish":"{BRANCH}","name":"Whiteboard LoRA {run_id}","prerelease":true,"body":"Encrypted LoRA adapter from GPU run {run_id} (key kept privately). Settings and held-out scores are in metrics.json on branch {result_branch}."}}' \\
     > "$OUT"/release_wb.json
   WB_RELEASE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id", ""))' "$OUT"/release_wb.json)
   if [ -n "$WB_RELEASE" ]; then
     # Retried, and the HTTP status and curl's own error kept: the first run's upload failed without a word.
-    ls -l /root/whiteboard_lora_adapter.tar.gz > "$OUT"/release_wb_upload.log 2>&1
+    ls -l /root/whiteboard_lora_adapter.tar.gz.enc > "$OUT"/release_wb_upload.log 2>&1
     for attempt in 1 2 3; do
       CODE=$(curl -sS --retry 3 --retry-delay 10 --max-time 900 -o "$OUT"/release_wb_asset.json -w '%{{http_code}}' \\
-        -X POST -H "Authorization: Bearer ${{GH_TOKEN}}" -H "Content-Type: application/gzip" \\
-        --data-binary @/root/whiteboard_lora_adapter.tar.gz \\
-        "https://uploads.github.com/repos/{REPO_SLUG}/releases/$WB_RELEASE/assets?name=whiteboard_lora_adapter.tar.gz" \\
+        -X POST -H "Authorization: Bearer ${{GH_TOKEN}}" -H "Content-Type: application/octet-stream" \\
+        --data-binary @/root/whiteboard_lora_adapter.tar.gz.enc \\
+        "https://uploads.github.com/repos/{REPO_SLUG}/releases/$WB_RELEASE/assets?name={ADAPTER_ASSET}" \\
         2>> "$OUT"/release_wb_upload.log)
       echo "attempt $attempt: HTTP $CODE" >> "$OUT"/release_wb_upload.log
       [ "$CODE" = "201" ] && break
@@ -357,6 +370,22 @@ def last_progress(run_id: str) -> str:
     return "\n".join(parts)
 
 
+# Input: none
+# Output: str
+# Processing: The adapter's encryption key from KEY_FILE, made (random, mode 600) the first time.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def model_key() -> str:
+    if not KEY_FILE.exists():
+        import secrets
+
+        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        handle = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(handle, "w") as out:
+            out.write(secrets.token_urlsafe(32))
+    return KEY_FILE.read_text().strip()
+
+
 # Input: token (str)
 # Output: str | None
 # Processing: Why the box could not push its results with this token, or None when it can; checked before renting.
@@ -403,8 +432,8 @@ def print_offers(offers: list[dict]) -> None:
 # Input: args (argparse.Namespace)
 # Output: int
 # Processing: Rent, wait for results, always destroy.
-# Changed by: Sourish
-# Date: 2026-10-16
+# Changed by: Claude Code
+# Date: 2026-11-28
 def run(args: argparse.Namespace) -> int:
     job = getattr(args, "job", "cross-encoder")
     offers = search_offers(job)
@@ -429,8 +458,11 @@ def run(args: argparse.Namespace) -> int:
                                      ("WB_FLAGS", getattr(args, "flags", None)))
                    if v}},
     }
+    if job == "whiteboard":
+        body["env"]["WB_KEY"] = model_key() if args.yes else "<WB_KEY>"
     if args.dry_run:
-        shown = dict(body, env={**body["env"], "GH_TOKEN": "<redacted>"})
+        shown = dict(body, env={**body["env"], "GH_TOKEN": "<redacted>",
+                                **({"WB_KEY": "<redacted>"} if "WB_KEY" in body["env"] else {})})
         print("\n-- dry run: this would be sent, nothing rented --")
         print(json.dumps({k: v for k, v in shown.items() if k != "onstart"}, indent=2))
         print("\n-- onstart --\n" + body["onstart"])
@@ -522,9 +554,9 @@ MODEL_FILE = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model.json
 
 # Input: tag (str | None)
 # Output: tuple[str, str]
-# Processing: The release tag and download URL of the newest (or the named) whiteboard LoRA adapter on GitHub.
+# Processing: The release tag and download URL of the newest (or the named) encrypted whiteboard LoRA adapter on GitHub.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-11-28
 def adapter_release(tag: str | None = None) -> tuple[str, str]:
     path = f"releases/tags/{tag}" if tag else "releases?per_page=50"
     with urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{REPO_SLUG}/{path}",
@@ -532,21 +564,26 @@ def adapter_release(tag: str | None = None) -> tuple[str, str]:
         found = json.loads(reply.read())
     for release in [found] if tag else found:
         for asset in release.get("assets") or []:
-            if release.get("tag_name", "").startswith("whiteboard-lora-") and asset["name"] == "whiteboard_lora_adapter.tar.gz":
+            if release.get("tag_name", "").startswith("whiteboard-lora-") and asset["name"] == ADAPTER_ASSET:
                 return release["tag_name"], asset["browser_download_url"]
     raise RuntimeError("no whiteboard LoRA release with an adapter attached yet: train one first (run --job whiteboard)")
 
 
 # Input: adapter_url (str), idle_minutes (int), max_hours (float)
 # Output: str
-# Processing: The box's start-up script for serving: fetch the adapter, start vLLM with it under SERVED_NAME behind the key in VLLM_KEY, and destroy the box after idle_minutes without a request, when the server dies, or at max_hours.
+# Processing: The box's start-up script for serving: fetch and decrypt the adapter, start vLLM with it under SERVED_NAME behind the key in VLLM_KEY, and destroy the box after idle_minutes without a request, when the server dies, or at max_hours.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-11-28
 def build_serve_onstart(adapter_url: str, *, idle_minutes: int, max_hours: float) -> str:
     return f"""#!/bin/bash
 exec > /root/onstart.log 2>&1
 cd /root
-curl -sSL -o adapter.tar.gz "{adapter_url}" && tar xzf adapter.tar.gz || echo "adapter download failed"
+command -v openssl >/dev/null || (apt-get update -qq && apt-get install -y -qq openssl >/dev/null)
+# The adapter is encrypted; WB_KEY (from the Mac, never echoed) opens it, and the plain copy stays on this box only.
+curl -sSL -o adapter.tar.gz.enc "{adapter_url}" \\
+  && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:WB_KEY -in adapter.tar.gz.enc -out adapter.tar.gz \\
+  && tar xzf adapter.tar.gz || echo "adapter download or decryption failed"
+rm -f adapter.tar.gz.enc adapter.tar.gz
 BASE=$(python3 -c 'import json; print(json.load(open("/root/adapter/adapter_config.json"))["base_model_name_or_path"])')
 echo "base model: $BASE"
 timeout {int(max_hours * 3600)} python3 -m vllm.entrypoints.openai.api_server --model "$BASE" \\
@@ -569,7 +606,7 @@ curl -s -X DELETE -H "Authorization: Bearer ${{CONTAINER_API_KEY}}" "{API}/insta
 # Output: int
 # Processing: Rent a GPU, serve the trained whiteboard model on it, wait until it answers, and write MODEL_FILE so the whiteboard uses it; destroys the box if it never comes up.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-11-28
 def serve(args: argparse.Namespace) -> int:
     import secrets
 
@@ -586,11 +623,14 @@ def serve(args: argparse.Namespace) -> int:
           f"(offer {offer['id']}, {offer.get('geolocation', '?')}); stops itself after {args.idle_minutes} idle minutes "
           f"or {args.max_hours} h (at most ${offer['dph_total'] * args.max_hours:.2f})")
     key_for_model = secrets.token_urlsafe(24)
+    if not KEY_FILE.exists():
+        print(f"not serving: the adapter's key is missing ({KEY_FILE}); without it the trained model cannot be opened")
+        return 2
     body = {"client_id": "me", "image": SERVE_IMAGE, "disk": 50, "label": f"plovane-serve-{tag}", "runtype": "ssh",
             "onstart": build_serve_onstart(adapter_url, idle_minutes=args.idle_minutes, max_hours=args.max_hours),
-            "env": {"-p 8000:8000": "1", "VLLM_KEY": key_for_model}}
+            "env": {"-p 8000:8000": "1", "VLLM_KEY": key_for_model, "WB_KEY": model_key()}}
     if args.dry_run:
-        print(json.dumps({k: v for k, v in dict(body, env={**body["env"], "VLLM_KEY": "<redacted>"}).items() if k != "onstart"}, indent=2))
+        print(json.dumps({k: v for k, v in dict(body, env={**body["env"], "VLLM_KEY": "<redacted>", "WB_KEY": "<redacted>"}).items() if k != "onstart"}, indent=2))
         print("\n-- onstart --\n" + body["onstart"])
         return 0
     if not args.yes:
