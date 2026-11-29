@@ -317,7 +317,7 @@ if [ -s /root/whiteboard_lora_adapter.tar.gz.enc ]; then
     done
   fi
 fi
-cp ml/artifacts/whiteboard_lora/metrics.json ml/artifacts/whiteboard_lora/predictions.jsonl "$OUT"/ 2>/dev/null
+cp ml/artifacts/whiteboard_lora/metrics.json ml/artifacts/whiteboard_lora/predictions*.jsonl "$OUT"/ 2>/dev/null
 cp /root/run.log /root/onstart.log /root/exit_status "$OUT"/ 2>/dev/null
 cp ml/artifacts/cross_encoder_metrics.json "$OUT"/ 2>/dev/null
 cp ml/artifacts/cross_encoder_scores.jsonl "$OUT"/ 2>/dev/null

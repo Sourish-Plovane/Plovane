@@ -280,23 +280,84 @@ Use one block per real part of the system (apps, services, workers, databases, q
 outside APIs, the user), named in plain words. Join them in the direction data or
 requests flow, with a few-word label where it helps. Usually 4 to 12 blocks."""
 """The one-shot draw prompt. The whiteboard model is trained on exactly this (ml/whiteboard_data/prepare.py)."""
-MAX_TREE_LINES = 200
+MAX_TREE_CHARS = 5000
+"""The file list's share of the draw prompt. With the README cap the whole prompt stays near 2,500 tokens, so it
+fits the whiteboard model's 4,096: a longer list once crowded out the answer in training and the instruction at use."""
+MAX_FOLDER_FILES = 6  # a folder with more files shows this many and a count
+MAX_INDEX_FILES = 200  # files listed with their functions for the arrow details
 MAX_DRAW_LINES = 40  # a drawing longer than this is a model repeating itself
-MAX_DRAW_DOCS = 5000
+MAX_DRAW_DOCS = 4000
+NOT_CODE = re.compile(r"\.(png|jpe?g|gif|svg|ico|webp|bmp|tiff?|mp[34]|wav|ogg|webm|mov|avi|pdf|woff2?|ttf|otf|eot|"
+                      r"zip|gz|tar|tgz|7z|rar|jar|bin|exe|dll|so|dylib|pyc|class|o|a|map|lock|sum|"
+                      r"csv|tsv|parquet|npy|npz|pkl|pt|pth|onnx|h5|ckpt|safetensors|db|sqlite3?)$|\.min\.(js|css)$|"
+                      r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Cargo\.lock|go\.sum)$", re.IGNORECASE)
+"""Files that say nothing about how a project is built (images, media, fonts, archives, data, lock files)."""
 SKETCH_LINE = re.compile(r'^\s*(?:(?:service|database|queue|external|server)\s+"[^"]+"|"[^"]+"\s*->\s*"[^"]+"(?:\s+"[^"]*")?)\s*$',
                          re.IGNORECASE)
 
 
+# Input: tree (list[str])
+# Output: str
+# Processing: The file list for the draw prompt, within MAX_TREE_CHARS: images, media, data and lock files left out (counted), a crowded folder shown as its first MAX_FOLDER_FILES files and a count, and what still does not fit counted at the end.
+# Changed by: Claude Code
+# Date: 2026-11-29
+def compact_tree(tree: list[str]) -> str:
+    code = [path for path in tree if not NOT_CODE.search(path)]
+    folders: dict[str, list[str]] = {}
+    for path in code:
+        folders.setdefault(path.rsplit("/", 1)[0] if "/" in path else "", []).append(path)
+    lines: list[str] = []
+    for folder in sorted(folders, key=lambda f: (f.count("/") if f else -1, f)):  # shallow folders first: the shape
+        files, room = folders[folder], MAX_FOLDER_FILES if folder else 3 * MAX_FOLDER_FILES  # top-level files say most
+        lines.extend(files[:room])
+        if len(files) > room:
+            lines.append(f"{folder + '/' if folder else ''}... ({len(files) - room} more files)")
+    kept, size = [], 0
+    for line in lines:
+        cost = sum(map(char_cost, line)) + 1
+        if size + cost > MAX_TREE_CHARS:
+            break
+        kept.append(line)
+        size += cost
+    listing = "\n".join(sorted(kept, key=lambda l: l.replace("... (", "\uffff")))  # back in path order, counts last
+    left = len(lines) - len(kept)
+    if left:
+        listing += f"\n... and {left} more files or folders"
+    if len(tree) > len(code):
+        listing += f"\n({len(tree) - len(code)} images, media, data and lock files not shown)"
+    return listing
+
+
 # Input: name (str), tree (list[str]), readme (str)
 # Output: str
-# Processing: The user message of the draw prompt: the project's name, file tree (trimmed) and README (trimmed).
+# Processing: The user message of the draw prompt: the project's name, file list (compacted to fit) and README (trimmed).
 # Changed by: Claude Code
-# Date: 2026-11-26
+# Date: 2026-11-29
 def draw_prompt(name: str, tree: list[str], readme: str) -> str:
-    listing = "\n".join(tree[:MAX_TREE_LINES])
-    if len(tree) > MAX_TREE_LINES:
-        listing += f"\n... and {len(tree) - MAX_TREE_LINES} more files"
-    return f"Project: {name}\n\nFiles:\n{listing}\n\nREADME:\n{readme[:MAX_DRAW_DOCS]}\n\nDraw the architecture."
+    return f"Project: {name}\n\nFiles:\n{compact_tree(tree)}\n\nREADME:\n{fit_text(readme, MAX_DRAW_DOCS)}\n\nDraw the architecture."
+
+
+# Input: char (str)
+# Output: int
+# Processing: What one character costs a model, in English letters: a digit or a character outside ASCII (Chinese, say) is about a token on its own, where letters are about a third of one.
+# Changed by: Claude Code
+# Date: 2026-11-29
+def char_cost(char: str) -> int:
+    return 3 if char.isdigit() or not char.isascii() else 1
+
+
+# Input: text (str), budget (int)
+# Output: str
+# Processing: The start of text up to about budget characters of English, each character weighed by char_cost.
+# Changed by: Claude Code
+# Date: 2026-11-29
+def fit_text(text: str, budget: int) -> str:
+    cost = 0
+    for index, char in enumerate(text):
+        cost += char_cost(char)
+        if cost > budget:
+            return text[:index]
+    return text
 
 
 # Input: root (Path)
@@ -447,7 +508,7 @@ def code_index(ws: Any) -> list[str]:
         text = read_text(ws.root, block.path) or ""
         names = [s.qualname for s in symbols(text, block.path) if s.kind != "class"]
         rows.append(f"{block.path}: {', '.join(names[:20]) or '(no functions)'}{' …' if len(names) > 20 else ''}")
-    return rows[:MAX_TREE_LINES]
+    return rows[:MAX_INDEX_FILES]
 
 
 # Input: ws (Any), lock (Any), provider (str | None), model (str | None)

@@ -9,9 +9,10 @@ trains LoRA adapters on the train split, then answers every held-out prompt
 and scores the answers against the authors' diagrams with the same scorer the
 hosted models get (``evaluate.score_sketch``), so the numbers compare directly.
 
-Writes to ``ml/artifacts/whiteboard_lora/``: ``adapter/`` (the LoRA weights,
-tens of MB), ``metrics.json`` (settings, train loss, held-out scores) and
-``predictions.jsonl``.
+Writes to ``ml/artifacts/whiteboard_lora/``: ``adapter/`` (the LoRA weights),
+``metrics.json`` (settings, train loss, held-out scores for each repetition
+penalty tried) and ``predictions-<penalty>.jsonl``. ``--adapter DIR`` scores a
+trained adapter without training.
 """
 
 from __future__ import annotations
@@ -47,10 +48,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--epochs", type=float, default=3)
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--rank", type=int, default=16)
-    parser.add_argument("--max-length", type=int, default=4096)
+    parser.add_argument("--max-length", type=int, default=5120)
     parser.add_argument("--batch", type=int, default=1)
     parser.add_argument("--accumulate", type=int, default=8)
     parser.add_argument("--four-bit", action="store_true", help="load the base model in 4-bit (for 7B on a 24 GB card)")
+    parser.add_argument("--penalties", default="1.1,1.0",
+                        help="repetition penalties to score with, comma-separated; the first is what the whiteboard uses")
+    parser.add_argument("--eval-batch", type=int, default=8, help="held-out prompts answered at once")
     parser.add_argument("--adapter", default=None,
                         help="score an already trained adapter (a directory) instead of training a new one")
     parser.add_argument("--smoke", action="store_true",
@@ -60,7 +64,6 @@ def main(argv: list[str] | None = None) -> int:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from ml.whiteboard_data.evaluate import score_sketch
     from ml.whiteboard_data.harvest import EXAMPLES
 
     train_rows = read_rows(ROOT / "ml" / "data" / "whiteboard_sft_train.jsonl")
@@ -92,36 +95,63 @@ def main(argv: list[str] | None = None) -> int:
     else:
         scored, train_loss, train_seconds = train(args, model, tokenizer, train_rows, started)
     scored.eval()
-    predictions, scores = [], []
-    for row in eval_rows:
-        prompt = tokenizer.apply_chat_template(row["messages"][:2], tokenize=False, add_generation_prompt=True)
-        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=args.max_length).to(scored.device)
-        # Autocast: after 4-bit training some layers hand float32 to the bfloat16 output layer, which the
-        # first 7B run crashed on ("expected scalar type BFloat16 but found Float").
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=not args.smoke):
-            # Same decoding as when the whiteboard calls the served model: greedy, with a repetition penalty.
-            output = scored.generate(**inputs, max_new_tokens=40 if args.smoke else 600, do_sample=False,
-                                     repetition_penalty=1.1, pad_token_id=tokenizer.pad_token_id)
-        answer = tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
-        answer = "\n".join(list(dict.fromkeys(l.strip() for l in answer.splitlines() if l.strip()))[:40])  # as board_ai.draw does
-        score = score_sketch(answer, charts[(row["repo"], row["diagram"])])
-        scores.append(score)
-        predictions.append({"repo": row["repo"], "diagram": row["diagram"], "answer": answer, **score})
-        with (OUT / "predictions.jsonl").open("a" if len(predictions) > 1 else "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(predictions[-1]) + "\n")  # as it goes, so a crash keeps what was scored
-    keys = ("parts_recall", "parts_precision", "parts_f1", "arrow_recall", "bad_lines")
-    mean = {k: round(sum(s[k] for s in scores) / len(scores), 3) for k in keys} if scores else {}
+    tokenizer.padding_side = "left"  # batched generation: prompts end where the answers start
     first = set(json.loads((ROOT / "ml" / "whiteboard_data" / "eval_v1.json").read_text())["repositories"])
-    v1 = [p for p in predictions if p["repo"] in first]  # the projects the DeepSeek baseline was scored on
-    mean_v1 = {k: round(sum(p[k] for p in v1) / len(v1), 3) for k in keys} if v1 else {}
+    keys = ("parts_recall", "parts_precision", "parts_f1", "arrow_recall", "bad_lines")
+    by_penalty = {}
+    for penalty in [float(p) for p in args.penalties.split(",")]:
+        predictions = answer_all(scored, tokenizer, eval_rows, charts, penalty=penalty, args=args)
+        v1 = [p for p in predictions if p["repo"] in first]  # the projects the DeepSeek baseline was scored on
+        by_penalty[str(penalty)] = {
+            "held_out": {k: round(sum(p[k] for p in predictions) / len(predictions), 3) for k in keys} if predictions else {},
+            "held_out_v1": {**({k: round(sum(p[k] for p in v1) / len(v1), 3) for k in keys} if v1 else {}), "examples": len(v1)}}
+        print(json.dumps({"repetition_penalty": penalty, **by_penalty[str(penalty)]}), flush=True)
+    main_penalty = args.penalties.split(",")[0]
+    mean, mean_v1 = by_penalty[str(float(main_penalty))]["held_out"], by_penalty[str(float(main_penalty))]["held_out_v1"]
     metrics = {"model": args.model, "settings": vars(args), "train_examples": len(train_rows),
                "eval_examples": len(eval_rows), "train_loss": train_loss,
                "train_seconds": train_seconds, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-               "held_out": mean, "held_out_v1": {**mean_v1, "examples": len(v1)},
+               "held_out": mean, "held_out_v1": mean_v1, "by_repetition_penalty": by_penalty,
                "baseline_v1": {"deepseek-chat": {"parts_f1": 0.382, "arrow_recall": 0.155}}}
     (OUT / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
     print(json.dumps(metrics))
     return 0
+
+
+# Input: model (PreTrainedModel), tokenizer (PreTrainedTokenizer), eval_rows (list[dict]), charts (dict), penalty (float), args (argparse.Namespace)
+# Output: list[dict]
+# Processing: Answer every held-out prompt the way the whiteboard asks (greedy, this repetition penalty, repeated lines dropped), args.eval_batch at a time, score each against the authors' diagram, and write them to predictions-<penalty>.jsonl as they come.
+# Changed by: Claude Code
+# Date: 2026-11-29
+def answer_all(model, tokenizer, eval_rows: list[dict], charts: dict, *, penalty: float, args: argparse.Namespace) -> list[dict]:
+    import torch
+
+    from ml.whiteboard_data.evaluate import score_sketch
+
+    prompts = [tokenizer.apply_chat_template(r["messages"][:2], tokenize=False, add_generation_prompt=True) for r in eval_rows]
+    order = sorted(range(len(eval_rows)), key=lambda i: len(prompts[i]))  # similar lengths together: less padding
+    path = OUT / f"predictions-{penalty}.jsonl"
+    path.write_text("")
+    predictions = []
+    for start in range(0, len(order), args.eval_batch):
+        batch = order[start:start + args.eval_batch]
+        inputs = tokenizer([prompts[i] for i in batch], return_tensors="pt", padding=True, truncation=True,
+                           max_length=args.max_length).to(model.device)
+        # Autocast: after 4-bit training some layers hand float32 to the bfloat16 output layer, which the
+        # first 7B run crashed on ("expected scalar type BFloat16 but found Float").
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=not args.smoke):
+            output = model.generate(**inputs, max_new_tokens=40 if args.smoke else 700, do_sample=False,
+                                    repetition_penalty=penalty, pad_token_id=tokenizer.pad_token_id)
+        for row_index, sequence in zip(batch, output):
+            row = eval_rows[row_index]
+            answer = tokenizer.decode(sequence[inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+            answer = "\n".join(list(dict.fromkeys(l.strip() for l in answer.splitlines() if l.strip()))[:40])  # as board_ai.draw does
+            predictions.append({"repo": row["repo"], "diagram": row["diagram"], "answer": answer,
+                                **score_sketch(answer, charts[(row["repo"], row["diagram"])])})
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(predictions[-1]) + "\n")
+        print(f"penalty {penalty}: {len(predictions)}/{len(eval_rows)} answered", flush=True)
+    return predictions
 
 
 # Input: args (argparse.Namespace), model (PreTrainedModel), tokenizer (PreTrainedTokenizer), train_rows (list[dict]), started (float)
