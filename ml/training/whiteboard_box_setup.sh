@@ -34,6 +34,16 @@ python3 -m ml.whiteboard_data.prepare
 
 echo
 echo "== train (or score a trained adapter) =="
+# The base model first, retried: a 14B download (~30 GB) once died on a dropped connection and took the run
+# with it. Each retry resumes the files already fetched.
+export HF_HUB_DOWNLOAD_TIMEOUT=60
+for attempt in 1 2 3 4 5 6; do
+  python3 -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" \
+    "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" && break
+  echo "model download attempt $attempt failed; retrying"
+  sleep 20
+done
+
 # WB_ADAPTER_URL: score an already trained (encrypted) adapter instead of training a new one.
 ADAPTER_FLAG=""
 if [ -n "${WB_ADAPTER_URL:-}" ]; then
