@@ -184,15 +184,18 @@ def destroy(instance: int, key: str) -> str:
     return f"destroyed instance {instance}"
 
 
-# Input: none
+# Input: job (str), gpu (str | None), gpu_ram (int | None)
 # Output: list[dict]
-# Processing: Offers that can run the job, cheapest first.
-# Changed by: Sourish
-# Date: 2026-10-16
-def search_offers(job: str = "cross-encoder") -> list[dict]:
-    """Offers that can run the job, cheapest first."""
-    query = urllib.parse.quote(json.dumps({**OFFER_FILTER, "gpu_ram": {"gte": JOBS[job]["gpu_ram"]},
-                                           "disk_space": {"gte": JOBS[job]["disk"]}}))
+# Processing: Offers that can run the job, cheapest first; only the named GPU model, or with at least gpu_ram MB, when asked.
+# Changed by: Claude Code
+# Date: 2026-11-29
+def search_offers(job: str = "cross-encoder", *, gpu: str | None = None, gpu_ram: int | None = None) -> list[dict]:
+    """Offers that can run the job, cheapest first; only the named GPU model, or with this much memory, when asked."""
+    wanted = {**OFFER_FILTER, "gpu_ram": {"gte": max(gpu_ram or 0, JOBS[job]["gpu_ram"])},
+              "disk_space": {"gte": JOBS[job]["disk"]}}
+    if gpu:
+        wanted["gpu_name"] = {"eq": gpu}
+    query = urllib.parse.quote(json.dumps(wanted))
     return api("GET", f"/bundles/?q={query}").get("offers", [])
 
 
@@ -436,7 +439,7 @@ def print_offers(offers: list[dict]) -> None:
 # Date: 2026-11-28
 def run(args: argparse.Namespace) -> int:
     job = getattr(args, "job", "cross-encoder")
-    offers = search_offers(job)
+    offers = search_offers(job, gpu=getattr(args, "gpu", None), gpu_ram=getattr(args, "gpu_ram", None))
     offer = choose_offer(offers, max_price=args.max_price)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     result_branch = f"gpu-results/{run_id}"
@@ -735,6 +738,8 @@ def main() -> int:
     run_parser.add_argument("--model", default=None, help="whiteboard job: base model (default Qwen2.5-Coder-1.5B-Instruct)")
     run_parser.add_argument("--epochs", default=None, help="whiteboard job: training epochs (default 3)")
     run_parser.add_argument("--flags", default=None, help="whiteboard job: extra training flags, e.g. \"--four-bit\" for a 7B model")
+    run_parser.add_argument("--gpu", default=None, help='only this GPU model, as vast.ai names it (e.g. "RTX 4090")')
+    run_parser.add_argument("--gpu-ram", type=int, default=None, help="at least this much GPU memory, in MB (e.g. 45000)")
     run_parser.add_argument("--score-release", default=None,
                             help="whiteboard job: score this trained adapter release (e.g. whiteboard-lora-20261128T192134Z) instead of training")
     run_parser.add_argument("--yes", action="store_true", help="actually rent (costs money)")
