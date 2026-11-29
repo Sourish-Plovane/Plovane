@@ -1,0 +1,79 @@
+{
+ "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+ "settings": {
+  "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "epochs": 3.0,
+  "lr": 0.0002,
+  "rank": 16,
+  "max_length": 5120,
+  "batch": 1,
+  "accumulate": 8,
+  "four_bit": false,
+  "penalties": "1.1,1.0",
+  "eval_batch": 8,
+  "adapter": null,
+  "smoke": false
+ },
+ "train_examples": 850,
+ "eval_examples": 186,
+ "train_loss": 0.9338,
+ "train_seconds": 3049.0,
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "held_out": {
+  "parts_recall": 0.382,
+  "parts_precision": 0.358,
+  "parts_f1": 0.341,
+  "arrow_recall": 0.092,
+  "bad_lines": 0.07
+ },
+ "held_out_v1": {
+  "parts_recall": 0.452,
+  "parts_precision": 0.348,
+  "parts_f1": 0.36,
+  "arrow_recall": 0.162,
+  "bad_lines": 0.059,
+  "examples": 34
+ },
+ "by_repetition_penalty": {
+  "1.1": {
+   "held_out": {
+    "parts_recall": 0.382,
+    "parts_precision": 0.358,
+    "parts_f1": 0.341,
+    "arrow_recall": 0.092,
+    "bad_lines": 0.07
+   },
+   "held_out_v1": {
+    "parts_recall": 0.452,
+    "parts_precision": 0.348,
+    "parts_f1": 0.36,
+    "arrow_recall": 0.162,
+    "bad_lines": 0.059,
+    "examples": 34
+   }
+  },
+  "1.0": {
+   "held_out": {
+    "parts_recall": 0.35,
+    "parts_precision": 0.386,
+    "parts_f1": 0.337,
+    "arrow_recall": 0.077,
+    "bad_lines": 0.285
+   },
+   "held_out_v1": {
+    "parts_recall": 0.433,
+    "parts_precision": 0.381,
+    "parts_f1": 0.37,
+    "arrow_recall": 0.109,
+    "bad_lines": 0.206,
+    "examples": 34
+   }
+  }
+ },
+ "baseline_v1": {
+  "deepseek-chat": {
+   "parts_f1": 0.382,
+   "arrow_recall": 0.155
+  }
+ }
+}
