@@ -1,0 +1,25 @@
+== box ==
+NVIDIA GeForce RTX 4090, 49140 MiB, 570.153.02
+Python 3.11.11
+
+== python packages ==
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+  /tmp/pip-build-env-ojg1dz6l/overlay/lib/python3.11/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+  !!
+  
+          ********************************************************************************
+          Please be careful with folders in your working directory with the same
+          name as your package as they may take precedence during imports.
+          ********************************************************************************
+  
+  !!
+    with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+== data ==
+{"repositories": 676, "examples": 1036, "train": 850, "eval": 186}
+{"train": 850, "eval": 186}
+
+== train (or score a trained adapter) ==
+Fetching 16 files:   0%|          | 0/16 [00:00<?, ?it/s]Fetching 16 files:   6%|▋         | 1/16 [00:03<00:54,  3.62s/it]Fetching 16 files:  19%|█▉        | 3/16 [00:03<00:13,  1.06s/it]Fetching 16 files:  38%|███▊      | 6/16 [00:04<00:04,  2.17it/s]Fetching 16 files:  44%|████▍     | 7/16 [19:38<39:52, 265.78s/it]
