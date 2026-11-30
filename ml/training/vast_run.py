@@ -96,7 +96,8 @@ OFFER_FILTER = {
 JOBS = {
     "cross-encoder": {"script": "ml/training/gpu_box_setup.sh", "gpu_ram": 16000, "disk": 40, "label": "plovane-stage2"},
     # Fine-tuning a ~1.5B model (or a 7B in 4-bit) with LoRA wants a 24 GB card and room for the base weights.
-    "whiteboard": {"script": "ml/training/whiteboard_box_setup.sh", "gpu_ram": 24000, "disk": 60, "label": "plovane-whiteboard"},
+    "whiteboard": {"script": "ml/training/whiteboard_box_setup.sh", "gpu_ram": 24000, "disk": 60, "label": "plovane-whiteboard",
+                   "inet_down": 800},
 }
 """What each job runs on the box and needs from it."""
 
@@ -162,18 +163,34 @@ def api(method: str, path: str, *, key: str | None = None, body: dict | None = N
 
 # Input: instance (int), key (str)
 # Output: str
-# Processing: Destroy an instance; a 404 means it is already gone, not billing.
-# Changed by: Sourish
-# Date: 2026-10-17
+# Processing: Destroy an instance, retrying for a few minutes while this machine is offline; a 404 means it is already gone, not billing.
+# Changed by: Claude Code
+# Date: 2026-11-30
 def destroy(instance: int, key: str) -> str:
     """Destroy an instance and say what happened.
 
     The box destroys itself after pushing its results, so by the time this
     runs vast.ai usually answers 404. That instance is gone and not billing;
     reporting it as a failure sent the owner to the console for nothing.
+    A dropped Wi-Fi connection once crashed this call and left a box billing,
+    so network errors are retried for about five minutes.
     """
     try:
-        api("DELETE", f"/instances/{instance}/", key=key)
+        for attempt in range(10):
+            try:
+                api("DELETE", f"/instances/{instance}/", key=key)
+                break
+            except ApiError:
+                raise
+            except OSError:
+                if attempt == 9:
+                    raise
+                time.sleep(30)
+    except OSError as exc:
+        return (
+            f"!! could not reach vast.ai to destroy instance {instance}: {exc}\n"
+            f"!! it may still be billing -- destroy it at https://cloud.vast.ai/instances/"
+        )
     except ApiError as exc:
         if exc.status == 404:
             return f"instance {instance} already gone (the box destroyed itself)"
@@ -190,9 +207,13 @@ def destroy(instance: int, key: str) -> str:
 # Changed by: Claude Code
 # Date: 2026-11-29
 def search_offers(job: str = "cross-encoder", *, gpu: str | None = None, gpu_ram: int | None = None) -> list[dict]:
-    """Offers that can run the job, cheapest first; only the named GPU model, or with this much memory, when asked."""
+    """Offers that can run the job, cheapest first; only the named GPU model, or with this much memory, when asked.
+
+    The whiteboard job downloads a base model of up to ~30 GB, so it asks for a faster line.
+    """
     wanted = {**OFFER_FILTER, "gpu_ram": {"gte": max(gpu_ram or 0, JOBS[job]["gpu_ram"])},
-              "disk_space": {"gte": JOBS[job]["disk"]}}
+              "disk_space": {"gte": JOBS[job]["disk"]},
+              "inet_down": {"gte": JOBS[job].get("inet_down", OFFER_FILTER["inet_down"]["gte"])}}
     if gpu:
         wanted["gpu_name"] = {"eq": gpu}
     query = urllib.parse.quote(json.dumps(wanted))
@@ -342,15 +363,18 @@ curl -s -X DELETE -H "Authorization: Bearer ${{CONTAINER_API_KEY}}" \\
 
 # Input: branch (str)
 # Output: bool
-# Processing: Whether the results branch has been pushed yet.
-# Changed by: Sourish
-# Date: 2026-10-16
+# Processing: Whether the results branch has been pushed yet; no answer (offline, timed out) counts as not yet.
+# Changed by: Claude Code
+# Date: 2026-11-30
 def branch_exists(branch: str) -> bool:
-    """Whether the results branch has been pushed yet."""
-    out = subprocess.run(
-        ["git", "ls-remote", "--heads", "origin", branch],
-        capture_output=True, text=True, timeout=60,
-    )
+    """Whether the results branch has been pushed yet; no answer (offline, timed out) counts as not yet."""
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", "--heads", "origin", branch],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return False
     return bool(out.stdout.strip())
 
 
@@ -522,7 +546,7 @@ def run(args: argparse.Namespace) -> int:
             try:
                 info = api("GET", f"/instances/{instance}/", key=key).get("instances") or {}
                 status = info.get("actual_status") or info.get("cur_state") or "gone"
-            except RuntimeError as exc:
+            except (RuntimeError, OSError) as exc:
                 info, status = None, f"status check failed: {exc}"
             print(f"{datetime.now(timezone.utc):%H:%M:%S}  instance {instance}: {status}", flush=True)
             # vast.ai returns nothing for an instance that no longer exists.

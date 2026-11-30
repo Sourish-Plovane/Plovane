@@ -23,7 +23,7 @@ echo
 echo "== python packages =="
 python3 -m pip install -q --upgrade pip
 # Pinned: the training script is written and smoke-tested against exactly these.
-python3 -m pip install -q "transformers==4.56.2" "peft==0.17.1" "trl==0.21.0" "accelerate==1.10.1" "datasets==4.0.0" bitsandbytes
+python3 -m pip install -q "transformers==4.56.2" "peft==0.17.1" "trl==0.21.0" "accelerate==1.10.1" "datasets==4.0.0" bitsandbytes hf_transfer
 python3 -m pip install -q -e . --no-deps
 
 echo
@@ -36,13 +36,25 @@ echo
 echo "== train (or score a trained adapter) =="
 # The base model first, retried: a 14B download (~30 GB) once died on a dropped connection and took the run
 # with it. Each retry resumes the files already fetched.
-export HF_HUB_DOWNLOAD_TIMEOUT=60
+# A slow host once took three hours without finishing it, so the download has a
+# deadline: past 40 minutes the run stops (and the box is destroyed) instead.
+export HF_HUB_DOWNLOAD_TIMEOUT=60 HF_HUB_ENABLE_HF_TRANSFER=1
+download_deadline=$(( $(date +%s) + 2400 ))
+downloaded=no
 for attempt in 1 2 3 4 5 6; do
-  python3 -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" \
-    "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" && break
+  left=$(( download_deadline - $(date +%s) ))
+  [ "$left" -gt 0 ] || break
+  if timeout "$left" python3 -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" \
+      "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}"; then
+    downloaded=yes; break
+  fi
   echo "model download attempt $attempt failed; retrying"
   sleep 20
 done
+if [ "$downloaded" != yes ]; then
+  echo "base model not downloaded within 40 minutes: this host is too slow, stopping" >&2
+  exit 3
+fi
 
 # WB_ADAPTER_URL: score an already trained (encrypted) adapter instead of training a new one.
 ADAPTER_FLAG=""

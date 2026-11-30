@@ -201,3 +201,52 @@ def test_model_key_is_made_once_and_private(vast, tmp_path, monkeypatch):
     first = vast.model_key()
     assert len(first) >= 40 and vast.model_key() == first
     assert (tmp_path / "model_key").stat().st_mode & 0o777 == 0o600
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: The whiteboard job asks only for hosts with a fast line (it downloads a big base model); other jobs keep the usual floor.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_whiteboard_job_asks_for_a_fast_line(vast, monkeypatch):
+    asked = []
+    monkeypatch.setattr(vast, "api", lambda method, path, **_: asked.append(path) or {"offers": []})
+    vast.search_offers("whiteboard")
+    vast.search_offers("cross-encoder")
+    assert '"inet_down": {"gte": 800}' in vast.urllib.parse.unquote(asked[0])
+    assert '"inet_down": {"gte": 200}' in vast.urllib.parse.unquote(asked[1])
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: Destroying survives this machine being briefly offline: network errors are retried, and the instance is destroyed once the line is back.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_destroy_retries_while_offline(vast, monkeypatch):
+    calls = []
+
+    # Input: method (str), path (str), **_ (Any)
+    # Output: dict
+    # Processing: Fails twice as if offline, then succeeds.
+    # Changed by: Claude Code
+    # Date: 2026-11-30
+    def flaky(method, path, **_):
+        calls.append(path)
+        if len(calls) < 3:
+            raise vast.urllib.error.URLError("nodename nor servname provided")
+        return {}
+
+    monkeypatch.setattr(vast, "api", flaky)
+    monkeypatch.setattr(vast.time, "sleep", lambda s: None)
+    assert vast.destroy(7, "k") == "destroyed instance 7" and len(calls) == 3
+
+
+# Input: vast (module)
+# Output: None
+# Processing: The box gives up on a base-model download that has not finished in 40 minutes, so a slow host cannot eat the whole time cap.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_model_download_has_a_deadline():
+    script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
+    assert "download_deadline=$(( $(date +%s) + 2400 ))" in script and 'timeout "$left"' in script
+    assert "exit 3" in script and "HF_HUB_ENABLE_HF_TRANSFER=1" in script and "hf_transfer" in script
