@@ -1,0 +1,86 @@
+== box ==
+NVIDIA A100 80GB PCIe, 81920 MiB, 595.99.02
+Python 3.11.11
+
+== python packages ==
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+  /tmp/pip-build-env-9heo7zkj/overlay/lib/python3.11/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+  !!
+  
+          ********************************************************************************
+          Please be careful with folders in your working directory with the same
+          name as your package as they may take precedence during imports.
+          ********************************************************************************
+  
+  !!
+    with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+== data ==
+{"repositories": 676, "examples": 1036, "train": 850, "eval": 186}
+{"train": 850, "eval": 186}
+
+== train (or score a trained adapter) ==
+== clone done in 62.3s ==
+Loading checkpoint shards:   0%|          | 0/6 [00:00<?, ?it/s]Loading checkpoint shards:  17%|█▋        | 1/6 [00:01<00:08,  1.80s/it]Loading checkpoint shards:  33%|███▎      | 2/6 [00:02<00:05,  1.27s/it]Loading checkpoint shards:  50%|█████     | 3/6 [00:03<00:03,  1.08s/it]Loading checkpoint shards:  67%|██████▋   | 4/6 [00:04<00:01,  1.02it/s]Loading checkpoint shards:  83%|████████▎ | 5/6 [00:05<00:00,  1.09it/s]Loading checkpoint shards: 100%|██████████| 6/6 [00:05<00:00,  1.15it/s]Loading checkpoint shards: 100%|██████████| 6/6 [00:05<00:00,  1.01it/s]
+== load done in 88.1s ==
+sampled 8/600 prompts
+sampled 16/600 prompts
+sampled 24/600 prompts
+sampled 32/600 prompts
+sampled 40/600 prompts
+sampled 48/600 prompts
+sampled 56/600 prompts
+sampled 64/600 prompts
+sampled 72/600 prompts
+sampled 80/600 prompts
+sampled 88/600 prompts
+sampled 96/600 prompts
+sampled 104/600 prompts
+sampled 112/600 prompts
+sampled 120/600 prompts
+sampled 128/600 prompts
+sampled 136/600 prompts
+sampled 144/600 prompts
+sampled 152/600 prompts
+sampled 160/600 prompts
+sampled 168/600 prompts
+sampled 176/600 prompts
+sampled 184/600 prompts
+sampled 192/600 prompts
+sampled 200/600 prompts
+sampled 208/600 prompts
+sampled 216/600 prompts
+sampled 224/600 prompts
+sampled 232/600 prompts
+sampled 240/600 prompts
+sampled 248/600 prompts
+sampled 256/600 prompts
+sampled 264/600 prompts
+sampled 272/600 prompts
+sampled 280/600 prompts
+sampled 288/600 prompts
+sampled 296/600 prompts
+sampled 304/600 prompts
+sampled 312/600 prompts
+sampled 320/600 prompts
+sampled 328/600 prompts
+sampled 336/600 prompts
+sampled 344/600 prompts
+sampled 352/600 prompts
+sampled 360/600 prompts
+sampled 368/600 prompts
+sampled 376/600 prompts
+sampled 384/600 prompts
+sampled 392/600 prompts
+sampled 400/600 prompts
+sampled 408/600 prompts
+sampled 416/600 prompts
+sampled 424/600 prompts
+sampled 432/600 prompts
+sampled 440/600 prompts
+sampled 448/600 prompts
+sampled 456/600 prompts
+sampled 464/600 prompts
+sampled 472/600 prompts
