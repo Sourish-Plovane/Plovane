@@ -9,6 +9,7 @@
 #   WB_MODEL     base model (default Qwen/Qwen2.5-Coder-1.5B-Instruct)
 #   WB_EPOCHS    training epochs (default 3)
 #   WB_FLAGS     extra flags for train_whiteboard_lora.py (e.g. --four-bit for a 7B model)
+#   WB_MODE      "prefer": preference training (prefer_whiteboard.py) from the adapter at WB_ADAPTER_URL
 
 set -euo pipefail
 
@@ -65,9 +66,15 @@ if [ -n "${WB_ADAPTER_URL:-}" ]; then
   tar xzf /root/adapter.tar.gz -C /root && rm -f /root/adapter.tar.gz /root/adapter.tar.gz.enc
   ADAPTER_FLAG="--adapter /root/adapter"
 fi
-python3 ml/training/train_whiteboard_lora.py \
-  --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \
-  --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-} $ADAPTER_FLAG
+if [ "${WB_MODE:-}" = prefer ]; then
+  [ -n "$ADAPTER_FLAG" ] || { echo "preference training needs the adapter to start from (WB_ADAPTER_URL)" >&2; exit 2; }
+  python3 ml/training/prefer_whiteboard.py \
+    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" ${WB_FLAGS:-} $ADAPTER_FLAG
+else
+  python3 ml/training/train_whiteboard_lora.py \
+    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \
+    --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-} $ADAPTER_FLAG
+fi
 
 echo
 echo "== done =="

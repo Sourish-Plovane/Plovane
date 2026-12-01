@@ -88,3 +88,23 @@ def test_unbacked_and_missing_arrows_cost(tmp_path: Path) -> None:
 def test_chinese_names(tmp_path: Path) -> None:
     project = known(tmp_path, {"main.py": "# 补丁 工具\nprint('桌面快捷方式')\n"})
     assert ground("桌面快捷方式", project)[1] == 1.0 and ground("用户可写目录", project)[1] == 0.0
+
+
+# Input: none
+# Output: None
+# Processing: Preference pairs take each prompt's best and worst checked versions, skip prompts whose versions check alike, and answers are tidied as the whiteboard tidies them.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_pairs_take_best_and_worst() -> None:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+    from prefer_whiteboard import make_pairs, tidy
+
+    prompt = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    checked = [{"messages": prompt, "answers": ["a", "b", "c"], "scores": [0.5, 0.9, 0.2]},
+               {"messages": prompt, "answers": ["x", "y"], "scores": [0.70, 0.72]}]
+    pairs = make_pairs(checked, min_gap=0.08)
+    assert len(pairs) == 1 and pairs[0]["chosen"][0]["content"] == "b" and pairs[0]["rejected"][0]["content"] == "c"
+    assert pairs[0]["gap"] == 0.7
+    assert tidy("a\n\na\n b \n") == "a\nb"

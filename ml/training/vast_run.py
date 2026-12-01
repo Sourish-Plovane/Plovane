@@ -460,7 +460,7 @@ def print_offers(offers: list[dict]) -> None:
 # Output: int
 # Processing: Rent, wait for results, always destroy.
 # Changed by: Claude Code
-# Date: 2026-11-28
+# Date: 2026-11-30
 def run(args: argparse.Namespace) -> int:
     job = getattr(args, "job", "cross-encoder")
     offers = search_offers(job, gpu=getattr(args, "gpu", None), gpu_ram=getattr(args, "gpu_ram", None))
@@ -489,6 +489,9 @@ def run(args: argparse.Namespace) -> int:
         body["env"]["WB_KEY"] = model_key() if args.yes else "<WB_KEY>"
         if getattr(args, "score_release", None):  # score a trained adapter, no training
             body["env"]["WB_ADAPTER_URL"] = adapter_release(args.score_release)[1]
+        elif getattr(args, "prefer_from", None):  # preference training, starting from a trained adapter
+            body["env"]["WB_ADAPTER_URL"] = adapter_release(args.prefer_from)[1]
+            body["env"]["WB_MODE"] = "prefer"
     if args.dry_run:
         shown = dict(body, env={**body["env"], "GH_TOKEN": "<redacted>",
                                 **({"WB_KEY": "<redacted>"} if "WB_KEY" in body["env"] else {})})
@@ -766,6 +769,8 @@ def main() -> int:
     run_parser.add_argument("--gpu-ram", type=int, default=None, help="at least this much GPU memory, in MB (e.g. 45000)")
     run_parser.add_argument("--score-release", default=None,
                             help="whiteboard job: score this trained adapter release (e.g. whiteboard-lora-20261128T192134Z) instead of training")
+    run_parser.add_argument("--prefer-from", default=None,
+                            help="whiteboard job: preference training (DPO, ranked by the code checker) starting from this adapter release")
     run_parser.add_argument("--yes", action="store_true", help="actually rent (costs money)")
     run_parser.add_argument("--dry-run", action="store_true", help="show the request, rent nothing")
     run_parser.add_argument("--max-price", type=float, default=0.20, help="$/hr cap (default 0.20)")

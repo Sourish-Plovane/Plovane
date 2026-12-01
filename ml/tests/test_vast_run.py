@@ -250,3 +250,24 @@ def test_model_download_has_a_deadline():
     script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
     assert "download_deadline=$(( $(date +%s) + 2400 ))" in script and 'timeout "$left"' in script
     assert "exit 3" in script and "HF_HUB_ENABLE_HF_TRANSFER=1" in script and "hf_transfer" in script
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch), capsys (pytest.CaptureFixture)
+# Output: None
+# Processing: --prefer-from sends the box the starting adapter's address and the preference mode; the key stays redacted in a dry run.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_prefer_from_starts_preference_training(vast, monkeypatch, capsys):
+    import argparse
+
+    monkeypatch.setattr(vast, "search_offers", lambda job, **_: [offer(0.5)])
+    monkeypatch.setattr(vast, "adapter_release", lambda tag: (tag, f"https://example.test/{tag}.enc"))
+    args = argparse.Namespace(job="whiteboard", gpu=None, gpu_ram=None, max_price=1.0, max_hours=3, model=None,
+                              epochs=None, flags=None, score_release=None, prefer_from="whiteboard-lora-x",
+                              dry_run=True, yes=False)
+    assert vast.run(args) == 0
+    shown = capsys.readouterr().out
+    assert '"WB_MODE": "prefer"' in shown and "https://example.test/whiteboard-lora-x.enc" in shown
+    assert '"WB_KEY": "<redacted>"' in shown
+    script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
+    assert 'if [ "${WB_MODE:-}" = prefer ]' in script and "prefer_whiteboard.py" in script
