@@ -68,8 +68,22 @@ if [ -n "${WB_ADAPTER_URL:-}" ]; then
 fi
 if [ "${WB_MODE:-}" = prefer ]; then
   [ -n "$ADAPTER_FLAG" ] || { echo "preference training needs the adapter to start from (WB_ADAPTER_URL)" >&2; exit 2; }
+  # Versions are drawn with vLLM, in its own environment (its libraries clash with the training ones):
+  # plain transformers took three hours for 472 prompts. If vLLM fails, prefer_whiteboard.py draws
+  # them itself within a time budget.
+  SAMPLES=ml/artifacts/whiteboard_lora/samples_raw.jsonl
+  LIMIT=$(python3 -c 'import sys; a=sys.argv[1:]; print(a[a.index("--limit-train")+1] if "--limit-train" in a else "")' ${WB_FLAGS:-})
+  if python3 -m venv /root/vllm-env && /root/vllm-env/bin/pip install -q "vllm==0.10.1.1" \
+      && /root/vllm-env/bin/python ml/training/sample_whiteboard_vllm.py \
+           --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" --adapter /root/adapter \
+           ${LIMIT:+--limit "$LIMIT"} --out "$SAMPLES"; then
+    echo "vLLM drew the versions"
+  else
+    echo "vLLM sampling failed; drawing with transformers instead" >&2
+    rm -f "$SAMPLES"
+  fi
   python3 ml/training/prefer_whiteboard.py \
-    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" ${WB_FLAGS:-} $ADAPTER_FLAG
+    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" ${WB_FLAGS:-} $ADAPTER_FLAG --samples-file "$SAMPLES"
 else
   python3 ml/training/train_whiteboard_lora.py \
     --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \

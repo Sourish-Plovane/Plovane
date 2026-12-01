@@ -73,16 +73,20 @@ def clone_all(examples: list[dict], workers: int = 16) -> dict[str, Path]:
 
 # Input: model, tokenizer, rows (list[dict]), args (argparse.Namespace)
 # Output: list[dict]
-# Processing: Draw args.samples versions of each prompt (sampled, with the whiteboard's repetition penalty), args.gen_batch prompts at a time, similar lengths together.
+# Processing: Draw args.samples versions of each prompt (sampled, with the whiteboard's repetition penalty), args.gen_batch prompts at a time, similar lengths together; stops after args.sample_minutes with what it has. The slow fallback when vLLM is not available.
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-01
 def sample_all(model, tokenizer, rows: list[dict], args: argparse.Namespace) -> list[dict]:
     import torch
 
     prompts = [tokenizer.apply_chat_template(r["messages"][:2], tokenize=False, add_generation_prompt=True) for r in rows]
     order = sorted(range(len(rows)), key=lambda i: len(prompts[i]))
     drawn = []
+    deadline = time.time() + args.sample_minutes * 60
     for start in range(0, len(order), args.gen_batch):
+        if time.time() > deadline:
+            print(f"sampling time budget used: going on with {len(drawn)} prompts", flush=True)
+            break
         batch = order[start:start + args.gen_batch]
         inputs = tokenizer([prompts[i] for i in batch], return_tensors="pt", padding=True, truncation=True,
                            max_length=args.max_length).to(model.device)
@@ -141,12 +145,29 @@ def make_pairs(checked: list[dict], min_gap: float) -> list[dict]:
 
 # Input: model (PeftModel), tokenizer, pairs (list[dict]), args (argparse.Namespace)
 # Output: tuple[PeftModel, float]
-# Processing: DPO on the pairs: the "default" adapter learns, the "reference" copy of the starting adapter holds it close; save the learned adapter to OUT/adapter and return the model and its loss.
+# Processing: DPO on the pairs, within args.train_minutes: the "default" adapter learns, the "reference" copy of the starting adapter holds it close; save the learned adapter to OUT/adapter and return the model and its loss.
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-01
 def prefer(model, tokenizer, pairs: list[dict], args: argparse.Namespace):
     from datasets import Dataset
+    from transformers import TrainerCallback
     from trl import DPOConfig, DPOTrainer
+
+    deadline = time.time() + args.train_minutes * 60
+
+    # A slow run once lost everything to the box's time cap. Past the budget, training stops at the next
+    # step; the adapter is saved and scored as it stands.
+    class Budget(TrainerCallback):
+        # Input: args, state, control (transformers TrainerCallback arguments)
+        # Output: TrainerControl
+        # Processing: Stop training once the time budget is spent.
+        # Changed by: Claude Code
+        # Date: 2026-12-01
+        def on_step_end(self, _args, state, control, **kwargs):
+            if time.time() > deadline:
+                print(f"training time budget used at step {state.global_step}: stopping", flush=True)
+                control.should_training_stop = True
+            return control
 
     trainer = DPOTrainer(
         model=model,
@@ -160,6 +181,7 @@ def prefer(model, tokenizer, pairs: list[dict], args: argparse.Namespace):
                        lr_scheduler_type="cosine", warmup_ratio=0.1, max_steps=2 if args.smoke else -1,
                        use_cpu=args.smoke, model_adapter_name="default", ref_adapter_name="reference"),
     )
+    trainer.add_callback(Budget())
     result = trainer.train()
     trainer.model.save_pretrained(OUT / "adapter", selected_adapters=["default"])
     tokenizer.save_pretrained(OUT / "adapter")
@@ -185,9 +207,9 @@ def check_predictions(predictions: list[dict], roots: dict[str, Path]) -> dict[s
 
 # Input: argv (list[str] | None)
 # Output: int
-# Processing: Clone, sample, check, pair, train with DPO, then score the held-out answers both ways and save adapter, samples, predictions and metrics.
+# Processing: Clone, sample (or read versions vLLM drew), check, pair, train with DPO, then score the held-out answers both ways and save adapter, samples, predictions and metrics.
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-01
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="Qwen/Qwen2.5-Coder-14B-Instruct")
@@ -195,10 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples", type=int, default=4, help="versions drawn per training prompt")
     parser.add_argument("--temperature", type=float, default=0.9)
     parser.add_argument("--gen-batch", type=int, default=8, help="training prompts sampled at once")
+    parser.add_argument("--samples-file", default=None,
+                        help="versions already drawn (sample_whiteboard_vllm.py); without it they are drawn here, slowly")
+    parser.add_argument("--sample-minutes", type=float, default=45, help="time budget for drawing here")
     parser.add_argument("--min-gap", type=float, default=0.08, help="smallest checker gap between best and worst to make a pair")
     parser.add_argument("--beta", type=float, default=0.1)
     parser.add_argument("--lr", type=float, default=5e-6)
     parser.add_argument("--epochs", type=float, default=1)
+    parser.add_argument("--train-minutes", type=float, default=75, help="time budget for training")
     parser.add_argument("--accumulate", type=int, default=8)
     parser.add_argument("--max-length", type=int, default=5120)
     parser.add_argument("--eval-batch", type=int, default=8)
@@ -253,8 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     model.eval()
     lap("load")
 
-    rows = [r for r in train_rows if r["repo"] in roots]
-    drawn = sample_all(model, tokenizer, rows, args)
+    if args.samples_file and Path(args.samples_file).is_file():
+        rows = train_rows  # the file's row numbers index the (limited) training rows
+        drawn = read_rows(Path(args.samples_file))
+    else:
+        rows = [r for r in train_rows if r["repo"] in roots]
+        drawn = sample_all(model, tokenizer, rows, args)
     lap("sample")
     checked = check_all(rows, drawn, roots)
     with (OUT / "samples.jsonl").open("w", encoding="utf-8") as handle:
@@ -280,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     lap("score")
 
     flat = [s for item in checked for s in item["scores"]]
-    metrics = {"model": args.model, "method": "dpo", "settings": vars(args), "train_prompts": len(rows),
+    metrics = {"model": args.model, "method": "dpo", "settings": vars(args), "train_prompts": len(checked),
                "projects_cloned": len(roots), "samples_checked": len(flat),
                "sample_check_mean": round(sum(flat) / len(flat), 3) if flat else None,
                "best_of_samples_mean": round(sum(max(i["scores"]) for i in checked) / len(checked), 3) if checked else None,
