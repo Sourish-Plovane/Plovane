@@ -271,3 +271,40 @@ def test_prefer_from_starts_preference_training(vast, monkeypatch, capsys):
     assert '"WB_KEY": "<redacted>"' in shown
     script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
     assert 'if [ "${WB_MODE:-}" = prefer ]' in script and "prefer_whiteboard.py" in script
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch), capsys (pytest.CaptureFixture)
+# Output: None
+# Processing: A rented box that sits "exited" is given up on after five checks and destroyed, instead of waiting out the time cap.
+# Changed by: Claude Code
+# Date: 2026-12-01
+def test_stopped_box_is_given_up_on(vast, monkeypatch, capsys):
+    import argparse
+
+    calls = []
+
+    # Input: method (str), path (str), **_ (Any)
+    # Output: dict
+    # Processing: vast.ai as seen by the runner: renting works, the instance then reports "exited".
+    # Changed by: Claude Code
+    # Date: 2026-12-01
+    def fake_api(method, path, **_):
+        calls.append(method)
+        if method == "PUT":
+            return {"success": True, "new_contract": 9}
+        return {"instances": {"actual_status": "exited"}} if method == "GET" else {}
+
+    monkeypatch.setattr(vast, "search_offers", lambda job, **_: [offer(0.5)])
+    monkeypatch.setattr(vast, "api", fake_api)
+    monkeypatch.setattr(vast, "secret", lambda name: "x")
+    monkeypatch.setattr(vast, "model_key", lambda: "k")
+    monkeypatch.setattr(vast, "branch_exists", lambda branch: False)
+    monkeypatch.setattr(vast, "token_can_push", lambda token: None)
+    monkeypatch.setattr(vast.time, "sleep", lambda s: None)
+    args = argparse.Namespace(job="whiteboard", gpu=None, gpu_ram=None, max_price=1.0, max_hours=3, model=None,
+                              epochs=None, flags=None, score_release=None, prefer_from=None, dry_run=False, yes=True,
+                              poll_seconds=0)
+    vast.run(args)
+    out = capsys.readouterr().out
+    assert "the instance stopped (exited)" in out and "destroyed instance 9" in out
+    assert calls.count("GET") == 5 and calls[-1] == "DELETE"

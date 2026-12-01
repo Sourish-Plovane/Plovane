@@ -540,7 +540,7 @@ def run(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGHUP, _stop)
 
     deadline = time.time() + args.max_hours * 3600 + 600  # box's own timeout, plus push time
-    missing = 0
+    missing = stopped = 0
     try:
         while time.time() < deadline:
             if branch_exists(result_branch):
@@ -558,6 +558,13 @@ def run(args: argparse.Namespace) -> int:
             missing = missing + 1 if info == {} else 0
             if missing >= 3 and not branch_exists(result_branch):
                 print("the instance disappeared without pushing results")
+                break
+            # A box whose container has stopped will never push anything. One
+            # sat "exited" two minutes after renting while this loop waited out
+            # the whole 3.5 h cap; five stopped answers in a row end the wait.
+            stopped = stopped + 1 if status in ("exited", "stopped", "offline") else 0
+            if stopped >= 5 and not branch_exists(result_branch):
+                print(f"the instance stopped ({status}) without pushing results; rent again, the host was likely at fault")
                 break
             time.sleep(args.poll_seconds)
         else:
