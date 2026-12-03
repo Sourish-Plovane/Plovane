@@ -1,0 +1,73 @@
+== box ==
+NVIDIA A100-SXM4-80GB, 81920 MiB, 610.57.04
+Python 3.11.11
+
+== python packages ==
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+  /tmp/pip-build-env-yo4xxc61/overlay/lib/python3.11/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+  !!
+  
+          ********************************************************************************
+          Please be careful with folders in your working directory with the same
+          name as your package as they may take precedence during imports.
+          ********************************************************************************
+  
+  !!
+    with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+== data ==
+{"repositories": 675, "examples": 1035, "train": 849, "eval": 186}
+{"train": 849, "eval": 186}
+
+== train (or score a trained adapter) ==
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+plovane 0.1.0 requires flask>=3.0, which is not installed.
+
+[notice] A new release of pip is available: 24.0 -> 26.3
+[notice] To update, run: python3 -m pip install --upgrade pip
+/root/vllm-env/lib/python3.11/site-packages/huggingface_hub/constants.py:302: FutureWarning: The `HF_HUB_ENABLE_HF_TRANSFER` environment variable is deprecated as 'hf_transfer' is not used anymore. Please use `HF_XET_HIGH_PERFORMANCE` instead to enable high performance transfer with Xet. Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfxethighperformance for more details.
+  warnings.warn(
+INFO 12-03 00:45:42 [__init__.py:241] Automatically detected platform cuda.
+INFO 12-03 00:45:43 [utils.py:326] non-default args: {'model': 'Qwen/Qwen2.5-Coder-14B-Instruct', 'dtype': 'bfloat16', 'max_model_len': 5920, 'gpu_memory_utilization': 0.88, 'disable_log_stats': True, 'enable_lora': True}
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+INFO 12-03 00:45:51 [__init__.py:711] Resolved architecture: Qwen2ForCausalLM
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+INFO 12-03 00:45:51 [__init__.py:1750] Using max model len 5920
+INFO 12-03 00:45:51 [scheduler.py:222] Chunked prefill is enabled with max_num_batched_tokens=8192.
+Traceback (most recent call last):
+  File "/root/plovane/ml/training/sample_whiteboard_vllm.py", line 71, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/root/plovane/ml/training/sample_whiteboard_vllm.py", line 54, in main
+    llm = LLM(model=args.model, enable_lora=True, max_lora_rank=16, max_model_len=args.max_length + 800,
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/entrypoints/llm.py", line 285, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/engine/llm_engine.py", line 490, in from_engine_args
+    return engine_cls.from_vllm_config(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/llm_engine.py", line 127, in from_vllm_config
+    return cls(vllm_config=vllm_config,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/llm_engine.py", line 89, in __init__
+    self.tokenizer = init_tokenizer_from_configs(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/transformers_utils/tokenizer_group.py", line 121, in init_tokenizer_from_configs
+    return TokenizerGroup(
+           ^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/transformers_utils/tokenizer_group.py", line 26, in __init__
+    self.tokenizer = get_tokenizer(self.tokenizer_id, **tokenizer_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/transformers_utils/tokenizer.py", line 284, in get_tokenizer
+    tokenizer = get_cached_tokenizer(tokenizer)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/transformers_utils/tokenizer.py", line 101, in get_cached_tokenizer
+    tokenizer.all_special_tokens_extended)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/transformers/tokenization_utils_base.py", line 1346, in __getattr__
+    raise AttributeError(f"{self.__class__.__name__} has no attribute {key}")
+AttributeError: Qwen2Tokenizer has no attribute all_special_tokens_extended. Did you mean: 'num_special_tokens_to_add'?
+vLLM sampling failed; drawing with transformers instead
