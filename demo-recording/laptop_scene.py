@@ -13,6 +13,16 @@ samples = int(sys.argv[4]) if len(sys.argv) > 4 else 64
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = samples
+try:   # use the GPU when there is one (the rented Vast box); fall back to CPU here
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    for kind in ('OPTIX', 'CUDA'):
+        prefs.compute_device_type = kind; prefs.get_devices()
+        if any(d.type == kind for d in prefs.devices):
+            for d in prefs.devices: d.use = d.type == kind
+            sc.cycles.device = 'GPU'; break
+except Exception as e:
+    print('GPU not available:', e)
+print('Cycles device:', sc.cycles.device)
 sc.cycles.use_denoising = True
 sc.render.resolution_x, sc.render.resolution_y, sc.render.fps = 1920, 1080, 24
 sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'
