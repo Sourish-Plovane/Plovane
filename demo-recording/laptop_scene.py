@@ -125,4 +125,4 @@ if frames == 1:
     sc.render.filepath = os.path.abspath(out); bpy.ops.render.render(write_still=True)
 else:
     os.makedirs(out, exist_ok=True); sc.render.filepath = os.path.join(os.path.abspath(out), 'f_'); bpy.ops.render.render(animation=True)
-print('rendered', out)
+print('rendered', out, 'on', sc.cycles.device, [d.name for d in bpy.context.preferences.addons['cycles'].preferences.devices if d.use])
