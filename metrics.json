@@ -1,0 +1,56 @@
+{
+ "model": "Qwen/Qwen2.5-Coder-14B-Instruct",
+ "method": "dpo",
+ "settings": {
+  "model": "Qwen/Qwen2.5-Coder-14B-Instruct",
+  "adapter": "/root/adapter",
+  "samples": 4,
+  "temperature": 0.9,
+  "gen_batch": 8,
+  "samples_file": "ml/artifacts/whiteboard_lora/samples_raw.jsonl",
+  "sample_minutes": 45,
+  "min_gap": 0.08,
+  "beta": 0.1,
+  "lr": 5e-06,
+  "epochs": 1,
+  "train_minutes": 45.0,
+  "accumulate": 8,
+  "max_length": 5120,
+  "eval_batch": 8,
+  "limit_train": 600,
+  "smoke": false
+ },
+ "train_prompts": 600,
+ "projects_cloned": 498,
+ "samples_checked": 2400,
+ "sample_check_mean": 0.722,
+ "best_of_samples_mean": 0.835,
+ "pairs": 563,
+ "pair_gap_mean": 0.257,
+ "train_loss": 0.6324,
+ "seconds": {
+  "clone": 42.9,
+  "load": 92.4,
+  "sample": 0.0,
+  "check": 188.3,
+  "train": 2742.8,
+  "score": 1055.9
+ },
+ "gpu": "NVIDIA A100 80GB PCIe",
+ "held_out": {
+  "parts_recall": 0.361,
+  "parts_precision": 0.408,
+  "parts_f1": 0.362,
+  "arrow_recall": 0.099,
+  "bad_lines": 0.005
+ },
+ "held_out_check": {
+  "score": 0.774,
+  "grounded": 0.855,
+  "arrows": 0.549,
+  "coverage": 0.835,
+  "tidy": 0.96,
+  "parts": 9.823,
+  "answers": 186
+ }
+}
