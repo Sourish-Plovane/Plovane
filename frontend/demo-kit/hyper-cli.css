@@ -1,0 +1,9 @@
+/* Demo build: the embedded CLI in the same neon look as the whiteboard. */
+body { background: rgba(4, 1, 13, 0.92) !important; color: #dffaff !important; }
+.terminal, .terminal-output, .terminal-form { background: transparent !important; color: #dffaff !important; font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace !important; }
+.terminal-head { background: rgba(14, 10, 38, 0.8) !important; border-color: rgba(140, 120, 255, 0.3) !important; color: #fff !important; }
+.terminal-form label { color: #ff2bd6 !important; text-shadow: 0 0 8px #ff2bd6; }
+.terminal-form input { background: transparent !important; color: #fff !important; caret-color: #00eaff; border-color: rgba(0, 234, 255, 0.3) !important; }
+.terminal-form button, #clear-terminal { background: linear-gradient(120deg, #8b5cff, #ff2bd6) !important; color: #fff !important; border: 0 !important; }
+#connection-status { color: #a6ff3b !important; text-shadow: 0 0 8px #a6ff3b; }
+.completion-list { background: rgba(10, 7, 28, 0.95) !important; border-color: rgba(0, 234, 255, 0.35) !important; color: #dffaff !important; }

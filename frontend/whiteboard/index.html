@@ -11,21 +11,31 @@ Date: 2026-11-14
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f7f8fa"><title>Plovane — Whiteboard</title>
+  <!-- Demo build: no backend. These answer every /api/v1/whiteboard call in the browser. -->
+  <script src="../demo-kit/fixtures.js"></script>
+  <script src="../demo-kit/mock-api.js"></script>
+  <script>localStorage.getItem('plovane-theme') || localStorage.setItem('plovane-theme', 'dark');</script>
   <script>
     // Served by the whiteboard server under /whiteboard/, or opened straight from disk (file://).
-    const whiteboardAssetRoot = location.protocol === 'file:' ? './' : '/whiteboard/';
+    // Demo build: every asset sits beside this page, so relative paths work from disk or any static host.
+    const whiteboardAssetRoot = './';
     for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'open-view']) {
       const sheet = document.createElement('link');
       sheet.rel = 'stylesheet';
       sheet.href = `${whiteboardAssetRoot}${name}.css`;
       document.head.append(sheet);
     }
+    // Demo build: the new look goes last so it wins over the app's own styles.
+    const hyper = document.createElement('link');
+    hyper.rel = 'stylesheet';
+    hyper.href = '../demo-kit/hyper.css';
+    document.head.append(hyper);
   </script>
 </head>
 <body>
   <!--Workspace controls -->
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Plovane — fit project" data-action="fit"><img class="brand-logo" src="/whiteboard/logo.jpeg" alt="" onerror="this.onerror=null;this.src='../1770049027667.jpeg'"><span>Plovane</span></a>
+    <a class="brand" href="#" aria-label="Plovane — fit project" data-action="fit"><img class="brand-logo" src="../1770049027667.jpeg" alt=""><span>Plovane</span></a>
     <div class="menu-bar" role="menubar">
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">File</button><div class="menu-pop"><button data-action="import">Import project…</button><button data-action="new-file">New file…</button><button data-action="board-new">New whiteboard…</button><button data-action="board-open">Open whiteboard…</button><button data-action="board-save">Download whiteboard (.plo)</button><button data-action="save">Save snapshot</button><hr><button data-action="github">GitHub connection</button></div></div>
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">Edit</button><div class="menu-pop"><button data-action="undo">Undo <kbd>⌘ Z</kbd></button><button data-action="redo">Redo <kbd>⇧ ⌘ Z</kbd></button><hr><button data-action="human-edit">Record human edit</button></div></div>
@@ -68,9 +78,7 @@ Date: 2026-11-14
     <!-- CLI frontend loader -->
     <section class="cli-panel" id="cli-panel" aria-label="Plovane command line"><iframe src="about:blank" title="Plovane CLI" loading="lazy"></iframe></section>
     <script>
-      document.querySelector('#cli-panel iframe').src = location.protocol === 'file:'
-        ? '../cli/index.html'
-        : '/cli/';
+      document.querySelector('#cli-panel iframe').src = '../cli/index.html';
     </script>
     <div id="autocomplete" class="autocomplete" hidden></div>
   </section>
@@ -90,6 +98,11 @@ Date: 2026-11-14
       script.async = false; // run in this order
       document.body.append(script);
     }
+    // Demo build: the visual effects layer loads last, after the app has drawn.
+    const fx = document.createElement('script');
+    fx.src = '../demo-kit/hyper.js';
+    fx.async = false;
+    document.body.append(fx);
   </script>
 </body>
 </html>
