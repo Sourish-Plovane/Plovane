@@ -31,7 +31,7 @@ def tidy(answer: str) -> str:
 
 # Input: argv (list[str] | None)
 # Output: int
-# Processing: Load the base model with the adapter in vLLM, draw --samples versions of each of the first --limit training prompts (the whiteboard's repetition penalty, sampled), and write them out.
+# Processing: Load the base model with the adapter in vLLM (eager, no CUDA graphs), draw --samples versions of each of the first --limit training prompts (the whiteboard's repetition penalty, sampled), and write them out.
 # Changed by: Claude Code
 # Date: 2026-12-01
 def main(argv: list[str] | None = None) -> int:
@@ -51,8 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     path = ROOT / "ml" / "data" / "whiteboard_sft_train.jsonl"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     rows = rows[:args.limit] if args.limit else rows
+    # Eager mode: with LoRA on, capturing CUDA graphs took 78 s each (67 of them, 1.5 hours) on an A100;
+    # batching alone is what makes vLLM fast here.
     llm = LLM(model=args.model, enable_lora=True, max_lora_rank=16, max_model_len=args.max_length + 800,
-              gpu_memory_utilization=0.88, dtype="bfloat16")
+              gpu_memory_utilization=0.88, dtype="bfloat16", enforce_eager=True)
     tokenizer = llm.get_tokenizer()
     prompts = [tokenizer.apply_chat_template(r["messages"][:2], tokenize=False, add_generation_prompt=True) for r in rows]
     params = SamplingParams(n=args.samples, temperature=args.temperature, top_p=0.95, repetition_penalty=1.1,
