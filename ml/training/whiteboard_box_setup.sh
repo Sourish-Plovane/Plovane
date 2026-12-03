@@ -71,6 +71,10 @@ if [ "${WB_MODE:-}" = prefer ]; then
   # Versions are drawn with vLLM, in its own environment (its libraries clash with the training ones):
   # plain transformers took three hours for 472 prompts. If vLLM fails the run stops. transformers is pinned: vLLM 0.10.1 breaks on newer releases
   # ("Qwen2Tokenizer has no attribute all_special_tokens_extended").
+  # vLLM's Triton kernels compile a small C helper at start-up; the image has no compiler
+  # ("Failed to find C compiler").
+  command -v gcc >/dev/null || { apt-get update -qq && apt-get install -y -qq gcc >/dev/null; }
+  export CC=gcc
   SAMPLES=ml/artifacts/whiteboard_lora/samples_raw.jsonl
   LIMIT=$(python3 -c 'import sys; a=sys.argv[1:]; print(a[a.index("--limit-train")+1] if "--limit-train" in a else "")' ${WB_FLAGS:-})
   if python3 -m venv /root/vllm-env && /root/vllm-env/bin/pip install -q "vllm==0.10.1.1" "transformers==4.56.2" \
