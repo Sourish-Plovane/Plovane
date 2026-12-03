@@ -3,6 +3,7 @@
 # ANTHROPIC_API_KEY must be set in the environment. No stand-ins, nothing intercepted.
 # usage: ./start.sh <project-name>
 set -e
+source "$(dirname "$0")/model.env"
 WORK=${WORK:-/tmp/plovane-rec}; APP=$WORK/app; P=$WORK/$1
 mkdir -p $WORK
 if [ ! -d $APP ]; then git -C "$(dirname "$0")/.." fetch -q origin Sourish && git -C "$(dirname "$0")/.." worktree add -q --detach $APP origin/Sourish; fi

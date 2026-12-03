@@ -1,0 +1,41 @@
+[
+ {
+  "what": "prompt sent",
+  "at": "2026-12-03T14:21:29.771Z",
+  "tokens_shown": "0 tokens"
+ },
+ {
+  "what": "response prompt/plan",
+  "at": "2026-12-03T14:21:36.168Z",
+  "status": 200,
+  "tokens": {
+   "completion_tokens": 98,
+   "input_tokens": 14101,
+   "output_tokens": 98,
+   "prompt_tokens": 14101,
+   "total_tokens": 14199
+  },
+  "library": [],
+  "error": null
+ },
+ {
+  "what": "plan shown",
+  "at": "2026-12-03T14:21:36.721Z"
+ },
+ {
+  "what": "response prompt/apply",
+  "at": "2026-12-03T14:21:40.935Z",
+  "status": 200,
+  "error": null
+ },
+ {
+  "what": "plan approved",
+  "at": "2026-12-03T14:21:41.722Z"
+ },
+ {
+  "what": "build finished",
+  "at": "2026-12-03T14:22:01.893Z",
+  "tokens_shown": "14199 tokens",
+  "board": "2:0"
+ }
+]
