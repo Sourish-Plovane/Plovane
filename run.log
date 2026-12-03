@@ -1,0 +1,221 @@
+== box ==
+NVIDIA A100-SXM4-80GB, 81920 MiB, 570.211.01
+Python 3.11.11
+
+== python packages ==
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+  /tmp/pip-build-env-k75w8nw9/overlay/lib/python3.11/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+  !!
+  
+          ********************************************************************************
+          Please be careful with folders in your working directory with the same
+          name as your package as they may take precedence during imports.
+          ********************************************************************************
+  
+  !!
+    with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+== data ==
+{"repositories": 675, "examples": 1035, "train": 849, "eval": 186}
+{"train": 849, "eval": 186}
+
+== train (or score a trained adapter) ==
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+plovane 0.1.0 requires flask>=3.0, which is not installed.
+
+[notice] A new release of pip is available: 24.0 -> 26.3
+[notice] To update, run: python3 -m pip install --upgrade pip
+INFO 12-03 01:09:35 [__init__.py:241] Automatically detected platform cuda.
+INFO 12-03 01:09:36 [utils.py:326] non-default args: {'model': 'Qwen/Qwen2.5-Coder-14B-Instruct', 'dtype': 'bfloat16', 'max_model_len': 5920, 'gpu_memory_utilization': 0.88, 'disable_log_stats': True, 'enable_lora': True}
+INFO 12-03 01:09:43 [__init__.py:711] Resolved architecture: Qwen2ForCausalLM
+`torch_dtype` is deprecated! Use `dtype` instead!
+INFO 12-03 01:09:43 [__init__.py:1750] Using max model len 5920
+INFO 12-03 01:09:44 [scheduler.py:222] Chunked prefill is enabled with max_num_batched_tokens=8192.
+[1;36m(EngineCore_0 pid=2424)[0;0m INFO 12-03 01:09:45 [core.py:636] Waiting for init message from front-end.
+[1;36m(EngineCore_0 pid=2424)[0;0m INFO 12-03 01:09:45 [core.py:74] Initializing a V1 LLM engine (v0.10.1.1) with config: model='Qwen/Qwen2.5-Coder-14B-Instruct', speculative_config=None, tokenizer='Qwen/Qwen2.5-Coder-14B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, override_neuron_config={}, tokenizer_revision=None, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=5920, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, disable_custom_all_reduce=False, quantization=None, enforce_eager=False, kv_cache_dtype=auto, device_config=cuda, decoding_config=DecodingConfig(backend='auto', disable_fallback=False, disable_any_whitespace=False, disable_additional_properties=False, reasoning_backend=''), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None), seed=0, served_model_name=Qwen/Qwen2.5-Coder-14B-Instruct, enable_prefix_caching=True, chunked_prefill_enabled=True, use_async_output_proc=True, pooler_config=None, compilation_config={"level":3,"debug_dump_path":"","cache_dir":"","backend":"","custom_ops":[],"splitting_ops":["vllm.unified_attention","vllm.unified_attention_with_output","vllm.mamba_mixer2"],"use_inductor":true,"compile_sizes":[],"inductor_compile_config":{"enable_auto_functionalized_v2":false},"inductor_passes":{},"cudagraph_mode":1,"use_cudagraph":true,"cudagraph_num_of_warmups":1,"cudagraph_capture_sizes":[512,504,496,488,480,472,464,456,448,440,432,424,416,408,400,392,384,376,368,360,352,344,336,328,320,312,304,296,288,280,272,264,256,248,240,232,224,216,208,200,192,184,176,168,160,152,144,136,128,120,112,104,96,88,80,72,64,56,48,40,32,24,16,8,4,2,1],"cudagraph_copy_inputs":false,"full_cuda_graph":false,"pass_config":{},"max_capture_size":512,"local_cache_dir":null}
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700] EngineCore failed to start.
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700] Traceback (most recent call last):
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 691, in run_engine_core
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     engine_core = EngineCoreProc(*args, **kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 492, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     super().__init__(vllm_config, executor_class, log_stats,
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 80, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self.model_executor = executor_class(vllm_config)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/executor_base.py", line 54, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self._init_executor()
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/uniproc_executor.py", line 47, in _init_executor
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self.collective_rpc("init_worker", args=([kwargs], ))
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/uniproc_executor.py", line 58, in collective_rpc
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     answer = run_method(self.driver_worker, method, args, kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/utils/__init__.py", line 3007, in run_method
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     return func(*args, **kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]            ^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/worker/worker_base.py", line 556, in init_worker
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     worker_class = resolve_obj_by_qualname(
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                    ^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/utils/__init__.py", line 2568, in resolve_obj_by_qualname
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     module = importlib.import_module(module_name)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/opt/conda/lib/python3.11/importlib/__init__.py", line 126, in import_module
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     return _bootstrap._gcd_import(name[level:], package, level)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap>", line 1204, in _gcd_import
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap>", line 1176, in _find_and_load
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap>", line 1147, in _find_and_load_unlocked
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap>", line 690, in _load_unlocked
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap_external>", line 940, in exec_module
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "<frozen importlib._bootstrap>", line 241, in _call_with_frames_removed
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/worker/gpu_worker.py", line 33, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     from vllm.v1.worker.gpu_model_runner import GPUModelRunner
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/worker/gpu_model_runner.py", line 37, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     from vllm.model_executor.layers.mamba.mamba_mixer2 import MambaBase
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/mamba_mixer2.py", line 30, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     from vllm.model_executor.layers.mamba.ops.ssd_combined import (
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/ops/ssd_combined.py", line 15, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     from .ssd_bmm import _bmm_chunk_fwd
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/ops/ssd_bmm.py", line 16, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     @triton.autotune(
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]      ^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/autotuner.py", line 378, in decorator
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     return Autotuner(fn, fn.arg_names, configs, key, reset_to_zero, restore_value, pre_hook=pre_hook,
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/autotuner.py", line 130, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self.do_bench = driver.active.get_benchmarker()
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 23, in __getattr__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self._initialize_obj()
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 20, in _initialize_obj
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self._obj = self._init_fn()
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                 ^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 9, in _create_driver
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     return actives[0]()
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]            ^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 535, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     self.utils = CudaUtils()  # TODO: make static
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]                  ^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 89, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     mod = compile_module_from_src(Path(os.path.join(dirname, "driver.c")).read_text(), "cuda_utils")
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 66, in compile_module_from_src
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     so = _build(name, src_path, tmpdir, library_dirs(), include_dir, libraries)
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/build.py", line 18, in _build
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700]     raise RuntimeError("Failed to find C compiler. Please specify via CC environment variable.")
+[1;36m(EngineCore_0 pid=2424)[0;0m ERROR 12-03 01:09:46 [core.py:700] RuntimeError: Failed to find C compiler. Please specify via CC environment variable.
+[1;36m(EngineCore_0 pid=2424)[0;0m Process EngineCore_0:
+[1;36m(EngineCore_0 pid=2424)[0;0m Traceback (most recent call last):
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/opt/conda/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+[1;36m(EngineCore_0 pid=2424)[0;0m     self.run()
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/opt/conda/lib/python3.11/multiprocessing/process.py", line 108, in run
+[1;36m(EngineCore_0 pid=2424)[0;0m     self._target(*self._args, **self._kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 704, in run_engine_core
+[1;36m(EngineCore_0 pid=2424)[0;0m     raise e
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 691, in run_engine_core
+[1;36m(EngineCore_0 pid=2424)[0;0m     engine_core = EngineCoreProc(*args, **kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 492, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     super().__init__(vllm_config, executor_class, log_stats,
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core.py", line 80, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     self.model_executor = executor_class(vllm_config)
+[1;36m(EngineCore_0 pid=2424)[0;0m                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/executor_base.py", line 54, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     self._init_executor()
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/uniproc_executor.py", line 47, in _init_executor
+[1;36m(EngineCore_0 pid=2424)[0;0m     self.collective_rpc("init_worker", args=([kwargs], ))
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/executor/uniproc_executor.py", line 58, in collective_rpc
+[1;36m(EngineCore_0 pid=2424)[0;0m     answer = run_method(self.driver_worker, method, args, kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/utils/__init__.py", line 3007, in run_method
+[1;36m(EngineCore_0 pid=2424)[0;0m     return func(*args, **kwargs)
+[1;36m(EngineCore_0 pid=2424)[0;0m            ^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/worker/worker_base.py", line 556, in init_worker
+[1;36m(EngineCore_0 pid=2424)[0;0m     worker_class = resolve_obj_by_qualname(
+[1;36m(EngineCore_0 pid=2424)[0;0m                    ^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/utils/__init__.py", line 2568, in resolve_obj_by_qualname
+[1;36m(EngineCore_0 pid=2424)[0;0m     module = importlib.import_module(module_name)
+[1;36m(EngineCore_0 pid=2424)[0;0m              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/opt/conda/lib/python3.11/importlib/__init__.py", line 126, in import_module
+[1;36m(EngineCore_0 pid=2424)[0;0m     return _bootstrap._gcd_import(name[level:], package, level)
+[1;36m(EngineCore_0 pid=2424)[0;0m            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap>", line 1204, in _gcd_import
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap>", line 1176, in _find_and_load
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap>", line 1147, in _find_and_load_unlocked
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap>", line 690, in _load_unlocked
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap_external>", line 940, in exec_module
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "<frozen importlib._bootstrap>", line 241, in _call_with_frames_removed
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/worker/gpu_worker.py", line 33, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m     from vllm.v1.worker.gpu_model_runner import GPUModelRunner
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/worker/gpu_model_runner.py", line 37, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m     from vllm.model_executor.layers.mamba.mamba_mixer2 import MambaBase
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/mamba_mixer2.py", line 30, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m     from vllm.model_executor.layers.mamba.ops.ssd_combined import (
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/ops/ssd_combined.py", line 15, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m     from .ssd_bmm import _bmm_chunk_fwd
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/vllm/model_executor/layers/mamba/ops/ssd_bmm.py", line 16, in <module>
+[1;36m(EngineCore_0 pid=2424)[0;0m     @triton.autotune(
+[1;36m(EngineCore_0 pid=2424)[0;0m      ^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/autotuner.py", line 378, in decorator
+[1;36m(EngineCore_0 pid=2424)[0;0m     return Autotuner(fn, fn.arg_names, configs, key, reset_to_zero, restore_value, pre_hook=pre_hook,
+[1;36m(EngineCore_0 pid=2424)[0;0m            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/autotuner.py", line 130, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     self.do_bench = driver.active.get_benchmarker()
+[1;36m(EngineCore_0 pid=2424)[0;0m                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 23, in __getattr__
+[1;36m(EngineCore_0 pid=2424)[0;0m     self._initialize_obj()
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 20, in _initialize_obj
+[1;36m(EngineCore_0 pid=2424)[0;0m     self._obj = self._init_fn()
+[1;36m(EngineCore_0 pid=2424)[0;0m                 ^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/driver.py", line 9, in _create_driver
+[1;36m(EngineCore_0 pid=2424)[0;0m     return actives[0]()
+[1;36m(EngineCore_0 pid=2424)[0;0m            ^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 535, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     self.utils = CudaUtils()  # TODO: make static
+[1;36m(EngineCore_0 pid=2424)[0;0m                  ^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 89, in __init__
+[1;36m(EngineCore_0 pid=2424)[0;0m     mod = compile_module_from_src(Path(os.path.join(dirname, "driver.c")).read_text(), "cuda_utils")
+[1;36m(EngineCore_0 pid=2424)[0;0m           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/backends/nvidia/driver.py", line 66, in compile_module_from_src
+[1;36m(EngineCore_0 pid=2424)[0;0m     so = _build(name, src_path, tmpdir, library_dirs(), include_dir, libraries)
+[1;36m(EngineCore_0 pid=2424)[0;0m          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[1;36m(EngineCore_0 pid=2424)[0;0m   File "/root/vllm-env/lib/python3.11/site-packages/triton/runtime/build.py", line 18, in _build
+[1;36m(EngineCore_0 pid=2424)[0;0m     raise RuntimeError("Failed to find C compiler. Please specify via CC environment variable.")
+[1;36m(EngineCore_0 pid=2424)[0;0m RuntimeError: Failed to find C compiler. Please specify via CC environment variable.
+Traceback (most recent call last):
+  File "/root/plovane/ml/training/sample_whiteboard_vllm.py", line 71, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/root/plovane/ml/training/sample_whiteboard_vllm.py", line 54, in main
+    llm = LLM(model=args.model, enable_lora=True, max_lora_rank=16, max_model_len=args.max_length + 800,
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/entrypoints/llm.py", line 285, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/engine/llm_engine.py", line 490, in from_engine_args
+    return engine_cls.from_vllm_config(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/llm_engine.py", line 127, in from_vllm_config
+    return cls(vllm_config=vllm_config,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/llm_engine.py", line 104, in __init__
+    self.engine_core = EngineCoreClient.make_client(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core_client.py", line 80, in make_client
+    return SyncMPClient(vllm_config, executor_class, log_stats)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core_client.py", line 600, in __init__
+    super().__init__(
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/core_client.py", line 446, in __init__
+    with launch_core_engines(vllm_config, executor_class,
+  File "/opt/conda/lib/python3.11/contextlib.py", line 144, in __exit__
+    next(self.gen)
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/utils.py", line 706, in launch_core_engines
+    wait_for_engine_startup(
+  File "/root/vllm-env/lib/python3.11/site-packages/vllm/v1/engine/utils.py", line 759, in wait_for_engine_startup
+    raise RuntimeError("Engine core initialization failed. "
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}
+vLLM sampling failed; stopping (see the error above)
