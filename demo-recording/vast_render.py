@@ -33,7 +33,7 @@ class H(http.server.BaseHTTPRequestHandler):
         a = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         out = os.path.join(ROOT, "out_" + a["name"]); os.makedirs(out, exist_ok=True)
         log = open(os.path.join(ROOT, a["name"] + ".log"), "w")
-        subprocess.Popen(["python3", os.path.join(ROOT, "laptop_scene.py"), os.path.join(ROOT, a["screen"]), out + "/",
+        subprocess.Popen(["/root/venv/bin/python", os.path.join(ROOT, "laptop_scene.py"), os.path.join(ROOT, a["screen"]), out + "/",
                           str(a["frames"]), str(a.get("samples", 128))], stdout=log, stderr=subprocess.STDOUT, cwd=ROOT)
         self.send_response(200); self.end_headers()
     def do_GET(self):                       # GET /status/<name> -> frames done ; GET /get/<name>/<file>
@@ -60,8 +60,8 @@ exec > /root/onstart.log 2>&1
 cd /root
 label() { curl -s -X PUT -H "Authorization: Bearer ${CONTAINER_API_KEY}" -H "Content-Type: application/json" -d "{\"label\": \"plovane-render $1\"}" "https://console.vast.ai/api/v0/instances/${CONTAINER_ID}/" >/dev/null || true; }
 label installing
-apt-get update -qq && apt-get install -y -qq python3-pip curl libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 >/dev/null 2>&1
-pip install -q bpy 2>&1 | tail -1
+apt-get update -qq && apt-get install -y -qq python3-pip curl libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxxf86vm1 libxfixes3 libxkbcommon-x11-0 >/dev/null 2>&1
+curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1; /root/.local/bin/uv venv -q -p 3.13 /root/venv && /root/.local/bin/uv pip install -q -p /root/venv/bin/python bpy 2>&1 | tail -1; /root/venv/bin/python -c "import bpy;print(bpy.app.version_string)"
 for t in 1 2 3 4 5; do curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && break; sleep 10; done; chmod +x /usr/local/bin/cloudflared
 echo "$SERVER_B64" | base64 -d > /root/server.py
 timeout 21600 python3 /root/server.py > /root/server.log 2>&1 &
@@ -94,7 +94,7 @@ if __name__ == "__main__":
         res = vast("PUT", f"/asks/{int(sys.argv[2])}/", {
             "client_id": "me", "image": "nvidia/cuda:12.4.1-runtime-ubuntu22.04", "disk": 40, "runtype": "ssh",
             "label": "plovane-render starting", "onstart": ONSTART,
-            "env": {"UPLOAD_TOKEN": token, "SERVER_B64": base64.b64encode(SERVER.encode()).decode()}})
+            "env": {"NVIDIA_DRIVER_CAPABILITIES": "all", "UPLOAD_TOKEN": token, "SERVER_B64": base64.b64encode(SERVER.encode()).decode()}})
         print({k: v for k, v in res.items() if k != "instance_api_key"})
         if res.get("new_contract"):
             json.dump({"instance": res["new_contract"], "token": token}, open(STATE, "w")); os.chmod(STATE, 0o600)
