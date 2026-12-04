@@ -52,7 +52,7 @@ def code_window(path, w=620, h=400):
             if x > w - 20: break
         ys.append(y); y += 25
         if y > h - 24: break
-    return add_rim(im, 16, 4), ys
+    return im, ys          # no Plovane rim here: these windows are 'any AI tool', the glow is Plovane's alone
 
 def toast(kind, text, sub):
     f1, f2 = F(22, 'Bold'), F(18, 'Medium')
@@ -176,8 +176,7 @@ def frame(t):
             M = place(w, h, cx, cy, sc, a['tilt'] * (1 - suck), rot)
             sh = a['sh']; Ms = place(sh.shape[1], sh.shape[0], cx, cy + 10 * sc, sc, a['tilt'] * (1 - suck), rot)
             shade(canvas, sh * clamp(k) * (1 - suck), Ms)
-            gl = a['gl']; Mg = place(gl.shape[1], gl.shape[0], cx, cy, sc, a['tilt'] * (1 - suck), rot)
-            shade(canvas, gl * clamp(k) * (1 - suck), Mg, tuple(c / 255 for c in GLOW)); over(canvas, layer, M)
+            over(canvas, layer, M)
             if 0 < shown < len(a['ys']) and suck == 0:            # labelled cursor typing in this window
                 cy0 = a['ys'][shown - 1] + 10
                 tx, ty_ = (a['cx'] - w * 0.82 / 2 + (180 + 140 * math.sin(t * 3 + a['cx'])) * 0.82), (a['cy'] - h * 0.82 / 2 + cy0 * 0.82)
