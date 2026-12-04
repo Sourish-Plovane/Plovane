@@ -37,5 +37,10 @@ B = dict(
     pull=72.87, morph=74.47,      # pull out; swirl into light          -> hits 72.87 / 74.48 (light blooms in the stop)
     logo=77.99,                   # the gold logo sets                 -> the final hit
     end=78.99, fin=83.0)
+# The moves start slowly (eased), so an event that starts exactly on a hit reads as late. The picture leads the
+# music by LEAD: what you see lands on the beat. Instant events (the red key flash) and the logo stay on the hit.
+LEAD = 0.15
+for _k in list(B):
+    if _k not in ('recede', 'build', 'flash', 'logo', 'end', 'fin'): B[_k] = round(B[_k] - LEAD, 3)
 VIEW_STEP = 2 * BEAT              # montage: one view per half bar
 STROBE = [(0.0, 0.10), (BEAT, BEAT + 0.10), (2 * BEAT, 2 * BEAT + 0.2), (3 * BEAT, 99)]   # red flashes on the beat

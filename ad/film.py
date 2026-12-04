@@ -296,7 +296,7 @@ def headline(canvas, lines, t, t_in, t_out, cy=None, size=120, col=WHITE, gap=1.
     cy = RH / 2 if cy is None else U(cy); y0 = cy - lh * n / 2
     for i, item in enumerate(lines):
         s, c = (item, col) if isinstance(item, str) else item
-        k = out_quint(seg(t, t_in + i * stagger, t_in + i * stagger + 0.9)); o = 1 - smooth(seg(t, t_out - 0.45, t_out))
+        k = out_quint(seg(t, t_in + i * stagger, t_in + i * stagger + 0.65)); o = 1 - smooth(seg(t, t_out - 0.45, t_out))
         a = k * o
         if a <= 0.003: continue
         tw = text_width(s, f); pad = int(U(40))
@@ -778,7 +778,7 @@ def story_frame(t):
                 sink(cv_, lay, dkp)
             ov.append(paint_c)
             c3['rx'] = c3['rx'] + 7 * min(1, kp); c3['ry'] = c3['ry'] - 5 * min(1, kp)
-        ov.append(lambda cv_: headline(cv_, ['Atlas drew it.'], t, B['drew'] + 0.6, B['first'] - 0.1, size=132))
+        ov.append(lambda cv_: headline(cv_, ['Atlas drew it.'], t, B['drew'] + 0.3, B['first'] - 0.1, size=132))
         ov.append(lambda cv_: headline(cv_, ['For the first time,', 'you can see', 'what the AI built.', ('With Atlas.', LIGHT)], t, B['first'] + 0.2, B['first_end'] - 0.05, size=112, stagger=0.3))
         return img, ov, c3
     if t < B['dive1']:                                               # real blocks lift off the board
@@ -787,10 +787,11 @@ def story_frame(t):
         ks = []
         order = sorted(SYS, key=lambda b: (b['x'], b['y']))
         for i, b in enumerate(order):
-            k = out_back(seg(u, 0.1 + 0.12 * i, 0.7 + 0.12 * i)) * (1 - inout(seg(u, 1.9 + 0.03 * i, 2.4 + 0.03 * i)))
-            if b['name'].startswith('Inference'): k = max(k, out_quint(seg(u, 1.9, 2.4)))
+            k = out_back(seg(u, 0.1 + 0.08 * i, 0.65 + 0.08 * i)) * (1 - inout_cubic(seg(u, 1.45 + 0.02 * i, 1.9 + 0.02 * i)))
+            if b['name'].startswith('Inference'): k = max(k, out_quint(seg(u, 1.4, 1.9)))   # Inference stays up: it becomes the dive
             ks.append(k)
-        img = dof_blur(render('board', cam), max(ks) if ks else 0)
+        others = [k for k, b in zip(ks, order) if not b['name'].startswith('Inference')]
+        img = dof_blur(render('board', cam), max(others) if others else 0)   # the board is sharp again before the dive starts
         def paint(cv_):
             for i, b in enumerate(order):
                 lift(cv_, 'board', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=12, ry=-8 + 4 * (i % 5), lift_px=34)
@@ -948,78 +949,104 @@ def globe_frame(t):
     return img, ovs, {}
 
 
-# The real reuse in Northstar: three verified helpers, assembled into a template; Claude only fills the gaps.
-HELPERS = [('windowed()', 'more-itertools'), ('chunked()', 'more-itertools'), ('backoff()', 'boltons')]
-TEMPLATE = [  # (code pieces: str = fixed template text, (gap,) = what Claude fills in for this project), source
-    (['windowed(words, ', ('400',), ', step=', ('320',), ')'], 'more-itertools · verified'),
-    (['chunked(texts, ', ('64',), ')'], 'more-itertools · verified'),
-    (['backoff(', ('1',), ', ', ('16',), ', count=', ('5',), ')'], 'boltons · verified'),
-]
+# Reuse, minimal: verified blocks of code from around the world meet at the Plovane server and click together into a
+# template; Claude passes over it and fills in the gaps. Code is drawn as plain lines, not text.
+CLAUDE = (218, 119, 86)
+PIECES = [('Bengaluru, India', (300, 250), [0, 1, 1, 2, 1], [3]),     # (origin, start (1080p), indents per line, gap lines)
+          ('São Paulo, Brazil', (1640, 300), [0, 1, 1], [1]),
+          ('Berlin, Germany', (420, 860), [0, 1, 2, 1], [2, 3])]
+_prng = np.random.default_rng(7)
+PIECE_W = [[0.35 + 0.5 * _prng.random() for _ in p[2]] for p in PIECES]
+LINE_H, PAD, BW = 30, 26, 420
+def piece_h(j): return PAD * 2 + LINE_H * len(PIECES[j][2]) - (LINE_H - 12)
+
+
+def draw_piece(d, x, y, j, a, s=1.0, done=None, flash=0.0):
+    """One block of code as lines. done(line_y) -> 0..1: how far Claude has customised the line."""
+    w, h = U(BW) * s, U(piece_h(j)) * s
+    d.rounded_rectangle((x, y, x + w, y + h), int(U(16) * s), fill=(16, 22, 38, int(235 * a)),
+                        outline=tuple(int(lerp(c, 255, flash)) for c in (96, 128, 190)) + (int(255 * a),), width=max(1, int(U(1.6))))
+    for li, ind in enumerate(PIECES[j][2]):
+        ly = y + U(PAD) * s + li * U(LINE_H) * s; lx = x + U(PAD + 26 * ind) * s; lw = (U(BW - 2 * PAD) * s - (lx - x - U(PAD) * s)) * PIECE_W[j][li]
+        k = done(ly) if done else 0.0
+        if li in PIECES[j][3]:                                           # a gap Claude fills for this project
+            if k <= 0:
+                for xx in np.arange(lx, lx + lw, U(14) * s):              # dashed outline
+                    d.rounded_rectangle((xx, ly, min(xx + U(8) * s, lx + lw), ly + U(12) * s), int(U(3)), fill=(110, 150, 230, int(200 * a)))
+            else:
+                d.rounded_rectangle((lx, ly, lx + lw * min(1, k * 1.3), ly + U(12) * s), int(U(6) * s), fill=CLAUDE + (int(255 * a),))
+        else:
+            col = tuple(int(lerp(c0, c1, k)) for c0, c1 in zip((92, 102, 124), (210, 218, 236)))
+            d.rounded_rectangle((lx, ly, lx + lw, ly + U(12) * s), int(U(6) * s), fill=col + (int(255 * a),))
+    return h
+
+
+def draw_spark(d, cx, cy, r, a):
+    """Claude: a small orange spark."""
+    for i in range(8):
+        ang = i * math.pi / 4 + 0.2; rr = r * (1.0 if i % 2 == 0 else 0.72)
+        d.line((cx + math.cos(ang) * r * 0.18, cy + math.sin(ang) * r * 0.18, cx + math.cos(ang) * rr, cy + math.sin(ang) * rr),
+               fill=CLAUDE + (int(255 * a),), width=max(2, int(r * 0.22)))
+    d.ellipse((cx - r * 0.2, cy - r * 0.2, cx + r * 0.2, cy + r * 0.2), fill=CLAUDE + (int(255 * a),))
+
+
+LANDS = [53.66, 54.06, 54.45]          # each block clicks in on a hit (film time)
 
 
 def snap_frame(t):
-    """Helpers from the globe -> the Plovane recommendation engine assembles a template -> Claude fills in the gaps."""
     u = t - B['snap']
     base = render('board', Cam(OVR.cx, OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['snap'], B['ovl']))))
-    dk = smooth(seg(u, 0, 0.6)) * (1 - smooth(seg(t, B['ovl'] - 0.6, B['ovl'] + 0.4)))
-    img = cv2.GaussianBlur(base, (0, 0), U(1) + U(14) * dk) * (1 - 0.78 * dk) if dk > 0.01 else base
+    dk0 = smooth(seg(u, 0, 0.6)) * (1 - smooth(seg(t, B['ovl'] - 0.6, B['ovl'] + 0.4)))
+    img = cv2.GaussianBlur(base, (0, 0), U(1) + U(16) * dk0) * (1 - 0.85 * dk0) if dk0 > 0.01 else base
+    out_k = 1 - smooth(seg(t, B['ovl'] - 0.7, B['ovl'] - 0.15))
+    tok = B['snap'] + 4.35                                             # "Only 200 tokens." (on the hit at 56.86)
     def paint(cv_):
-        out_k = 1 - smooth(seg(t, B['ovl'] - 0.7, B['ovl'] - 0.1))
         if out_k <= 0: return
-        cx, cy = U(700), U(520)                                     # the engine / template card
-        open_k = out_quint(seg(u, 1.0, 1.6))                         # the engine opens into the template
-        cw, ch = lerp(U(560), U(900), open_k), lerp(U(120), U(470), open_k)
-        ea = out_quint(seg(u, 0.0, 0.5)) * out_k
-        fills = [g for line, _ in TEMPLATE for g in line if isinstance(g, tuple)]
-        def draw_e(dd, im):
-            if open_k < 0.5:
-                tw = text_width('PLOVANE RECOMMENDATION ENGINE', FT(U(20), 'SemiBold'), 0.18)
-                caps(dd, ((im.width - tw) / 2, im.height / 2 - U(12)), 'Plovane recommendation engine', 20, WHITE + (int(255 * (1 - open_k * 2)),), 0.18)
-                return
-            a = int(255 * seg(open_k, 0.5, 1.0))
-            caps(dd, (U(40), U(34)), 'template · assembled by Plovane', 16, LIGHT + (a,), 0.16)
-            f = MONO(U(36)); n_fill = 0
-            for li, (line, src) in enumerate(TEMPLATE):
-                y = U(104) + li * U(108); x = U(40)
-                for piece in line:
-                    if isinstance(piece, tuple):
-                        val = piece[0]; k = seg(u, 2.0 + 0.22 * n_fill, 2.3 + 0.22 * n_fill); n_fill += 1
-                        w = max(dd.textlength(val, font=f), U(40)) + U(18)
-                        if k <= 0:                               # an empty gap for Claude
-                            dd.rounded_rectangle((x, y - U(4), x + w, y + U(46)), int(U(8)), outline=(120, 160, 255, a), width=max(1, int(U(2))))
-                        else:
-                            dd.rounded_rectangle((x, y - U(4), x + w, y + U(46)), int(U(8)), fill=(40, 120, 90, int(a * 0.55)), outline=GREEN + (a,), width=max(1, int(U(2))))
-                            shown = val[:max(1, int(len(val) * min(1, k * 1.6)))]
-                            dd.text((x + U(9), y), shown, font=f, fill=(170, 255, 205, a))
-                        x += w + U(4)
-                    else:
-                        dd.text((x, y), piece, font=f, fill=(225, 232, 248, a)); x += dd.textlength(piece, font=f)
-                caps(dd, (U(42), y + U(56)), src, 13, (130, 160, 220, a), 0.14)
-        if ea > 0:
-            glass(cv_, cw, ch, U(30), draw_e, cx, cy, alpha=ea, reflect=0.2, glow=0.45 + 0.5 * math.sin(math.pi * seg(u, 0.55, 1.15)), frost=False, fill=(14, 24, 52))
-        # the three helpers rise from the globe below into the engine
-        for j, (name, src) in enumerate(HELPERS):
-            k = seg(u, 0.05 + 0.18 * j, 0.95 + 0.18 * j)
-            if k <= 0 or k >= 1: continue
-            q = inout_cubic(k); sx, sy = cx + U(-260 + 260 * j), RH + U(80); ex, ey = cx, cy
-            px = lerp(sx, ex, q); py = lerp(sy, ey, q)
-            def draw_h(dd, im, name=name, src=src):
-                dd.text((U(24), U(14)), name, font=MONO(U(30)), fill=WHITE + (255,)); caps(dd, (U(26), U(58)), src, 12, LIGHT + (255,), 0.14)
-            glass(cv_, U(300), U(92), U(18), draw_h, px, py, alpha=min(1, k * 4) * (1 - seg(k, 0.85, 1.0)) * out_k, glow=0.6, frost=False, fill=(26, 52, 120))
-        # Claude fills in the gaps
-        ca = out_quint(seg(u, 1.7, 2.1)) * out_k
-        if ca > 0:
-            def draw_c(dd, im):
-                dd.ellipse((U(26), U(30), U(44), U(48)), fill=(218, 119, 86, 255))
-                tracked(dd, (U(58), U(16)), 'Claude fills in the gaps', FD(U(34)), WHITE + (255,))
-            tw = text_width('Claude fills in the gaps', FD(U(34)))
-            glass(cv_, tw + U(90), U(78), U(39), draw_c, cx, cy - ch / 2 - U(70) + U(14) * (1 - ca), alpha=ca, glow=0.4, frost=True)
-        for j, (big, small) in enumerate([('2,097', 'tokens saved'), ('244', 'lines not written'), ('3', 'verified pieces reused')]):
-            st = B['nums'] - B['snap'] + 0.3 * j; k = out_quint(seg(u, st, st + 0.8)) * out_k
-            if k <= 0: continue
-            def draw_s(dd, im, big=big, small=small):
-                dd.text((U(34), U(14)), big, font=FD(U(84)), fill=WHITE + (255,)); caps(dd, (U(38), U(118)), small, 15, LIGHT + (255,), 0.14)
-            glass(cv_, U(440), U(168), U(28), draw_s, U(1500), U(300) + U(220) * j + U(40) * (1 - k), alpha=k, reflect=0.0, glow=0.45)
+        lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+        sx, sy = U(960), U(470)                                        # the Plovane server
+        tot = sum(U(piece_h(j)) for j in range(3)); top = U(560) - tot / 2      # where the template stacks
+        ys = [top + sum(U(piece_h(i)) for i in range(j)) for j in range(3)]
+        sa = smooth(seg(u, 0.1, 0.5)) * (1 - smooth(seg(t, LANDS[-1] + 0.1, LANDS[-1] + 0.5)))
+        if sa > 0:                                                      # the server: a quiet node with a pulse
+            f = FT(U(17), 'SemiBold'); lbl = 'PLOVANE SERVER'; tw = text_width(lbl, f, 0.18)
+            for k in range(2):
+                ph = ((u * 0.9 + k * 0.5) % 1.0); r = U(30) + U(90) * ph
+                d.ellipse((sx - r, sy - r, sx + r, sy + r), outline=LIGHT + (int(120 * sa * (1 - ph)),), width=max(1, int(U(1.5))))
+            d.ellipse((sx - U(9), sy - U(9), sx + U(9), sy + U(9)), fill=LIGHT + (int(255 * sa),))
+            tracked(d, (sx - tw / 2, sy + U(40)), lbl, f, (200, 215, 240, int(255 * sa)), 0.18)
+        cl = 1.0                                                        # Claude's pass, top to bottom
+        cy0 = top - U(60); cy1 = top + tot + U(30); cp = inout_cubic(seg(u, 2.45, 3.75))
+        clx = lerp(U(1500), sx + U(BW / 2) + U(70), out_cubic(seg(u, 2.0, 2.6))); cly = lerp(cy0, cy1, cp)
+        done = (lambda ly: smooth((cly - ly) / U(40))) if u > 2.45 else None
+        for j, (orig, (px, py), _, _) in enumerate(PIECES):
+            ul = LANDS[j] - B['snap']; fa = smooth(seg(u, 0.15 + 0.12 * j, 0.6 + 0.12 * j))
+            q = inout_cubic(seg(u, ul - 0.6, ul))
+            x = lerp(U(px) - U(BW) / 2, sx - U(BW) / 2, q); y = lerp(U(py) - U(piece_h(j)) / 2, ys[j], q)
+            y += U(10) * math.sin(u * 1.6 + j * 2) * (1 - q)                  # drifting in thin air
+            if q < 1:                                                   # a faint trail to the server
+                d.line((x + U(BW) / 2, y + U(piece_h(j)) / 2, sx, sy), fill=LIGHT + (int(60 * fa * (1 - q)),), width=max(1, int(U(1.2))))
+            flash = math.exp(-max(0, u - ul) * 9) if u >= ul else 0.0
+            draw_piece(d, x, y, j, fa, done=done, flash=flash)
+            ta = fa * (1 - smooth(seg(u, ul - 0.5, ul - 0.2)))
+            if ta > 0:                                                  # where it came from
+                d.ellipse((x + U(4), y - U(30), x + U(14), y - U(20)), fill=LIGHT + (int(255 * ta),))
+                caps(d, (x + U(22), y - U(36)), orig, 15, (190, 205, 235, int(255 * ta)), 0.14)
+        for j in (1, 2):                                                # the seams, once clicked together
+            if u >= LANDS[j] - B['snap']:
+                yy = ys[j]; d.line((sx - U(BW) / 2 + U(14), yy, sx + U(BW) / 2 - U(14), yy), fill=(70, 96, 150, 255), width=max(1, int(U(1))))
+        ca = smooth(seg(u, 2.0, 2.4)) * (1 - smooth(seg(u, 3.9, 4.3)))
+        if ca > 0:                                                      # Claude hovers over the template
+            gl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dg = ImageDraw.Draw(gl)
+            if u > 2.45: dg.rectangle((sx - U(BW) / 2 - U(20), cly - U(2), sx + U(BW) / 2 + U(20), cly + U(2)), fill=CLAUDE + (int(170 * ca * (1 - cp ** 4)),))
+            dg.ellipse((clx - U(46), cly - U(46), clx + U(46), cly + U(46)), fill=(20, 16, 14, int(230 * ca)), outline=CLAUDE + (int(200 * ca),), width=max(1, int(U(1.5))))
+            draw_spark(dg, clx, cly, U(26), ca)
+            ft = FT(U(20), 'SemiBold'); dg.text((clx + U(62), cly), 'Claude', font=ft, fill=WHITE + (int(255 * ca),), anchor='lm')
+            lay.alpha_composite(gl.filter(ImageFilter.GaussianBlur(U(12)))); lay.alpha_composite(gl)
+        dk = 1 - 0.9 * smooth(seg(t, tok - 0.35, tok + 0.1))
+        out = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); glow_comp(out, lay, 10)
+        if out_k < 1: out.putalpha(out.getchannel('A').point(lambda v: int(v * out_k)))
+        sink(cv_, out, dk)
+        headline(cv_, ['Only 200 tokens.', ('Claude just fills the gaps.', LIGHT)], t, tok, B['ovl'] - 0.1, size=120, stagger=0.3)
     return img, [paint], {}
 
 

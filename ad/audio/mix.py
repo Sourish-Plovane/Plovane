@@ -67,10 +67,11 @@ for i in range(9):                                                          # ar
     place('tick.mp3', B['build'] + 0.4 + i * 0.42, -24 + (i % 3), cut=(1.40, 0.25), pan=((i % 5) - 2) * 0.15)
 place('swoosh_thin.mp3', B['hold'] - 0.3, -15, peak=True)                   # the diagram pops off the board
 for i in range(6): place('tick.mp3', B['hold'] + 0.2 + i * BEAT, -27, cut=(1.40, 0.25), pan=((i % 3) - 1) * 0.3)   # current runs
-place('ding_long.mp3', B['drew'] + 0.6, -18, fade=0.3)                       # "Atlas drew it."
+place('ding_long.mp3', B['drew'] + 0.35, -18, fade=0.3)                       # "Atlas drew it."
 
 # ---------------------------------------------------------------- lift, dive, file, steps
-for i in range(5): place('pop_clean.mp3', B['lift'] + 0.2 + 0.12 * i, -22, pan=((i % 5) - 2) * 0.2)   # blocks lift
+for i in range(5): place('pop_clean.mp3', B['lift'] + 0.15 + 0.16 * i, -22, pan=((i % 5) - 2) * 0.2)   # blocks lift
+place('swoosh_thin.mp3', B['lift'] + 1.75, -20, peak=True)                   # ...and settle back, together
 place('whoosh_luxury_air.mp3', B['dive1'] + 0.1, -9)                         # dive into Inference
 place('swoosh_slow.mp3', B['dive1'] + 0.9, -18, peak=True)
 place('swoosh_thin.mp3', B['push'] + 0.4, -15, peak=True)                    # push into the steps
@@ -87,11 +88,12 @@ for i in range(7): place('tick.mp3', B['globe'] + 0.4 + i * 0.5, -31, cut=(1.40,
 place('swoosh_fast.mp3', B['back'] + 0.9, -12, peak=True)                    # back to the board, into the drop
 
 # ---------------------------------------------------------------- the pieces snap in, the numbers
-for j in range(3): place('swoosh_thin.mp3', B['snap'] + 0.6 + 0.18 * j, -17, peak=True, pan=(-0.3, 0, 0.3)[j])   # helpers rise from the globe
-place('pop_bubble.mp3', B['snap'] + 1.15, -11)                                 # the engine opens into a template
-for j in range(6): place('tick.mp3', B['snap'] + 2.05 + 0.22 * j, -20, cut=(1.40, 0.25))   # Claude fills each gap
-for j in range(3): place('pop_bubble4.mp3', B['nums'] + 0.5 + 0.35 * j, -15)  # 2,097 / 244 / 3
-place('ding_short.mp3', B['nums'] + 1.25, -11)
+for j, tl in enumerate([53.66, 54.06, 54.45]):                               # blocks fly in and click together
+    place('swoosh_thin.mp3', tl - 0.1, -19, peak=True, pan=(-0.4, 0.4, -0.2)[j])
+    place('click.mp3', tl, -10); place('pop_clean.mp3', tl, -18)
+place('shimmer_synth.mp3', B['snap'] + 2.4, -17, fade=0.2)                     # Claude passes over the template
+for j in range(4): place('tick.mp3', B['snap'] + 2.7 + 0.28 * j, -22, cut=(1.40, 0.25))
+place('boom_05.mp3', B['snap'] + 4.35, -14)                                    # "Only 200 tokens."
 
 # ---------------------------------------------------------------- montage: one board, every point of view
 place('swoosh_fast.mp3', B['ovl'] + 0.5, -11, peak=True)
