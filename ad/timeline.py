@@ -28,7 +28,7 @@ B = dict(
     ready=43.35,                  # "Ready-made by default."           -> hit 43.55
     globe=46.47, globe_h=47.88,   # the Earth                          -> hit 46.47; headline on 48.08
     back=50.5, snap=52.5,         # back to the board; pieces snap      -> the drop at 52.5
-    nums=55.07,                   # 2,097 / 244 / 3 land by 56.27
+    nums=55.9,                    # helpers -> template (53.5) -> Claude fills the gaps (54.5); 2,097 / 244 / 3 land by 57
     ovl=59.08, views=60.08,       # montage: a view every half bar (60.08, 60.87, 61.66, 62.45)
     ovl_h=63.47,                  # "One board. Every point of view."  -> hit 64.07
     dive2=66.07, cfg=67.57,       # dive into config.py                -> hit 66.07

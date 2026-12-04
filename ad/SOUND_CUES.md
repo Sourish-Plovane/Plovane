@@ -1,6 +1,11 @@
 # Plovane Atlas ad: audio plan (voiceover, music, sound effects)
 
-Film length: **86.5 s**. Every cut sits on a 0.5 s grid (**120 BPM**: one beat = 0.5 s, one bar = 2 s).
+> **Update:** the edit is now cut to Viacheslav Starostin, "Product Launch" (152 BPM), and the film runs **83 s**.
+> The current times live in `timeline.py` (the picture and `audio/mix.py` share it). The tables below are from
+> the earlier 86.5 s cut: use them for wording and mood, and take every timestamp from `timeline.py`.
+> To add a voiceover: `python audio/mix.py vo.wav` (the music ducks under the voice).
+
+Film length (earlier cut): **86.5 s**. Every cut sat on a 0.5 s grid (120 BPM: one beat = 0.5 s, one bar = 2 s).
 All times below are seconds from the very first frame.
 
 ---
@@ -28,8 +33,8 @@ Tone: calm, warm, confident, close to the mic. Unhurried, like explaining someth
 | 11 | 38.4 | 42.8 | It writes the logic, too. Red means something failed. | Logic card |
 | 12 | 43.2 | 45.4 | Ready-made templates first. New only when it's needed. | "Ready-made by default…" |
 | 13 | 48.2 | 53.2 | Before your AI writes a line, Atlas finds what already exists. | Globe: open source + Plovane library |
-| 14 | 55.6 | 61.3 | Verified pieces snap in. Two thousand tokens saved. Two hundred forty-four lines never written. | Pieces snap, numbers count up |
-| 15a | 62.5 | 63.4 | Backend. | Wipe to Backend view |
+| 14 | 55.6 | 61.3 | Plovane assembles the verified pieces into a template; your agent only fills in the gaps. Two thousand tokens saved. | Helpers rise from the globe, the engine builds a template, Claude fills the gaps, numbers |
+| 15a | 62.5 | 63.4 | API. | Wipe to API view (each request passed or failed) |
 | 15b | 63.5 | 64.4 | Testing. | Wipe to Testing view |
 | 15c | 64.5 | 65.4 | Developer. | Wipe to Developer view |
 | 15d | 65.5 | 66.4 | Security. | Wipe to Security view |

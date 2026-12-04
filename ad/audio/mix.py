@@ -65,6 +65,8 @@ place('shimmer_synth.mp3', 8.35, -14, fade=0.3)
 place('whoosh_luxury_air.mp3', B['recede'] + 0.1, -14)
 for i in range(9):                                                          # arrows growing
     place('tick.mp3', B['build'] + 0.4 + i * 0.42, -24 + (i % 3), cut=(1.40, 0.25), pan=((i % 5) - 2) * 0.15)
+place('swoosh_thin.mp3', B['hold'] - 0.3, -15, peak=True)                   # the diagram pops off the board
+for i in range(6): place('tick.mp3', B['hold'] + 0.2 + i * BEAT, -27, cut=(1.40, 0.25), pan=((i % 3) - 1) * 0.3)   # current runs
 place('ding_long.mp3', B['drew'] + 0.6, -18, fade=0.3)                       # "Atlas drew it."
 
 # ---------------------------------------------------------------- lift, dive, file, steps
@@ -72,7 +74,7 @@ for i in range(5): place('pop_clean.mp3', B['lift'] + 0.2 + 0.12 * i, -22, pan=(
 place('whoosh_luxury_air.mp3', B['dive1'] + 0.1, -9)                         # dive into Inference
 place('swoosh_slow.mp3', B['dive1'] + 0.9, -18, peak=True)
 place('swoosh_thin.mp3', B['push'] + 0.4, -15, peak=True)                    # push into the steps
-for i in range(4): place('pop_bubble4.mp3', B['steps'] + 0.3 + 0.12 * i, -17, pan=(-0.3, 0.3)[i % 2])  # step cards lift out
+for i in range(4): place('pop_clean.mp3', B['steps'] + 0.05 + BEAT * i, -19, pan=(-0.3, 0.3)[i % 2])  # each step card lights up
 place('whoosh_backwards.mp3', B['out'] + 0.4, -9, peak=True)                 # back out to the board, into the music's stop
 place('swoosh_slow.mp3', B['out'] + 0.9, -19, peak=True)
 
@@ -85,7 +87,9 @@ for i in range(7): place('tick.mp3', B['globe'] + 0.4 + i * 0.5, -31, cut=(1.40,
 place('swoosh_fast.mp3', B['back'] + 0.9, -12, peak=True)                    # back to the board, into the drop
 
 # ---------------------------------------------------------------- the pieces snap in, the numbers
-for d in (1.6, 2.1): place('pop_bubble.mp3', B['snap'] + d, -10); place('pop_clean.mp3', B['snap'] + d, -17)
+for j in range(3): place('swoosh_thin.mp3', B['snap'] + 0.6 + 0.18 * j, -17, peak=True, pan=(-0.3, 0, 0.3)[j])   # helpers rise from the globe
+place('pop_bubble.mp3', B['snap'] + 1.15, -11)                                 # the engine opens into a template
+for j in range(6): place('tick.mp3', B['snap'] + 2.05 + 0.22 * j, -20, cut=(1.40, 0.25))   # Claude fills each gap
 for j in range(3): place('pop_bubble4.mp3', B['nums'] + 0.5 + 0.35 * j, -15)  # 2,097 / 244 / 3
 place('ding_short.mp3', B['nums'] + 1.25, -11)
 
