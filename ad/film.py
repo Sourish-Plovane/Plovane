@@ -489,7 +489,7 @@ TOASTS = [('Key exposed', 'MODEL_API_KEY written into src/training/config.py', 7
           ('Build failed', 'tests/test_northstar.py · 1 failing', 1420, 120, 4.3),
           ('TypeError', "'NoneType' object is not subscriptable", 620, 960, 4.5),
           ('Who wrote this?', '531 lines · no one has read them all', 1000, 380, 4.7)]
-O_SUCK, O_POINT, O_LOGO, O_END = 7.6, 8.25, 8.35, 9.5
+from timeline import O_SUCK, O_POINT, O_LOGO, O_END
 
 
 def opener_assets():
@@ -613,12 +613,7 @@ def logo_title(img, t, recede=0.0):
 # ====================================================================================================
 # STORY timeline (seconds, global; every beat on a 0.5 s grid = 120 BPM)
 # ====================================================================================================
-T0 = 9.5
-B = {k: T0 + v for k, v in dict(
-    recede=0.0, build=1.0, hold=5.0, drew=6.5, first=9.0, lift=13.5, dive1=16.0, file=18.0, every=19.0,
-    push=21.5, steps=23.0, words=24.5, out=27.0, logic=28.5, logic_h=31.0, ready=33.5, globe=36.0, globe_h=38.5,
-    back=44.0, snap=46.0, nums=48.5, ovl=52.0, views=53.0, ovl_h=57.0, dive2=59.5, cfg=61.0, flash=61.5,
-    regret=63.5, pull=66.0, morph=68.0, logo=71.0, end=72.0, fin=77.0).items()}
+from timeline import B, VIEW_STEP, STROBE                         # the edit is cut to the music (see timeline.py)
 DUR = B['fin']
 FAST = [(B['recede'], B['build']), (B['dive1'], B['file']), (B['out'], B['logic']), (B['ovl'], B['views']),
         (B['dive2'], B['cfg']), (B['pull'], B['morph']), (B['back'], B['snap']), (B['globe'] - 2.5, B['globe']), (B['morph'], B['morph'] + 2.2)]
@@ -640,7 +635,7 @@ RISK = (_risk[0] - 14, _risk[1] - 16, _risk[2] + 28, _risk[3] + 50)
 def dim_amount(t):
     """Footage fades down to near-black for every story headline."""
     d = 0.0
-    for a, b in [(B['drew'], B['first'] + 4.0), (B['every'], B['push']), (B['words'], B['out']), (B['logic_h'], B['globe'] - 0.3),
+    for a, b in [(B['drew'], B['first_end']), (B['every'], B['push']), (B['words'], B['out']), (B['logic_h'], B['globe'] - 0.3),
                  (B['ovl_h'], B['dive2']), (B['regret'] - 0.3, B['pull'])]:
         d = max(d, smooth(seg(t, a, a + 0.6)) * (1 - smooth(seg(t, b - 0.5, b))))
     return d
@@ -659,7 +654,7 @@ def story_frame(t):
         c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, seg(t, B['build'], B['lift'])), scale=lerp(0.62, 1, p), rim_a=1 - p)
         img = img * smooth(seg(t, B['build'], B['build'] + 0.8))
         ov.append(lambda cv_: headline(cv_, ['Atlas drew it.'], t, B['drew'] + 0.6, B['first'] - 0.1, size=132))
-        ov.append(lambda cv_: headline(cv_, ['For the first time,', 'you can see', 'what the AI built.', ('With Atlas.', LIGHT)], t, B['first'] + 0.2, B['first'] + 4.0, size=112, stagger=0.35))
+        ov.append(lambda cv_: headline(cv_, ['For the first time,', 'you can see', 'what the AI built.', ('With Atlas.', LIGHT)], t, B['first'] + 0.2, B['first_end'] - 0.05, size=112, stagger=0.3))
         return img, ov, c3
     if t < B['dive1']:                                               # real blocks lift off the board
         u = t - B['lift']; cam0 = mix_cam(Cam(720, 450, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
@@ -715,8 +710,9 @@ def story_frame(t):
         return img, ov, c3
     if t < B['globe']:                                               # Atlas writes the logic: a signal, from a ready-made template
         u = t - B['logic']; cam = Cam(OVR.cx + 10 * seg(t, B['logic'], B['globe']), OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['logic'], B['globe'])))
-        img = render('board', cam)
-        def paint(cv_):
+        img = render('board', cam); dk = 1 - 0.95 * dim_amount(t)
+        def paint(base):
+            cv_ = Image.new('RGBA', base.size, (0, 0, 0, 0)) if dk < 0.999 else base
             x, y, w, h = cam.rect(_mapi)
             d = ImageDraw.Draw(cv_)
             for i, b in enumerate(SYS):                              # reused views: a soft blue outline passes over them
@@ -747,6 +743,9 @@ def story_frame(t):
                         yy += U(56)
                 cxx = min(x + w + U(40) + cw / 2, RW - U(70) - cw / 2); cyy = y + h + U(30) + chh / 2 - U(30) * (1 - k)
                 glass(cv_, cw, chh, U(26), draw, cxx, cyy, alpha=k, reflect=0.0, glow=0.4)
+            if cv_ is not base:                                      # the card and the red signal sink with the footage
+                a_ = cv_.getchannel('A'); lay = Image.eval(cv_.convert('RGB'), lambda v: int(v * dk)).convert('RGBA'); lay.putalpha(a_)
+                base.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(10) * (1 - dk))))
         ov.append(paint)
         ov.append(lambda cv_: headline(cv_, ['It writes', 'the logic, too.'], t, B['logic_h'] + 0.6, B['ready'] - 0.05, size=124, stagger=0.3))
         ov.append(lambda cv_: headline(cv_, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 0.3, size=104, stagger=0.35))
@@ -818,7 +817,10 @@ def globe_frame(t):
         def draw(dd, im): caps(dd, (0, 0), '', 1, (0, 0, 0, 0)); tw = text_width('PLOVANE LIBRARY', FT(U(22), 'SemiBold'), 0.18); caps(dd, ((im.width - tw) / 2, U(28)), 'Plovane library', 22, WHITE + (255,), 0.18)
         glass(cv_, U(330), U(84), U(24), draw, hub[0], hub[1] + U(30), alpha=gin, glow=0.6, frost=False)
     img = to_np(cv_)
-    return img, [lambda c: headline(c, ['It finds what', ('already exists.', LIGHT)], t, B['globe_h'] + 0.2, B['back'] - 0.3, cy=420, size=92, stagger=0.35, x=110)], {}
+    ovs = [lambda c: headline(c, ['It finds what', ('already exists.', LIGHT)], t, B['globe_h'] + 0.2, B['back'] - 0.3, cy=420, size=92, stagger=0.35, x=110)]
+    if t < B['globe']:                                               # "Ready-made by default." carries over the board backing away
+        ovs.append(lambda c: headline(c, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 0.3, size=104, stagger=0.35))
+    return img, ovs, {}
 
 
 SNAPS = [('windowed', 'more-itertools'), ('chunked', 'more-itertools'), ('backoff', 'boltons')]
@@ -869,7 +871,7 @@ def ovl_frame(t):
     q = inout_quint(seg(t, B['ovl'], B['views']))
     cam = mix_cam(Cam(OVR.cx, OVR.cy, OVR.z * 1.04), TCAM, q)
     if t >= B['views']: cam = Cam(TCAM.cx, TCAM.cy, TCAM.z * (1 + 0.06 * seg(t, B['views'], B['dive2'])))
-    vstart = [B['views'] + 0.5 * i * 2 for i in range(4)]                # 1 s per view, on the beat
+    vstart = [B['views'] + VIEW_STEP * i for i in range(4)]             # a view every half bar, on the music
     cur, prev, wipe, vi = 'board', None, 1.0, -1
     for i, st in enumerate(vstart):
         if t >= st: prev, cur, wipe, vi = cur, VIEWS[i][0], out_quint(seg(t, st, st + 0.35)), i
@@ -908,9 +910,9 @@ def sec_frame(t):
     u = t - B['cfg']; cam = Cam(CFGC.cx + 20 * seg(t, B['cfg'], B['pull']), CFGC.cy, CFGC.z * (1 + 0.06 * seg(t, B['cfg'], B['pull'])))
     img = render('config', cam)
     fl = t - B['flash']
-    strobe = [(0.0, 0.1), (0.2, 0.3), (0.4, 0.62), (0.8, 99)]                 # a switch: three quick flashes, then on
+    strobe = STROBE                                                       # three flashes on the beat, then on
     lit = any(a <= fl < b for a, b in strobe)
-    if lit and fl < 0.8: img = img * np.array([1.0, 0.82, 0.82], np.float32)
+    if lit and fl < STROBE[-1][0]: img = img * np.array([1.0, 0.82, 0.82], np.float32)
     k = out_back(seg(fl, 0.9, 1.5)) * (1 - inout(seg(t, B['pull'] - 0.4, B['pull'])))
     img = dof_blur(img, k * 0.7 * (1 - dim_amount(t)))
     dk = 1 - 0.95 * dim_amount(t)
@@ -922,7 +924,7 @@ def sec_frame(t):
             lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
             dl.rounded_rectangle((x, y, x + w, y + h), int(U(12)), outline=RED + (255,), width=int(U(3)), fill=RED + (30,))
             cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(18)))); cv_.alpha_composite(lay)
-            if fl < 0.8:
+            if fl < STROBE[-1][0]:
                 d = ImageDraw.Draw(cv_)
                 for yy in range(int(y), int(y + h), int(U(5))): d.line((x, yy, x + w, yy), fill=RED + (50,))
         lift(cv_, 'config', RISK, cam, k, rx=8, ry=-14, lift_px=0, grow=0.5, dx=-560, dy=-60)
