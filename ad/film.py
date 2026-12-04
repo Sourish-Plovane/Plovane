@@ -170,14 +170,16 @@ def crop_world(fam, rect, screen_w):
     return a[max(0, int((rect[1] * k + oy) * DPR)):int(((rect[1] + rect[3]) * k + oy) * DPR), max(0, int((rect[0] * k + ox) * DPR)):int(((rect[0] + rect[2]) * k + ox) * DPR)]
 
 
-def dive(pfam, pcam, box, cfam, ccam, p):
+def dive(pfam, pcam, box, cfam, ccam, p, track=False):
     """Zoom-through, matched on a block: the camera flies into a block of the parent level; the block opens into the
     child level (child drawn inside the block's rounded outline, which grows past the frame). p: 0 parent .. 1 child."""
-    q = inout_quint(clamp(p))
+    q = (inout_cubic if track else inout_quint)(clamp(p))
     zw = 1440 / box[2]; zh = (RH / (RW / 1440)) / box[3]; zend = max(zw, zh) * 1.04
     bx, by = box[0] + box[2] / 2, box[1] + box[3] / 2
     z = lz(pcam.z, zend, q); c = out_cubic(min(1, q * 1.2))
     cam = Cam(lerp(pcam.cx, bx, c), lerp(pcam.cy, by, c), z)
+    if track:                                                       # the block glides steadily across the screen (no swing)
+        cam = Cam(bx - (1 - q) * (bx - pcam.cx) * pcam.z / z, by - (1 - q) * (by - pcam.cy) * pcam.z / z, z)
     r = cam.rect(box); endw = box[2] * RW / 1440 * zend
     ch = Cam(ccam.cx, ccam.cy, ccam.z * r[2] / endw, r[0] + r[2] / 2, r[1] + r[3] / 2)
     a = smooth(seg(r[2], 0.06 * RW, 0.22 * RW))
@@ -807,7 +809,7 @@ def story_frame(t):
         u = t - B['file']; pz = inout_quint(seg(t, B['push'], B['steps']))
         cam = mix_cam(Cam(FILEC.cx, FILEC.cy, FILEC.z * (1 + 0.03 * seg(t, B['file'], B['push']))), STEPC, pz)
         img = render('file', cam)
-        ov.append(lambda cv_: headline(cv_, ['Every file.', 'Every step.'], t, B['every'] + 0.6, B['push'] - 0.05, size=124, stagger=0.3))
+        ov.append(lambda cv_: headline(cv_, ['Understand', ('the code.', LIGHT)], t, B['every'] + 0.6, B['push'] - 0.05, size=124, stagger=0.3))
         return img, ov, c3
     if t < B['out']:                                                 # the step cards, flat and sharp: each lights up on the beat
         cam = Cam(STEPC.cx, STEPC.cy, STEPC.z * (1 + 0.03 * seg(t, B['steps'], B['out'])))
@@ -827,13 +829,10 @@ def story_frame(t):
         ov.append(lambda cv_: headline(cv_, ['In words', ('you can read.', LIGHT)], t, B['words'] + 0.7, B['out'] - 0.05, size=124, stagger=0.3))
         return img, ov, c3
     if t < B['logic']:                                               # back out through the levels to the whole board
-        p = seg(t, B['out'], B['logic'])
-        if p < 0.5:
-            img, cam, a = dive('board', Cam(SYSC.cx, SYSC.cy + 40, 1.12), _inf, 'file', Cam(STEPC.cx, STEPC.cy, STEPC.z * 1.04), 1 - p / 0.5 * 1.0)
-            # (from the steps back to the file is folded into this single pull: the file camera is the steps camera)
-        else:
-            q = inout_quint((p - 0.5) / 0.5); img = render('board', mix_cam(Cam(SYSC.cx, SYSC.cy + 40, 1.12), OVR, q))
-        return img, ov, c3
+        p = seg(t, B['out'], B['logic'])                           # one continuous pull, steps -> whole board
+        img, cam, a = dive('board', OVR, _inf, 'file', Cam(STEPC.cx, STEPC.cy, STEPC.z * 1.04), 1 - p, track=True)
+        k = smooth(seg(p, 0.55, 1.0))                                # ease into the next shot's gentle tilt
+        return img, ov, dict(rx=4 * k, ry=-3 * k)
     if t < B['globe']:                                               # Atlas writes the logic: a signal, from a ready-made template
         u = t - B['logic']; cam = Cam(OVR.cx + 10 * seg(t, B['logic'], B['globe']), OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['logic'], B['globe'])))
         img = render('board', cam); dk = 1 - 0.95 * dim_amount(t)
@@ -950,8 +949,8 @@ def globe_frame(t):
 
 
 # Reuse, minimal: verified blocks of code from around the world meet at the Plovane server and click together into a
-# template; Claude passes over it and fills in the gaps. Code is drawn as plain lines, not text.
-CLAUDE = (218, 119, 86)
+# template; your agent passes over it and fills in the gaps. Code is drawn as plain lines, not text.
+AGENT = (232, 190, 104)                                                  # your agent: warm gold
 PIECES = [('Bengaluru, India', (300, 250), [0, 1, 1, 2, 1], [3]),     # (origin, start (1080p), indents per line, gap lines)
           ('São Paulo, Brazil', (1640, 300), [0, 1, 1], [1]),
           ('Berlin, Germany', (420, 860), [0, 1, 2, 1], [2, 3])]
@@ -962,19 +961,19 @@ def piece_h(j): return PAD * 2 + LINE_H * len(PIECES[j][2]) - (LINE_H - 12)
 
 
 def draw_piece(d, x, y, j, a, s=1.0, done=None, flash=0.0):
-    """One block of code as lines. done(line_y) -> 0..1: how far Claude has customised the line."""
+    """One block of code as lines. done(line_y) -> 0..1: how far the agent has customised the line."""
     w, h = U(BW) * s, U(piece_h(j)) * s
     d.rounded_rectangle((x, y, x + w, y + h), int(U(16) * s), fill=(16, 22, 38, int(235 * a)),
                         outline=tuple(int(lerp(c, 255, flash)) for c in (96, 128, 190)) + (int(255 * a),), width=max(1, int(U(1.6))))
     for li, ind in enumerate(PIECES[j][2]):
         ly = y + U(PAD) * s + li * U(LINE_H) * s; lx = x + U(PAD + 26 * ind) * s; lw = (U(BW - 2 * PAD) * s - (lx - x - U(PAD) * s)) * PIECE_W[j][li]
         k = done(ly) if done else 0.0
-        if li in PIECES[j][3]:                                           # a gap Claude fills for this project
+        if li in PIECES[j][3]:                                           # a gap the agent fills for this project
             if k <= 0:
                 for xx in np.arange(lx, lx + lw, U(14) * s):              # dashed outline
                     d.rounded_rectangle((xx, ly, min(xx + U(8) * s, lx + lw), ly + U(12) * s), int(U(3)), fill=(110, 150, 230, int(200 * a)))
             else:
-                d.rounded_rectangle((lx, ly, lx + lw * min(1, k * 1.3), ly + U(12) * s), int(U(6) * s), fill=CLAUDE + (int(255 * a),))
+                d.rounded_rectangle((lx, ly, lx + lw * min(1, k * 1.3), ly + U(12) * s), int(U(6) * s), fill=AGENT + (int(255 * a),))
         else:
             col = tuple(int(lerp(c0, c1, k)) for c0, c1 in zip((92, 102, 124), (210, 218, 236)))
             d.rounded_rectangle((lx, ly, lx + lw, ly + U(12) * s), int(U(6) * s), fill=col + (int(255 * a),))
@@ -982,12 +981,12 @@ def draw_piece(d, x, y, j, a, s=1.0, done=None, flash=0.0):
 
 
 def draw_spark(d, cx, cy, r, a):
-    """Claude: a small orange spark."""
+    """Your agent: a small gold spark."""
     for i in range(8):
         ang = i * math.pi / 4 + 0.2; rr = r * (1.0 if i % 2 == 0 else 0.72)
         d.line((cx + math.cos(ang) * r * 0.18, cy + math.sin(ang) * r * 0.18, cx + math.cos(ang) * rr, cy + math.sin(ang) * rr),
-               fill=CLAUDE + (int(255 * a),), width=max(2, int(r * 0.22)))
-    d.ellipse((cx - r * 0.2, cy - r * 0.2, cx + r * 0.2, cy + r * 0.2), fill=CLAUDE + (int(255 * a),))
+               fill=AGENT + (int(255 * a),), width=max(2, int(r * 0.22)))
+    d.ellipse((cx - r * 0.2, cy - r * 0.2, cx + r * 0.2, cy + r * 0.2), fill=AGENT + (int(255 * a),))
 
 
 LANDS = [53.66, 54.06, 54.45]          # each block clicks in on a hit (film time)
@@ -1014,7 +1013,7 @@ def snap_frame(t):
                 d.ellipse((sx - r, sy - r, sx + r, sy + r), outline=LIGHT + (int(120 * sa * (1 - ph)),), width=max(1, int(U(1.5))))
             d.ellipse((sx - U(9), sy - U(9), sx + U(9), sy + U(9)), fill=LIGHT + (int(255 * sa),))
             tracked(d, (sx - tw / 2, sy + U(40)), lbl, f, (200, 215, 240, int(255 * sa)), 0.18)
-        cl = 1.0                                                        # Claude's pass, top to bottom
+        cl = 1.0                                                        # the agent's pass, top to bottom
         cy0 = top - U(60); cy1 = top + tot + U(30); cp = inout_cubic(seg(u, 2.45, 3.75))
         clx = lerp(U(1500), sx + U(BW / 2) + U(70), out_cubic(seg(u, 2.0, 2.6))); cly = lerp(cy0, cy1, cp)
         done = (lambda ly: smooth((cly - ly) / U(40))) if u > 2.45 else None
@@ -1031,22 +1030,27 @@ def snap_frame(t):
             if ta > 0:                                                  # where it came from
                 d.ellipse((x + U(4), y - U(30), x + U(14), y - U(20)), fill=LIGHT + (int(255 * ta),))
                 caps(d, (x + U(22), y - U(36)), orig, 15, (190, 205, 235, int(255 * ta)), 0.14)
+        la = smooth(seg(u, 0.3, 0.8)) * (1 - smooth(seg(t, LANDS[-1] + 0.2, LANDS[-1] + 0.7)))
+        if la > 0:                                                      # where the blocks come from
+            f = FT(U(24), 'SemiBold'); lbl = 'FROM THE PLOVANE LIBRARY'; tw = text_width(lbl, f, 0.2)
+            tracked(d, (U(960) - tw / 2, U(150)), lbl, f, (200, 215, 240, int(255 * la)), 0.2)
+            d.line((U(960) - U(40), U(190), U(960) + U(40), U(190)), fill=LIGHT + (int(200 * la),), width=max(1, int(U(2))))
         for j in (1, 2):                                                # the seams, once clicked together
             if u >= LANDS[j] - B['snap']:
                 yy = ys[j]; d.line((sx - U(BW) / 2 + U(14), yy, sx + U(BW) / 2 - U(14), yy), fill=(70, 96, 150, 255), width=max(1, int(U(1))))
         ca = smooth(seg(u, 2.0, 2.4)) * (1 - smooth(seg(u, 3.9, 4.3)))
-        if ca > 0:                                                      # Claude hovers over the template
+        if ca > 0:                                                      # the agent hovers over the template
             gl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dg = ImageDraw.Draw(gl)
-            if u > 2.45: dg.rectangle((sx - U(BW) / 2 - U(20), cly - U(2), sx + U(BW) / 2 + U(20), cly + U(2)), fill=CLAUDE + (int(170 * ca * (1 - cp ** 4)),))
-            dg.ellipse((clx - U(46), cly - U(46), clx + U(46), cly + U(46)), fill=(20, 16, 14, int(230 * ca)), outline=CLAUDE + (int(200 * ca),), width=max(1, int(U(1.5))))
+            if u > 2.45: dg.rectangle((sx - U(BW) / 2 - U(20), cly - U(2), sx + U(BW) / 2 + U(20), cly + U(2)), fill=AGENT + (int(170 * ca * (1 - cp ** 4)),))
+            dg.ellipse((clx - U(46), cly - U(46), clx + U(46), cly + U(46)), fill=(20, 16, 14, int(230 * ca)), outline=AGENT + (int(200 * ca),), width=max(1, int(U(1.5))))
             draw_spark(dg, clx, cly, U(26), ca)
-            ft = FT(U(20), 'SemiBold'); dg.text((clx + U(62), cly), 'Claude', font=ft, fill=WHITE + (int(255 * ca),), anchor='lm')
+            ft = FT(U(20), 'SemiBold'); dg.text((clx + U(62), cly), 'Your agent', font=ft, fill=WHITE + (int(255 * ca),), anchor='lm')
             lay.alpha_composite(gl.filter(ImageFilter.GaussianBlur(U(12)))); lay.alpha_composite(gl)
         dk = 1 - 0.9 * smooth(seg(t, tok - 0.35, tok + 0.1))
         out = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); glow_comp(out, lay, 10)
         if out_k < 1: out.putalpha(out.getchannel('A').point(lambda v: int(v * out_k)))
         sink(cv_, out, dk)
-        headline(cv_, ['Only 200 tokens.', ('Claude just fills the gaps.', LIGHT)], t, tok, B['ovl'] - 0.1, size=120, stagger=0.3)
+        headline(cv_, ['Only 200 tokens.', ('Your agent only fills the gaps.', LIGHT)], t, tok, B['ovl'] - 0.1, size=104, stagger=0.3)
     return img, [paint], {}
 
 
@@ -1278,7 +1282,7 @@ def core(t):
 def frame_at(t, idx=0):
     n = 1
     for a, b in FAST:
-        if a - 0.05 <= t < b + 0.05 and not os.environ.get('PREVIEW'): n = 5; break
+        if a - 0.05 <= t < b + 0.05 and not os.environ.get('PREVIEW'): n = 9; break
     if n == 1: img = core(t)
     else:
         img = None
