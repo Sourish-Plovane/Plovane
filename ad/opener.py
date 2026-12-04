@@ -12,7 +12,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 CONTENT, LOGO, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 FPS = int(sys.argv[4]) if len(sys.argv) > 4 else 30
 W, H = 1920, 1080
-DUR = 15.5
+DUR = 9.4                                                          # output length (s)
+def src_time(t):  # output time -> scene time: chaos 0-8.1 s plays in 6.5 s, then real time
+    return t * (8.1 / 6.5) if t < 6.5 else t + 1.6
 GOLD, INK, RED = (233, 180, 76), (17, 17, 20), (226, 72, 77)
 BLUE = (70, 130, 245)                                              # Atlas's colour
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -153,11 +155,14 @@ def kinetic(canvas, s, t, t_in, t_out, y, size=92, color=INK, glow=True):
 
 # ---------------- timeline ----------------
 T_SUCK, T_POINT, T_LOGO = 8.1, 9.0, 9.15
-T_SIDE = 11.4                                                      # logo slides aside, Atlas arrives
+T_SIDE = 1e9                                                       # Atlas is introduced later, inside the story (render_story.py)
+BLACK = np.array([9, 10, 15], np.float32) / 255                    # 'Meet Plovane.' happens on black
 CENTER = np.array([W / 2, H / 2])
 
 def frame(t):
     canvas = stage_bg(t, W, H)
+    b = seg(t, T_POINT - 0.15, T_POINT + 0.05)
+    if b > 0: canvas = canvas * (1 - b) + BLACK * b
     suck = in_cubic(seg(t, T_SUCK, T_POINT))                       # 0 → 1 as everything is pulled into the centre
     push = 1 + 0.06 * seg(t, 1.0, T_SUCK)                          # slow camera push-in while the chaos builds
     shake = 4 * seg(t, 5.0, T_SUCK) * (1 - suck)
@@ -211,7 +216,7 @@ def frame(t):
         over(canvas, lay, place(w, h, lx, ly, ls, 0, (1 - clamp(k)) * -25))
         if 10.05 <= t < T_SIDE + 0.4:
             kk = out_cubic(seg(t, 10.05, 10.6)) * (1 - seg(t, T_SIDE, T_SIDE + 0.35))
-            lay = text_layer('Meet Plovane.', 76, INK, alpha=kk, blur=(1 - kk) * 6); hh, ww = lay.shape[:2]
+            lay = text_layer('Meet Plovane.', 76, (245, 246, 250), alpha=kk, blur=(1 - kk) * 6); hh, ww = lay.shape[:2]
             over(canvas, lay, place(ww, hh, W / 2, H / 2 + 190 + (1 - kk) * 20))
         if t >= T_SIDE + 0.25:
             # gold path from the logo's ring node to Atlas, like the lines in the logo itself
@@ -243,7 +248,7 @@ if __name__ == '__main__':
                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT], stdin=subprocess.PIPE)
     only = os.environ.get('STILLS')
     for i in range(n):
-        t = i / FPS
+        t = src_time(i / FPS)
         if only and not any(abs(t - float(s)) < 0.5 / FPS for s in only.split(',')): continue
         img = (np.clip(frame(t), 0, 1) * 255).astype(np.uint8)
         if only: Image.fromarray(img).save(f'{OUT}_{t:.2f}.png'); continue
