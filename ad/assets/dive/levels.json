@@ -371,7 +371,7 @@
     "cls": "nest-card group-card is-working"
    },
    {
-    "name": "🗂️ Tidy the question",
+    "name": "\ud83d\uddc2\ufe0f Tidy the question",
     "x": 742.9935302734375,
     "y": 373.6701965332031,
     "w": 212.8232421875,
@@ -379,7 +379,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Find matching passages",
+    "name": "\ud83d\uddc2\ufe0f Find matching passages",
     "x": 966.8629760742188,
     "y": 373.6701965332031,
     "w": 212.82330322265625,
@@ -387,7 +387,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Ask the model",
+    "name": "\ud83d\uddc2\ufe0f Ask the model",
     "x": 742.9935302734375,
     "y": 521.146484375,
     "w": 212.8232421875,
@@ -395,7 +395,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Return answer with sources",
+    "name": "\ud83d\uddc2\ufe0f Return answer with sources",
     "x": 966.8629760742188,
     "y": 521.146484375,
     "w": 212.82330322265625,
@@ -426,7 +426,7 @@
     "cls": "nest-card group-card is-working selected"
    },
    {
-    "name": "🗂️ Tidy the question",
+    "name": "\ud83d\uddc2\ufe0f Tidy the question",
     "x": 718.85791015625,
     "y": 361.1233825683594,
     "w": 236.38507080078125,
@@ -434,7 +434,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Find matching passages",
+    "name": "\ud83d\uddc2\ufe0f Find matching passages",
     "x": 967.5120849609375,
     "y": 361.1233825683594,
     "w": 236.385009765625,
@@ -442,7 +442,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Ask the model",
+    "name": "\ud83d\uddc2\ufe0f Ask the model",
     "x": 718.85791015625,
     "y": 524.9268798828125,
     "w": 236.38507080078125,
@@ -450,7 +450,7 @@
     "cls": "nest-tile group-tile is-working"
    },
    {
-    "name": "🗂️ Return answer with sources",
+    "name": "\ud83d\uddc2\ufe0f Return answer with sources",
     "x": 967.5120849609375,
     "y": 524.9268798828125,
     "w": 236.385009765625,
@@ -843,6 +843,706 @@
     "w": 97.60943603515625,
     "h": 47.7318115234375,
     "cls": "nest-card folder-card section-card ov-fill ov-fill-tested"
+   },
+   {
+    "name": "tests",
+    "x": 998.0162353515625,
+    "y": 580.8159790039062,
+    "w": 97.2557373046875,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   }
+  ]
+ },
+ {
+  "tag": "O1_cyber",
+  "file": "still_O1_cyber.png",
+  "crumb": "Main whiteboard",
+  "boxes": [
+   {
+    "name": "Eval harness",
+    "x": 344.7119140625,
+    "y": 245.9861602783203,
+    "w": 108.01739501953125,
+    "h": 47.73179626464844,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Fine-tune",
+    "x": 344.7119140625,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Ingestion",
+    "x": 344.7119140625,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Web app",
+    "x": 344.7119140625,
+    "y": 450.0216979980469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model registry",
+    "x": 505.34759521484375,
+    "y": 312.45220947265625,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "API gateway",
+    "x": 505.34759521484375,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Inference",
+    "x": 665.9913330078125,
+    "y": 347.9999084472656,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Retriever",
+    "x": 826.6270141601562,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model API",
+    "x": 826.6270141601562,
+    "y": 380.46942138671875,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card external-card arch-card"
+   },
+   {
+    "name": "Vector DB",
+    "x": 987.2626953125,
+    "y": 346.456787109375,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "datasets",
+    "x": 344.7119140625,
+    "y": 580.8159790039062,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "evals",
+    "x": 467.67010498046875,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "gateway",
+    "x": 590.6282958984375,
+    "y": 580.8159790039062,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "inference",
+    "x": 713.5864868164062,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "ingestion",
+    "x": 836.544677734375,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "registry",
+    "x": 344.7119140625,
+    "y": 653.896484375,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "retriever",
+    "x": 467.67010498046875,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "training",
+    "x": 590.6282958984375,
+    "y": 653.896484375,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "vectordb",
+    "x": 713.5864868164062,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "web",
+    "x": 836.544677734375,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "tests",
+    "x": 998.0162353515625,
+    "y": 580.8159790039062,
+    "w": 97.2557373046875,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   }
+  ]
+ },
+ {
+  "tag": "O2_backend",
+  "file": "still_O2_backend.png",
+  "crumb": "Main whiteboard",
+  "boxes": [
+   {
+    "name": "Eval harness",
+    "x": 344.7119140625,
+    "y": 245.9861602783203,
+    "w": 108.01739501953125,
+    "h": 47.73179626464844,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Fine-tune",
+    "x": 344.7119140625,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Ingestion",
+    "x": 344.7119140625,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Web app",
+    "x": 344.7119140625,
+    "y": 450.0216979980469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model registry",
+    "x": 505.34759521484375,
+    "y": 312.45220947265625,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "API gateway",
+    "x": 505.34759521484375,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Inference",
+    "x": 665.9913330078125,
+    "y": 347.9999084472656,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Retriever",
+    "x": 826.6270141601562,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model API",
+    "x": 826.6270141601562,
+    "y": 380.46942138671875,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card external-card arch-card"
+   },
+   {
+    "name": "Vector DB",
+    "x": 987.2626953125,
+    "y": 346.456787109375,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "datasets",
+    "x": 344.7119140625,
+    "y": 580.8159790039062,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "evals",
+    "x": 467.67010498046875,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "gateway",
+    "x": 590.6282958984375,
+    "y": 580.8159790039062,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "inference",
+    "x": 713.5864868164062,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "ingestion",
+    "x": 836.544677734375,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "registry",
+    "x": 344.7119140625,
+    "y": 653.896484375,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "retriever",
+    "x": 467.67010498046875,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "training",
+    "x": 590.6282958984375,
+    "y": 653.896484375,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "vectordb",
+    "x": 713.5864868164062,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "web",
+    "x": 836.544677734375,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   },
+   {
+    "name": "tests",
+    "x": 998.0162353515625,
+    "y": 580.8159790039062,
+    "w": 97.2557373046875,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   }
+  ]
+ },
+ {
+  "tag": "O3_tester",
+  "file": "still_O3_tester.png",
+  "crumb": "Main whiteboard",
+  "boxes": [
+   {
+    "name": "Eval harness",
+    "x": 344.7119140625,
+    "y": 245.9861602783203,
+    "w": 108.01739501953125,
+    "h": 47.73179626464844,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Fine-tune",
+    "x": 344.7119140625,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Ingestion",
+    "x": 344.7119140625,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Web app",
+    "x": 344.7119140625,
+    "y": 450.0216979980469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model registry",
+    "x": 505.34759521484375,
+    "y": 312.45220947265625,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "API gateway",
+    "x": 505.34759521484375,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Inference",
+    "x": 665.9913330078125,
+    "y": 347.9999084472656,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Retriever",
+    "x": 826.6270141601562,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model API",
+    "x": 826.6270141601562,
+    "y": 380.46942138671875,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card external-card arch-card"
+   },
+   {
+    "name": "Vector DB",
+    "x": 987.2626953125,
+    "y": 346.456787109375,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "datasets",
+    "x": 344.7119140625,
+    "y": 580.8159790039062,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "evals",
+    "x": 467.67010498046875,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-untested has-working"
+   },
+   {
+    "name": "gateway",
+    "x": 590.6282958984375,
+    "y": 580.8159790039062,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "inference",
+    "x": 713.5864868164062,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "ingestion",
+    "x": 836.544677734375,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "registry",
+    "x": 344.7119140625,
+    "y": 653.896484375,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "retriever",
+    "x": 467.67010498046875,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "training",
+    "x": 590.6282958984375,
+    "y": 653.896484375,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "vectordb",
+    "x": 713.5864868164062,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "web",
+    "x": 836.544677734375,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card ov-fill ov-fill-tested has-working"
+   },
+   {
+    "name": "tests",
+    "x": 998.0162353515625,
+    "y": 580.8159790039062,
+    "w": 97.2557373046875,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card has-working"
+   }
+  ]
+ },
+ {
+  "tag": "O4_developer",
+  "file": "still_O4_developer.png",
+  "crumb": "Main whiteboard",
+  "boxes": [
+   {
+    "name": "Eval harness",
+    "x": 344.7119140625,
+    "y": 245.9861602783203,
+    "w": 108.01739501953125,
+    "h": 47.73179626464844,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Fine-tune",
+    "x": 344.7119140625,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Ingestion",
+    "x": 344.7119140625,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Web app",
+    "x": 344.7119140625,
+    "y": 450.0216979980469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model registry",
+    "x": 505.34759521484375,
+    "y": 312.45220947265625,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "API gateway",
+    "x": 505.34759521484375,
+    "y": 382.0125427246094,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Inference",
+    "x": 665.9913330078125,
+    "y": 347.9999084472656,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Retriever",
+    "x": 826.6270141601562,
+    "y": 313.9953308105469,
+    "w": 108.01739501953125,
+    "h": 47.731781005859375,
+    "cls": "nest-card service-card arch-card"
+   },
+   {
+    "name": "Model API",
+    "x": 826.6270141601562,
+    "y": 380.46942138671875,
+    "w": 108.01739501953125,
+    "h": 47.7318115234375,
+    "cls": "nest-card external-card arch-card"
+   },
+   {
+    "name": "Vector DB",
+    "x": 987.2626953125,
+    "y": 346.456787109375,
+    "w": 108.017333984375,
+    "h": 47.7318115234375,
+    "cls": "nest-card database-card arch-card"
+   },
+   {
+    "name": "datasets",
+    "x": 344.7119140625,
+    "y": 580.8159790039062,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "evals",
+    "x": 467.67010498046875,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "gateway",
+    "x": 590.6282958984375,
+    "y": 580.8159790039062,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "inference",
+    "x": 713.5864868164062,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "ingestion",
+    "x": 836.544677734375,
+    "y": 580.8159790039062,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "registry",
+    "x": 344.7119140625,
+    "y": 653.896484375,
+    "w": 97.60946655273438,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "retriever",
+    "x": 467.67010498046875,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "training",
+    "x": 590.6282958984375,
+    "y": 653.896484375,
+    "w": 97.6094970703125,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "vectordb",
+    "x": 713.5864868164062,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
+   },
+   {
+    "name": "web",
+    "x": 836.544677734375,
+    "y": 653.896484375,
+    "w": 97.60943603515625,
+    "h": 47.7318115234375,
+    "cls": "nest-card folder-card section-card"
    },
    {
     "name": "tests",

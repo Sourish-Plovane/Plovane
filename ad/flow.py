@@ -60,8 +60,94 @@ def render(tag, cam):
     while lvl < 2 and k * (2 ** (lvl + 1)) < 0.75: lvl += 1
     src = pyr[lvl]; kk = k * 2 ** lvl
     M = np.float32([[kk, 0, cam.ox - cam.cx * cam.s], [0, kk, cam.oy - cam.cy * cam.s]])
-    out = cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BG)
+    out = cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_CUBIC if kk > 1.05 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BG)
     return out.astype(np.float32) / 255
+
+
+def render_arr(a, cam):
+    """Same as render() for a full-resolution image made on the fly."""
+    k = cam.s / 2; lvl = 0
+    while lvl < 2 and k * (2 ** (lvl + 1)) < 0.75: lvl += 1
+    src = a if lvl == 0 else cv2.resize(a, (a.shape[1] >> lvl, a.shape[0] >> lvl), interpolation=cv2.INTER_AREA)
+    kk = k * 2 ** lvl
+    M = np.float32([[kk, 0, cam.ox - cam.cx * cam.s], [0, kk, cam.oy - cam.cy * cam.s]])
+    return cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BG).astype(np.float32) / 255
+
+
+# ---------- building the board: blocks pop in, arrows draw themselves along their real paths ----------
+REG = (670, 475, 2215, 1015)                 # the system map inside the board (still px)
+PANEL = (30, 34, 41)                         # the panel's flat colour
+TILES = [(b['x'], b['y'], b['w'], b['h']) for b in LV['L0_system']['boxes'] if b['y'] >= 520]
+_build = {}
+def build_data():
+    if _build: return _build
+    from collections import deque
+    a = still('L0_system')[0]; x0, y0, x1, y1 = REG
+    sub = a[y0:y1, x0:x1].astype(np.int16)
+    content = np.abs(sub - np.array(PANEL)).sum(-1) > 24
+    blocks = sorted([b for b in SYSBOX if b['y'] < 520], key=lambda b: (b['x'], b['y']))
+    inblock = np.zeros(content.shape, bool); rects = []
+    for b in blocks:
+        r = (int(b['x'] * 2 - x0 - 10), int(b['y'] * 2 - y0 - 10), int((b['x'] + b['w']) * 2 - x0 + 10), int((b['y'] + b['h']) * 2 - y0 + 10))
+        rects.append(r); inblock[max(r[1], 0):r[3], max(r[0], 0):r[2]] = True
+    line = content & ~inblock
+    h, w = line.shape; dist = np.full((h, w), np.inf, np.float32); src = np.full((h, w), -1, np.int16); q = deque()
+    for i, r in enumerate(rects):                       # arrows leave from a block's right side
+        ys, xs = np.nonzero(line[max(r[1], 0):r[3], r[2]:r[2] + 5])
+        for yy, xx in zip(ys + max(r[1], 0), xs + r[2]):
+            if dist[yy, xx] == np.inf: dist[yy, xx] = 0; src[yy, xx] = i; q.append((yy, xx))
+    while q:
+        yy, xx = q.popleft(); dd = dist[yy, xx] + 1
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                ny, nx = yy + dy, xx + dx
+                if 0 <= ny < h and 0 <= nx < w and line[ny, nx] and dist[ny, nx] > dd:
+                    dist[ny, nx] = dd; src[ny, nx] = src[yy, xx]; q.append((ny, nx))
+    tb = [0.9 + 0.2 * i for i in range(len(blocks))]
+    rt = np.where(src >= 0, np.array(tb + [0])[np.clip(src, 0, None)] + 0.3 + dist / 900.0, np.inf).astype(np.float32)
+    # labels and anything else not on an arrow: appear when the nearest arrow pixel arrives
+    reach = np.isfinite(rt)
+    if reach.any():
+        _, lab = cv2.distanceTransformWithLabels((~reach).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        idx = np.zeros(lab.max() + 1, np.float32); ys, xs = np.nonzero(reach); idx[lab[ys, xs]] = rt[ys, xs]
+        near = idx[lab]
+    else: near = np.full(rt.shape, 3.5, np.float32)
+    rt = np.where(line & ~reach, near + 0.1, rt)
+    rt = np.where(line, rt, np.inf)
+    base = a.copy(); base[y0:y1, x0:x1][content] = PANEL      # the empty panel
+    for tb_ in TILES:                                          # the folder tiles start empty too
+        bx, by, bw, bh = [int(v * 2) for v in tb_]; base[by - 4:by + bh + 4, bx - 4:bx + bw + 4] = a[by - 30, bx - 30]
+    _build.update(base=base, rt=rt, rects=rects, blocks=blocks, tb=tb)
+    return _build
+
+
+def build_L0(t):
+    """The main board at time t of its construction (full-resolution uint8)."""
+    B = build_data(); a = still('L0_system')[0]
+    if t >= 4.6: return a
+    out = B['base'].copy(); x0, y0, x1, y1 = REG
+    reg = out[y0:y1, x0:x1]; src = a[y0:y1, x0:x1]
+    rt = B['rt']; shown = rt <= t
+    reg[shown] = src[shown]
+    tip = (rt <= t) & (rt > t - 0.10)                          # the growing tip of each arrow glows
+    reg[tip] = np.clip(src[tip].astype(np.int16) * 0.3 + np.array([120, 200, 255]) * 0.9, 0, 255).astype(np.uint8)
+    for (r, tb_) in zip(B['rects'], B['tb']):
+        k = seg(t, tb_, tb_ + 0.35)
+        if k <= 0: continue
+        if k >= 1: reg[max(r[1], 0):r[3], max(r[0], 0):r[2]] = src[max(r[1], 0):r[3], max(r[0], 0):r[2]]; continue
+        s = 0.7 + 0.3 * out_back(k); cr = src[max(r[1], 0):r[3], max(r[0], 0):r[2]]
+        hh, ww = cr.shape[:2]; nw, nh = max(2, int(ww * s)), max(2, int(hh * s))
+        sm = cv2.resize(cr, (nw, nh), interpolation=cv2.INTER_AREA); cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+        px, py = cx - nw // 2, cy - nh // 2; al = out_cubic(k)
+        ys0, xs0 = max(0, py), max(0, px); ys1, xs1 = min(reg.shape[0], py + nh), min(reg.shape[1], px + nw)
+        patch = sm[ys0 - py:ys1 - py, xs0 - px:xs1 - px]
+        reg[ys0:ys1, xs0:xs1] = (reg[ys0:ys1, xs0:xs1] * (1 - al) + patch * al).astype(np.uint8)
+    for i, tb_ in enumerate(TILES):                            # folder tiles pop in last
+        k = out_cubic(seg(t, 3.1 + 0.07 * i, 3.45 + 0.07 * i))
+        if k <= 0: continue
+        bx, by, bw, bh = [int(v * 2) for v in tb_]; sl = (slice(by - 4, by + bh + 4), slice(bx - 4, bx + bw + 4))
+        out[sl] = (out[sl] * (1 - k) + a[sl] * k).astype(np.uint8)
+    return out
 
 
 def dive(parent, pcam, b, child, ccam, p):
@@ -74,7 +160,7 @@ def dive(parent, pcam, b, child, ccam, p):
     cam = Cam(lerp(pcam.cx, bx, c), lerp(pcam.cy, by, c), z)
     r = cam.rect(b); wr = r[2]; rcx, rcy = r[0] + r[2] / 2, r[1] + r[3] / 2
     chil = Cam(ccam.cx, ccam.cy, ccam.z * wr / W, rcx, rcy)
-    a = inout(seg(wr, 0.30 * W, 0.95 * W))
+    a = inout(seg(wr, 0.10 * W, 0.50 * W))
     img = render(parent, cam) if a < 1 else 0
     if a > 0: img = img * (1 - a) + render(child, chil) * a
     return img, a, cam
@@ -238,7 +324,7 @@ KEYLINE = (108, 546, 900, 44)                     # line 4 of config.py
 RISK = (978, 412, 432, 70)                        # the "secret written into the code" warning in the side panel
 
 T = dict(rise=0.0, pops=5.8, dive1=10.3, l2=11.9, dive2=15.4, l4=16.8, whip=20.0, atlas=21.0, out=26.4, globe=28.4,
-         back=35.0, snap=35.8, sec=41.6, cfg=42.6, pull=47.6, end=51.0, fin=56.4)
+         back=35.0, snap=35.8, ovl=41.6, sec=46.4, cfg=47.4, pull=52.4, end=56.6, fin=62.2)
 DUR = T['fin']
 
 
@@ -248,19 +334,17 @@ def board_frame(t):
     if t < T['dive1']:
         p = seg(t, 0.4, 3.2); q = inout(p)
         cam = Cam(lerp(720, SYS.cx, q), lerp(430, SYS.cy, q), lz(0.9, SYS.z, q) * (1 + 0.06 * seg(t, 3.2, T['dive1'])))
-        img = render('L0_system', cam)
-        bp = inout(seg(t, 0.5, 3.4)); img = atlas_light(img, bp, seg(t, 3.4, 4.1))
-        ta = out_cubic(seg(t, 4.0, 4.6)) * (1 - seg(t, 8.3, 8.9)); img = img * (1 - 0.5 * ta)
+        img = render_arr(build_L0(t), cam) if t < 4.6 else render('L0_system', cam)
+        ta = out_cubic(seg(t, 4.5, 5.1)) * (1 - seg(t, 8.4, 9.0)); img = img * (1 - 0.5 * ta)
         def ov(cv_, cam=cam):
-            atlas_bot(cv_, bp, out_cubic(seg(t, 0.3, 0.7)) * (1 - seg(t, 3.5, 3.9)), t, 200)
-            kinetic(cv_, 'Atlas drew it.', t, 1.1, 3.9, 860, 96)
+            kinetic(cv_, 'Atlas drew it.', t, 2.0, 4.4, 860, 96)
             for i, b in enumerate(SYSBOX):
                 st = T['pops'] + 0.16 * i
                 k = out_back(seg(t, st, st + 0.5)) * (1 - inout(seg(t, 9.0 + 0.05 * i, 9.7 + 0.05 * i)))
                 if b['name'].startswith('Inference'): k = max(k, out_back(seg(t, 9.4, 10.0)))
                 pop(cv_, 'L0_system', (b['x'], b['y'], b['w'], b['h']), cam, k, rx=14, ry=-10 + 4 * (i % 5), lift=40)
-            kinetic(cv_, 'For the first time,', t, 4.1, 8.6, 150, 84)
-            kinetic(cv_, 'you can see what the AI built, with Atlas.', t, 4.7, 8.6, 255, 76)
+            kinetic(cv_, 'For the first time,', t, 4.6, 8.8, 150, 84)
+            kinetic(cv_, 'you can see what the AI built, with Atlas.', t, 5.1, 8.8, 255, 76)
         over.append(ov)
         rx = lerp(42, 0, out_cubic(p)); sc = lerp(0.35, 1, out_cubic(p))
         return img, over, dict(rx=rx, ry=lerp(-8, 3, seg(t, 0, T['dive1'])), scale=sc, fade=out_cubic(seg(t, 0.2, 1.4)))
@@ -269,7 +353,7 @@ def board_frame(t):
         img, a, cam = dive('L0_system', Cam(SYS.cx, SYS.cy, SYS.z * 1.06), INF, 'L2_file', L2C, p)
         if a < 0.5:
             over.append(lambda cv_: pop(cv_, 'L0_system', INF, cam, 1 - seg(p, 0.0, 0.5), rx=14, ry=-2, lift=40))
-        return zoom_blur(img, 0.05 * math.sin(math.pi * p)), over, dict(ry=lerp(3, -4, p))
+        return img, over, dict(ry=lerp(3, -4, p))
     if t < T['dive2']:
         u = t - T['l2']; cam = Cam(L2C.cx, L2C.cy, L2C.z * (1 + 0.04 * u / 3.5))
         img = render('L2_file', cam)
@@ -285,7 +369,7 @@ def board_frame(t):
     if t < T['l4']:
         p = seg(t, T['dive2'], T['l4'])
         img, a, cam = dive('L2_file', Cam(L2C.cx, L2C.cy, L2C.z * 1.04), ANS, 'L4_step', L4C, p)
-        return zoom_blur(img, 0.05 * math.sin(math.pi * p)), over, dict(ry=lerp(5, 0, p))
+        return img, over, dict(ry=lerp(5, 0, p))
     u = t - T['l4']; cam = Cam(L4C.cx, L4C.cy, L4C.z * (1 + 0.05 * u / 3.2))
     img = render('L4_step', cam)
     def ov(cv_):
@@ -317,7 +401,7 @@ def atlas_frame(t):
             img = img * (1 - seg(q, 0.3, 0.5)) + render('L0_system', Cam(lerp(980, 720, q), lerp(520, 450, q), lz(3.0, 1.0, q))) * seg(q, 0.3, 0.5)
         else:
             img = render('L0_system', Cam(lerp(850, OVR.cx, q), lerp(480, OVR.cy, q), lz(2.0, OVR.z, q)))
-        return zoom_blur(img, 0.22 * math.sin(math.pi * p)), [], dict(ry=lerp(0, -5, q), rx=lerp(6, 8, q))
+        return zoom_blur(img, 0.06 * math.sin(math.pi * p)), [], dict(ry=lerp(0, -5, q), rx=lerp(6, 8, q))
     u = t - T['atlas']; cam = Cam(OVR.cx, OVR.cy - 10 * u / 5.4, OVR.z * (1 + 0.03 * u / 5.4))
     img = render('L0_system', cam)
     def ov(cv_):
@@ -355,7 +439,6 @@ def atlas_frame(t):
             card = card.resize((max(4, int(card.width * (0.6 + 0.4 * k))), max(4, int(card.height * (0.6 + 0.4 * k)))), Image.LANCZOS)
             cx_, cy_ = min(x + w + 60 + card.width / 2, W - 80 - card.width / 2), y + h + 40 + card.height / 2
             put(cv_, card, cx_, cy_, shadow=0.5 * min(k, 1), glow=0.6 * min(k, 1), drop=22)
-            atlas_bot(cv_, None, min(k, 1), u, 130, at=(cx_ + card.width / 2 - 30, cy_ - card.height / 2 - 20))
         kinetic(cv_, 'It writes the logic, too.', u, 0.6, 2.9, 880, 84)
         kinetic(cv_, 'Ready-made by default. New only when it’s needed.', u, 3.0, 5.3, 880, 60)
     return img, [ov], dict(rx=6 - 4 * seg(u, 0, 5.4), ry=-5 + 6 * seg(u, 0, 5.4))
@@ -501,12 +584,57 @@ def snap_frame(t):
     return to_np(cv_)
 
 
+TCAM = Cam(720, 640, 2.05)                      # the folder tiles, where the overlays show
+TCAM_END = Cam(TCAM.cx - 20, TCAM.cy, TCAM.z * 1.10)
+VIEWS = [('O2_backend', 'Backend', ['gateway'], (110, 170, 255)),
+         ('O3_tester', 'Testing', ['evals'], (255, 170, 70)),
+         ('O4_developer', 'Developer', ['inference', 'ingestion'], (120, 220, 160)),
+         ('O1_cyber', 'Security', ['gateway', 'training'], (255, 90, 100))]
+VSTART = [0.9, 1.75, 2.6, 3.45]                  # when each view sweeps in (s into the montage)
+
+
+def ovl_frame(t):
+    """One place, many lenses: the same folder tiles flip through backend, testing, developer and security overlays."""
+    u = t - T['ovl']
+    q = inout(seg(u, 0.0, 0.9))
+    cam = Cam(lerp(OVR.cx, TCAM.cx, q), lerp(OVR.cy - 10, TCAM.cy, q), lz(OVR.z * 1.08, TCAM.z, q))
+    if u > 0.9: cam = Cam(lerp(TCAM.cx, TCAM_END.cx, seg(u, 0.9, 4.8)), TCAM.cy, lz(TCAM.z, TCAM_END.z, seg(u, 0.9, 4.8)))
+    cur, prev = 'L0_system', None; wipe = 1.0; vi = -1
+    for i, st in enumerate(VSTART):
+        if u >= st: prev, cur, wipe, vi = cur, VIEWS[i][0], out_cubic(seg(u, st, st + 0.28)), i
+    img = render(cur, cam)
+    sx = -1
+    if prev is not None and wipe < 1:                                    # a scan line sweeps the new lens across
+        sx = int(lerp(-80, W + 80, wipe)); old = render(prev, cam); img[:, max(0, sx):] = old[:, max(0, sx):]
+    over = []
+    def ov(cv_):
+        if 0 <= sx <= W:
+            col = VIEWS[vi][3]; lay = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
+            dl.rectangle((sx - 3, 0, sx + 3, H), fill=col + (255,)); cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(22))); cv_.alpha_composite(lay)
+        if vi >= 0:
+            tag, name, tiles, col = VIEWS[vi]; st = VSTART[vi]
+            end = VSTART[vi + 1] if vi + 1 < len(VSTART) else 99
+            for j, nm in enumerate(tiles):                               # the tiles this lens has something to say about lift out
+                k = out_back(seg(u, st + 0.2 + 0.06 * j, st + 0.5 + 0.06 * j)) * (1 - inout(seg(u, end - 0.15, end)))
+                pop(cv_, tag, box(tag, nm), cam, k, rx=12, ry=(-12, 12)[j % 2], lift=36, grow=0.22)
+            a = out_cubic(seg(u, st, st + 0.2)) * (1 - seg(u, end - 0.1, end))
+            if a > 0:                                                     # the lens name, as a glowing chip
+                f = F(54); d = ImageDraw.Draw(Image.new('L', (1, 1))); tw = d.textlength(name + ' view', font=f)
+                chip = Image.new('RGB', (int(tw + 110), 96), (16, 18, 26)); dc = ImageDraw.Draw(chip)
+                dc.ellipse((32, 36, 56, 60), fill=col); dc.text((76, 14), name + ' view', font=f, fill=(246, 247, 250))
+                chip = add_rim(rounded(chip, 48), 48, 3); chip.putalpha(chip.getchannel('A').point(lambda v: int(v * a)))
+                put(cv_, chip, W / 2, 150 - 20 * (1 - a), shadow=0.5 * a, glow=0.6 * a, drop=16)
+        kinetic(cv_, 'One board. Every point of view.', u, 1.0, 4.75, 900, 64)
+    over.append(ov)
+    return img, over, dict(rx=lerp(6, 3, seg(u, 0, 4.8)), ry=lerp(1, -4, seg(u, 0, 4.8)))
+
+
 def sec_frame(t):
     """Dive from the board into config.py: line 4 holds a live key. A red outline strobes like a switch, the warning pops."""
     if t < T['cfg']:
         p = seg(t, T['sec'], T['cfg'])
-        img, a, cam = dive('L0_system', Cam(OVR.cx, OVR.cy - 10, OVR.z * 1.08), TRAIN, 'K2_config', K2C, p)
-        return zoom_blur(img, 0.06 * math.sin(math.pi * p)), None
+        img, a, cam = dive('O1_cyber', TCAM_END, TRAIN, 'K2_config', K2C, p)
+        return img, None
     u = t - T['cfg']; cam = Cam(K2C.cx + 30 * u / 5, K2C.cy, K2C.z * (1 + 0.07 * u / 5))
     img = render('K2_config', cam)
     on = [(0.7, 0.8), (0.9, 1.0), (1.1, 1.35), (1.5, 9)]          # the switch: three quick flashes, then it stays on
@@ -528,24 +656,87 @@ def sec_frame(t):
     return to_np(cv_), dict(ry=lerp(4, -3, u / 5))
 
 
-def pull_frame(t):
-    """All the way out: config.py falls back into the board, the board shrinks into a glowing panel, then darkness."""
-    p = seg(t, T['pull'], T['end']); q = inout(p)
-    if q < 0.45:
-        r = q / 0.45
+MORPH0, MORPH1 = T['end'] - 2.6, T['end']                 # the board flows into the Plovane logo
+LOGO_W, LOGO_C = 250, (W / 2, 330)            # where the end card's logo sits
+
+
+def pull_state(t):
+    """All the way out: config.py falls back into the board, then the board backs away into a floating panel."""
+    if t < T['pull'] + 1.0:
+        r = inout(seg(t, T['pull'], T['pull'] + 1.0))
         img, a, cam = dive('L0_system', Cam(OVR.cx, OVR.cy - 10, OVR.z * 1.08), TRAIN, 'K2_config',
                            Cam(K2C.cx + 30, K2C.cy, K2C.z * 1.07), 1 - r)
         return img, dict()
-    r = (q - 0.45) / 0.55
+    r = inout(seg(t, T['pull'] + 1.0, MORPH0 + 0.3))
     img = render('L0_system', Cam(OVR.cx, OVR.cy - 10, OVR.z * 1.08))
-    return img, dict(scale=lerp(1, 0.55, inout(r)), rx=lerp(0, 18, r), ry=lerp(0, -10, r), rim=r, fade=1 - seg(r, 0.6, 1.0))
+    return img, dict(scale=lerp(1, 0.62, r), rx=lerp(0, 14, r), ry=lerp(0, -8, r), rim=r)
+
+
+_morph = {}
+def morph_data():
+    """Drops: bright pixels of the floating board (start) paired with points on the logo's strokes (end)."""
+    if _morph: return _morph
+    img, c = pull_state(MORPH0); start = finish(img, [], c)
+    rng = np.random.default_rng(11); N = 7000
+    lum = start.mean(-1); ys, xs = np.nonzero(lum > 0.22)
+    pick = rng.choice(len(xs), N, replace=len(xs) < N)
+    sx, sy = xs[pick].astype(np.float32), ys[pick].astype(np.float32)
+    lh = int(LOGO_W * LOGO.height / LOGO.width); la = np.asarray(LOGO.resize((LOGO_W, lh), Image.LANCZOS))[..., 3]
+    ty, tx = np.nonzero(la > 160); tp = rng.choice(len(tx), N, replace=True)
+    ex = tx[tp] + LOGO_C[0] - LOGO_W / 2; ey = ty[tp] + LOGO_C[1] - lh / 2
+    o1, o2 = np.argsort(sx + 0.3 * sy), np.argsort(ex + 0.3 * ey)          # left of the board pours into the left of the logo
+    ex2, ey2 = np.empty(N), np.empty(N); ex2[o1] = ex[o2]; ey2[o1] = ey[o2]
+    delay = (sx / W) * 0.32 + rng.random(N) * 0.06                         # a wave from left to right
+    swirl = (60 + 50 * rng.random(N)) * np.where(sy < H / 2, 1, -1)
+    _morph.update(start=start, sx=sx, sy=sy, ex=ex2.astype(np.float32), ey=ey2.astype(np.float32), delay=delay.astype(np.float32),
+                  swirl=swirl.astype(np.float32), dens=N / max(1, (la > 160).sum() / 4))
+    return _morph
+
+
+def morph_frame(t):
+    """The board melts into liquid light that flows together into the gold Plovane logo."""
+    M = morph_data(); m = (t - MORPH0) / (MORPH1 - MORPH0)
+    bg = np.array(BG, np.float32) / 255
+    p = np.clip((m * 1.45 - M['delay']) / 0.9, 0, 1); q = p * p * p * (p * (6 * p - 15) + 10)   # smootherstep per drop
+    x = M['sx'] + (M['ex'] - M['sx']) * q; y = M['sy'] + (M['ey'] - M['sy']) * q
+    dx, dy = M['ex'] - M['sx'], M['ey'] - M['sy']; L = np.hypot(dx, dy) + 1e-3
+    bend = np.sin(np.pi * q) * M['swirl']; x += -dy / L * bend; y += dx / L * bend
+    # the board fades where its drops have left
+    left = float(np.mean(q > 0.02)); out = M['start'] * (1 - out_cubic(clamp(left * 1.3))) + bg * out_cubic(clamp(left * 1.3))
+    # splat drops into a density field at half resolution, blur, threshold -> a liquid surface
+    hw, hh = W // 2, H // 2
+    xi = np.clip((x / 2).astype(np.int32), 0, hw - 1); yi = np.clip((y / 2).astype(np.int32), 0, hh - 1)
+    live = q > 0.02
+    D = np.zeros((hh, hw), np.float32); Q = np.zeros((hh, hw), np.float32)
+    np.add.at(D, (yi[live], xi[live]), 1.0); np.add.at(Q, (yi[live], xi[live]), q[live])
+    sig = 3.0 + 6.0 * float(np.mean(np.sin(np.pi * q[live]))) if live.any() else 2.2
+    Db = cv2.GaussianBlur(D, (0, 0), sig) * (sig / 3.0) ** 2; Qb = cv2.GaussianBlur(Q, (0, 0), sig) * (sig / 3.0) ** 2
+    mix = np.clip(Qb / np.maximum(Db, 1e-4), 0, 1)
+    th = M['dens'] * 0.16
+    A = np.clip((Db - th * 0.6) / (th * 0.8), 0, 1); A = A * A * (3 - 2 * A)
+    gx = cv2.Sobel(Db, cv2.CV_32F, 1, 0, ksize=3); gy = cv2.Sobel(Db, cv2.CV_32F, 0, 1, ksize=3)
+    n = np.hypot(gx, gy) + th * 0.6
+    light = np.clip((-gx * 0.6 - gy * 0.8) / n, 0, 1)                                 # light from top-left
+    cool = np.array([110, 190, 255], np.float32) / 255; gold_lo = np.array([205, 150, 52], np.float32) / 255; gold_hi = np.array([255, 226, 150], np.float32) / 255
+    base = cool * (1 - mix[..., None]) + gold_lo * mix[..., None]
+    col = base * (0.75 + 0.25 * light[..., None]) + (gold_hi - base * 0.5) * (light ** 6)[..., None] * 0.9
+    col = cv2.resize(col, (W, H), interpolation=cv2.INTER_LINEAR); Af = cv2.resize(A, (W, H), interpolation=cv2.INTER_LINEAR)[..., None]
+    glow = cv2.GaussianBlur(Af * col, (0, 0), 14) * 0.7
+    la = out_cubic(seg(m, 0.80, 0.99))                                     # the liquid settles into the real logo
+    out = np.clip(out * (1 - Af) + col * Af + glow * (1 - la), 0, 1)
+    if la > 0:
+        out = out * (1 - Af * la) + bg * Af * la
+        cv_ = to_pil(out); lh = int(LOGO_W * LOGO.height / LOGO.width); lg = LOGO.resize((LOGO_W, lh), Image.LANCZOS)
+        lg.putalpha(lg.getchannel('A').point(lambda v: int(v * la))); put(cv_, lg, LOGO_C[0], LOGO_C[1])
+        out = to_np(cv_)
+    return out
 
 
 def end_frame(t):
     u = t - T['end']; cv_ = Image.new('RGBA', (W, H), BG + (255,))
-    a = out_cubic(seg(u, 0.1, 0.9)); s = 0.85 + 0.15 * out_back(seg(u, 0.1, 0.9))
-    lw = int(250 * s); lg = LOGO.resize((lw, int(lw * LOGO.height / LOGO.width)), Image.LANCZOS)
-    lg.putalpha(lg.getchannel('A').point(lambda v: int(v * a))); put(cv_, lg, W / 2, 330)
+    a = 1.0; s = 1.0 + 0.04 * out_cubic(seg(u, 0, 5))     # the logo is already there: it formed out of the board
+    lw = int(LOGO_W * s); lg = LOGO.resize((lw, int(lw * LOGO.height / LOGO.width)), Image.LANCZOS)
+    lg.putalpha(lg.getchannel('A').point(lambda v: int(v * a))); put(cv_, lg, LOGO_C[0], LOGO_C[1])
     kinetic(cv_, 'Plovane', u, 0.5, 99, 470, 104)
     kinetic(cv_, 'Know what your AI built.', u, 0.9, 99, 610, 46, col=(160, 170, 195), weight='Medium')
     k = out_back(seg(u, 1.5, 2.1))
@@ -555,10 +746,7 @@ def end_frame(t):
         db = ImageDraw.Draw(btn); f = F(40); tw = db.textlength('Join the waitlist', font=f); db.text(((bw - tw) / 2, 23), 'Join the waitlist', font=f, fill=(255, 255, 255))
         btn = btn.resize((int(bw * (0.6 + 0.4 * k)), int(bh * (0.6 + 0.4 * k))), Image.LANCZOS)
         put(cv_, btn, W / 2, 790, glow=0.9 * min(1, k))
-    small = BOT.resize((96, 96), Image.LANCZOS); ba = out_cubic(seg(u, 2.4, 3.0))
-    if ba > 0:
-        small.putalpha(small.getchannel('A').point(lambda v: int(v * ba))); put(cv_, small, W / 2 - 110, 930)
-        d = ImageDraw.Draw(cv_); d.text((W / 2 - 50, 912), 'with Atlas', font=F(32, 'SemiBold'), fill=(150, 185, 255, int(255 * ba)))
+    kinetic(cv_, 'with Atlas', u, 2.4, 99, 900, 34, col=(150, 185, 255), weight='SemiBold')
     return to_np(cv_)
 
 
@@ -590,14 +778,18 @@ def frame_at(t):
         if t > T['out'] - 0.01: pass
     elif t < T['snap']:
         out = globe_frame(t)
-    elif t < T['sec']:
+    elif t < T['ovl']:
         out = snap_frame(t)
+    elif t < T['sec']:
+        img, ov, c = ovl_frame(t); out = finish(img, ov, c)
     elif t < T['pull']:
         r = sec_frame(t)
         if isinstance(r, tuple) and r[1] is None: out = finish(r[0], [], dict(ry=4))
         else: out = finish(r[0], [], r[1])
+    elif t < MORPH0:
+        img, c = pull_state(t); out = finish(img, [], c)
     elif t < T['end']:
-        img, c = pull_frame(t); out = finish(img, [], c)
+        out = morph_frame(t)
     else:
         out = end_frame(t)
     # soft cross-dissolve at the hand-offs that change renderer (each is matched by camera, this just hides the seam)
