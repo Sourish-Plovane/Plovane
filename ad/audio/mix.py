@@ -54,15 +54,8 @@ for i, t in enumerate([0.5, 0.9, 1.3, 1.7, 2.0, 2.3, 2.6, 2.9]):            # co
     place(('pop_bubble.mp3', 'pop_bubble4.mp3', 'pop_clean.mp3')[i % 3], t, -15 - (i % 2) * 2, pan=(-0.4, 0.4)[i % 2])
 for i, t in enumerate([3.6, 3.85, 4.1, 4.3, 4.5, 4.7]):                    # error toasts
     place('glitch_short.mp3', t, -20 - i % 2, cut=(0.30, 0.22), pan=(0.3, -0.3)[i % 2])
-place('glitch_hd.mp3', 6.48, -14, cut=(0.15, 1.0), fade=0.05)                # "Until it breaks."
-# the siren before the logo: "da da da da, da - da da da da da, da da da da da da da da da" -> go: the music drops on the logo (8.35)
-E8, S16 = BEAT / 2, BEAT / 4
-_g3 = 8.35 - 9 * S16                                                        # nine fast beeps run straight into the logo
-_g2 = _g3 - 8 * E8                                                          # da - da da da da da (a rest after the first)
-_g1 = _g2 - 5 * E8                                                          # da da da da
-_beeps = [(_g1 + k * E8, 0) for k in range(4)] + [(_g2, 1)] + [(_g2 + (2 + k) * E8, 1) for k in range(5)] + [(_g3 + k * S16, 2) for k in range(9)]
-for tb, gi in _beeps:
-    place('alarm_clock_beep.mp3', tb, -4 + 0.5 * gi, cut=(0.025, 0.085), fade=0.004)
+place('glitch_hd.mp3', 6.48, -9, cut=(0.15, 1.0), fade=0.05)                # "Until it breaks."
+# (no alarm before the logo: the music simply drops on it)
 place('whoosh_reverse_cine.mp3', 8.25, -6, peak=True, fade=0.1)             # everything is sucked into a point
 place('whoosh_reverse_low.mp3', 8.25, -12, peak=True, fade=0.1)
 place('boom_03.mp3', 8.33, -4)                                              # gold flare: "Meet Plovane."
@@ -111,16 +104,14 @@ for i in range(4):
     place('glitch_long.mp3', t, -19, cut=(1.00 + 0.6 * i, 0.25))
 place('whoosh_luxury_air.mp3', B['dive2'] + 0.1, -9)                         # dive into config.py
 for k, (a, b) in enumerate(STROBE):                                          # the red key flash
-    place('alarm_clock_ring.mp3', B['flash'] + a, -5, cut=(0.0, 0.26 if k < 3 else 1.42), fade=0.008)   # digital alarm clock
+    place('alarm_clock_ring.mp3', B['flash'] + a, -17, cut=(0.012, 0.085 if k < 3 else 0.33), fade=0.01)   # a discreet alarm blip
 place('boom_05.mp3', B['regret'] + 0.3, -10)                                 # "It stops what you'd regret."
 place('whoosh_backwards.mp3', B['pull'] + 0.4, -9, peak=True)
 
 # ---------------------------------------------------------------- swirl into light -> gold logo -> end card
 m = lambda f: B['morph'] + f * (B['logo'] + 0.4 - B['morph'])                # morph_frame's own clock
-place('whoosh_reverse_low.mp3', m(0.62), -10, peak=True, fade=0.2)           # swirls down into a point of light
-place('shimmer_synth.mp3', m(0.45), -12, fade=0.2)                           # the light warms to gold
-place('shimmer_coin.mp3', B['logo'] - 0.25, -9)
-place('boom_03.mp3', B['logo'], -9)                                          # the logo sets, on the music's final hit
+place('whoosh_reverse_low.mp3', m(0.38), -12, peak=True, fade=0.2)           # the board swirls away
+place('boom_03.mp3', m(0.40), -10)                                           # the logo appears, crisp
 place('bass_swell.mp3', B['end'], -18, cut=(9.0, 4.0), fade=1.0)             # a low bed under the end card
 place('pop_clean.mp3', B['end'] + 1.05, -19)                                 # "Join the waitlist" appears
 place('click.mp3', B['end'] + 2.75, -11)                                      # the cursor clicks "Join the waitlist"

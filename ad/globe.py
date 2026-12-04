@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 from global_land_mask import globe as _glm
 
-TW, TH = 2048, 1024
+TW, TH = 4096, 2048
 _tex = {}
 
 
@@ -59,6 +59,14 @@ def textures():
     c = _noise(TW, TH, 7, (16, 32, 64, 128, 256), 0.6)
     belt = 0.55 + 0.45 * (np.exp(-((alat - 50) / 14) ** 2) + 0.6 * np.exp(-(alat / 8) ** 2))
     clouds = np.clip((c * belt - 0.37) * 2.4, 0, 0.85)
+    import os
+    E = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'earth')
+    if os.path.exists(os.path.join(E, 'earth-blue-marble.jpg')):                # NASA Blue Marble (public domain)
+        rd = lambda f, m='RGB': np.asarray(Image.open(os.path.join(E, f)).convert(m).resize((TW, TH), Image.LANCZOS)).astype(np.float32) / 255
+        bm = rd('earth-blue-marble.jpg'); colour = (bm ** 1.08) * 255                             # a touch deeper
+        clouds = np.clip(rd('clouds.png', 'RGBA')[..., 3] * 0.85, 0, 0.85)
+        night = rd('earth-night.jpg')
+        _tex.update(night=night)
     _tex.update(colour=colour.astype(np.float32) / 255, clouds=clouds.astype(np.float32), land=land)
     return _tex
 
@@ -87,6 +95,9 @@ def render_globe(r, lon0=-30.0, lat0=22.0, t=0.0, halo=None, fx=0.0, fy=0.0):
     H_ = L + np.array([0, 0, 1.0]); H_ /= np.linalg.norm(H_)
     spec = (np.clip(n @ H_, 0, 1) ** 140)[..., None] * (1 - lnd) * (1 - cl) * 0.45
     img = col * (0.06 + 0.94 * day)
+    if 'night' in T:                                                                           # city lights on the night side
+        nl = cv2.remap(T['night'], mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+        img = img + nl * np.array([1.0, 0.85, 0.6]) * np.clip(1 - day * 2.2, 0, 1) * 0.9 * (1 - cl)
     img = img * (1 - cl) + np.array([0.95, 0.97, 1.0]) * cl * (0.10 + 0.9 * day)
     img += spec * np.array([1.0, 0.95, 0.85])
     limb = (1 - z)[..., None] ** 3                                                             # atmosphere thickening at the edge

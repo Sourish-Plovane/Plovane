@@ -83,7 +83,8 @@ for fam, (base, tags, ref) in FAMILIES.items():
 
 @functools.lru_cache(maxsize=6)
 def still(tag):
-    return np.asarray(Image.open(os.path.join(ASSETS, f'still_{tag}.png')).convert('RGB'))
+    cl = os.path.join(ASSETS, f'clean_{tag}.png')                        # the diagram redrawn cleanly (clean_board.py)
+    return np.asarray(Image.open(cl if os.path.exists(cl) else os.path.join(ASSETS, f'still_{tag}.png')).convert('RGB'))
 @functools.lru_cache(maxsize=None)
 def still_bg(tag):
     """The app's background colour in a still (median of a strip just inside the edge)."""
@@ -394,8 +395,9 @@ def warp_tile(rgba, rx=0.0, ry=0.0, rz=0.0, f=None):
 SYS = [b for b in boxes('B0') if 'nest-card' in (b.get('cls') or '') or b['y'] < find('B0', 'training')[1] - 40]
 SYS = [b for b in SYS if b['y'] < find('B0', 'datasets')[1] - 20]
 TILES = [b for b in boxes('B0') if b['y'] >= find('B0', 'datasets')[1] - 20]
-MAIN_PATHS = [p for p in LV['B0']['paths'] if not p['src'].startswith('src-')]      # the diagram's arrows, as drawn by the app
-LABELS = LV['B0']['labels']
+_CLEAN = json.load(open(os.path.join(ASSETS, 'clean_paths.json')))
+MAIN_PATHS = _CLEAN['paths']                                          # the diagram's arrows: the app's connections, routed cleanly
+LABELS = _CLEAN['labels']
 def sysbox(name):
     for b in SYS:
         if b['name'].strip().startswith(name): return (b['x'], b['y'], b['w'], b['h'])
@@ -420,7 +422,7 @@ def build_data():
     tb = [0.0 + 0.22 * i for i in range(len(blocks))]
     start = {}                                                    # an arrow starts growing once its source block is in
     for b, t0 in zip(blocks, tb): start[b['name'].strip().lower()] = t0
-    speed = 340.0                                                 # css px per second along an arrow
+    speed = 560.0                                                 # css px per second along an arrow
     h, w = line.shape
     # every line pixel takes the time of the nearest point on a path: arrows, heads and labels appear as the arrow reaches them
     tim = np.full((h, w), np.inf, np.float32)
@@ -688,7 +690,6 @@ def view_layer(view, cam, k=1.0):
             ok = PATH_STATUS.get((p['src'], p['dst']), True); l = label_for(p)
             if l is None: continue
             bx, by, bw, bh = cam.rect(l['box'])
-            if ok: chip(d, bx + bw / 2, by - U(16), '200', GREEN, 15, 'c')
         mx, my, mw, mh = outline('Model API', RED, 40)
         chip(d, mx + mw / 2, my + mh + U(22), '503 · request failed', RED, 15, 'c')
         out = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); out.alpha_composite(glow.filter(ImageFilter.GaussianBlur(U(10)))); out.alpha_composite(lay); return out
@@ -697,13 +698,14 @@ def view_layer(view, cam, k=1.0):
             x, y, w, h = outline(nm, GREEN if ok else AMBER, 0 if ok else 40)
             chip(d, x + w - U(4), y + h + U(2), 'tested' if ok else 'no tests', GREEN if ok else AMBER, 14, 'r')
     if view == 'Developer':
-        for nm, txt in [('Ingestion', 'reuses windowed · chunked'), ('Inference', 'reuses backoff')]:
+        for nm, txt, up in [('Ingestion', 'reuses windowed · chunked', False), ('Inference', 'reuses backoff', True)]:
             x, y, w, h = outline(nm, LIGHT, 34)
-            chip(d, x + w / 2, y + h + U(20), txt, LIGHT, 14, 'c')
+            if up: chip(d, x + w + U(4), y - U(2), txt, LIGHT, 14, 'r')          # a badge on the corner, clear of the arrows
+            else: chip(d, x + w / 2, y + h + U(20), txt, LIGHT, 14, 'c')
     if view == 'Security':
-        for nm, txt in [('API gateway', 'POST /ask: no login check'), ('Fine-tune', 'secret in the code')]:
+        for nm, txt, up in [('API gateway', 'POST /ask: no login check', True), ('Fine-tune', 'secret in the code', False)]:
             x, y, w, h = outline(nm, RED, 46)
-            chip(d, x + w / 2, y + h + U(20), txt, RED, 14, 'c')
+            chip(d, x + w / 2, (y - U(20)) if up else (y + h + U(20)), txt, RED, 14, 'c')
     out = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); glow_comp(out, lay, 10); return out
 
 
@@ -748,6 +750,35 @@ def pop_panel(img, cam, k):
     return out, (tf, (px, py, px + nw, py + nh))
 
 
+_LOGO = {}
+def app_chrome(img, cam, k):
+    """The whole app as a window: a frosted, translucent title bar with the Plovane logo, drawn in world space."""
+    if k <= 0.003: return img
+    S_ = RW / 1440; x0, y0, x1, y1 = 0, 0, RW, S_ * 46                 # pinned to the window's top edge
+    X0, Y0, X1, Y1 = int(max(0, x0)), int(max(0, y0)), int(min(RW, x1)), int(min(RH, y1))
+    if X1 - X0 < 8 or Y1 - Y0 < 4: return img
+    out = img.copy(); reg = out[Y0:Y1, X0:X1]
+    fro = cv2.GaussianBlur(reg, (0, 0), U(18)) * 0.55 + np.array([0.10, 0.11, 0.14], np.float32) * 0.45   # frosted glass
+    out[Y0:Y1, X0:X1] = reg * (1 - k) + fro * k
+    cv_ = to_pil(out); d = ImageDraw.Draw(cv_); s = S_; a = int(255 * k)
+    d.line((X0, Y1 - 1, X1, Y1 - 1), fill=(255, 255, 255, int(40 * k)), width=max(1, int(s * 0.8)))
+    d.line((X0, Y0, X1, Y0), fill=(255, 255, 255, int(28 * k)), width=max(1, int(s * 0.6)))
+    cy = (y0 + y1) / 2
+    for i, col in enumerate([(255, 95, 87), (254, 188, 46), (40, 200, 64)]):              # window buttons
+        cx = x0 + s * (24 + 20 * i); r = s * 6
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col + (int(220 * k),))
+    if 'img' not in _LOGO: _LOGO['img'] = Image.open(os.path.join(HERE, 'assets', 'plovane_logo.png')).convert('RGBA')
+    lh = int(s * 26); lg = _LOGO['img'].resize((max(1, int(lh * 765 / 792)), lh), Image.LANCZOS)
+    f = FT(s * 17, 'SemiBold'); tw = d.textlength('Plovane', font=f); gw = lg.width + s * 9 + tw
+    lx = (x0 + x1) / 2 - gw / 2
+    if k < 1: lg.putalpha(lg.getchannel('A').point(lambda v: int(v * k)))
+    cv_.alpha_composite(lg, (int(lx), int(cy - lh / 2)))
+    d.text((lx + lg.width + s * 9, cy), 'Plovane', font=f, fill=WHITE + (a,), anchor='lm')
+    fr = FT(s * 12, 'Medium')
+    d.text((x1 - s * 22, cy), 'northstar  ·  Main whiteboard', font=fr, fill=(170, 178, 192, int(220 * k)), anchor='rm')
+    return to_np(cv_)
+
+
 def dim_amount(t):
     """Footage fades down to near-black for every story headline."""
     d = 0.0
@@ -765,9 +796,10 @@ def story_frame(t):
         return img, ov, c3
     if t < B['lift']:                                                # the board builds itself, holds, headlines
         bt = t - B['build'] - 0.4; p = out_quint(seg(t, B['build'], B['hold']))
-        cam = mix_cam(Cam(720, 450, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
+        cam = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
         img = render('board', cam, override=build_board(bt) if bt < 6 else None)
         c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, seg(t, B['build'], B['lift'])), scale=lerp(0.62, 1, p), rim_a=1 - p)
+        img = app_chrome(img, cam, 1 - smooth(seg(t, B['hold'] - 0.9, B['hold'] - 0.3)))   # the whole app, as a window
         img = img * smooth(seg(t, B['build'], B['build'] + 0.8))
         kp = out_back(seg(t, B['hold'] - 0.6, B['hold'] + 0.2), 1.2) * (1 - inout_cubic(seg(t, B['first_end'] - 1.0, B['first_end'] - 0.15)))
         img, popd = pop_panel(img, cam, kp)
@@ -1175,39 +1207,24 @@ def morph_frame(t):
         M['pc'] = (float(xs.mean()), float(ys.mean())) if len(xs) else (RW / 2, RH / 2)
         M['small'] = cv2.resize(start, (hw, hh), interpolation=cv2.INTER_AREA)
     lc = (U(END_LOGO_C[0]), U(END_LOGO_C[1])); pc = M['pc']
-    e = inout_cubic(seg(m, 0.0, 0.62))                                   # the swirl-down
+    e = inout_cubic(seg(m, 0.0, 0.42))                                   # the swirl-down: quicker, and no sparkle
     out = np.zeros((RH, RW, 3), np.float32)
     if e < 0.999:
         s_ = lerp(1.0, 0.015, e ** 0.8); cx, cy = lerp(pc[0], lc[0], e), lerp(pc[1], lc[1], e)
         yy, xx = np.mgrid[0:hh, 0:hw].astype(np.float32); X = xx * 2 - cx; Y = yy * 2 - cy
         r = np.hypot(X, Y); th = np.arctan2(Y, X)
-        tw = 2.6 * e * np.exp(-r / (U(420) * max(s_, 0.05)))             # stronger twist near the centre, like a drain
+        tw = 2.2 * e * np.exp(-r / (U(420) * max(s_, 0.05)))
         rs = r / s_; ts = th - tw
         mx = ((pc[0] + rs * np.cos(ts)) / 2).astype(np.float32); my = ((pc[1] + rs * np.sin(ts)) / 2).astype(np.float32)
-        src = M['small'] if e < 0.05 else cv2.GaussianBlur(M['small'], (0, 0), 0.5 + 10 * e)
+        src = M['small'] if e < 0.05 else cv2.GaussianBlur(M['small'], (0, 0), 0.5 + 6 * e)
         w = cv2.remap(src, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-        lum = w.mean(-1, keepdims=True); cool = np.array(LIGHT, np.float32) / 255
-        w = w * (1 - e) + np.clip(lum * 2.2, 0, 1) * cool * e                  # turns to light as it goes
-        out = cv2.resize(w, (RW, RH)) * (1 - smooth(seg(m, 0.50, 0.66)))
-    # the point of light: blooms, warms from blue to gold, then gives way to the logo
-    b = smooth(seg(m, 0.30, 0.55)) * (1 - smooth(seg(m, 0.62, 1.0)))
-    if b > 0.001:
-        warm = smooth(seg(m, 0.40, 0.70)); col = np.array(LIGHT, np.float32) / 255 * (1 - warm) + np.array([255, 205, 120], np.float32) / 255 * warm
-        yy, xx = np.mgrid[0:hh, 0:hw].astype(np.float32); d2 = ((xx * 2 - lc[0]) ** 2 + (yy * 2 - lc[1]) ** 2)
-        g = np.exp(-d2 / (2 * U(150) ** 2)) * 0.55 + np.exp(-d2 / (2 * U(40) ** 2)) * 0.6
-        out = out + cv2.resize((g[..., None] * col * b).astype(np.float32), (RW, RH))
-    la = smooth(seg(m, 0.50, 0.96))
+        out = cv2.resize(w, (RW, RH)) * (1 - smooth(seg(m, 0.30, 0.42)))   # it simply fades as it shrinks away
+    la = out_cubic(seg(m, 0.38, 0.50))                                   # the logo: crisp, quick, a small settle
     if la > 0:
-        sc = lerp(1.18, 1.0, out_cubic(seg(m, 0.50, 1.0))); lg = logo_img(END_LOGO_W * sc)
-        blur = U(18) * (1 - out_cubic(seg(m, 0.50, 0.97)))
-        pad = int(blur * 3) + 2; L = Image.new('RGBA', (lg.width + pad * 2, lg.height + pad * 2), (0, 0, 0, 0)); L.paste(lg, (pad, pad))
-        if blur > 0.3: L = L.filter(ImageFilter.GaussianBlur(blur))
-        L.putalpha(L.getchannel('A').point(lambda v: int(v * la)))
+        sc = lerp(1.06, 1.0, out_cubic(seg(m, 0.38, 0.55))); lg = logo_img(END_LOGO_W * sc).copy()
+        lg.putalpha(lg.getchannel('A').point(lambda v: int(v * la)))
         cv_ = to_pil(np.clip(out, 0, 1))
-        hal = 0.9 * la * (1 - smooth(seg(m, 0.75, 1.0)))
-        if hal > 0.01:
-            lay, gp = glow_layer(L.getchannel('A'), U(26), hal, col=(255, 196, 96)); cv_.alpha_composite(lay, (int(lc[0] - lay.width / 2), int(lc[1] - lay.height / 2)))
-        cv_.alpha_composite(L, (int(lc[0] - L.width / 2), int(lc[1] - L.height / 2)))
+        cv_.alpha_composite(lg, (int(lc[0] - lg.width / 2), int(lc[1] - lg.height / 2)))
         out = to_np(cv_)
     return np.clip(out, 0, 1)
 
