@@ -15,15 +15,9 @@ W, H = 1920, 1080
 DUR = 15.5
 GOLD, INK, RED = (233, 180, 76), (17, 17, 20), (226, 72, 77)
 BLUE = (70, 130, 245)                                              # Atlas's colour
-def stage_bg(w=W, h=H):
-    """White centre, a deep blue glow on the left edge and violet on the right (Apple-style stage)."""
-    x = np.linspace(-1, 1, w)[None, :]; y = np.linspace(-1, 1, h)[:, None]
-    s = np.clip((np.abs(x) - 0.30) / 0.70, 0, 1) ** 1.5 + 0.12 * np.clip(np.abs(y) - 0.4, 0, 1)
-    s = np.clip(s, 0, 1)[..., None] * 0.9
-    left, right = np.array([84, 118, 255], np.float32) / 255, np.array([150, 92, 245], np.float32) / 255
-    t = ((x + 1) / 2)[..., None]; col = left * (1 - t) + right * t
-    return (1 - s) * 1.0 + s * col
-BG = stage_bg().astype(np.float32)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from stage import stage_bg                                         # faint fluid colour background
+
 random.seed(7)
 
 F = lambda s, w='SemiBold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', s)
@@ -158,7 +152,7 @@ T_SIDE = 11.4                                                      # logo slides
 CENTER = np.array([W / 2, H / 2])
 
 def frame(t):
-    canvas = BG.copy()
+    canvas = stage_bg(t, W, H)
     suck = in_cubic(seg(t, T_SUCK, T_POINT))                       # 0 → 1 as everything is pulled into the centre
     push = 1 + 0.06 * seg(t, 1.0, T_SUCK)                          # slow camera push-in while the chaos builds
     shake = 4 * seg(t, 5.0, T_SUCK) * (1 - suck)

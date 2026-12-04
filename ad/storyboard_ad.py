@@ -36,12 +36,13 @@ def tilt(rgba, deg):
     return Image.fromarray(arr), M
 
 
-def stage():
-    """White centre, deep blue glow on the left edge, violet on the right (same as opener.py)."""
-    x = np.linspace(-1, 1, W)[None, :]; y = np.linspace(-1, 1, H)[:, None]
-    s = np.clip(np.clip((np.abs(x) - 0.30) / 0.70, 0, 1) ** 1.5 + 0.12 * np.clip(np.abs(y) - 0.4, 0, 1), 0, 1)[..., None] * 0.9
-    t = ((x + 1) / 2)[..., None]; col = np.array([84, 118, 255]) * (1 - t) + np.array([150, 92, 245]) * t
-    return Image.fromarray(((1 - s) * 255 + s * col).astype(np.uint8)).convert('RGBA')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from stage import stage_bg
+
+
+def stage(t=0.0):
+    """Faint fluid colour background (same as opener.py)."""
+    return Image.fromarray((stage_bg(t, W, H) * 255).astype(np.uint8)).convert('RGBA')
 
 
 def sparkle(d, x, y, r, col=(255, 255, 255, 255)):
@@ -139,7 +140,7 @@ OLD = lambda t: Image.open(os.path.join(OPS, f'f_{t}.png')).convert('RGB')     #
 op = lambda t: Image.open(os.path.join(OPS, f'op_{t:.2f}.png')).convert('RGB')
 # (time range, title, look, on-screen text, motion / sound note)
 PANELS = [
-    ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one on the blue-violet stage. Code windows start popping in.'),
+    ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one over faint, slowly flowing colour. Code windows start popping in.'),
     ('0:01 – 0:04', 'Everyone is coding with AI', op(3.6), '—', '8 code windows pop in, tilted in 3D; code types itself; cursors You / AI / AI agent / Dev 2 / Dev 3.'),
     ('0:04 – 0:06', 'Nobody knows what it built', op(5.6), '"Nobody knows what it built."', 'Red error cards stack: key exposed, 500, 0 tests, build failed, TypeError, "Who wrote this? 531 lines". Shake starts.'),
     ('0:06.5 – 0:08', 'Until it breaks', op(7.2), '"Until it breaks." (red)', 'Peak chaos. Sound: riser.'),
