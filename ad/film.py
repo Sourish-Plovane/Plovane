@@ -43,6 +43,7 @@ def lz(a, b, p): return math.exp(lerp(math.log(a), math.log(b), p))
 def out_quint(x): return 1 - (1 - x) ** 5
 def out_expo(x): return 1.0 if x >= 1 else 1 - 2 ** (-10 * x)
 def out_cubic(x): return 1 - (1 - x) ** 3
+def inout_cubic(x): x = clamp(x); return 4 * x ** 3 if x < 0.5 else 1 - (-2 * x + 2) ** 3 / 2
 def in_cubic(x): return x ** 3
 def inout_sine(x): return -(math.cos(math.pi * x) - 1) / 2
 def inout(x): return 4 * x ** 3 if x < .5 else 1 - (-2 * x + 2) ** 3 / 2
@@ -82,6 +83,12 @@ for fam, (base, tags, ref) in FAMILIES.items():
 @functools.lru_cache(maxsize=6)
 def still(tag):
     return np.asarray(Image.open(os.path.join(ASSETS, f'still_{tag}.png')).convert('RGB'))
+@functools.lru_cache(maxsize=None)
+def still_bg(tag):
+    """The app's background colour in a still (median of a strip just inside the edge)."""
+    a = still(tag); h, w = a.shape[:2]; m = int(12 * DPR)
+    strip = np.concatenate([a[h // 4:3 * h // 4, m:m + 4].reshape(-1, 3), a[h // 4:3 * h // 4, w - m - 4:w - m].reshape(-1, 3)])
+    return tuple(int(v) for v in np.median(strip, 0))
 @functools.lru_cache(maxsize=8)
 def still_lv(tag, lvl):
     a = still(tag)
@@ -99,11 +106,11 @@ class Cam:
 def mix_cam(a, b, p): return Cam(lerp(a.cx, b.cx, p), lerp(a.cy, b.cy, p), lz(a.z, b.z, p))
 
 
-def _warp(arr, a, tx, ty, lvl=0):
+def _warp(arr, a, tx, ty, lvl=0, bg=None):
     k = a * (2 ** lvl)                                                    # src is downsampled by 2**lvl
     M = np.float32([[k, 0, tx], [0, k, ty]])
     return cv2.warpAffine(arr, M, (RW, RH), flags=cv2.INTER_CUBIC if k > 1.02 else cv2.INTER_LINEAR,
-                          borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK)
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK if bg is None else bg)
 
 
 def _place(fam, tag, cam):
@@ -118,7 +125,7 @@ def covers(fam, tag, rect, tol=0.01):
     return rect[0] >= x0 - mw and rect[1] >= y0 - mh and rect[0] + rect[2] <= x1 + mw and rect[1] + rect[3] <= y1 + mh
 
 
-def render(fam, cam, override=None):
+def render(fam, cam, override=None, rep=False):
     """The family's footage seen by the camera (float32 0-1). Uses the closest still that covers the view and
     crossfades to an even closer one before the coarser one would be enlarged more than ~1.4x."""
     tags = FAMILIES[fam][1]; v = cam.view()
@@ -143,7 +150,7 @@ def render(fam, cam, override=None):
         src = override if (override is not None and tag == FAMILIES[fam][0] and lvl == 0) else still_lv(tag, lvl)
         if override is not None and tag == FAMILIES[fam][0] and lvl > 0:
             src = cv2.resize(override, (override.shape[1] >> lvl, override.shape[0] >> lvl), interpolation=cv2.INTER_AREA)
-        img = _warp(src, a, tx, ty, lvl).astype(np.float32) / 255
+        img = _warp(src, a, tx, ty, lvl, still_bg(FAMILIES[fam][0]) if rep else None).astype(np.float32) / 255
         out = img * w if out is None else out + img * w
     return out
 
@@ -175,10 +182,12 @@ def dive(pfam, pcam, box, cfam, ccam, p):
     a = smooth(seg(r[2], 0.06 * RW, 0.22 * RW))
     img = render(pfam, cam) if (r[0] > 0 or r[1] > 0 or r[0] + r[2] < RW or r[1] + r[3] < RH or a < 1) else None
     if a > 0:
-        child = render(cfam, ch)
+        child = render(cfam, ch, rep=True)                          # pad past the still's edge with its own background
         m = np.zeros((RH, RW), np.uint8)
-        rad = int(min(r[2], r[3]) * 0.08)
-        x0, y0, x1, y1 = int(r[0]), int(r[1]), int(r[0] + r[2]), int(r[1] + r[3])
+        rad = int(min(r[2], r[3]) * 0.06)
+        f = r[2] / endw; ccx, ccy = r[0] + r[2] / 2, r[1] + r[3] / 2           # the child's real extent (16:9) inside the block
+        cw, chh = min(r[2], RW * f), min(r[3], RH * f)
+        x0, y0, x1, y1 = int(ccx - cw / 2), int(ccy - chh / 2), int(ccx + cw / 2), int(ccy + chh / 2)
         if x0 < -RW * 4 or y0 < -RH * 4: m[:] = 255
         else:
             Image.fromarray(m)
@@ -612,7 +621,7 @@ B = {k: T0 + v for k, v in dict(
     regret=63.5, pull=66.0, morph=68.0, logo=71.0, end=72.0, fin=77.0).items()}
 DUR = B['fin']
 FAST = [(B['recede'], B['build']), (B['dive1'], B['file']), (B['out'], B['logic']), (B['ovl'], B['views']),
-        (B['dive2'], B['cfg']), (B['pull'], B['morph']), (B['back'], B['snap']), (B['globe'] - 2.5, B['globe'])]
+        (B['dive2'], B['cfg']), (B['pull'], B['morph']), (B['back'], B['snap']), (B['globe'] - 2.5, B['globe']), (B['morph'], B['morph'] + 2.2)]
 
 OVR = Cam(720, 440, 1.0)                                   # whole board (world = B0 css)
 _inf = find('B0', 'Inference'); _mapi = find('B0', 'Model API'); _trn = find('B0', 'training')
@@ -683,13 +692,19 @@ def story_frame(t):
         u = t - B['steps']; cam = Cam(STEPC.cx, STEPC.cy, STEPC.z * (1 + 0.04 * seg(t, B['steps'], B['out'])))
         ks = [out_back(seg(u, 0.15 + 0.12 * i, 0.75 + 0.12 * i)) for i in range(len(STEPS))]
         img = dof_blur(render('file', cam), max(ks) * (1 - dim_amount(t)) if ks else 0)
+        dk = 1 - 0.94 * dim_amount(t)
         def paint(cv_):
+            lay = Image.new('RGBA', cv_.size, (0, 0, 0, 0))
             for i, b in enumerate(STEPS):
                 sgn = (-1, 1)[i % 2]; row = (-1, 1)[i // 2 % 2]
-                lift(cv_, 'file', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=10 * row, ry=-14 * sgn, lift_px=14, grow=0.1, dx=-40 * sgn, dy=30 * row)
+                lift(lay, 'file', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=10 * row, ry=-14 * sgn, lift_px=14, grow=0.1, dx=-40 * sgn, dy=30 * row)
+            if dk < 0.999:                                           # the cards sink into the dark with the footage
+                a_ = lay.getchannel('A'); lay = Image.eval(lay.convert('RGB'), lambda v: int(v * dk)).convert('RGBA'); lay.putalpha(a_)
+                lay = lay.filter(ImageFilter.GaussianBlur(U(8) * (1 - dk)))
+            cv_.alpha_composite(lay)
         ov.append(paint)
-        ov.append(lambda cv_: headline(cv_, ['In words', 'you can read.'], t, B['words'] + 0.6, B['out'] - 0.05, size=124, stagger=0.3))
-        return img, ov, dict(rx=lerp(0, 4, seg(t, B['steps'], B['out'])), ry=lerp(0, -4, seg(t, B['steps'], B['out'])))
+        ov.append(lambda cv_: headline(cv_, ['In words', ('you can read.', LIGHT)], t, B['words'] + 0.7, B['out'] - 0.05, size=124, stagger=0.3))
+        return img, ov, c3
     if t < B['logic']:                                               # back out through the levels to the whole board
         p = seg(t, B['out'], B['logic'])
         if p < 0.5:
@@ -757,7 +772,9 @@ def globe_frame(t):
     cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
     gx = RW / 2 + U(GX); gyc = lerp(RH + U(720), RH + U(170), gin)
     if gin > 0.01:
-        g = render_globe(R, LON0, LAT0, u); cv_.alpha_composite(g, (int(gx - g.width / 2), int(gyc - g.height / 2)))
+        S2 = 2 * (R + int(R * 0.22)); ix, iy = math.floor(gx - S2 / 2), math.floor(gyc - S2 / 2)
+        g = render_globe(R, LON0, LAT0, u, fx=(gx - S2 / 2) - ix, fy=(gyc - S2 / 2) - iy)   # sub-pixel placement: no stepping
+        cv_.alpha_composite(g, (ix, iy))
     mask = Image.new('L', (RW, RH), 0); ImageDraw.Draw(mask).polygon([tuple(p) for p in pts], fill=255)
     cv_.paste(to_pil(panel), (0, 0), mask)
     if pz < 0.99:
@@ -766,29 +783,34 @@ def globe_frame(t):
     hub = ((pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2 + U(60))
     fly = seg(t, B['globe'], B['back'] - 0.3)
     if gin > 0.3 and 0 < fly < 1:
-        lines = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lines); ends = []
+        SH = 16; ends = []
+        ln = np.zeros((RH, RW, 4), np.uint8); ln[..., :3] = LIGHT            # colour pre-filled so AA edges do not darken
+        def P(q): return (int(round(q[0] * SH)), int(round(q[1] * SH)))
         for i, (la, lo) in enumerate(CITIES):
             p = project(la, lo, R, LON0, LAT0)
             if not p: continue
             gw = 2 * (R + int(R * 0.22)); p = (p[0] + gx - gw / 2, p[1] + gyc - gw / 2)
             if p[1] > RH + U(40): continue
             mx, my = (p[0] + hub[0]) / 2, min(p[1], hub[1]) - U(110) - U(40) * (i % 3)
-            arc = [((1 - s) ** 2 * p[0] + 2 * (1 - s) * s * mx + s * s * hub[0], (1 - s) ** 2 * p[1] + 2 * (1 - s) * s * my + s * s * hub[1]) for s in np.linspace(0, 1, 48)]
-            dl.line(arc, fill=LIGHT + (int(110 * gin),), width=int(U(1.6))); ends.append((p, arc, i))
-        cv_.alpha_composite(lines.filter(ImageFilter.GaussianBlur(U(3)))); cv_.alpha_composite(lines)
-        pl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); d = ImageDraw.Draw(pl)
+            arc = np.array([((1 - s) ** 2 * p[0] + 2 * (1 - s) * s * mx + s * s * hub[0], (1 - s) ** 2 * p[1] + 2 * (1 - s) * s * my + s * s * hub[1]) for s in np.linspace(0, 1, 160)])
+            cv2.polylines(ln, [np.round(arc * SH).astype(np.int32)], False, LIGHT + (int(110 * gin),), max(1, int(U(1.6))), cv2.LINE_AA, 4)
+            ends.append((p, arc, i))
+        lines = Image.fromarray(ln, 'RGBA'); cv_.alpha_composite(lines.filter(ImageFilter.GaussianBlur(U(3)))); cv_.alpha_composite(lines)
+        pn = np.zeros((RH, RW, 4), np.uint8); pn[..., :3] = (210, 230, 255)
         for p, arc, i in ends:
-            d.ellipse((p[0] - U(5), p[1] - U(5), p[0] + U(5), p[1] + U(5)), fill=LIGHT + (int(255 * gin),))
-            for j in range(2):                                       # small glass chips riding the arcs
-                ph = (fly * 1.6 + i * 0.137 + j * 0.5) % 1; q = arc[int(ph * 47)]
+            cv2.circle(pn, P(p), int(U(5) * SH), LIGHT + (int(255 * gin),), -1, cv2.LINE_AA, 4)
+            for j in range(2):                                       # light riding the arcs, moving continuously
+                ph = (fly * 1.6 + i * 0.137 + j * 0.5) % 1; fi = ph * (len(arc) - 1); k0 = int(fi); k1 = min(k0 + 1, len(arc) - 1)
+                q = arc[k0] * (1 - (fi - k0)) + arc[k1] * (fi - k0)
                 sz = U(4.5) * (0.5 + 0.5 * math.sin(math.pi * ph))
-                d.ellipse((q[0] - sz, q[1] - sz, q[0] + sz, q[1] + sz), fill=(225, 238, 255, int(255 * gin)))
+                cv2.circle(pn, P(q), max(1, int(sz * SH)), (225, 238, 255, int(255 * gin)), -1, cv2.LINE_AA, 4)
+        pl = Image.fromarray(pn, 'RGBA')
         cv_.alpha_composite(pl.filter(ImageFilter.GaussianBlur(U(5)))); cv_.alpha_composite(pl.filter(ImageFilter.GaussianBlur(U(5)))); cv_.alpha_composite(pl)
         by_x = sorted(ends, key=lambda e: e[0][0]); d = ImageDraw.Draw(cv_)
         if by_x:
             la = int(255 * seg(fly, 0.08, 0.22) * gin)
             for name, e, tt in [('Hugging Face', by_x[-1], 0.30), ('GitHub', by_x[0], 0.30), ('Open-source libraries', by_x[len(by_x) // 2], 0.14)]:
-                q = e[1][int(47 * tt)]; f = FT(U(20), 'SemiBold'); tw = text_width(name.upper(), f, 0.16)
+                q = e[1][int((len(e[1]) - 1) * tt)]; f = FT(U(20), 'SemiBold'); tw = text_width(name.upper(), f, 0.16)
                 x0 = q[0] + U(22) if name != 'GitHub' else q[0] - U(22) - tw
                 x0 = clamp(x0, U(60), RW - U(60) - tw)
                 d.ellipse((q[0] - U(3), q[1] - U(3), q[0] + U(3), q[1] + U(3)), fill=WHITE + (la,))
@@ -935,35 +957,50 @@ def morph_data():
 
 
 def morph_frame(t):
-    """The board melts into liquid light that flows together and sets as the gold Plovane logo."""
+    """The floating board swirls down like liquid into a point of light; the light warms to gold and the logo
+    resolves out of it, from soft focus to sharp."""
     M = morph_data(); m = seg(t, B['morph'], B['logo'] + 0.4)
-    p = np.clip((m * 1.45 - M['delay']) / 0.9, 0, 1); q = p * p * p * (p * (6 * p - 15) + 10)
-    x = M['sx'] + (M['ex'] - M['sx']) * q; y = M['sy'] + (M['ey'] - M['sy']) * q
-    dx, dy = M['ex'] - M['sx'], M['ey'] - M['sy']; L = np.hypot(dx, dy) + 1e-3
-    bend = np.sin(np.pi * q) * M['swirl']; x += -dy / L * bend; y += dx / L * bend
-    left = float(np.mean(q > 0.02)); fb = out_cubic(clamp(left * 1.3)); out = M['start'] * (1 - fb)
-    hw, hh = RW // 2, RH // 2
-    xi = np.clip((x / 2).astype(np.int32), 0, hw - 1); yi = np.clip((y / 2).astype(np.int32), 0, hh - 1); live = q > 0.02
-    D = np.zeros((hh, hw), np.float32); Q = np.zeros((hh, hw), np.float32)
-    np.add.at(D, (yi[live], xi[live]), 1.0); np.add.at(Q, (yi[live], xi[live]), q[live])
-    base_s = U(3.0) / 2 * 2
-    sig = base_s + U(6.0) * float(np.mean(np.sin(np.pi * q[live]))) if live.any() else base_s
-    Db = cv2.GaussianBlur(D, (0, 0), sig) * (sig / base_s) ** 2; Qb = cv2.GaussianBlur(Q, (0, 0), sig) * (sig / base_s) ** 2
-    mix = np.clip(Qb / np.maximum(Db, 1e-4), 0, 1); th = M['dens'] * 0.16 / (SS ** 2) * (SS ** 2)
-    A = np.clip((Db - th * 0.6) / (th * 0.8), 0, 1); A = A * A * (3 - 2 * A)
-    gx = cv2.Sobel(Db, cv2.CV_32F, 1, 0, ksize=3); gy = cv2.Sobel(Db, cv2.CV_32F, 0, 1, ksize=3); n = np.hypot(gx, gy) + th * 0.6
-    light = np.clip((-gx * 0.6 - gy * 0.8) / n, 0, 1)
-    cool = np.array(LIGHT, np.float32) / 255; glo = np.array([205, 150, 52], np.float32) / 255; ghi = np.array([255, 228, 156], np.float32) / 255
-    base = cool * (1 - mix[..., None]) + glo * mix[..., None]
-    col = base * (0.72 + 0.28 * light[..., None]) + (ghi - base * 0.5) * (light ** 6)[..., None] * 0.9
-    col = cv2.resize(col, (RW, RH)); Af = cv2.resize(A, (RW, RH))[..., None]
-    glow = cv2.GaussianBlur(Af * col, (0, 0), U(14)) * 0.6
-    la = out_cubic(seg(m, 0.80, 0.99))
-    out = np.clip(out * (1 - Af) + col * Af + glow * (1 - la), 0, 1)
+    start = M['start']; hw, hh = RW // 2, RH // 2
+    if 'small' not in M:
+        lum = start.mean(-1); ys, xs = np.nonzero(lum > 0.05)
+        M['pc'] = (float(xs.mean()), float(ys.mean())) if len(xs) else (RW / 2, RH / 2)
+        M['small'] = cv2.resize(start, (hw, hh), interpolation=cv2.INTER_AREA)
+    lc = (U(END_LOGO_C[0]), U(END_LOGO_C[1])); pc = M['pc']
+    e = inout_cubic(seg(m, 0.0, 0.62))                                   # the swirl-down
+    out = np.zeros((RH, RW, 3), np.float32)
+    if e < 0.999:
+        s_ = lerp(1.0, 0.015, e ** 0.8); cx, cy = lerp(pc[0], lc[0], e), lerp(pc[1], lc[1], e)
+        yy, xx = np.mgrid[0:hh, 0:hw].astype(np.float32); X = xx * 2 - cx; Y = yy * 2 - cy
+        r = np.hypot(X, Y); th = np.arctan2(Y, X)
+        tw = 2.6 * e * np.exp(-r / (U(420) * max(s_, 0.05)))             # stronger twist near the centre, like a drain
+        rs = r / s_; ts = th - tw
+        mx = ((pc[0] + rs * np.cos(ts)) / 2).astype(np.float32); my = ((pc[1] + rs * np.sin(ts)) / 2).astype(np.float32)
+        src = M['small'] if e < 0.05 else cv2.GaussianBlur(M['small'], (0, 0), 0.5 + 10 * e)
+        w = cv2.remap(src, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        lum = w.mean(-1, keepdims=True); cool = np.array(LIGHT, np.float32) / 255
+        w = w * (1 - e) + np.clip(lum * 2.2, 0, 1) * cool * e                  # turns to light as it goes
+        out = cv2.resize(w, (RW, RH)) * (1 - smooth(seg(m, 0.50, 0.66)))
+    # the point of light: blooms, warms from blue to gold, then gives way to the logo
+    b = smooth(seg(m, 0.30, 0.55)) * (1 - smooth(seg(m, 0.62, 1.0)))
+    if b > 0.001:
+        warm = smooth(seg(m, 0.40, 0.70)); col = np.array(LIGHT, np.float32) / 255 * (1 - warm) + np.array([255, 205, 120], np.float32) / 255 * warm
+        yy, xx = np.mgrid[0:hh, 0:hw].astype(np.float32); d2 = ((xx * 2 - lc[0]) ** 2 + (yy * 2 - lc[1]) ** 2)
+        g = np.exp(-d2 / (2 * U(150) ** 2)) * 0.55 + np.exp(-d2 / (2 * U(40) ** 2)) * 0.6
+        out = out + cv2.resize((g[..., None] * col * b).astype(np.float32), (RW, RH))
+    la = smooth(seg(m, 0.50, 0.96))
     if la > 0:
-        out = out * (1 - Af * la); cv_ = to_pil(out); lg = M['lg'].copy(); lg.putalpha(lg.getchannel('A').point(lambda v: int(v * la)))
-        put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1])); out = to_np(cv_)
-    return out
+        sc = lerp(1.18, 1.0, out_cubic(seg(m, 0.50, 1.0))); lg = logo_img(END_LOGO_W * sc)
+        blur = U(18) * (1 - out_cubic(seg(m, 0.50, 0.97)))
+        pad = int(blur * 3) + 2; L = Image.new('RGBA', (lg.width + pad * 2, lg.height + pad * 2), (0, 0, 0, 0)); L.paste(lg, (pad, pad))
+        if blur > 0.3: L = L.filter(ImageFilter.GaussianBlur(blur))
+        L.putalpha(L.getchannel('A').point(lambda v: int(v * la)))
+        cv_ = to_pil(np.clip(out, 0, 1))
+        hal = 0.9 * la * (1 - smooth(seg(m, 0.75, 1.0)))
+        if hal > 0.01:
+            lay, gp = glow_layer(L.getchannel('A'), U(26), hal, col=(255, 196, 96)); cv_.alpha_composite(lay, (int(lc[0] - lay.width / 2), int(lc[1] - lay.height / 2)))
+        cv_.alpha_composite(L, (int(lc[0] - L.width / 2), int(lc[1] - L.height / 2)))
+        out = to_np(cv_)
+    return np.clip(out, 0, 1)
 
 
 def end_frame(t):

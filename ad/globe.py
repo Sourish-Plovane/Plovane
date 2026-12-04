@@ -70,9 +70,9 @@ def _rot(lon0, lat0):
     return Ry @ Rx
 
 
-def render_globe(r, lon0=-30.0, lat0=22.0, t=0.0, halo=None):
+def render_globe(r, lon0=-30.0, lat0=22.0, t=0.0, halo=None, fx=0.0, fy=0.0):
     T = textures(); halo = halo or int(r * 0.22); S = 2 * (r + halo)
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32); x = (xx - S / 2) / r; y = -(yy - S / 2) / r
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32); x = (xx - S / 2 - fx) / r; y = -(yy - S / 2 - fy) / r
     rr = x * x + y * y; inside = rr <= 1.0; z = np.sqrt(np.clip(1 - rr, 0, 1))
     v = np.stack([x, y, z], -1) @ _rot(lon0, lat0).T                                         # view -> world
     lat = np.degrees(np.arcsin(np.clip(v[..., 1], -1, 1))); lon = np.degrees(np.arctan2(v[..., 0], v[..., 2]))
