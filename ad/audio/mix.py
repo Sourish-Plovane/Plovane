@@ -7,7 +7,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(HERE, 'src')
 sys.path.insert(0, os.path.dirname(HERE))
-from timeline import B, BEAT, VIEW_STEP, STROBE, MUSIC_FILE, MUSIC_AT          # the same timeline as the picture
+from timeline import B, BEAT, VIEW_STEP, STROBE, MUSIC_FILE, MUSIC_AT, O_LOGO  # the same timeline as the picture
 SR = 48000; DUR = B['fin']; N = int(DUR * SR)
 
 
@@ -120,7 +120,7 @@ place('click.mp3', B['end'] + 2.75, -11)                                      # 
 # ---------------------------------------------------------------- music bed: one track, whole, the edit is cut to it
 mus = load(MUSIC_FILE); a = int(MUSIC_AT * SR)
 mus = np.pad(mus, ((a, 0), (0, 0)))[:N]; mus = np.pad(mus, ((0, N - len(mus)), (0, 0)))
-env = np.interp(np.arange(N) / SR, [0, MUSIC_AT + 1.4, MUSIC_AT + 1.5, DUR], [0.0, 0.0, 1.0, 1.0])
+env = np.interp(np.arange(N) / SR, [0, O_LOGO - 0.02, O_LOGO + 0.01, DUR], [0.0, 0.0, 1.0, 1.0])   # the music starts with the logo
 dr = load('tension_drones.mp3')[:int(8.4 * SR)]
 dr = dr * np.interp(np.arange(len(dr)) / SR, [0, 1.0, 5.0, 7.5, 7.7], [0, 0.6, 1.0, 1.0, 0])[:, None]
 vo = None
@@ -130,7 +130,7 @@ if len(sys.argv) > 1:                                                       # du
     act = np.convolve(act.astype(np.float32), np.ones(int(0.3 * SR)) / int(0.3 * SR), 'same')
     env = env * (1 - 0.6 * np.clip(act, 0, 1))
 music = mus * (env[:, None] * 0.50)
-music[:len(dr)] += dr * 0.9
+# no drone under the opener: nothing musical before the logo
 
 mix = music + bus + (vo if vo is not None else 0)
 tmp = os.path.join(HERE, 'mix_raw.wav'); out = os.path.join(HERE, 'mix.wav')
