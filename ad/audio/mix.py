@@ -62,7 +62,7 @@ _g2 = _g3 - 8 * E8                                                          # da
 _g1 = _g2 - 5 * E8                                                          # da da da da
 _beeps = [(_g1 + k * E8, 0) for k in range(4)] + [(_g2, 1)] + [(_g2 + (2 + k) * E8, 1) for k in range(5)] + [(_g3 + k * S16, 2) for k in range(9)]
 for tb, gi in _beeps:
-    place('alarm_clock_ring.mp3', tb, -4 + 0.5 * gi, cut=(0.012, 0.085), fade=0.004)
+    place('alarm_clock_beep.mp3', tb, -4 + 0.5 * gi, cut=(0.025, 0.085), fade=0.004)
 place('whoosh_reverse_cine.mp3', 8.25, -6, peak=True, fade=0.1)             # everything is sucked into a point
 place('whoosh_reverse_low.mp3', 8.25, -12, peak=True, fade=0.1)
 place('boom_03.mp3', 8.33, -4)                                              # gold flare: "Meet Plovane."
@@ -111,7 +111,7 @@ for i in range(4):
     place('glitch_long.mp3', t, -19, cut=(1.00 + 0.6 * i, 0.25))
 place('whoosh_luxury_air.mp3', B['dive2'] + 0.1, -9)                         # dive into config.py
 for k, (a, b) in enumerate(STROBE):                                          # the red key flash
-    place('alarm_clock_beep.mp3', B['flash'] + a, -5, cut=(0.0, 0.26 if k < 3 else 1.36), fade=0.008)   # digital alarm clock
+    place('alarm_clock_ring.mp3', B['flash'] + a, -5, cut=(0.0, 0.26 if k < 3 else 1.42), fade=0.008)   # digital alarm clock
 place('boom_05.mp3', B['regret'] + 0.3, -10)                                 # "It stops what you'd regret."
 place('whoosh_backwards.mp3', B['pull'] + 0.4, -9, peak=True)
 
