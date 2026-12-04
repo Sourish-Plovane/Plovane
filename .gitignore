@@ -2,3 +2,4 @@ shots/*/
 storyboard/frame_*.png
 ad/render/
 __pycache__/
+ad/audio/mix_raw.wav
