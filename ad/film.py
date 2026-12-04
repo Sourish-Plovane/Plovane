@@ -312,6 +312,21 @@ def headline(canvas, lines, t, t_in, t_out, cy=None, size=120, col=WHITE, gap=1.
         canvas.alpha_composite(im, (int(xx), int(y0 + i * lh - pad + (1 - k) * U(26))))
 
 
+_capg = {}
+def caption(canvas, lines, t, t_in, t_out, size=50):
+    """A small lower-left caption over the live footage, on a soft dark gradient (the demo stays visible)."""
+    if t < t_in - 0.3 or t > t_out: return
+    a = smooth(seg(t, t_in - 0.3, t_in + 0.4)) * (1 - smooth(seg(t, t_out - 0.45, t_out)))
+    if 'g' not in _capg:
+        h = int(U(420)); g = (np.linspace(0, 1, h) ** 1.6 * 200).astype(np.uint8)
+        al = Image.fromarray(np.repeat(g[:, None], RW, 1), 'L'); w = Image.new('RGBA', (RW, h), (0, 0, 0, 255)); w.putalpha(al)
+        _capg['g'] = w
+    if a > 0.003:
+        gg = _capg['g'].copy(); gg.putalpha(gg.getchannel('A').point(lambda v: int(v * a))); canvas.alpha_composite(gg, (0, RH - gg.height))
+    n = len(lines); lh = size * 1.14
+    headline(canvas, lines, t, t_in, t_out, cy=1080 - 92 - lh * n / 2, size=size, x=110, stagger=0.14, gap=1.14)
+
+
 def caps(d, xy, s, size, fill, track=0.14, center=False):
     f = FT(U(size), 'SemiBold'); return tracked(d, xy, s.upper(), f, fill, track, center)
 
@@ -325,8 +340,11 @@ def persp(img, rx=0.0, ry=0.0, scale=1.0, ty=0.0, f=None, tx=0.0):
         x, y = x * scale, y * scale; y2 = y * math.cos(a); z = y * math.sin(a)
         x2 = x * math.cos(b) + z * math.sin(b); z2 = -x * math.sin(b) + z * math.cos(b); k = f / (f + z2)
         pts.append((RW / 2 + x2 * k + U(tx), RH / 2 + y2 * k + U(ty)))
-    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (RW, 0), (RW, RH), (0, RH)]), np.float32(pts))
-    return cv2.warpPerspective(img, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK), pts
+    src = img; sw, sh_ = RW, RH
+    if scale < 0.9:                                                 # shrink with area averaging first: no shimmer
+        sw, sh_ = max(8, int(RW * scale * 1.15)), max(8, int(RH * scale * 1.15)); src = cv2.resize(img, (sw, sh_), interpolation=cv2.INTER_AREA)
+    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (sw, 0), (sw, sh_), (0, sh_)]), np.float32(pts))
+    return cv2.warpPerspective(src, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK), pts
 
 
 _vig = {}
@@ -606,7 +624,7 @@ def logo_title(img, t, recede=0.0):
         lg = lg.rotate((1 - clamp(k)) * 22, expand=True, resample=Image.BICUBIC)
         lg.putalpha(lg.getchannel('A').point(lambda v: int(v * a)))
         put(cv_, lg, U(LOGO_C[0]), U(LOGO_C[1] - 20 * out_cubic(recede)))
-    headline(cv_, ['Meet Plovane.'], t, O_LOGO + 0.45, 99, cy=700 - 20 * out_cubic(recede), size=96,
+    headline(cv_, ['Meet Plovane.'], t, O_LOGO - 0.1, 99, cy=700 - 20 * out_cubic(recede), size=96,
              col=tuple(int(c * (1 - smooth(recede))) for c in WHITE))
     return to_np(cv_)
 
@@ -780,7 +798,8 @@ def app_chrome(img, cam, k):
 
 
 def dim_amount(t):
-    """Footage fades down to near-black for every story headline."""
+    """No more dimming: the footage stays on screen under the captions (kept so the callers stay simple)."""
+    return 0.0
     d = 0.0
     for a, b in [(B['drew'], B['first_end']), (B['every'], B['push']), (B['words'], B['out']), (B['logic_h'], B['globe'] - 0.3),
                  (B['ovl_h'], B['dive2']), (B['regret'] - 0.3, B['pull'])]:
@@ -796,9 +815,9 @@ def story_frame(t):
         return img, ov, c3
     if t < B['lift']:                                                # the board builds itself, holds, headlines
         bt = t - B['build'] - 0.4; p = out_quint(seg(t, B['build'], B['hold']))
-        cam = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
+        cam = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['dive1'])))
         img = render('board', cam, override=build_board(bt) if bt < 6 else None)
-        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, seg(t, B['build'], B['lift'])), scale=lerp(0.62, 1, p), rim_a=1 - p)
+        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, smooth(seg(t, B['build'], B['lift']))), scale=lerp(0.62, 1, p), rim_a=1 - p)
         img = app_chrome(img, cam, 1 - smooth(seg(t, B['hold'] - 0.9, B['hold'] - 0.3)))   # the whole app, as a window
         img = img * smooth(seg(t, B['build'], B['build'] + 0.8))
         kp = out_back(seg(t, B['hold'] - 0.6, B['hold'] + 0.2), 1.2) * (1 - inout_cubic(seg(t, B['first_end'] - 1.0, B['first_end'] - 0.15)))
@@ -812,11 +831,10 @@ def story_frame(t):
                 sink(cv_, lay, dkp)
             ov.append(paint_c)
             c3['rx'] = c3['rx'] + 7 * min(1, kp); c3['ry'] = c3['ry'] - 5 * min(1, kp)
-        ov.append(lambda cv_: headline(cv_, ['Atlas drew it.'], t, B['drew'] + 0.3, B['first'] - 0.1, size=132))
-        ov.append(lambda cv_: headline(cv_, ['For the first time,', 'you can see', 'what the AI built.', ('With Atlas.', LIGHT)], t, B['first'] + 0.2, B['first_end'] - 0.05, size=112, stagger=0.3))
+        ov.append(lambda cv_: caption(cv_, ['Atlas maps what your AI built.', ('Every part, and how it connects.', LIGHT)], t, B['drew'] + 0.3, B['first_end'] - 0.6))
         return img, ov, c3
     if t < B['dive1']:                                               # real blocks lift off the board
-        u = t - B['lift']; cam0 = mix_cam(Cam(720, 450, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
+        u = t - B['lift']; cam0 = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['dive1'])))
         cam = cam0
         ks = []
         order = sorted(SYS, key=lambda b: (b['x'], b['y']))
@@ -830,22 +848,22 @@ def story_frame(t):
             for i, b in enumerate(order):
                 lift(cv_, 'board', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=12, ry=-8 + 4 * (i % 5), lift_px=34)
         ov.append(paint)
-        return img, ov, dict(ry=lerp(2, 0, u / 2.5))
+        return img, ov, dict(ry=lerp(2, 0, smooth(seg(t, B['lift'], B['dive1']))))
     if t < B['file']:                                                # dive: Inference opens into answer.py
         p = seg(t, B['dive1'], B['file'])
-        cam0 = Cam(SYSC.cx, SYSC.cy + 40, 1.12 * lz(1, 1.02, 1))
-        img, cam, a = dive('board', cam0, _inf, 'file', FILEC, p)
-        if p < 0.25: ov.append(lambda cv_: lift(cv_, 'board', _inf, cam, 1 - smooth(p / 0.25), rx=12, ry=-4, lift_px=34))
+        cam0 = Cam(SYSC.cx, SYSC.cy + 40, 1.12)
+        img, cam, a = dive('board', cam0, _inf, 'file', FILEC, p, track=True)
+        if p < 0.25: ov.append(lambda cv_: lift(cv_, 'board', _inf, cam, 1 - smooth(p / 0.25), rx=12, ry=INF_RY, lift_px=34))
         return img, ov, c3
     if t < B['steps']:                                               # answer.py: hold, headline, push into the steps
         u = t - B['file']; pz = inout_quint(seg(t, B['push'], B['steps']))
         cam = mix_cam(Cam(FILEC.cx, FILEC.cy, FILEC.z * (1 + 0.03 * seg(t, B['file'], B['push']))), STEPC, pz)
-        img = render('file', cam)
-        ov.append(lambda cv_: headline(cv_, ['Understand', ('the code.', LIGHT)], t, B['every'] + 0.6, B['push'] - 0.05, size=124, stagger=0.3))
+        img = render('file', cam, rep=True)
+        ov.append(lambda cv_: caption(cv_, ['Open any block.', ('Understand the code.', LIGHT)], t, B['every'] + 0.3, B['push'] + 0.4))
         return img, ov, c3
     if t < B['out']:                                                 # the step cards, flat and sharp: each lights up on the beat
         cam = Cam(STEPC.cx, STEPC.cy, STEPC.z * (1 + 0.03 * seg(t, B['steps'], B['out'])))
-        img = render('file', cam); dk = 1 - 0.95 * dim_amount(t)
+        img = render('file', cam, rep=True); dk = 1 - 0.95 * dim_amount(t)
         def paint(cv_):
             lay = Image.new('RGBA', cv_.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
             for i, b in enumerate(STEPS):
@@ -856,17 +874,20 @@ def story_frame(t):
                 d.rounded_rectangle((x - pad, y - pad, x + w + pad, y + h + pad), int(U(20)), outline=LIGHT + (int(255 * ka * (0.55 + 0.45 * hot)),), width=max(2, int(U(3))))
                 ImageDraw.Draw(lay).text((x + w - U(26), y + U(16)), str(i + 1), font=FD(U(26)), fill=LIGHT + (int(230 * ka),), anchor='ra')
             out = Image.new('RGBA', cv_.size, (0, 0, 0, 0)); glow_comp(out, lay, 12)
+            fo = 1 - smooth(seg(t, B['out'] - 0.4, B['out']))
+            if fo < 1: out.putalpha(out.getchannel('A').point(lambda v: int(v * fo)))
             sink(cv_, out, dk)
         ov.append(paint)
-        ov.append(lambda cv_: headline(cv_, ['In words', ('you can read.', LIGHT)], t, B['words'] + 0.7, B['out'] - 0.05, size=124, stagger=0.3))
+        ov.append(lambda cv_: caption(cv_, ['Every step,', ('in words you can read.', LIGHT)], t, B['words'] + 0.3, B['out'] - 0.1))
         return img, ov, c3
     if t < B['logic']:                                               # back out through the levels to the whole board
         p = seg(t, B['out'], B['logic'])                           # one continuous pull, steps -> whole board
-        img, cam, a = dive('board', OVR, _inf, 'file', Cam(STEPC.cx, STEPC.cy, STEPC.z * 1.04), 1 - p, track=True)
+        img, cam, a = dive('board', OVR, _inf, 'file', Cam(STEPC.cx, STEPC.cy, STEPC.z * 1.03), 1 - p, track=True)
         k = smooth(seg(p, 0.55, 1.0))                                # ease into the next shot's gentle tilt
         return img, ov, dict(rx=4 * k, ry=-3 * k)
     if t < B['globe']:                                               # Atlas writes the logic: a signal, from a ready-made template
-        u = t - B['logic']; cam = Cam(OVR.cx + 10 * seg(t, B['logic'], B['globe']), OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['logic'], B['globe'])))
+        u = t - B['logic']; sl = seg(t, B['logic'], B['globe'] - 2.5); bl = math.sin(math.pi * sl) ** 2   # drifts in, then settles back
+        cam = Cam(OVR.cx + 10 * bl, OVR.cy, OVR.z * (1 + 0.03 * bl))                    # exactly where the Earth shot starts
         img = render('board', cam); dk = 1 - 0.95 * dim_amount(t)
         def paint(base):
             cv_ = Image.new('RGBA', base.size, (0, 0, 0, 0)) if dk < 0.999 else base
@@ -904,10 +925,15 @@ def story_frame(t):
                 a_ = cv_.getchannel('A'); lay = Image.eval(cv_.convert('RGB'), lambda v: int(v * dk)).convert('RGBA'); lay.putalpha(a_)
                 base.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(10) * (1 - dk))))
         ov.append(paint)
-        ov.append(lambda cv_: headline(cv_, ['It writes', 'the logic, too.'], t, B['logic_h'] + 0.6, B['ready'] - 0.05, size=124, stagger=0.3))
-        ov.append(lambda cv_: headline(cv_, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 0.3, size=104, stagger=0.35))
-        return img, ov, dict(rx=lerp(4, 2, seg(t, B['logic'], B['globe'])), ry=lerp(-3, 2, seg(t, B['logic'], B['globe'])))
+        ov.append(lambda cv_: caption(cv_, ['It writes the logic, too.'], t, B['logic'] + 1.0, B['ready'] - 0.05))
+        ov.append(lambda cv_: caption(cv_, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 2.6))
+        st = 1 - inout_sine(sl)                                      # the tilt eases out to flat: no jump into the Earth shot
+        return img, ov, dict(rx=4 * st, ry=-3 * st)
     return None
+
+
+_ord = sorted(SYS, key=lambda b: (b['x'], b['y']))
+INF_RY = next(-8 + 4 * (i % 5) for i, b in enumerate(_ord) if b['name'].startswith('Inference'))
 
 
 # ---- globe / Plovane library ----
@@ -918,8 +944,8 @@ CITIES = [(37.8, -122.4), (40.7, -74.0), (51.5, -0.1), (48.9, 2.35), (52.5, 13.4
 def globe_frame(t):
     """The board backs away into a floating panel over the Earth; pieces of open-source code stream up into it."""
     u = t - B['globe'] + 2.5
-    pz = 1 - inout_quint(seg(t, B['globe'] - 2.5, B['globe']))         # 1 board fills the frame, 0 small panel
-    pz = max(pz, inout_quint(seg(t, B['back'], B['snap'])))
+    pz = 1 - inout_cubic(seg(t, B['globe'] - 2.5, B['globe']))         # 1 board fills the frame, 0 small panel
+    pz = max(pz, inout_cubic(seg(t, B['back'], B['snap'])))
     board = render('board', OVR)
     sc = lerp(0.34, 1.0, pz); ty = lerp(-300, 0, pz); rx = lerp(22, 0, pz)
     GX = lerp(250, 0, pz); panel, pts = persp(board, rx=rx, ry=lerp(-8, 0, pz), scale=sc, ty=ty, tx=GX)
@@ -974,9 +1000,7 @@ def globe_frame(t):
         def draw(dd, im): caps(dd, (0, 0), '', 1, (0, 0, 0, 0)); tw = text_width('PLOVANE LIBRARY', FT(U(22), 'SemiBold'), 0.18); caps(dd, ((im.width - tw) / 2, U(28)), 'Plovane library', 22, WHITE + (255,), 0.18)
         glass(cv_, U(330), U(84), U(24), draw, hub[0], hub[1] + U(30), alpha=gin, glow=0.6, frost=False)
     img = to_np(cv_)
-    ovs = [lambda c: headline(c, ['It finds what', ('already exists.', LIGHT)], t, B['globe_h'] + 0.2, B['back'] - 0.3, cy=420, size=92, stagger=0.35, x=110)]
-    if t < B['globe']:                                               # "Ready-made by default." carries over the board backing away
-        ovs.append(lambda c: headline(c, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 0.3, size=104, stagger=0.35))
+    ovs = [lambda c: headline(c, ['It finds what', ('already exists.', LIGHT)], t, B['globe_h'] + 0.2, B['back'] - 0.3, cy=400, size=64, stagger=0.2, x=110)]
     return img, ovs, {}
 
 
@@ -1027,7 +1051,7 @@ LANDS = [53.66, 54.06, 54.45]          # each block clicks in on a hit (film tim
 def snap_frame(t):
     u = t - B['snap']
     base = render('board', Cam(OVR.cx, OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['snap'], B['ovl']))))
-    dk0 = smooth(seg(u, 0, 0.6)) * (1 - smooth(seg(t, B['ovl'] - 0.6, B['ovl'] + 0.4)))
+    dk0 = smooth(seg(u, 0, 0.6)) * (1 - smooth(seg(t, B['ovl'] - 0.8, B['ovl'] - 0.05)))
     img = cv2.GaussianBlur(base, (0, 0), U(1) + U(16) * dk0) * (1 - 0.85 * dk0) if dk0 > 0.01 else base
     out_k = 1 - smooth(seg(t, B['ovl'] - 0.7, B['ovl'] - 0.15))
     tok = B['snap'] + 4.35                                             # "Only 200 tokens." (on the hit at 56.86)
@@ -1078,11 +1102,11 @@ def snap_frame(t):
             draw_spark(dg, clx, cly, U(26), ca)
             ft = FT(U(20), 'SemiBold'); dg.text((clx + U(62), cly), 'Your agent', font=ft, fill=WHITE + (int(255 * ca),), anchor='lm')
             lay.alpha_composite(gl.filter(ImageFilter.GaussianBlur(U(12)))); lay.alpha_composite(gl)
-        dk = 1 - 0.9 * smooth(seg(t, tok - 0.35, tok + 0.1))
+        dk = 1.0                                                        # the template stays in view under the caption
         out = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); glow_comp(out, lay, 10)
         if out_k < 1: out.putalpha(out.getchannel('A').point(lambda v: int(v * out_k)))
         sink(cv_, out, dk)
-        headline(cv_, ['Only 200 tokens.', ('Your agent only fills the gaps.', LIGHT)], t, tok, B['ovl'] - 0.1, size=104, stagger=0.3)
+        caption(cv_, ['Only 200 tokens.', ('Your agent only fills the gaps.', LIGHT)], t, tok - 0.3, B['ovl'] - 0.3)
     return img, [paint], {}
 
 
@@ -1104,7 +1128,7 @@ def ovl_frame(t):
         if t >= st: prev, cur, wipe, vi = cur, VIEWS[i][0], out_quint(seg(t, st, st + 0.35)), i
     sx = int(lerp(-U(80), RW + U(80), wipe)) if wipe < 1 else RW + 1
     if vi >= 0:
-        sh = 0.32 * min(1, seg(t, VSTART[0], VSTART[0] + 0.3))                # the footage steps back so the marks read
+        sh = 0.32 * min(1, seg(t, VSTART[0], VSTART[0] + 0.3)) * (1 - smooth(seg(t, B['dive2'] - 0.6, B['dive2'])))   # steps back so the marks read
         img = img * (1 - sh)
     dk = 1 - 0.95 * dim_amount(t)
     def paint(cv_):
@@ -1119,7 +1143,7 @@ def ovl_frame(t):
             ln = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); ImageDraw.Draw(ln).rectangle((sx - U(2), 0, sx + U(2), RH), fill=LIGHT + (255,))
             lay.alpha_composite(ln.filter(ImageFilter.GaussianBlur(U(24)))); lay.alpha_composite(ln.filter(ImageFilter.GaussianBlur(U(6)))); lay.alpha_composite(ln)
         if vi >= 0:
-            st = VSTART[vi]; end = VSTART[vi + 1] if vi + 1 < 4 else B['ovl_h']
+            st = VSTART[vi]; end = VSTART[vi + 1] if vi + 1 < 4 else B['dive2']
             a = out_quint(seg(t, st, st + 0.25)) * (1 - seg(t, end - 0.15, end))
             if a > 0:
                 name, col = VIEWS[vi][1], VIEWS[vi][2]; f = FD(U(46)); tw = text_width(name, f)
@@ -1127,8 +1151,9 @@ def ovl_frame(t):
                 yc = U(110) - U(16) * (1 - a); ImageDraw.Draw(lay).rounded_rectangle((RW / 2 - (tw + U(100)) / 2, yc - U(44), RW / 2 + (tw + U(100)) / 2, yc + U(44)), int(U(44)), fill=(10, 13, 22, int(235 * a)))
                 glass(lay, tw + U(100), U(88), U(44), draw_c, RW / 2, yc, alpha=a, glow=0.5, frost=False)
         sink(cv_, lay, dk)
-        headline(cv_, ['One board.', ('Every point of view.', LIGHT)], t, B['ovl_h'] + 0.6, B['dive2'] - 0.05, size=118, stagger=0.3)
-    return img, [paint], dict(rx=lerp(3, 1, seg(t, B['ovl'], B['dive2'])), ry=lerp(1, -3, seg(t, B['ovl'], B['dive2'])))
+        caption(cv_, ['One board.', ('Every point of view.', LIGHT)], t, B['ovl_h'] + 0.3, B['dive2'] - 0.05)
+    so = math.sin(math.pi * seg(t, B['ovl'], B['dive2']))           # a gentle turn that starts and ends flat (no step at the cuts)
+    return img, [paint], dict(rx=3 * so, ry=-3 * so)
 
 
 def sec_frame(t):
@@ -1144,8 +1169,7 @@ def sec_frame(t):
     img = render('config', cam)
     fl = t - B['flash']
     strobe = STROBE                                                       # three flashes on the beat, then on
-    lit = any(a <= fl < b for a, b in strobe)
-    if lit and fl < STROBE[-1][0]: img = img * np.array([1.0, 0.82, 0.82], np.float32)
+    lit = fl >= 0; ka = smooth(seg(fl, 0.0, 0.45)) * (1 - smooth(seg(t, B['pull'] - 0.4, B['pull'])))                     # the key line lights red, once, smoothly
     k = out_back(seg(fl, 0.9, 1.5)) * (1 - inout(seg(t, B['pull'] - 0.4, B['pull'])))
     img = dof_blur(img, k * 0.7 * (1 - dim_amount(t)))
     dk = 1 - 0.95 * dim_amount(t)
@@ -1155,17 +1179,14 @@ def sec_frame(t):
         if lit:
             x, y, w, h = cam.rect(KEYLINE)
             lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
-            dl.rounded_rectangle((x, y, x + w, y + h), int(U(12)), outline=RED + (255,), width=int(U(3)), fill=RED + (30,))
+            dl.rounded_rectangle((x, y, x + w, y + h), int(U(12)), outline=RED + (int(255 * ka),), width=int(U(3)), fill=RED + (int(30 * ka),))
             cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(18)))); cv_.alpha_composite(lay)
-            if fl < STROBE[-1][0]:
-                d = ImageDraw.Draw(cv_)
-                for yy in range(int(y), int(y + h), int(U(5))): d.line((x, yy, x + w, yy), fill=RED + (50,))
         lift(cv_, 'config', RISK, cam, k, rx=8, ry=-14, lift_px=0, grow=0.5, dx=-560, dy=-60)
         if dk < 0.999:
             a_ = cv_.getchannel('A'); lay = Image.eval(cv_.convert('RGB'), lambda v: int(v * dk)).convert('RGBA'); lay.putalpha(a_)
             base.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(10) * (1 - dk)))); cv_ = base
-        headline(cv_, ['It stops what', ('you’d regret.', (255, 96, 104))], t, B['regret'] + 0.3, B['pull'] - 0.05, size=140, stagger=0.16)
-    return img, [paint], dict(ry=lerp(3, -2, seg(t, B['cfg'], B['pull'])))
+        caption(cv_, ['It stops what', ('you’d regret.', (255, 96, 104))], t, B['regret'] + 0.2, B['pull'] - 0.05)
+    return img, [paint], dict(ry=-2.5 * math.sin(math.pi * seg(t, B['cfg'], B['pull'])))
 
 
 def pull_frame(t):
@@ -1243,7 +1264,7 @@ def draw_cursor(cv_, x, y, sc=1.0):
 def end_frame(t):
     u = t - B['logo']; cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
     lg = logo_img(END_LOGO_W * (1 + 0.03 * out_cubic(seg(u, 0, 6)))); put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1]))
-    headline(cv_, ['Plovane'], t, B['end'] - 0.4, 999, cy=545, size=132)
+    headline(cv_, ['Plovane'], t, B['logo'] + BEAT - 0.12, 999, cy=545, size=132)   # on the next beat after the logo hit
     headline(cv_, [('Know what your AI built.', (150, 156, 172))], t, B['end'] + 0.2, 999, cy=650, size=46, weight='Medium')
     k = out_quint(seg(t, B['end'] + 1.0, B['end'] + 1.8))
     tc = B['end'] + CLICK_AT                                             # the cursor clicks the button
@@ -1304,7 +1325,7 @@ def frame_at(t, idx=0):
     else:
         img = None
         for i in range(n):                                           # 180-degree shutter
-            s = core(t + (i / (n - 1) - 0.5) * 0.5 / FPS)
+            s = core(t + (i / (n - 1) - 0.5) * 0.36 / FPS)              # a 130-degree shutter: smooth, never smeared
             img = s if img is None else img + s
         img = img / n
     if t >= O_POINT: img = img * vignette()
