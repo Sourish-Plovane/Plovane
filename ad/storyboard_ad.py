@@ -7,8 +7,13 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OPS, TAKE, LOGO, MASCOT, OUT = sys.argv[1:6]
-os.makedirs(OUT, exist_ok=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+if __name__ == '__main__':
+    OPS, TAKE, LOGO, MASCOT, OUT = sys.argv[1:6]; os.makedirs(OUT, exist_ok=True)
+else:   # imported by render_demo.py: same assets, defaults
+    OPS = os.environ.get('OPS', '/tmp/claude-0/-home-user-Plovane/ac62ef69-d19a-5965-abb4-f3ef96998170/scratchpad/sb')
+    TAKE = os.environ.get('TAKE', '/tmp/claude-0/atlas/take1')
+    LOGO = os.path.join(HERE, 'assets/plovane_logo.png'); MASCOT = os.path.join(HERE, 'assets/atlas_bot/atlas_bot.png')
 W, H = 1920, 1080
 INK, GREY, BLUE = (17, 17, 20), (110, 112, 120), (70, 130, 245)
 F = lambda s, w='SemiBold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', s)
@@ -244,64 +249,69 @@ def end_card():
 
 OLD = lambda t: Image.open(os.path.join(OPS, f'f_{t}.png')).convert('RGB')     # frames from the earlier Northstar build recording
 op = lambda t: Image.open(os.path.join(OPS, f'op_{t:.2f}.png')).convert('RGB')
-# (time range, title, look, on-screen text, motion / sound note)
-PANELS = [
-    ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one on white. Code windows start popping in.'),
-    ('0:01 – 0:04', 'Everyone is coding with AI', op(3.6), '—', '8 code windows pop in, tilted in 3D; code types itself; cursors You / AI / AI agent / Dev 2 / Dev 3.'),
-    ('0:04 – 0:06', 'Nobody knows what it built', op(5.6), '"Nobody knows what it built."', 'Red error cards stack: key exposed, 500, 0 tests, build failed, TypeError, "Who wrote this? 531 lines". Shake starts.'),
-    ('0:06.5 – 0:08', 'Until it breaks', op(7.2), '"Until it breaks." (red)', 'Peak chaos. Sound: riser.'),
-    ('0:08 – 0:09.2', 'Contract', op(8.6), '—', 'Everything is sucked into one point, then a soft flash. Sound: hit at 0:09.'),
-    ('0:09 – 0:11.4', 'Meet Plovane', op(10.6), '"Meet Plovane."', 'Logo unfolds with a little overshoot.'),
-    ('0:11.4 – 0:13', 'Meet Atlas', op(12.3), '"Meet Atlas."', 'Logo slides left, a line draws out, the Atlas bot pops in and floats. Sound: cute blip.'),
-    ('0:13 – 0:15.5', 'What Atlas is', op(14.5), '"The AI agent that reads your code and draws the map."', 'Hold, then a fast whip-swipe to the screen.'),
-    ('0:15.5 – 0:20', '1 · Reads and draws', demo_look('A0_atlas_draws', 0.6, (150, 300, 1290, 712), 'Atlas reads your project and draws the map.', (1480, 600), 600, 14, magic),
-     '"Atlas reads your project and draws the map."', 'Whip-cut from white into the dark stage. The glowing screen swings in; light sweep and sparkles as the map draws itself.'),
-    ('0:20 – 0:24', '2 · From across the globe', globe_scene(),
-     '"The Plovane library gathers code from across the globe." / "From libraries like Hugging Face and GitHub."', 'A realistic Earth turns slowly. Arcs light up from all over the world; code pieces travel along them into the Plovane library.'),
-    ('0:24 – 0:28.5', '3 · Recommendation engine', demo_look(OLD(98), 0, (300, 210, 1290, 920), 'Plovane assembles it. You just watch.', (1480, 620), 0, -12, assemble),
-     '"Plovane assembles it. You just watch." + "Recommendation engine" + "2,097 tokens saved"', "Plovane's recommendation engine picks the pieces that fit (windowed, chunked from more-itertools; backoff from boltons) and snaps them into the code template behind your back. Counter rolls up."),
-    ('0:28.5 – 0:33', '4 · Many agents, one context', demo_look(OLD(40), 0, (500, 175, 1680, 255), 'Many agents. One context.', (1300, 260), 900, 12),
-     '"Many agents. One context." / "You see what each one is doing."', 'Agent chips (architect, data, model, web, sentinel) pop out one by one; their folders light up as they work in parallel.'),
-    ('0:33 – 0:37', '5 · Every arrow is real code', demo_look('A2_arrow', 0.45, (300, 420, 1140, 900), 'Every arrow leads to real code.', (1480, 600), 600, -12),
-     '"Every arrow leads to real code."', 'Whip-swipe. Click an arrow; the code behind it slides out.'),
-    ('0:37 – 0:41.5', '6 · See what could break', demo_look('A3_security', 0.45, (862, 55, 1181, 439), 'See what could break.', (0, 0), 0, 12, security_flash),
-     '"See what could break."', 'Quick flashing switch, ~0.3 s each: Vulnerabilities in code → Leaked secrets → Endpoints with no login check. Each row lights up with a cyan outline and its flagged blocks flash on the map.'),
-    ('0:41.5 – 0:45.5', '7 · The exact line', demo_look('A4_risky_line', 0.7, (975, 405, 1418, 500), 'Atlas shows you the exact line.', (1480, 480), 680, -12),
-     '"Atlas shows you the exact line."', 'Line 4 (the key) highlights; the "risky code" note pops out.'),
-    ('0:45.5 – 0:49.5', '8 · Fix it in one prompt', demo_look('A5_fix', 0.25, (150, 755, 1290, 810), 'Fix it in one prompt.', (1300, 520), 900, 12),
-     '"Fix it in one prompt."', '"fix all of them" types into the prompt box, which lifts out; cut straight to the files changing (no approval dialog shown).'),
-    ('0:49.5 – 0:53.5', '9 · Know what you built', demo_look('A6_final', 0.7, (820, 490, 990, 600), 'Now you know what your AI built.', (1480, 560), 520, -12),
-     '"Now you know what your AI built."', 'Warnings gone, new test file shows up; screen settles centre and flattens.'),
-    ('0:53.5 – 0:58.5', 'End card', end_card(), '"Plovane Atlas" / "Know what your AI built." / [Join the waitlist]', 'Dark stage. Logo and Atlas side by side; the waitlist button glows and pops with a shine. Music resolves.'),
-]
+def main():
+    # (time range, title, look, on-screen text, motion / sound note)
+    PANELS = [
+        ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one on white. Code windows start popping in.'),
+        ('0:01 – 0:04', 'Everyone is coding with AI', op(3.6), '—', '8 code windows pop in, tilted in 3D; code types itself; cursors You / AI / AI agent / Dev 2 / Dev 3.'),
+        ('0:04 – 0:06', 'Nobody knows what it built', op(5.6), '"Nobody knows what it built."', 'Red error cards stack: key exposed, 500, 0 tests, build failed, TypeError, "Who wrote this? 531 lines". Shake starts.'),
+        ('0:06.5 – 0:08', 'Until it breaks', op(7.2), '"Until it breaks." (red)', 'Peak chaos. Sound: riser.'),
+        ('0:08 – 0:09.2', 'Contract', op(8.6), '—', 'Everything is sucked into one point, then a soft flash. Sound: hit at 0:09.'),
+        ('0:09 – 0:11.4', 'Meet Plovane', op(10.6), '"Meet Plovane."', 'Logo unfolds with a little overshoot.'),
+        ('0:11.4 – 0:13', 'Meet Atlas', op(12.3), '"Meet Atlas."', 'Logo slides left, a line draws out, the Atlas bot pops in and floats. Sound: cute blip.'),
+        ('0:13 – 0:15.5', 'What Atlas is', op(14.5), '"The AI agent that reads your code and draws the map."', 'Hold, then a fast whip-swipe to the screen.'),
+        ('0:15.5 – 0:20', '1 · Reads and draws', demo_look('A0_atlas_draws', 0.6, (150, 300, 1290, 712), 'Atlas reads your project and draws the map.', (1480, 600), 600, 14, magic),
+         '"Atlas reads your project and draws the map."', 'Whip-cut from white into the dark stage. The glowing screen swings in; light sweep and sparkles as the map draws itself.'),
+        ('0:20 – 0:24', '2 · From across the globe', globe_scene(),
+         '"The Plovane library gathers code from across the globe." / "From libraries like Hugging Face and GitHub."', 'A realistic Earth turns slowly. Arcs light up from all over the world; code pieces travel along them into the Plovane library.'),
+        ('0:24 – 0:28.5', '3 · Recommendation engine', demo_look(OLD(98), 0, (300, 210, 1290, 920), 'Plovane assembles it. You just watch.', (1480, 620), 0, -12, assemble),
+         '"Plovane assembles it. You just watch." + "Recommendation engine" + "2,097 tokens saved"', "Plovane's recommendation engine picks the pieces that fit (windowed, chunked from more-itertools; backoff from boltons) and snaps them into the code template behind your back. Counter rolls up."),
+        ('0:28.5 – 0:33', '4 · Many agents, one context', demo_look(OLD(40), 0, (500, 175, 1680, 255), 'Many agents. One context.', (1300, 260), 900, 12),
+         '"Many agents. One context." / "You see what each one is doing."', 'Agent chips (architect, data, model, web, sentinel) pop out one by one; their folders light up as they work in parallel.'),
+        ('0:33 – 0:37', '5 · Every arrow is real code', demo_look('A2_arrow', 0.45, (300, 420, 1140, 900), 'Every arrow leads to real code.', (1480, 600), 600, -12),
+         '"Every arrow leads to real code."', 'Whip-swipe. Click an arrow; the code behind it slides out.'),
+        ('0:37 – 0:41.5', '6 · See what could break', demo_look('A3_security', 0.45, (862, 55, 1181, 439), 'See what could break.', (0, 0), 0, 12, security_flash),
+         '"See what could break."', 'Quick flashing switch, ~0.3 s each: Vulnerabilities in code → Leaked secrets → Endpoints with no login check. Each row lights up with a cyan outline and its flagged blocks flash on the map.'),
+        ('0:41.5 – 0:45.5', '7 · The exact line', demo_look('A4_risky_line', 0.7, (975, 405, 1418, 500), 'Atlas shows you the exact line.', (1480, 480), 680, -12),
+         '"Atlas shows you the exact line."', 'Line 4 (the key) highlights; the "risky code" note pops out.'),
+        ('0:45.5 – 0:49.5', '8 · Fix it in one prompt', demo_look('A5_fix', 0.25, (150, 755, 1290, 810), 'Fix it in one prompt.', (1300, 520), 900, 12),
+         '"Fix it in one prompt."', '"fix all of them" types into the prompt box, which lifts out; cut straight to the files changing (no approval dialog shown).'),
+        ('0:49.5 – 0:53.5', '9 · Know what you built', demo_look('A6_final', 0.7, (820, 490, 990, 600), 'Now you know what your AI built.', (1480, 560), 520, -12),
+         '"Now you know what your AI built."', 'Warnings gone, new test file shows up; screen settles centre and flattens.'),
+        ('0:53.5 – 0:58.5', 'End card', end_card(), '"Plovane Atlas" / "Know what your AI built." / [Join the waitlist]', 'Dark stage. Logo and Atlas side by side; the waitlist button glows and pops with a shine. Music resolves.'),
+    ]
 
 
-def wrap(d, s, f, width):
-    out, cur = [], ''
-    for w in s.split():
-        if d.textlength((cur + ' ' + w).strip(), font=f) > width and cur: out.append(cur); cur = w
-        else: cur = (cur + ' ' + w).strip()
-    return out + ([cur] if cur else [])
+    def wrap(d, s, f, width):
+        out, cur = [], ''
+        for w in s.split():
+            if d.textlength((cur + ' ' + w).strip(), font=f) > width and cur: out.append(cur); cur = w
+            else: cur = (cur + ' ' + w).strip()
+        return out + ([cur] if cur else [])
 
 
-PW, PH = 640, 360; COLS = 4; CW, CH = PW + 36, PH + 230
-for pi, (lo, hi) in enumerate([(0, 8), (8, len(PANELS))]):
-    page = PANELS[lo:hi]; rows = (len(page) + COLS - 1) // COLS
-    sheet = Image.new('RGB', (COLS * CW + 64, rows * CH + 170), (245, 245, 247)); d = ImageDraw.Draw(sheet)
-    d.text((40, 34), f'Plovane Atlas ad · storyboard · {"Opener" if pi == 0 else "Demo + end"}', font=F(44, 'Bold'), fill=INK)
-    d.text((40, 94), 'Opener frames rendered from the code · demo frames are real frames from the Atlas recording · blue box = the part that pops out',
-           font=F(22, 'Medium'), fill=GREY)
-    for k, (tc, title, look, onscreen, motion) in enumerate(page):
-        n = lo + k + 1; x0 = 40 + (k % COLS) * CW; y0 = 150 + (k // COLS) * CH
-        d.text((x0, y0), f'{n:02d}', font=F(28, 'Bold'), fill=BLUE); d.text((x0 + 48, y0 + 3), title, font=F(23, 'Bold'), fill=INK)
-        tw = d.textlength(tc, font=F(20, 'Medium')); d.text((x0 + PW - tw, y0 + 6), tc, font=F(20, 'Medium'), fill=GREY)
-        sheet.paste(look.resize((PW, PH), Image.LANCZOS), (x0, y0 + 42))
-        d.rectangle((x0, y0 + 42, x0 + PW - 1, y0 + 42 + PH - 1), outline=(220, 220, 226), width=2)
-        y = y0 + 42 + PH + 14
-        for line in wrap(d, onscreen, F(21, 'SemiBold'), PW):
-            d.text((x0, y), line, font=F(21, 'SemiBold'), fill=INK); y += 28
-        y += 4
-        for line in wrap(d, motion, F(19, 'Regular'), PW):
-            d.text((x0, y), line, font=F(19, 'Regular'), fill=GREY); y += 25
-    sheet.save(os.path.join(OUT, f'ad_storyboard_p{pi + 1}.png'), optimize=True)
-print('wrote', OUT)
+    PW, PH = 640, 360; COLS = 4; CW, CH = PW + 36, PH + 230
+    for pi, (lo, hi) in enumerate([(0, 8), (8, len(PANELS))]):
+        page = PANELS[lo:hi]; rows = (len(page) + COLS - 1) // COLS
+        sheet = Image.new('RGB', (COLS * CW + 64, rows * CH + 170), (245, 245, 247)); d = ImageDraw.Draw(sheet)
+        d.text((40, 34), f'Plovane Atlas ad · storyboard · {"Opener" if pi == 0 else "Demo + end"}', font=F(44, 'Bold'), fill=INK)
+        d.text((40, 94), 'Opener frames rendered from the code · demo frames are real frames from the Atlas recording · blue box = the part that pops out',
+               font=F(22, 'Medium'), fill=GREY)
+        for k, (tc, title, look, onscreen, motion) in enumerate(page):
+            n = lo + k + 1; x0 = 40 + (k % COLS) * CW; y0 = 150 + (k // COLS) * CH
+            d.text((x0, y0), f'{n:02d}', font=F(28, 'Bold'), fill=BLUE); d.text((x0 + 48, y0 + 3), title, font=F(23, 'Bold'), fill=INK)
+            tw = d.textlength(tc, font=F(20, 'Medium')); d.text((x0 + PW - tw, y0 + 6), tc, font=F(20, 'Medium'), fill=GREY)
+            sheet.paste(look.resize((PW, PH), Image.LANCZOS), (x0, y0 + 42))
+            d.rectangle((x0, y0 + 42, x0 + PW - 1, y0 + 42 + PH - 1), outline=(220, 220, 226), width=2)
+            y = y0 + 42 + PH + 14
+            for line in wrap(d, onscreen, F(21, 'SemiBold'), PW):
+                d.text((x0, y), line, font=F(21, 'SemiBold'), fill=INK); y += 28
+            y += 4
+            for line in wrap(d, motion, F(19, 'Regular'), PW):
+                d.text((x0, y), line, font=F(19, 'Regular'), fill=GREY); y += 25
+        sheet.save(os.path.join(OUT, f'ad_storyboard_p{pi + 1}.png'), optimize=True)
+    print('wrote', OUT)
+
+
+if __name__ == '__main__':
+    main()
