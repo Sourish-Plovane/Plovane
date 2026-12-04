@@ -18,6 +18,7 @@ from globe import render_globe, project
 
 W, H, FPS = 1920, 1080, 30
 BG = (9, 10, 15)
+MONO = lambda s: ImageFont.truetype('/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf', s)
 F = lambda s, w='Bold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', s)
 clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
 def seg(t, a, b): return clamp((t - a) / (b - a))
@@ -227,6 +228,7 @@ L4C = Cam(974, 527, 2.2)                          # the steps of "Answer a quest
 K2C = Cam(560, 440, 1.35)                         # config.py
 OVR = Cam(720, 450, 1.0)                          # the whole board
 INF = box('L0_system', 'Inference')
+MAPI = box('L0_system', 'Model API')
 ANS = box('L2_file', 'Answer a question')
 SYSBOX = sorted(LV['L0_system']['boxes'], key=lambda b: (b['x'], b['y']))
 L2STEPS = [box('L2_file', n) for n in ('Tidy', 'Find', 'Ask', 'Return')]
@@ -235,8 +237,8 @@ TRAIN = (590, 653, 98, 49)                        # the training folder tile on 
 KEYLINE = (108, 546, 900, 44)                     # line 4 of config.py
 RISK = (978, 412, 432, 70)                        # the "secret written into the code" warning in the side panel
 
-T = dict(rise=0.0, pops=3.4, dive1=7.9, l2=9.5, dive2=13.0, l4=14.4, whip=17.6, atlas=18.6, out=24.0, globe=26.0,
-         back=32.6, snap=33.4, sec=39.2, cfg=40.2, pull=45.2, end=48.6, fin=54.0)
+T = dict(rise=0.0, pops=5.8, dive1=10.3, l2=11.9, dive2=15.4, l4=16.8, whip=20.0, atlas=21.0, out=26.4, globe=28.4,
+         back=35.0, snap=35.8, sec=41.6, cfg=42.6, pull=47.6, end=51.0, fin=56.4)
 DUR = T['fin']
 
 
@@ -247,18 +249,21 @@ def board_frame(t):
         p = seg(t, 0.4, 3.2); q = inout(p)
         cam = Cam(lerp(720, SYS.cx, q), lerp(430, SYS.cy, q), lz(0.9, SYS.z, q) * (1 + 0.06 * seg(t, 3.2, T['dive1'])))
         img = render('L0_system', cam)
-        ta = out_cubic(seg(t, 1.5, 2.1)) * (1 - seg(t, 5.8, 6.4)); img = img * (1 - 0.5 * ta)
+        bp = inout(seg(t, 0.5, 3.4)); img = atlas_light(img, bp, seg(t, 3.4, 4.1))
+        ta = out_cubic(seg(t, 4.0, 4.6)) * (1 - seg(t, 8.3, 8.9)); img = img * (1 - 0.5 * ta)
         def ov(cv_, cam=cam):
+            atlas_bot(cv_, bp, out_cubic(seg(t, 0.3, 0.7)) * (1 - seg(t, 3.5, 3.9)), t, 200)
+            kinetic(cv_, 'Atlas drew it.', t, 1.1, 3.9, 860, 96)
             for i, b in enumerate(SYSBOX):
                 st = T['pops'] + 0.16 * i
-                k = out_back(seg(t, st, st + 0.5)) * (1 - inout(seg(t, 6.6 + 0.05 * i, 7.3 + 0.05 * i)))
-                if b['name'].startswith('Inference'): k = max(k, out_back(seg(t, 7.0, 7.6)))
+                k = out_back(seg(t, st, st + 0.5)) * (1 - inout(seg(t, 9.0 + 0.05 * i, 9.7 + 0.05 * i)))
+                if b['name'].startswith('Inference'): k = max(k, out_back(seg(t, 9.4, 10.0)))
                 pop(cv_, 'L0_system', (b['x'], b['y'], b['w'], b['h']), cam, k, rx=14, ry=-10 + 4 * (i % 5), lift=40)
-            kinetic(cv_, 'For the first time,', t, 1.6, 6.2, 150, 84)
-            kinetic(cv_, 'you can see what your AI built.', t, 2.2, 6.2, 255, 84)
+            kinetic(cv_, 'For the first time,', t, 4.1, 8.6, 150, 84)
+            kinetic(cv_, 'you can see what the AI built, with Atlas.', t, 4.7, 8.6, 255, 76)
         over.append(ov)
         rx = lerp(42, 0, out_cubic(p)); sc = lerp(0.35, 1, out_cubic(p))
-        return img, over, dict(rx=rx, ry=lerp(-8, 3, seg(t, 0, 7.9)), scale=sc, fade=out_cubic(seg(t, 0.2, 1.4)))
+        return img, over, dict(rx=rx, ry=lerp(-8, 3, seg(t, 0, T['dive1'])), scale=sc, fade=out_cubic(seg(t, 0.2, 1.4)))
     if t < T['l2']:
         p = seg(t, T['dive1'], T['l2'])
         img, a, cam = dive('L0_system', Cam(SYS.cx, SYS.cy, SYS.z * 1.06), INF, 'L2_file', L2C, p)
@@ -315,28 +320,74 @@ def atlas_frame(t):
         return zoom_blur(img, 0.22 * math.sin(math.pi * p)), [], dict(ry=lerp(0, -5, q), rx=lerp(6, 8, q))
     u = t - T['atlas']; cam = Cam(OVR.cx, OVR.cy - 10 * u / 5.4, OVR.z * (1 + 0.03 * u / 5.4))
     img = render('L0_system', cam)
-    bp = inout(seg(u, 0.2, 4.0)); pts = [path_at(i / 80 * bp) for i in range(81)]
-    m = Image.new('L', (W // 4, H // 4), 0); dm = ImageDraw.Draw(m)
-    dm.line([(x / 4, y / 4) for x, y in pts], fill=255, width=95, joint='curve')
-    for x, y in pts[::8] + pts[-1:]: dm.ellipse((x / 4 - 48, y / 4 - 48, x / 4 + 48, y / 4 + 48), fill=255)
-    if bp >= 0.999: dm.rectangle((0, 0, W, H), fill=int(255 * seg(u, 4.0, 4.8)))
-    m = m.filter(ImageFilter.GaussianBlur(14)).resize((W, H), Image.BILINEAR)
-    lit = np.asarray(m).astype(np.float32)[..., None] / 255
-    img = img * (0.16 + 0.84 * lit)
-    bx, by = path_at(bp)
     def ov(cv_):
+        x, y, w, h = cam.rect(MAPI)
+        # reused template views: a soft blue check sweeps over blocks Atlas did not need to redraw
+        d = ImageDraw.Draw(cv_)
+        for i, b in enumerate(SYSBOX):
+            if b['name'].startswith('Model API'): continue
+            ka = math.sin(math.pi * seg(u, 3.0 + 0.08 * i, 3.9 + 0.08 * i))
+            if ka > 0:
+                bx_, by_, bw_, bh_ = cam.rect((b['x'], b['y'], b['w'], b['h']))
+                d.rounded_rectangle((bx_ - 4, by_ - 4, bx_ + bw_ + 4, by_ + bh_ + 4), 10, outline=(120, 190, 255, int(230 * ka)), width=3)
+        # the signal: Model API fails -> it turns red
+        if u > 1.4:
+            pulse = 0.6 + 0.4 * math.sin((u - 1.4) * 9) if u < 2.4 else 1.0
+            lay = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
+            dl.rounded_rectangle((x - 6, y - 6, x + w + 6, y + h + 6), 12, outline=(255, 70, 80, int(255 * pulse)), width=5, fill=(255, 50, 60, int(70 * pulse)))
+            cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(18))); cv_.alpha_composite(lay)
+        # the rule, written like code, on a ready-made template card
+        k = out_back(seg(u, 0.3, 0.8))
+        if k > 0:
+            cw, ch = 640, 236; card = Image.new('RGB', (cw, ch), (16, 18, 26)); dc = ImageDraw.Draw(card)
+            dc.rounded_rectangle((28, 22, 330, 62), 20, fill=(34, 44, 76)); dc.text((46, 28), 'ready-made template ✓', font=F(24, 'SemiBold'), fill=(150, 195, 255))
+            code = [[('if ', (198, 120, 221)), ('model_api', (230, 232, 240)), ('.', (230, 232, 240)), ('failed', (97, 175, 239)), (':', (230, 232, 240))],
+                    [('    show(', (230, 232, 240)), ('RED', (255, 95, 100)), (')', (230, 232, 240))]]
+            total = sum(len(t_) for line in code for t_, _ in line); n = int(total * seg(u, 0.6, 1.4)); yy = 92
+            for line in code:
+                xx = 32
+                for t_, c in line:
+                    part = t_[:max(0, n)]; n -= len(t_)
+                    if part: dc.text((xx, yy), part, font=MONO(38), fill=c)
+                    xx += dc.textlength(t_, font=MONO(38))
+                yy += 60
+            card = add_rim(rounded(card, 28), 28, 3); card, _ = warp_tile(card, 6, -14, 0)
+            card = card.resize((max(4, int(card.width * (0.6 + 0.4 * k))), max(4, int(card.height * (0.6 + 0.4 * k)))), Image.LANCZOS)
+            cx_, cy_ = min(x + w + 60 + card.width / 2, W - 80 - card.width / 2), y + h + 40 + card.height / 2
+            put(cv_, card, cx_, cy_, shadow=0.5 * min(k, 1), glow=0.6 * min(k, 1), drop=22)
+            atlas_bot(cv_, None, min(k, 1), u, 130, at=(cx_ + card.width / 2 - 30, cy_ - card.height / 2 - 20))
+        kinetic(cv_, 'It writes the logic, too.', u, 0.6, 2.9, 880, 84)
+        kinetic(cv_, 'Ready-made by default. New only when it’s needed.', u, 3.0, 5.3, 880, 60)
+    return img, [ov], dict(rx=6 - 4 * seg(u, 0, 5.4), ry=-5 + 6 * seg(u, 0, 5.4))
+
+
+def atlas_light(img, bp, full):
+    """The board lights up along the path Atlas has flown (bp 0..1); `full` 0..1 brings the rest up."""
+    pts = [path_at(i / 80 * bp) for i in range(81)]
+    m = Image.new('L', (W // 4, H // 4), 0); dm = ImageDraw.Draw(m)
+    if bp > 0.001:
+        dm.line([(x / 4, y / 4) for x, y in pts], fill=255, width=95, joint='curve')
+        for x, y in pts[::8] + pts[-1:]: dm.ellipse((x / 4 - 48, y / 4 - 48, x / 4 + 48, y / 4 + 48), fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(14)).resize((W, H), Image.BILINEAR)
+    lit = np.maximum(np.asarray(m).astype(np.float32)[..., None] / 255, full)
+    return img * (0.16 + 0.84 * lit)
+
+
+def atlas_bot(cv_, bp, a, u, size, at=None):
+    """The Atlas bot with its light trail (when flying along the path) or parked at `at`."""
+    if a <= 0: return
+    if at is None:
+        bx, by = path_at(bp)
         trail = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dt = ImageDraw.Draw(trail)
         tail = [path_at(max(0, bp - 0.12 * (1 - i / 30))) for i in range(31)]
-        for i in range(30): dt.line([tail[i], tail[i + 1]], fill=(110, 170, 255, int(10 + 200 * i / 30)), width=int(4 + 14 * i / 30))
+        for i in range(30): dt.line([tail[i], tail[i + 1]], fill=(110, 170, 255, int((10 + 200 * i / 30) * a)), width=int(4 + 14 * i / 30))
         cv_.alpha_composite(trail.filter(ImageFilter.GaussianBlur(10))); cv_.alpha_composite(trail.filter(ImageFilter.GaussianBlur(2)))
-        a = out_cubic(seg(u, 0.0, 0.4)) * (1 - seg(u, 5.0, 5.4))
-        if a > 0:
-            sz = int(230 * (0.6 + 0.4 * out_back(seg(u, 0.0, 0.5)))); bob = 8 * math.sin(u * 5)
-            b = BOT.resize((sz, sz), Image.LANCZOS); b.putalpha(b.getchannel('A').point(lambda v: int(v * a)))
-            put(cv_, b, bx, by - 60 + bob, glow=0.55 * a)
-        kinetic(cv_, 'Atlas drew the map.', u, 1.0, 5.3, 860, 84)
-        kinetic(cv_, 'You just watched.', u, 2.0, 5.3, 960, 60, col=(160, 185, 240), weight='SemiBold')
-    return img, [ov], dict(rx=8 - 4 * seg(u, 0, 5.4), ry=-5 + 6 * seg(u, 0, 5.4))
+        by -= 60
+    else:
+        bx, by = at
+    sz = int(size * (0.6 + 0.4 * out_back(min(1, a)))); bob = 8 * math.sin(u * 5)
+    b = BOT.resize((sz, sz), Image.LANCZOS); b.putalpha(b.getchannel('A').point(lambda v: int(v * a)))
+    put(cv_, b, bx, by + bob, glow=0.55 * a)
 
 
 CITIES = [(37.8, -122.4), (40.7, -74.0), (51.5, -0.1), (48.9, 2.35), (52.5, 13.4), (-23.5, -46.6), (6.5, 3.4),
