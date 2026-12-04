@@ -55,7 +55,13 @@ for i, t in enumerate([0.5, 0.9, 1.3, 1.7, 2.0, 2.3, 2.6, 2.9]):            # co
 for i, t in enumerate([3.6, 3.85, 4.1, 4.3, 4.5, 4.7]):                    # error toasts
     place('glitch_short.mp3', t, -20 - i % 2, cut=(0.30, 0.22), pan=(0.3, -0.3)[i % 2])
 place('glitch_hd.mp3', 6.48, -14, cut=(0.15, 1.0), fade=0.05)                # "Until it breaks."
-place('alarm_clock_ring.mp3', 6.62, -9, cut=(0.0, 1.62), fade=0.01)        # the siren: the alarm rings, twice, before the logo
+# the siren before the logo: "da da . da da da . da da da . da-da-da" -> the music drops on the logo (8.35)
+E8, S16 = BEAT / 2, BEAT / 4
+_g4 = 8.35 - 3 * S16                                                        # the fast last group runs straight into the logo
+_groups = [(_g4 - 6 * BEAT, 2, E8), (_g4 - 4 * BEAT, 3, E8), (_g4 - 2 * BEAT, 3, E8), (_g4, 3, S16)]   # a group every two beats
+for gi, (g0, nb, step) in enumerate(_groups):
+    for k in range(nb):
+        place('alarm_clock_ring.mp3', g0 + k * step, -4 + 0.5 * gi, cut=(0.012, 0.085), fade=0.004)
 place('whoosh_reverse_cine.mp3', 8.25, -6, peak=True, fade=0.1)             # everything is sucked into a point
 place('whoosh_reverse_low.mp3', 8.25, -12, peak=True, fade=0.1)
 place('boom_03.mp3', 8.33, -4)                                              # gold flare: "Meet Plovane."
