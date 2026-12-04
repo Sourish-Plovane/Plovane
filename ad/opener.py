@@ -15,6 +15,15 @@ W, H = 1920, 1080
 DUR = 15.5
 GOLD, INK, RED = (233, 180, 76), (17, 17, 20), (226, 72, 77)
 BLUE = (70, 130, 245)                                              # Atlas's colour
+def stage_bg(w=W, h=H):
+    """White centre, a deep blue glow on the left edge and violet on the right (Apple-style stage)."""
+    x = np.linspace(-1, 1, w)[None, :]; y = np.linspace(-1, 1, h)[:, None]
+    s = np.clip((np.abs(x) - 0.30) / 0.70, 0, 1) ** 1.5 + 0.12 * np.clip(np.abs(y) - 0.4, 0, 1)
+    s = np.clip(s, 0, 1)[..., None] * 0.9
+    left, right = np.array([84, 118, 255], np.float32) / 255, np.array([150, 92, 245], np.float32) / 255
+    t = ((x + 1) / 2)[..., None]; col = left * (1 - t) + right * t
+    return (1 - s) * 1.0 + s * col
+BG = stage_bg().astype(np.float32)
 random.seed(7)
 
 F = lambda s, w='SemiBold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', s)
@@ -101,8 +110,8 @@ for text, sub, x, y, t0 in TOASTS:
     toast_assets.append(dict(im=np.asarray(im).astype(np.float32) / 255, sh=np.asarray(sh).astype(np.float32) / 255, pad=pad, cx=x, cy=y, t0=t0))
 logo = Image.open(LOGO).convert('RGBA'); logo = logo.resize((360, int(360 * logo.height / logo.width)), Image.LANCZOS)
 LOGO_A = np.asarray(logo).astype(np.float32) / 255
-ICON = os.environ.get('ATLAS_ICON', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets/atlas_icon/atlas_mascot.png'))
-atlas = Image.open(ICON).convert('RGBA').resize((250, 250), Image.LANCZOS); ATLAS_A = np.asarray(atlas).astype(np.float32) / 255
+ICON = os.environ.get('ATLAS_ICON', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets/atlas_bot/atlas_bot.png'))
+atlas = Image.open(ICON).convert('RGBA').resize((300, 300), Image.LANCZOS); ATLAS_A = np.asarray(atlas).astype(np.float32) / 255
 
 # ---------------- compositing ----------------
 def over(canvas, rgba, M):
@@ -149,7 +158,7 @@ T_SIDE = 11.4                                                      # logo slides
 CENTER = np.array([W / 2, H / 2])
 
 def frame(t):
-    canvas = np.ones((H, W, 3), np.float32)
+    canvas = BG.copy()
     suck = in_cubic(seg(t, T_SUCK, T_POINT))                       # 0 → 1 as everything is pulled into the centre
     push = 1 + 0.06 * seg(t, 1.0, T_SUCK)                          # slow camera push-in while the chaos builds
     shake = 4 * seg(t, 5.0, T_SUCK) * (1 - suck)
