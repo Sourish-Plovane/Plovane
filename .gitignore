@@ -1,3 +1,4 @@
 shots/*/
 storyboard/frame_*.png
 ad/render/
+__pycache__/
