@@ -8,7 +8,7 @@ BLOBS = [((140, 180, 255), 0.12, 0.25, 0.42, 0.06, 0.05, 0.21),   # sky blue
          ((150, 225, 190), 0.85, 0.75, 0.42, 0.05, 0.06, 0.17),   # mint green (the app's "tested"/verified green, softened)
          ((255, 190, 135), 0.82, 0.12, 0.32, 0.07, 0.04, 0.25),   # peach orange (the app's warning tags, softened)
          ((140, 180, 255), 0.25, 0.92, 0.30, 0.06, 0.05, 0.19)]   # sky blue
-STRENGTH = 0.19
+STRENGTH = 0.0          # plain white (colour wash turned off; raise to bring it back)
 
 
 def stage_bg(t=0.0, w=1920, h=1080):

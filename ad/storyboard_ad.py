@@ -140,7 +140,7 @@ OLD = lambda t: Image.open(os.path.join(OPS, f'f_{t}.png')).convert('RGB')     #
 op = lambda t: Image.open(os.path.join(OPS, f'op_{t:.2f}.png')).convert('RGB')
 # (time range, title, look, on-screen text, motion / sound note)
 PANELS = [
-    ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one over faint, slowly flowing colour. Code windows start popping in.'),
+    ('0:00 – 0:02', 'Problem', op(1.0), '"AI writes code fast."', 'Words fade up one by one on white. Code windows start popping in.'),
     ('0:01 – 0:04', 'Everyone is coding with AI', op(3.6), '—', '8 code windows pop in, tilted in 3D; code types itself; cursors You / AI / AI agent / Dev 2 / Dev 3.'),
     ('0:04 – 0:06', 'Nobody knows what it built', op(5.6), '"Nobody knows what it built."', 'Red error cards stack: key exposed, 500, 0 tests, build failed, TypeError, "Who wrote this? 531 lines". Shake starts.'),
     ('0:06.5 – 0:08', 'Until it breaks', op(7.2), '"Until it breaks." (red)', 'Peak chaos. Sound: riser.'),
