@@ -1,0 +1,1043 @@
+"""Plovane Atlas ad: the whole film in one renderer (opener + story), resolution-independent, beat-locked at 120 BPM.
+
+Story: chaos on white -> "Meet Plovane." on black -> the board builds itself ("Atlas drew it.") -> headline -> dive
+system -> folder -> file -> steps -> "It writes the logic, too." -> globe / Plovane library -> the real pieces snap in
+with the app's numbers -> overlay montage (Backend / Testing / Developer / Security) -> dive into config.py, key flash
+-> the board flows into the gold Plovane logo -> "Join the waitlist".
+
+Every screen is a still of the real app (ad/assets/film, app chrome hidden, DPR 3, extra close-ups at each dive
+level so nothing is enlarged more than ~1.5x). Rendered at 2x (3840x2160) and downscaled; sub-frame motion blur on
+fast moves, depth of field behind lifted blocks, film grain. Silent.
+
+usage: python film.py <out.mp4>                 env: SS=2 (supersampling), PROCS=3, STILLS="12.5,30" -> render/film_<t>.png
+"""
+import functools, json, math, os, subprocess, sys
+from multiprocessing import Pool
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from globe import render_globe, project
+
+SS = float(os.environ.get('SS', '2'))
+RW, RH = int(1920 * SS), int(1080 * SS)
+FPS = 30
+def U(v): return v * SS                                   # 1080p units -> render pixels
+
+BLACK = (0, 0, 0)
+BLUE, LIGHT, DEEP = (70, 145, 255), (160, 205, 255), (36, 86, 220)
+GOLD = (233, 180, 76)
+RED = (255, 72, 84)
+INK = (16, 16, 20)
+WHITE = (246, 247, 250)
+
+FD = lambda s, w='SemiBold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/InterDisplay-{w}.otf', max(1, int(s)))
+FT = lambda s, w='Medium': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', max(1, int(s)))
+MONO = lambda s: ImageFont.truetype('/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf', max(1, int(s)))
+
+clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
+def seg(t, a, b): return clamp((t - a) / (b - a)) if b != a else float(t >= a)
+def lerp(a, b, p): return a + (b - a) * p
+def lz(a, b, p): return math.exp(lerp(math.log(a), math.log(b), p))
+def out_quint(x): return 1 - (1 - x) ** 5
+def out_expo(x): return 1.0 if x >= 1 else 1 - 2 ** (-10 * x)
+def out_cubic(x): return 1 - (1 - x) ** 3
+def in_cubic(x): return x ** 3
+def inout_sine(x): return -(math.cos(math.pi * x) - 1) / 2
+def inout(x): return 4 * x ** 3 if x < .5 else 1 - (-2 * x + 2) ** 3 / 2
+def inout_quint(x): return 16 * x ** 5 if x < .5 else 1 - (-2 * x + 2) ** 5 / 2
+def out_back(x, s=1.4): x -= 1; return 1 + x * x * ((s + 1) * x + s)
+def smooth(x): x = clamp(x); return x * x * (3 - 2 * x)
+
+
+# ====================================================================================================
+# footage: real app stills, grouped in families of ever-closer close-ups that share one world coordinate system
+# ====================================================================================================
+ASSETS = os.path.join(HERE, 'assets', 'film')
+LV = {d['tag']: d for d in json.load(open(os.path.join(ASSETS, 'levels.json')))}
+DPR = 3
+def boxes(tag): return LV[tag]['boxes']
+def find(tag, name):
+    for b in LV[tag]['boxes']:
+        if (b.get('name') or '').replace('🗂️', '').strip().startswith(name): return (b['x'], b['y'], b['w'], b['h'])
+    raise KeyError(f'{tag}:{name}')
+
+FAMILIES = {   # family -> (base still, [stills], reference) ; reference aligns every still to the base's coordinates
+    'board': ('B0', ['B0', 'BI1', 'BI2', 'BI3', 'BI4', 'BI5'], 'Inference'),
+    'O1': ('B0', ['O1', 'OT1', 'OT2', 'OT3', 'OT4', 'OT5'], 'training'),
+    'O2': ('B0', ['O2'], 'training'), 'O3': ('B0', ['O3'], 'training'), 'O4': ('B0', ['O4'], 'training'),
+    'file': ('F0', ['F0', 'FA1', 'FA2'], 'Answer a question'),
+    'config': ('C0', ['C0', 'CK1'], '@key'),
+}
+def _ref(tag, ref):
+    if ref == '@key': return LV[tag]['extra']['key']
+    return find(tag, ref)
+XF = {}   # tag -> (k, ox, oy): still css = world * k + o
+for fam, (base, tags, ref) in FAMILIES.items():
+    b0 = _ref(base, ref)
+    for tg in tags:
+        b = _ref(tg, ref); k = b[2] / b0[2]; XF[(fam, tg)] = (k, b[0] - b0[0] * k, b[1] - b0[1] * k)
+
+@functools.lru_cache(maxsize=6)
+def still(tag):
+    return np.asarray(Image.open(os.path.join(ASSETS, f'still_{tag}.png')).convert('RGB'))
+@functools.lru_cache(maxsize=8)
+def still_lv(tag, lvl):
+    a = still(tag)
+    return a if lvl == 0 else cv2.resize(a, (a.shape[1] >> lvl, a.shape[0] >> lvl), interpolation=cv2.INTER_AREA)
+
+
+class Cam:
+    """Looks at world point (cx, cy) with zoom z (z=1: the 1440-css-wide app fills the frame width)."""
+    def __init__(s, cx, cy, z, ox=None, oy=None): s.cx, s.cy, s.z = cx, cy, z; s.ox = RW / 2 if ox is None else ox; s.oy = RH / 2 if oy is None else oy
+    @property
+    def s(s): return RW / 1440 * s.z
+    def pt(s, x, y): return ((x - s.cx) * s.s + s.ox, (y - s.cy) * s.s + s.oy)
+    def rect(s, b): x, y = s.pt(b[0], b[1]); return (x, y, b[2] * s.s, b[3] * s.s)
+    def view(s): return ((0 - s.ox) / s.s + s.cx, (0 - s.oy) / s.s + s.cy, RW / s.s, RH / s.s)
+def mix_cam(a, b, p): return Cam(lerp(a.cx, b.cx, p), lerp(a.cy, b.cy, p), lz(a.z, b.z, p))
+
+
+def _warp(arr, a, tx, ty, lvl=0):
+    k = a * (2 ** lvl)                                                    # src is downsampled by 2**lvl
+    M = np.float32([[k, 0, tx], [0, k, ty]])
+    return cv2.warpAffine(arr, M, (RW, RH), flags=cv2.INTER_CUBIC if k > 1.02 else cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK)
+
+
+def _place(fam, tag, cam):
+    k, ox, oy = XF[(fam, tag)]; a = cam.s / (DPR * k)                      # screen px per still px
+    tx = cam.ox - (ox / k + cam.cx) * cam.s; ty = cam.oy - (oy / k + cam.cy) * cam.s
+    return a, tx, ty
+
+
+def covers(fam, tag, rect, tol=0.01):
+    k, ox, oy = XF[(fam, tag)]
+    x0, y0 = (0 - ox) / k, (0 - oy) / k; x1, y1 = (1440 - ox) / k, (900 - oy) / k; mw, mh = rect[2] * tol, rect[3] * tol
+    return rect[0] >= x0 - mw and rect[1] >= y0 - mh and rect[0] + rect[2] <= x1 + mw and rect[1] + rect[3] <= y1 + mh
+
+
+def render(fam, cam, override=None):
+    """The family's footage seen by the camera (float32 0-1). Uses the closest still that covers the view and
+    crossfades to an even closer one before the coarser one would be enlarged more than ~1.4x."""
+    tags = FAMILIES[fam][1]; v = cam.view()
+    cov = [t for t in tags if covers(fam, t, v)] or [tags[0]]
+    cov.sort(key=lambda t: XF[(fam, t)][0])                               # coarse -> fine
+    # the coarsest still that is still sharp enough, and the next finer one to blend toward
+    pick = cov[0]
+    for t in cov:
+        if _place(fam, t, cam)[0] <= 1.5: pick = t; break
+        pick = t
+    i = cov.index(pick); pair = [(pick, 1.0)]
+    if i + 1 < len(cov):
+        up = _place(fam, pick, cam)[0]; w = smooth((up - 1.0) / 0.4)
+        if w > 0: pair = [(pick, 1 - w), (cov[i + 1], w)]
+    if i > 0 and _place(fam, pick, cam)[0] < 1.0 and len(pair) == 1:
+        pass
+    out = None
+    for tag, w in pair:
+        if w <= 0.001: continue
+        a, tx, ty = _place(fam, tag, cam); lvl = 0
+        while lvl < 3 and a * (2 ** (lvl + 1)) < 0.75: lvl += 1
+        src = override if (override is not None and tag == FAMILIES[fam][0] and lvl == 0) else still_lv(tag, lvl)
+        if override is not None and tag == FAMILIES[fam][0] and lvl > 0:
+            src = cv2.resize(override, (override.shape[1] >> lvl, override.shape[0] >> lvl), interpolation=cv2.INTER_AREA)
+        img = _warp(src, a, tx, ty, lvl).astype(np.float32) / 255
+        out = img * w if out is None else out + img * w
+    return out
+
+
+def crop_world(fam, rect, screen_w):
+    """A sharp crop of a world rectangle, from the closest still that holds it, sized for screen_w px."""
+    tags = sorted(FAMILIES[fam][1], key=lambda t: -XF[(fam, t)][0])
+    for tg in tags:
+        if covers(fam, tg, rect, 0.0):
+            k, ox, oy = XF[(fam, tg)]
+            x0, y0 = int((rect[0] * k + ox) * DPR), int((rect[1] * k + oy) * DPR)
+            x1, y1 = int(((rect[0] + rect[2]) * k + ox) * DPR), int(((rect[1] + rect[3]) * k + oy) * DPR)
+            if (x1 - x0) >= screen_w / 1.5 or tg == tags[-1]:
+                return still(tg)[max(0, y0):y1, max(0, x0):x1]
+    k, ox, oy = XF[(fam, FAMILIES[fam][0])]; a = still(FAMILIES[fam][0])
+    return a[max(0, int((rect[1] * k + oy) * DPR)):int(((rect[1] + rect[3]) * k + oy) * DPR), max(0, int((rect[0] * k + ox) * DPR)):int(((rect[0] + rect[2]) * k + ox) * DPR)]
+
+
+def dive(pfam, pcam, box, cfam, ccam, p):
+    """Zoom-through, matched on a block: the camera flies into a block of the parent level; the block opens into the
+    child level (child drawn inside the block's rounded outline, which grows past the frame). p: 0 parent .. 1 child."""
+    q = inout_quint(clamp(p))
+    zw = 1440 / box[2]; zh = (RH / (RW / 1440)) / box[3]; zend = max(zw, zh) * 1.04
+    bx, by = box[0] + box[2] / 2, box[1] + box[3] / 2
+    z = lz(pcam.z, zend, q); c = out_cubic(min(1, q * 1.2))
+    cam = Cam(lerp(pcam.cx, bx, c), lerp(pcam.cy, by, c), z)
+    r = cam.rect(box); endw = box[2] * RW / 1440 * zend
+    ch = Cam(ccam.cx, ccam.cy, ccam.z * r[2] / endw, r[0] + r[2] / 2, r[1] + r[3] / 2)
+    a = smooth(seg(r[2], 0.06 * RW, 0.22 * RW))
+    img = render(pfam, cam) if (r[0] > 0 or r[1] > 0 or r[0] + r[2] < RW or r[1] + r[3] < RH or a < 1) else None
+    if a > 0:
+        child = render(cfam, ch)
+        m = np.zeros((RH, RW), np.uint8)
+        rad = int(min(r[2], r[3]) * 0.08)
+        x0, y0, x1, y1 = int(r[0]), int(r[1]), int(r[0] + r[2]), int(r[1] + r[3])
+        if x0 < -RW * 4 or y0 < -RH * 4: m[:] = 255
+        else:
+            Image.fromarray(m)
+            pm = Image.new('L', (RW, RH), 0); ImageDraw.Draw(pm).rounded_rectangle((max(x0, -10), max(y0, -10), min(x1, RW + 10), min(y1, RH + 10)), max(2, min(rad, 400)), fill=255)
+            m = np.asarray(pm)
+        mm = (m.astype(np.float32) / 255 * a)[..., None]
+        img = child if img is None else img * (1 - mm) + child * mm
+    return img, cam, a
+
+
+# ====================================================================================================
+# drawing helpers (PIL RGBA on PIL canvas at render resolution)
+# ====================================================================================================
+def to_pil(img): return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).convert('RGBA')
+def to_np(im): return np.asarray(im.convert('RGB')).astype(np.float32) / 255
+
+
+def rounded(im, r):
+    m = Image.new('L', im.size, 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, im.width - 1, im.height - 1), int(r), fill=255)
+    out = im.convert('RGBA'); a = out.getchannel('A') if im.mode == 'RGBA' else Image.new('L', im.size, 255)
+    from PIL import ImageChops
+    out.putalpha(ImageChops.multiply(a, m)); return out
+
+
+def grad_img(w, h, c0, c1, angle=0.65):
+    x = np.linspace(0, 1, w)[None, :]; y = np.linspace(0, 1, h)[:, None]; t = np.clip(angle * x + (1 - angle) * y, 0, 1)[..., None]
+    return Image.fromarray((np.array(c0) * (1 - t) + np.array(c1) * t).astype(np.uint8))
+
+
+def rim(im, r, width=None, alpha=235):
+    """Thin light-to-deep blue gradient rim + a faint top highlight on a rounded RGBA layer."""
+    w, h = im.size; width = width or max(1, int(U(1.5)))
+    ring = Image.new('L', (w, h), 0); ImageDraw.Draw(ring).rounded_rectangle((0, 0, w - 1, h - 1), int(r), outline=alpha, width=width)
+    g = grad_img(w, h, LIGHT, DEEP).convert('RGBA'); g.putalpha(ring); out = im.copy(); out.alpha_composite(g)
+    hl = Image.new('L', (w, h), 0); ImageDraw.Draw(hl).rounded_rectangle((width, width, w - 1 - width, h - 1 - width), int(max(1, r - width)), outline=70, width=max(1, width // 2))
+    top = Image.linear_gradient('L').resize((w, h)).point(lambda v: max(0, 255 - v * 3))
+    from PIL import ImageChops
+    wl = Image.new('RGBA', (w, h), (255, 255, 255, 255)); wl.putalpha(ImageChops.multiply(hl, top)); out.alpha_composite(wl)
+    return out
+
+
+def glow_layer(alpha, blur, strength, col=BLUE):
+    pad = int(blur * 2); g = Image.new('L', (alpha.width + pad * 2, alpha.height + pad * 2), 0); g.paste(alpha, (pad, pad))
+    g = g.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(min(255, v * strength)))
+    lay = Image.new('RGBA', g.size, col + (255,)); lay.putalpha(g); return lay, pad
+
+
+def put(canvas, tile, cx, cy, shadow=0.0, glow=0.0, drop=0, reflect=0.0):
+    x, y = int(cx - tile.width / 2), int(cy - tile.height / 2)
+    if shadow > 0:
+        blur = int(U(22)); a = tile.getchannel('A').point(lambda v: int(v * shadow))
+        sh = Image.new('RGBA', (tile.width + blur * 4, tile.height + blur * 4), (0, 0, 0, 0))
+        sh.paste(Image.new('RGBA', tile.size, (0, 0, 0, 255)), (blur * 2, blur * 2), a)
+        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(blur)), (x - blur * 2, y - blur * 2 + int(drop)))
+    if glow > 0:
+        lay, pad = glow_layer(tile.getchannel('A'), U(20), glow)
+        canvas.alpha_composite(lay, (x - pad, y - pad))
+    canvas.alpha_composite(tile, (x, y))
+    if reflect > 0:
+        rf = tile.transpose(Image.FLIP_TOP_BOTTOM); fade = Image.linear_gradient('L').resize(rf.size).point(lambda v: int(max(0, 255 - v * 2.6) * reflect))
+        from PIL import ImageChops
+        rf.putalpha(ImageChops.multiply(rf.getchannel('A'), fade)); canvas.alpha_composite(rf, (x, y + tile.height + int(U(6))))
+
+
+def glass(canvas, w, h, r, draw=None, cx=0, cy=0, alpha=1.0, reflect=0.0, glow=0.35, frost=True, fill=(12, 18, 32)):
+    """A glassy rounded block: frosted (blurred, darkened) backdrop, deep translucent fill, inner light from the top,
+    thin gradient rim, soft blue glow and an optional reflection. draw(d, im) paints its content."""
+    w, h = int(w), int(h); x, y = int(cx - w / 2), int(cy - h / 2)
+    if alpha <= 0.002: return
+    if frost:
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(canvas.width, x + w), min(canvas.height, y + h)
+        if x1 > x0 and y1 > y0:
+            reg = canvas.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(U(16)))
+            dk = Image.new('RGBA', reg.size, (0, 0, 0, int(120 * alpha))); reg.alpha_composite(dk)
+            m = Image.new('L', (w, h), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), int(r), fill=int(255 * alpha))
+            canvas.paste(reg, (x0, y0), m.crop((x0 - x, y0 - y, x1 - x, y1 - y)))
+    tile = Image.new('RGBA', (w, h), fill + (int(200 * alpha),))
+    inner = Image.linear_gradient('L').resize((w, h)).point(lambda v: int(max(0, 60 - v * 0.55) * alpha))
+    lit = Image.new('RGBA', (w, h), (190, 215, 255, 255)); lit.putalpha(inner); tile.alpha_composite(lit)
+    tile = rounded(tile, r)
+    if draw: draw(ImageDraw.Draw(tile), tile)
+    tile = rim(tile, r, alpha=int(235 * alpha))
+    if alpha < 1: tile.putalpha(tile.getchannel('A').point(lambda v: int(v * alpha)))
+    put(canvas, tile, cx, cy, shadow=0.45 * alpha, glow=glow * alpha, drop=U(14), reflect=reflect * alpha)
+
+
+def tracked(d, xy, s, font, fill, track=-0.02, anchor_center=False):
+    """Text with tracking (em fraction), kerning kept."""
+    size = font.size; adv = [d.textlength(s[:i], font=font) + track * size * i for i in range(len(s) + 1)]
+    x, y = xy
+    if anchor_center: x -= adv[-1] / 2
+    for i, ch in enumerate(s):
+        if ch != ' ': d.text((x + adv[i], y), ch, font=font, fill=fill)
+    return adv[-1]
+
+
+def text_width(s, font, track=-0.02):
+    d = ImageDraw.Draw(Image.new('L', (1, 1))); return d.textlength(s, font=font) + track * font.size * (len(s) - 1)
+
+
+def headline(canvas, lines, t, t_in, t_out, cy=None, size=120, col=WHITE, gap=1.12, weight='SemiBold', stagger=0.18, x=None):
+    """Large tightly tracked type: each line rises in from a slight blur with a long ease-out, then fades."""
+    if t < t_in or t > t_out: return
+    n = len(lines); f = FD(U(size), weight); lh = U(size) * gap
+    cy = RH / 2 if cy is None else U(cy); y0 = cy - lh * n / 2
+    for i, item in enumerate(lines):
+        s, c = (item, col) if isinstance(item, str) else item
+        k = out_quint(seg(t, t_in + i * stagger, t_in + i * stagger + 0.9)); o = 1 - smooth(seg(t, t_out - 0.45, t_out))
+        a = k * o
+        if a <= 0.003: continue
+        tw = text_width(s, f); pad = int(U(40))
+        im = Image.new('RGBA', (int(tw + pad * 2), int(lh + pad * 2)), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        tracked(d, (pad, pad), s, f, c + (255,))
+        bl = (1 - k) * U(10)
+        if bl > 0.5: im = im.filter(ImageFilter.GaussianBlur(bl))
+        im.putalpha(im.getchannel('A').point(lambda v: int(v * a)))
+        xx = (RW - im.width) / 2 if x is None else U(x) - pad
+        canvas.alpha_composite(im, (int(xx), int(y0 + i * lh - pad + (1 - k) * U(26))))
+
+
+def caps(d, xy, s, size, fill, track=0.14, center=False):
+    f = FT(U(size), 'SemiBold'); return tracked(d, xy, s.upper(), f, fill, track, center)
+
+
+# ====================================================================================================
+# camera finishing: 3D turn, depth of field, light falloff
+# ====================================================================================================
+def persp(img, rx=0.0, ry=0.0, scale=1.0, ty=0.0, f=None, tx=0.0):
+    f = f or RW * 1.05; pts = []; a, b = math.radians(rx), math.radians(ry)
+    for x, y in [(-RW / 2, -RH / 2), (RW / 2, -RH / 2), (RW / 2, RH / 2), (-RW / 2, RH / 2)]:
+        x, y = x * scale, y * scale; y2 = y * math.cos(a); z = y * math.sin(a)
+        x2 = x * math.cos(b) + z * math.sin(b); z2 = -x * math.sin(b) + z * math.cos(b); k = f / (f + z2)
+        pts.append((RW / 2 + x2 * k + U(tx), RH / 2 + y2 * k + U(ty)))
+    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (RW, 0), (RW, RH), (0, RH)]), np.float32(pts))
+    return cv2.warpPerspective(img, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=BLACK), pts
+
+
+_vig = {}
+def vignette():
+    if 'v' not in _vig:
+        yy, xx = np.mgrid[0:RH, 0:RW].astype(np.float32)
+        r = ((xx - RW / 2) / (RW * 0.6)) ** 2 + ((yy - RH / 2) / (RH * 0.62)) ** 2
+        _vig['v'] = (1 - 0.42 * np.clip(r, 0, 1.4) ** 1.3)[..., None].astype(np.float32)
+    return _vig['v']
+
+
+def finish(img, rx=0.0, ry=0.0, scale=1.0, ty=0.0, rim_a=0.0):
+    """Turn the frame in 3D with depth of field (the receding side goes soft) and a light rim when it floats."""
+    if abs(rx) < 0.05 and abs(ry) < 0.05 and abs(scale - 1) < 0.001 and ty == 0: return img
+    out, pts = persp(img, rx, ry, scale, ty)
+    tilt = max(abs(rx), abs(ry))
+    if tilt > 1.0:
+        soft = cv2.GaussianBlur(out, (0, 0), U(1.2) + U(0.16) * tilt)
+        yy, xx = np.mgrid[0:RH:8, 0:RW:8].astype(np.float32)
+        d = np.abs((yy - RH / 2) / (RH / 2)) * min(1, abs(rx) / 20) + np.abs((xx - RW / 2) / (RW / 2)) * min(1, abs(ry) / 20)
+        m = cv2.resize(np.clip((d - 0.25) / 0.75, 0, 1).astype(np.float32), (RW, RH))[..., None]
+        out = out * (1 - m) + soft * m
+    if rim_a > 0.01:
+        cv_ = to_pil(out); lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0))
+        ImageDraw.Draw(lay).line([tuple(p) for p in pts] + [tuple(pts[0])], fill=LIGHT + (int(220 * rim_a),), width=int(U(1.5)))
+        g = lay.filter(ImageFilter.GaussianBlur(U(14))); cv_.alpha_composite(g); cv_.alpha_composite(g); cv_.alpha_composite(lay); out = to_np(cv_)
+    return out
+
+
+def dof_blur(img, k):
+    """Shallow depth of field behind lifted blocks."""
+    if k <= 0.01: return img
+    return cv2.GaussianBlur(img, (0, 0), U(0.5) + U(5.5) * k)
+
+
+def lift(canvas, fam, box, cam, k, rx=0.0, ry=0.0, lift_px=40, grow=0.16, dx=0.0, dy=0.0):
+    """A real block lifts off the board toward the camera: sharp crop, blue rim, glow, soft shadow on the board."""
+    if k <= 0.002: return
+    x, y, w, h = cam.rect(box)
+    if w < 8 or x > RW or y > RH or x + w < 0 or y + h < 0: return
+    s = 1 + grow * k; tw, th = max(4, int(w * s)), max(4, int(h * s))
+    if tw > RW * 1.6: return
+    crop = crop_world(fam, box, tw)
+    if crop.size == 0: return
+    r = max(4, int(min(tw, th) * 0.07))
+    t = rounded(Image.fromarray(crop).resize((tw, th), Image.LANCZOS), r); t = rim(t, r)
+    t = warp_tile(t, rx * k, ry * k)
+    put(canvas, t, x + w / 2 + U(dx) * k, y + h / 2 - U(lift_px) * k + U(dy) * k, shadow=0.6 * min(1, k), glow=0.55 * min(1, k), drop=U(10 + 26 * k))
+
+
+def warp_tile(rgba, rx=0.0, ry=0.0, rz=0.0, f=None):
+    w, h = rgba.size; f = f or U(1700); a, b, c = map(math.radians, (rx, ry, rz)); pts = []
+    for x, y in [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]:
+        x, y = x * math.cos(c) - y * math.sin(c), x * math.sin(c) + y * math.cos(c)
+        y2 = y * math.cos(a); z = y * math.sin(a); x2 = x * math.cos(b) + z * math.sin(b); z2 = -x * math.sin(b) + z * math.cos(b)
+        k = f / (f + z2); pts.append((x2 * k, y2 * k))
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]; x0, y0 = math.floor(min(xs)) - 2, math.floor(min(ys)) - 2
+    ow, oh = math.ceil(max(xs)) - x0 + 2, math.ceil(max(ys)) - y0 + 2
+    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (w, 0), (w, h), (0, h)]), np.float32([(p[0] - x0, p[1] - y0) for p in pts]))
+    return Image.fromarray(cv2.warpPerspective(np.asarray(rgba), M, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0)))
+
+
+# ====================================================================================================
+# the board builds itself (blocks pop in, arrows draw themselves along their real paths)
+# ====================================================================================================
+SYS = [b for b in boxes('B0') if 'nest-card' in (b.get('cls') or '') or b['y'] < find('B0', 'training')[1] - 40]
+SYS = [b for b in SYS if b['y'] < find('B0', 'datasets')[1] - 20]
+TILES = [b for b in boxes('B0') if b['y'] >= find('B0', 'datasets')[1] - 20]
+_build = {}
+def build_data():
+    if _build: return _build
+    cache = os.path.join(HERE, 'render', f'build_cache_{DPR}.npz')
+    a = still('B0'); P = DPR
+    xs0 = min(b['x'] for b in SYS) - 30; ys0 = min(b['y'] for b in SYS) - 30
+    xs1 = max(b['x'] + b['w'] for b in SYS) + 30; ys1 = max(b['y'] + b['h'] for b in SYS) + 60
+    x0, y0, x1, y1 = int(xs0 * P), int(ys0 * P), int(xs1 * P), int(ys1 * P)
+    sub = a[y0:y1, x0:x1].astype(np.int16)
+    panel = np.median(sub.reshape(-1, 3), axis=0)
+    content = np.abs(sub - panel).sum(-1) > 26
+    blocks = sorted(SYS, key=lambda b: (b['x'], b['y']))
+    rects = []
+    inblock = np.zeros(content.shape, bool)
+    for b in blocks:
+        r = (int(b['x'] * P - x0 - 4 * P), int(b['y'] * P - y0 - 4 * P), int((b['x'] + b['w']) * P - x0 + 4 * P), int((b['y'] + b['h']) * P - y0 + 4 * P))
+        rects.append(r); inblock[max(r[1], 0):r[3], max(r[0], 0):r[2]] = True
+    line = content & ~inblock
+    tb = [0.0 + 0.22 * i for i in range(len(blocks))]
+    if os.path.exists(cache):
+        z = np.load(cache); dist, src = z['dist'], z['src']
+    else:
+        from collections import deque
+        h, w = line.shape; dist = np.full((h, w), np.inf, np.float32); src = np.full((h, w), -1, np.int16); q = deque()
+        for i, r in enumerate(rects):
+            ys, xs = np.nonzero(line[max(r[1], 0):r[3], r[2]:r[2] + 6])
+            for yy, xx in zip(ys + max(r[1], 0), xs + r[2]):
+                if dist[yy, xx] == np.inf: dist[yy, xx] = 0; src[yy, xx] = i; q.append((yy, xx))
+        while q:
+            yy, xx = q.popleft(); dd = dist[yy, xx] + 1
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = yy + dy, xx + dx
+                    if 0 <= ny < h and 0 <= nx < w and line[ny, nx] and dist[ny, nx] > dd:
+                        dist[ny, nx] = dd; src[ny, nx] = src[yy, xx]; q.append((ny, nx))
+        os.makedirs(os.path.dirname(cache), exist_ok=True); np.savez_compressed(cache, dist=dist, src=src)
+    speed = 340.0 * P                                             # px per second along an arrow
+    rt = np.where(src >= 0, np.array(tb + [0])[np.clip(src, 0, None)] + 0.35 + dist / speed, np.inf).astype(np.float32)
+    reach = np.isfinite(rt) & line
+    if reach.any():
+        _, lab = cv2.distanceTransformWithLabels((~reach).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        idx = np.zeros(lab.max() + 1, np.float32); yy, xx = np.nonzero(reach); idx[lab[yy, xx]] = rt[yy, xx]; near = idx[lab]
+    else: near = np.full(rt.shape, 2.5, np.float32)
+    rt = np.where(line & ~reach, near + 0.15, rt); rt = np.where(line, rt, np.inf)
+    base = a.copy(); base[y0:y1, x0:x1][content] = panel.astype(np.uint8)
+    tile_bg = []
+    for b in TILES:
+        bx, by, bw, bh = [int(v * P) for v in (b['x'], b['y'], b['w'], b['h'])]
+        bgc = a[by - 12 * P, bx - 12 * P].copy(); base[by - 3 * P:by + bh + 3 * P, bx - 3 * P:bx + bw + 3 * P] = bgc
+    _build.update(base=base, rt=rt, rects=rects, tb=tb, reg=(x0, y0, x1, y1), dur=float(np.nanmax(np.where(np.isfinite(rt), rt, 0))))
+    return _build
+
+
+def build_board(t):
+    """The main board at time t (seconds) of its construction, full-resolution uint8."""
+    B = build_data(); a = still('B0')
+    if t >= B['dur'] + 1.4: return a
+    out = B['base'].copy(); x0, y0, x1, y1 = B['reg']; reg = out[y0:y1, x0:x1]; src = a[y0:y1, x0:x1]
+    rt = B['rt']; shown = rt <= t; reg[shown] = src[shown]
+    tip = (rt <= t) & (rt > t - 0.12)
+    reg[tip] = np.clip(src[tip].astype(np.float32) * 0.35 + np.array(LIGHT) * 0.85, 0, 255).astype(np.uint8)
+    for r, tb in zip(B['rects'], B['tb']):
+        k = seg(t, tb, tb + 0.45)
+        if k <= 0: continue
+        sl = (slice(max(r[1], 0), r[3]), slice(max(r[0], 0), r[2]))
+        if k >= 1: reg[sl] = src[sl]; continue
+        s = 0.82 + 0.18 * out_back(k); cr = src[sl]; hh, ww = cr.shape[:2]; nw, nh = max(2, int(ww * s)), max(2, int(hh * s))
+        sm = cv2.resize(cr, (nw, nh), interpolation=cv2.INTER_AREA); cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+        px, py = cx - nw // 2, cy - nh // 2; al = out_cubic(k)
+        ys0, xs0 = max(0, py), max(0, px); ys1, xs1 = min(reg.shape[0], py + nh), min(reg.shape[1], px + nw)
+        patch = sm[ys0 - py:ys1 - py, xs0 - px:xs1 - px]
+        reg[ys0:ys1, xs0:xs1] = (reg[ys0:ys1, xs0:xs1] * (1 - al) + patch * al).astype(np.uint8)
+    for i, b in enumerate(TILES):
+        k = out_cubic(seg(t, B['dur'] - 0.2 + 0.07 * i, B['dur'] + 0.25 + 0.07 * i))
+        if k <= 0: continue
+        P = DPR; bx, by, bw, bh = [int(v * P) for v in (b['x'], b['y'], b['w'], b['h'])]
+        sl = (slice(by - 3 * P, by + bh + 3 * P), slice(bx - 3 * P, bx + bw + 3 * P))
+        out[sl] = (out[sl] * (1 - k) + a[sl] * k).astype(np.uint8)
+    return out
+
+
+# ====================================================================================================
+# OPENER (0 - 9.5 s): AI-written code piles up on white, errors stack, the lines land, everything is pulled into a
+# point, the Plovane logo unfolds on black: "Meet Plovane."
+# ====================================================================================================
+CONTENT = os.environ.get('CONTENT', '/tmp/claude-0/film3/content.json')
+_op = {}
+KEYWORDS = {'def', 'return', 'import', 'from', 'if', 'not', 'for', 'in', 'class', 'async', 'await', 'const', 'function', 'with', 'as', 'raise', 'try', 'except'}
+WINDOWS = [('src/inference/answer.py', 520, 330, 0.5, -8, 'You'), ('src/gateway/routes.py', 1400, 300, 0.9, 7, 'AI'),
+           ('src/training/config.py', 980, 640, 1.3, -4, 'AI agent'), ('src/ingestion/ingest.py', 360, 760, 1.7, 6, 'Dev 2'),
+           ('src/evals/harness.py', 1560, 770, 2.0, -7, 'AI'), ('src/vectordb/store.py', 1000, 190, 2.3, 3, 'Dev 3'),
+           ('src/web/ask.ts', 200, 230, 2.6, -3, 'AI'), ('src/retriever/search.py', 1720, 470, 2.9, 5, 'AI agent')]
+TOASTS = [('Key exposed', 'MODEL_API_KEY written into src/training/config.py', 760, 470, 3.6),
+          ('500 on POST /ask', 'gateway/routes.py · no login check', 1180, 900, 3.85),
+          ('0 tests', 'src/evals/harness.py has no tests', 300, 520, 4.1),
+          ('Build failed', 'tests/test_northstar.py · 1 failing', 1420, 120, 4.3),
+          ('TypeError', "'NoneType' object is not subscriptable", 620, 960, 4.5),
+          ('Who wrote this?', '531 lines · no one has read them all', 1000, 380, 4.7)]
+O_SUCK, O_POINT, O_LOGO, O_END = 7.6, 8.25, 8.35, 9.5
+
+
+def opener_assets():
+    if _op: return _op
+    files = json.load(open(CONTENT))['files']
+    def code_window(path, w=620, h=400):
+        w, h = int(U(w)), int(U(h)); im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), int(U(16)), fill=(24, 25, 30, 255), outline=(52, 54, 62, 255), width=int(U(2)))
+        d.rounded_rectangle((0, 0, w - 1, int(U(44))), int(U(16)), fill=(33, 34, 41, 255)); d.rectangle((0, int(U(28)), w - 1, int(U(44))), fill=(33, 34, 41, 255))
+        for i in range(3): d.ellipse((U(18 + i * 22), U(16), U(30 + i * 22), U(28)), fill=(90, 92, 102, 255))
+        f = MONO(U(17)); d.text((U(100), U(13)), path, font=f, fill=(170, 172, 182, 255)); ys = []; y = U(62)
+        for n, line in enumerate(files[path].splitlines()[:16]):
+            d.text((U(18), y), f'{n + 1:>2}', font=f, fill=(90, 92, 102, 255)); x = U(58)
+            for tok in line.replace('\t', '    ').split(' '):
+                col = (198, 160, 255) if tok.strip('():,') in KEYWORDS else (240, 200, 120) if tok[:1] in '"\'' else (228, 230, 236)
+                if 'sk-live' in tok: col = (255, 120, 110); tok = tok[:10] + '••••••"'
+                d.text((x, y), tok, font=f, fill=col + (255,)); x += d.textlength(tok + ' ', font=f)
+                if x > w - U(20): break
+            ys.append(y); y += U(25)
+            if y > h - U(24): break
+        return im, ys
+    def toast(text, sub):
+        f1, f2 = FT(U(22), 'Bold'), FT(U(18), 'Medium'); d0 = ImageDraw.Draw(Image.new('L', (1, 1)))
+        w = int(max(d0.textlength(text, font=f1), d0.textlength(sub, font=f2)) + U(92)); h = int(U(84))
+        im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), int(U(18)), fill=(255, 255, 255, 255), outline=(228, 228, 234, 255), width=int(U(2)))
+        d.ellipse((U(20), U(24), U(56), U(60)), fill=RED + (255,)); d.text((U(32), U(22)), '!', font=FT(U(28), 'Bold'), fill=(255, 255, 255, 255))
+        d.text((U(72), U(14)), text, font=f1, fill=INK + (255,)); d.text((U(72), U(46)), sub, font=f2, fill=(110, 112, 120, 255))
+        return im
+    def cursor(label):
+        f = FT(U(18), 'Bold'); tw = int(ImageDraw.Draw(Image.new('L', (1, 1))).textlength(label, font=f))
+        im = Image.new('RGBA', (int(tw + U(60)), int(U(64))), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.polygon([(U(4), U(2)), (U(4), U(26)), (U(10), U(20)), (U(14), U(29)), (U(18), U(27)), (U(14), U(19)), (U(22), U(19))], fill=(30, 30, 36, 255), outline=(255, 255, 255, 255))
+        d.rounded_rectangle((U(20), U(28), U(20) + tw + U(24), U(58)), int(U(15)), fill=(30, 30, 36, 255)); d.text((U(32), U(31)), label, font=f, fill=(255, 255, 255, 255))
+        return im
+    _op['win'] = [dict(zip(('path', 'cx', 'cy', 't0', 'tilt', 'label'), w), im=code_window(w[0]), cur=cursor(w[5])) for w in WINDOWS]
+    _op['toast'] = [dict(zip(('text', 'sub', 'cx', 'cy', 't0'), t), im=toast(t[0], t[1])) for t in TOASTS]
+    return _op
+
+
+def opener_frame(t):
+    A = opener_assets()
+    cv_ = Image.new('RGBA', (RW, RH), (255, 255, 255, 255))
+    suck = in_cubic(seg(t, O_SUCK, O_POINT)); push = 1 + 0.05 * seg(t, 0.4, O_SUCK)
+    cx0, cy0 = RW / 2, RH / 2
+    def cam(x, y):
+        px, py = (U(x) - cx0) * push + cx0, (U(y) - cy0) * push + cy0
+        return px + (cx0 - px) * suck, py + (cy0 - py) * suck
+    if t < O_POINT:
+        layer = Image.new('RGBA', (RW, RH), (0, 0, 0, 0))
+        for w in A['win']:
+            if t < w['t0']: continue
+            k = out_back(seg(t, w['t0'], w['t0'] + 0.5)); im, ys = w['im']
+            x, y = cam(w['cx'], w['cy']); sc = (0.55 + 0.45 * k) * (1 - 0.97 * suck) * 0.82 * push
+            shown = int(len(ys) * seg(t, w['t0'] + 0.2, w['t0'] + 2.2)); win = im.copy()
+            if shown < len(ys):
+                cut = int(ys[shown] - U(4)); ImageDraw.Draw(win).rectangle((U(50), cut, win.width - U(6), win.height - U(6)), fill=(24, 25, 30, 255))
+            ww, hh = max(2, int(win.width * sc)), max(2, int(win.height * sc))
+            if ww < 4: continue
+            tile = warp_tile(win.resize((ww, hh), Image.LANCZOS), 0, w['tilt'] * (1 - suck), w['tilt'] * 0.3 + suck * 40 * (1 if w['tilt'] > 0 else -1))
+            tile.putalpha(tile.getchannel('A').point(lambda v: int(v * clamp(k))))
+            put(layer, tile, x, y, shadow=0.22 * clamp(k) * (1 - suck), drop=U(12))
+            if 0 < shown < len(ys) and suck == 0:
+                cu = w['cur']; cy_ = y - hh / 2 + ys[shown - 1] * sc + U(10)
+                cx_ = x - ww / 2 + (U(180) + U(140) * math.sin(t * 3 + w['cx'])) * sc
+                layer.alpha_composite(cu, (int(cx_), int(cy_)))
+        for o in A['toast']:
+            if t < o['t0']: continue
+            k = out_back(seg(t, o['t0'], o['t0'] + 0.4), 2.0); im = o['im']
+            x, y = cam(o['cx'], o['cy'] + (1 - clamp(k)) * 30); sc = (0.7 + 0.3 * k) * (1 - 0.97 * suck) * push
+            ww, hh = max(2, int(im.width * sc)), max(2, int(im.height * sc))
+            if ww < 4: continue
+            tile = im.resize((ww, hh), Image.LANCZOS).rotate(-suck * 60, expand=True, resample=Image.BICUBIC)
+            tile.putalpha(tile.getchannel('A').point(lambda v: int(v * clamp(k))))
+            put(layer, tile, x, y, shadow=0.16 * clamp(k) * (1 - suck), drop=U(8))
+        # each headline lands on clean white: the chaos fades back while it reads
+        fade = max(op_dim(t, 0.4, 1.9), op_dim(t, 4.9, 6.2), op_dim(t, 6.4, 7.5))
+        if fade > 0: layer.putalpha(layer.getchannel('A').point(lambda v: int(v * (1 - 0.86 * fade))))
+        cv_.alpha_composite(layer)
+        headline(cv_, ['AI writes code fast.'], t, 0.5, 1.95, size=124, col=INK)
+        headline(cv_, ['Nobody knows', 'what it built.'], t, 5.0, 6.25, size=124, col=INK)
+        headline(cv_, [('Until it breaks.', RED)], t, 6.5, 7.55, size=124)
+    img = to_np(cv_)
+    b = smooth(seg(t, O_POINT - 0.12, O_POINT + 0.04))
+    if b > 0: img = img * (1 - b)
+    if O_SUCK + 0.45 <= t < O_LOGO + 0.5:                                  # the point flares gold, then gives way to the logo
+        r = U(6) + U(700) * out_cubic(seg(t, O_POINT - 0.05, O_LOGO + 0.45)); a = 1 - seg(t, O_POINT, O_LOGO + 0.45)
+        fl = np.zeros((RH, RW), np.float32); cv2.circle(fl, (RW // 2, RH // 2), int(r), 1.0, -1, cv2.LINE_AA)
+        fl = cv2.GaussianBlur(fl, (0, 0), U(30))[..., None] * a * 0.4
+        img = img * (1 - fl) + np.array(GOLD, np.float32) / 255 * fl
+    if t >= O_LOGO: img = logo_title(img, t)
+    return img
+
+
+def op_dim(t, a, b): return smooth(seg(t, a, a + 0.35)) * (1 - smooth(seg(t, b - 0.3, b)))
+
+
+LOGO = Image.open(os.path.join(HERE, 'assets', 'plovane_logo.png')).convert('RGBA')
+LOGO_C, LOGO_W = (960, 470), 300                       # "Meet Plovane." logo (1080p units)
+END_LOGO_C, END_LOGO_W = (960, 360), 230               # end-card logo
+
+
+def logo_img(w):
+    lw = max(2, int(U(w))); return LOGO.resize((lw, int(lw * LOGO.height / LOGO.width)), Image.LANCZOS)
+
+
+def logo_title(img, t, recede=0.0):
+    """'Meet Plovane.' on black. recede 0..1 pushes it away into the dark as the story begins."""
+    cv_ = to_pil(img)
+    k = out_back(seg(t, O_LOGO, O_LOGO + 0.8), 1.3); a = clamp(seg(t, O_LOGO, O_LOGO + 0.3)) * (1 - smooth(recede))
+    if a > 0:
+        lg = logo_img(LOGO_W * max(0.02, k) * (1 - 0.35 * out_cubic(recede)))
+        lg = lg.rotate((1 - clamp(k)) * 22, expand=True, resample=Image.BICUBIC)
+        lg.putalpha(lg.getchannel('A').point(lambda v: int(v * a)))
+        put(cv_, lg, U(LOGO_C[0]), U(LOGO_C[1] - 20 * out_cubic(recede)))
+    headline(cv_, ['Meet Plovane.'], t, O_LOGO + 0.45, 99, cy=700 - 20 * out_cubic(recede), size=96,
+             col=tuple(int(c * (1 - smooth(recede))) for c in WHITE))
+    return to_np(cv_)
+
+
+# ====================================================================================================
+# STORY timeline (seconds, global; every beat on a 0.5 s grid = 120 BPM)
+# ====================================================================================================
+T0 = 9.5
+B = {k: T0 + v for k, v in dict(
+    recede=0.0, build=1.0, hold=5.0, drew=6.5, first=9.0, lift=13.5, dive1=16.0, file=18.0, every=19.0,
+    push=21.5, steps=23.0, words=24.5, out=27.0, logic=28.5, logic_h=31.0, ready=33.5, globe=36.0, globe_h=38.5,
+    back=44.0, snap=46.0, nums=48.5, ovl=52.0, views=53.0, ovl_h=57.0, dive2=59.5, cfg=61.0, flash=61.5,
+    regret=63.5, pull=66.0, morph=68.0, logo=71.0, end=72.0, fin=77.0).items()}
+DUR = B['fin']
+FAST = [(B['recede'], B['build']), (B['dive1'], B['file']), (B['out'], B['logic']), (B['ovl'], B['views']),
+        (B['dive2'], B['cfg']), (B['pull'], B['morph']), (B['back'], B['snap']), (B['globe'] - 2.5, B['globe'])]
+
+OVR = Cam(720, 440, 1.0)                                   # whole board (world = B0 css)
+_inf = find('B0', 'Inference'); _mapi = find('B0', 'Model API'); _trn = find('B0', 'training')
+SYSC = Cam(_inf[0] + _inf[2] / 2 - 30, _inf[1] + 20, 1.45)  # the system map
+FILEC = Cam(720, 470, 1.0)                                 # answer.py
+_ans = find('F0', 'Answer a question')
+STEPC = Cam(_ans[0] + _ans[2] / 2, _ans[1] + _ans[3] / 2 + 10, 1440 / (_ans[2] * 1.12))
+STEPS = [b for b in boxes('F0') if b['x'] > _ans[0] and b['y'] > _ans[1] + 20 and b['w'] < _ans[2] * 0.6]
+TCAM = Cam(_trn[0] + _trn[2] / 2 + 40, _trn[1] - 10, 1.9)   # the folder tiles, where the overlays show
+_key = LV['C0']['extra']['key']; _kl = LV['C0']['extra']['keyline']; _risk = LV['C0']['extra']['risk']
+CFGC = Cam(720, 440, 1.0)
+KEYLINE = (_kl[0] - 10, _kl[1] - 6, _kl[2] + 20, _kl[3] + 12)
+RISK = (_risk[0] - 14, _risk[1] - 16, _risk[2] + 28, _risk[3] + 50)
+
+
+def dim_amount(t):
+    """Footage fades down to near-black for every story headline."""
+    d = 0.0
+    for a, b in [(B['drew'], B['first'] + 4.0), (B['every'], B['push']), (B['words'], B['out']), (B['logic_h'], B['globe'] - 0.3),
+                 (B['ovl_h'], B['dive2']), (B['regret'], B['pull'])]:
+        d = max(d, smooth(seg(t, a, a + 0.6)) * (1 - smooth(seg(t, b - 0.5, b))))
+    return d
+
+
+def story_frame(t):
+    """Footage layer (np) + overlay painters, for story time t."""
+    ov = []; c3 = {}
+    if t < B['build']:                                               # "Meet Plovane." recedes; darkness
+        img = np.zeros((RH, RW, 3), np.float32); img = logo_title(img, O_END + 0.2, recede=seg(t, B['recede'], B['build']))
+        return img, ov, c3
+    if t < B['lift']:                                                # the board builds itself, holds, headlines
+        bt = t - B['build'] - 0.4; p = out_quint(seg(t, B['build'], B['hold']))
+        cam = mix_cam(Cam(720, 450, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
+        img = render('board', cam, override=build_board(bt) if bt < 6 else None)
+        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, seg(t, B['build'], B['lift'])), scale=lerp(0.62, 1, p), rim_a=1 - p)
+        img = img * smooth(seg(t, B['build'], B['build'] + 0.8))
+        ov.append(lambda cv_: headline(cv_, ['Atlas drew it.'], t, B['drew'] + 0.6, B['first'] - 0.1, size=132))
+        ov.append(lambda cv_: headline(cv_, ['For the first time,', 'you can see', 'what the AI built.', ('With Atlas.', LIGHT)], t, B['first'] + 0.2, B['first'] + 4.0, size=112, stagger=0.35))
+        return img, ov, c3
+    if t < B['dive1']:                                               # real blocks lift off the board
+        u = t - B['lift']; cam0 = mix_cam(Cam(720, 450, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['lift'] + 2.5)))
+        cam = cam0
+        ks = []
+        order = sorted(SYS, key=lambda b: (b['x'], b['y']))
+        for i, b in enumerate(order):
+            k = out_back(seg(u, 0.1 + 0.12 * i, 0.7 + 0.12 * i)) * (1 - inout(seg(u, 1.9 + 0.03 * i, 2.4 + 0.03 * i)))
+            if b['name'].startswith('Inference'): k = max(k, out_quint(seg(u, 1.9, 2.4)))
+            ks.append(k)
+        img = dof_blur(render('board', cam), max(ks) if ks else 0)
+        def paint(cv_):
+            for i, b in enumerate(order):
+                lift(cv_, 'board', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=12, ry=-8 + 4 * (i % 5), lift_px=34)
+        ov.append(paint)
+        return img, ov, dict(ry=lerp(2, 0, u / 2.5))
+    if t < B['file']:                                                # dive: Inference opens into answer.py
+        p = seg(t, B['dive1'], B['file'])
+        cam0 = Cam(SYSC.cx, SYSC.cy + 40, 1.12 * lz(1, 1.02, 1))
+        img, cam, a = dive('board', cam0, _inf, 'file', FILEC, p)
+        if p < 0.25: ov.append(lambda cv_: lift(cv_, 'board', _inf, cam, 1 - smooth(p / 0.25), rx=12, ry=-4, lift_px=34))
+        return img, ov, c3
+    if t < B['steps']:                                               # answer.py: hold, headline, push into the steps
+        u = t - B['file']; pz = inout_quint(seg(t, B['push'], B['steps']))
+        cam = mix_cam(Cam(FILEC.cx, FILEC.cy, FILEC.z * (1 + 0.03 * seg(t, B['file'], B['push']))), STEPC, pz)
+        img = render('file', cam)
+        ov.append(lambda cv_: headline(cv_, ['Every file.', 'Every step.'], t, B['every'] + 0.6, B['push'] - 0.05, size=124, stagger=0.3))
+        return img, ov, c3
+    if t < B['out']:                                                 # the step cards lift out, in plain words
+        u = t - B['steps']; cam = Cam(STEPC.cx, STEPC.cy, STEPC.z * (1 + 0.04 * seg(t, B['steps'], B['out'])))
+        ks = [out_back(seg(u, 0.15 + 0.12 * i, 0.75 + 0.12 * i)) for i in range(len(STEPS))]
+        img = dof_blur(render('file', cam), max(ks) * (1 - dim_amount(t)) if ks else 0)
+        def paint(cv_):
+            for i, b in enumerate(STEPS):
+                sgn = (-1, 1)[i % 2]; row = (-1, 1)[i // 2 % 2]
+                lift(cv_, 'file', (b['x'], b['y'], b['w'], b['h']), cam, ks[i], rx=10 * row, ry=-14 * sgn, lift_px=14, grow=0.1, dx=-40 * sgn, dy=30 * row)
+        ov.append(paint)
+        ov.append(lambda cv_: headline(cv_, ['In words', 'you can read.'], t, B['words'] + 0.6, B['out'] - 0.05, size=124, stagger=0.3))
+        return img, ov, dict(rx=lerp(0, 4, seg(t, B['steps'], B['out'])), ry=lerp(0, -4, seg(t, B['steps'], B['out'])))
+    if t < B['logic']:                                               # back out through the levels to the whole board
+        p = seg(t, B['out'], B['logic'])
+        if p < 0.5:
+            img, cam, a = dive('board', Cam(SYSC.cx, SYSC.cy + 40, 1.12), _inf, 'file', Cam(STEPC.cx, STEPC.cy, STEPC.z * 1.04), 1 - p / 0.5 * 1.0)
+            # (from the steps back to the file is folded into this single pull: the file camera is the steps camera)
+        else:
+            q = inout_quint((p - 0.5) / 0.5); img = render('board', mix_cam(Cam(SYSC.cx, SYSC.cy + 40, 1.12), OVR, q))
+        return img, ov, c3
+    if t < B['globe']:                                               # Atlas writes the logic: a signal, from a ready-made template
+        u = t - B['logic']; cam = Cam(OVR.cx + 10 * seg(t, B['logic'], B['globe']), OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['logic'], B['globe'])))
+        img = render('board', cam)
+        def paint(cv_):
+            x, y, w, h = cam.rect(_mapi)
+            d = ImageDraw.Draw(cv_)
+            for i, b in enumerate(SYS):                              # reused views: a soft blue outline passes over them
+                if b['name'].startswith('Model API'): continue
+                ka = math.sin(math.pi * seg(t, B['ready'] + 0.2 + 0.08 * i, B['ready'] + 1.1 + 0.08 * i))
+                if ka > 0:
+                    bx, by, bw, bh = cam.rect((b['x'], b['y'], b['w'], b['h']))
+                    d.rounded_rectangle((bx - U(4), by - U(4), bx + bw + U(4), by + bh + U(4)), int(U(10)), outline=LIGHT + (int(220 * ka),), width=int(U(2)))
+            if u > 1.5:                                              # the signal: Model API fails -> it turns red
+                pulse = 0.65 + 0.35 * math.sin((u - 1.5) * 8) if u < 2.5 else 1.0
+                lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
+                dl.rounded_rectangle((x - U(5), y - U(5), x + w + U(5), y + h + U(5)), int(U(12)), outline=RED + (int(255 * pulse),), width=int(U(3)), fill=RED + (int(60 * pulse),))
+                cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(16)))); cv_.alpha_composite(lay)
+            k = out_quint(seg(u, 0.3, 1.1))
+            if k > 0:
+                cw, chh = U(560), U(210)
+                def draw(dd, im):
+                    caps(dd, (U(34), U(26)), 'ready-made template', 15, LIGHT + (255,))
+                    code = [[('if ', (150, 190, 255)), ('model_api', WHITE), ('.', WHITE), ('failed', (120, 200, 255)), (':', WHITE)],
+                            [('    show(', WHITE), ('RED', RED), (')', WHITE)]]
+                    total = sum(len(tk) for line in code for tk, _ in line); n = int(total * seg(u, 0.7, 1.6)); yy = U(74)
+                    for line in code:
+                        xx = U(34)
+                        for tk, cc in line:
+                            part = tk[:max(0, n)]; n -= len(tk)
+                            if part: dd.text((xx, yy), part, font=MONO(U(34)), fill=cc + (255,))
+                            xx += dd.textlength(tk, font=MONO(U(34)))
+                        yy += U(56)
+                cxx = min(x + w + U(40) + cw / 2, RW - U(70) - cw / 2); cyy = y + h + U(30) + chh / 2 - U(30) * (1 - k)
+                glass(cv_, cw, chh, U(26), draw, cxx, cyy, alpha=k, reflect=0.0, glow=0.4)
+        ov.append(paint)
+        ov.append(lambda cv_: headline(cv_, ['It writes', 'the logic, too.'], t, B['logic_h'] + 0.6, B['ready'] - 0.05, size=124, stagger=0.3))
+        ov.append(lambda cv_: headline(cv_, ['Ready-made by default.', ('New only when needed.', LIGHT)], t, B['ready'] + 0.2, B['globe'] - 0.3, size=104, stagger=0.35))
+        return img, ov, dict(rx=lerp(4, 2, seg(t, B['logic'], B['globe'])), ry=lerp(-3, 2, seg(t, B['logic'], B['globe'])))
+    return None
+
+
+# ---- globe / Plovane library ----
+CITIES = [(37.8, -122.4), (40.7, -74.0), (51.5, -0.1), (48.9, 2.35), (52.5, 13.4), (-23.5, -46.6), (6.5, 3.4),
+          (40.4, -3.7), (19.4, -99.1), (43.7, -79.4), (59.3, 18.1), (-34.6, -58.4), (30.0, 31.2), (55.8, 37.6), (28.6, 77.2), (35.7, 139.7)]
+
+
+def globe_frame(t):
+    """The board backs away into a floating panel over the Earth; pieces of open-source code stream up into it."""
+    u = t - B['globe'] + 2.5
+    pz = 1 - inout_quint(seg(t, B['globe'] - 2.5, B['globe']))         # 1 board fills the frame, 0 small panel
+    pz = max(pz, inout_quint(seg(t, B['back'], B['snap'])))
+    board = render('board', OVR)
+    sc = lerp(0.34, 1.0, pz); ty = lerp(-300, 0, pz); rx = lerp(22, 0, pz)
+    GX = lerp(250, 0, pz); panel, pts = persp(board, rx=rx, ry=lerp(-8, 0, pz), scale=sc, ty=ty, tx=GX)
+    gin = out_quint(seg(t, B['globe'] - 2.0, B['globe'] + 0.5)) * (1 - inout_quint(seg(t, B['back'] - 0.3, B['snap'] - 0.3)))
+    R = int(U(560)); LON0 = -40 + 6 * u; LAT0 = 26
+    cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
+    gx = RW / 2 + U(GX); gyc = lerp(RH + U(720), RH + U(170), gin)
+    if gin > 0.01:
+        g = render_globe(R, LON0, LAT0, u); cv_.alpha_composite(g, (int(gx - g.width / 2), int(gyc - g.height / 2)))
+    mask = Image.new('L', (RW, RH), 0); ImageDraw.Draw(mask).polygon([tuple(p) for p in pts], fill=255)
+    cv_.paste(to_pil(panel), (0, 0), mask)
+    if pz < 0.99:
+        rl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); ImageDraw.Draw(rl).line([tuple(p) for p in pts] + [tuple(pts[0])], fill=LIGHT + (int(230 * (1 - pz)),), width=int(U(1.5)))
+        g2 = rl.filter(ImageFilter.GaussianBlur(U(12))); cv_.alpha_composite(g2); cv_.alpha_composite(rl)
+    hub = ((pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2 + U(60))
+    fly = seg(t, B['globe'], B['back'] - 0.3)
+    if gin > 0.3 and 0 < fly < 1:
+        lines = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lines); ends = []
+        for i, (la, lo) in enumerate(CITIES):
+            p = project(la, lo, R, LON0, LAT0)
+            if not p: continue
+            gw = 2 * (R + int(R * 0.22)); p = (p[0] + gx - gw / 2, p[1] + gyc - gw / 2)
+            if p[1] > RH + U(40): continue
+            mx, my = (p[0] + hub[0]) / 2, min(p[1], hub[1]) - U(110) - U(40) * (i % 3)
+            arc = [((1 - s) ** 2 * p[0] + 2 * (1 - s) * s * mx + s * s * hub[0], (1 - s) ** 2 * p[1] + 2 * (1 - s) * s * my + s * s * hub[1]) for s in np.linspace(0, 1, 48)]
+            dl.line(arc, fill=LIGHT + (int(110 * gin),), width=int(U(1.6))); ends.append((p, arc, i))
+        cv_.alpha_composite(lines.filter(ImageFilter.GaussianBlur(U(3)))); cv_.alpha_composite(lines)
+        pl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); d = ImageDraw.Draw(pl)
+        for p, arc, i in ends:
+            d.ellipse((p[0] - U(5), p[1] - U(5), p[0] + U(5), p[1] + U(5)), fill=LIGHT + (int(255 * gin),))
+            for j in range(2):                                       # small glass chips riding the arcs
+                ph = (fly * 1.6 + i * 0.137 + j * 0.5) % 1; q = arc[int(ph * 47)]
+                sz = U(4.5) * (0.5 + 0.5 * math.sin(math.pi * ph))
+                d.ellipse((q[0] - sz, q[1] - sz, q[0] + sz, q[1] + sz), fill=(225, 238, 255, int(255 * gin)))
+        cv_.alpha_composite(pl.filter(ImageFilter.GaussianBlur(U(5)))); cv_.alpha_composite(pl.filter(ImageFilter.GaussianBlur(U(5)))); cv_.alpha_composite(pl)
+        by_x = sorted(ends, key=lambda e: e[0][0]); d = ImageDraw.Draw(cv_)
+        if by_x:
+            la = int(255 * seg(fly, 0.08, 0.22) * gin)
+            for name, e, tt in [('Hugging Face', by_x[-1], 0.30), ('GitHub', by_x[0], 0.30), ('Open-source libraries', by_x[len(by_x) // 2], 0.14)]:
+                q = e[1][int(47 * tt)]; f = FT(U(20), 'SemiBold'); tw = text_width(name.upper(), f, 0.16)
+                x0 = q[0] + U(22) if name != 'GitHub' else q[0] - U(22) - tw
+                x0 = clamp(x0, U(60), RW - U(60) - tw)
+                d.ellipse((q[0] - U(3), q[1] - U(3), q[0] + U(3), q[1] + U(3)), fill=WHITE + (la,))
+                caps(d, (x0, q[1] - U(12)), name, 20, (215, 228, 255, la), 0.16)
+        def draw(dd, im): caps(dd, (0, 0), '', 1, (0, 0, 0, 0)); tw = text_width('PLOVANE LIBRARY', FT(U(22), 'SemiBold'), 0.18); caps(dd, ((im.width - tw) / 2, U(28)), 'Plovane library', 22, WHITE + (255,), 0.18)
+        glass(cv_, U(330), U(84), U(24), draw, hub[0], hub[1] + U(30), alpha=gin, glow=0.6, frost=False)
+    img = to_np(cv_)
+    return img, [lambda c: headline(c, ['It finds what', ('already exists.', LIGHT)], t, B['globe_h'] + 0.2, B['back'] - 0.3, cy=420, size=92, stagger=0.35, x=110)], {}
+
+
+SNAPS = [('windowed', 'more-itertools'), ('chunked', 'more-itertools'), ('backoff', 'boltons')]
+
+
+def snap_frame(t):
+    """The three real pieces glide in and lock into the code template; the app's own numbers rise as glass blocks."""
+    u = t - B['snap']
+    base = render('board', Cam(OVR.cx, OVR.cy, OVR.z * (1 + 0.04 * seg(t, B['snap'], B['ovl']))))
+    dk = smooth(seg(u, 0, 0.8)) * (1 - smooth(seg(t, B['ovl'] - 0.6, B['ovl'] + 0.4)))
+    img = cv2.GaussianBlur(base, (0, 0), U(1) + U(14) * dk) * (1 - 0.7 * dk) if dk > 0.01 else base
+    def paint(cv_):
+        out_k = 1 - smooth(seg(t, B['ovl'] - 0.7, B['ovl'] - 0.1))
+        tx, ty = U(640), U(560); tw, th = U(620), U(500)
+        ca = out_quint(seg(u, 0.1, 0.9)) * out_k
+        if ca > 0:
+            def draw_t(dd, im):
+                caps(dd, (U(36), U(30)), 'code template', 16, LIGHT + (255,))
+                for j in range(3):
+                    y = U(84) + j * U(132); dd.rounded_rectangle((U(34), y, im.width - U(34), y + U(108)), int(U(18)), outline=(70, 100, 170, 200), width=max(1, int(U(1.5))))
+            glass(cv_, tw, th, U(32), draw_t, tx, ty + U(40) * (1 - ca), alpha=ca, reflect=0.25, glow=0.4)
+        for j, (lab, src) in enumerate(SNAPS):
+            st = 0.6 + 0.5 * j; k = seg(u, st, st + 1.0)
+            if k <= 0 or out_k <= 0: continue
+            q = out_quint(k); sx, sy = RW + U(300), U(200) + U(250) * j
+            ex, ey = tx, ty - th / 2 + U(84) + j * U(132) + U(54)
+            px = lerp(sx, ex, q); py = lerp(sy, ey, q) - math.sin(math.pi * q) * U(90)
+            def draw_p(dd, im, lab=lab, src=src):
+                dd.text((U(30), U(16)), lab, font=FD(U(40)), fill=WHITE + (255,))
+                caps(dd, (U(32), U(68)), src + ' · verified', 13, LIGHT + (255,), 0.14)
+            glass(cv_, U(540), U(100), U(20), draw_p, px, py, alpha=min(1, k * 3) * out_k, glow=0.35 + 0.6 * math.sin(math.pi * seg(k, 0.85, 1.0)), frost=False,
+                  fill=(26, 52, 120))
+        for j, (big, small) in enumerate([('2,097', 'tokens saved'), ('244', 'lines not written'), ('3', 'verified pieces reused')]):
+            st = B['nums'] - B['snap'] + 0.35 * j; k = out_quint(seg(u, st, st + 0.9)) * out_k
+            if k <= 0: continue
+            def draw_s(dd, im, big=big, small=small):
+                dd.text((U(34), U(14)), big, font=FD(U(84)), fill=WHITE + (255,)); caps(dd, (U(38), U(118)), small, 15, LIGHT + (255,), 0.14)
+            glass(cv_, U(470), U(168), U(28), draw_s, U(1420), U(300) + U(220) * j + U(40) * (1 - k), alpha=k, reflect=0.0, glow=0.45)
+    return img, [paint], {}
+
+
+VIEWS = [('O2', 'Backend', ['gateway'], BLUE), ('O3', 'Testing', ['evals'], BLUE), ('O4', 'Developer', ['inference', 'ingestion'], BLUE),
+         ('O1', 'Security', ['gateway', 'training'], RED)]
+
+
+def ovl_frame(t):
+    """One place, many lenses: the folder tiles flip fast through backend, testing, developer and security."""
+    q = inout_quint(seg(t, B['ovl'], B['views']))
+    cam = mix_cam(Cam(OVR.cx, OVR.cy, OVR.z * 1.04), TCAM, q)
+    if t >= B['views']: cam = Cam(TCAM.cx, TCAM.cy, TCAM.z * (1 + 0.06 * seg(t, B['views'], B['dive2'])))
+    vstart = [B['views'] + 0.5 * i * 2 for i in range(4)]                # 1 s per view, on the beat
+    cur, prev, wipe, vi = 'board', None, 1.0, -1
+    for i, st in enumerate(vstart):
+        if t >= st: prev, cur, wipe, vi = cur, VIEWS[i][0], out_quint(seg(t, st, st + 0.35)), i
+    img = render(cur, cam); sx = -1
+    if prev is not None and wipe < 1:
+        sx = int(lerp(-U(80), RW + U(80), wipe)); old = render(prev, cam); img[:, max(0, sx):] = old[:, max(0, sx):]
+    lifted = 0.0
+    if vi >= 0:
+        st = vstart[vi]; end = vstart[vi + 1] if vi + 1 < 4 else B['dive2']
+        lifted = out_back(seg(t, st + 0.2, st + 0.5)) * (1 - inout(seg(t, end - 0.2, end)))
+    img = dof_blur(img, lifted * 0.6 * (1 - dim_amount(t)))
+    def paint(cv_):
+        if 0 <= sx <= RW:
+            lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); ImageDraw.Draw(lay).rectangle((sx - U(2), 0, sx + U(2), RH), fill=LIGHT + (255,))
+            cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(24)))); cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(6)))); cv_.alpha_composite(lay)
+        if vi >= 0:
+            tag, name, tiles, col = VIEWS[vi]; st = vstart[vi]; end = vstart[vi + 1] if vi + 1 < 4 else B['ovl_h']
+            for j, nm in enumerate(tiles):
+                k = out_back(seg(t, st + 0.2 + 0.06 * j, st + 0.5 + 0.06 * j)) * (1 - inout(seg(t, end - 0.2, end)))
+                lift(cv_, tag, find(tag, nm), cam, k, rx=10, ry=(-10, 10)[j % 2], lift_px=30, grow=0.2)
+            a = out_quint(seg(t, st, st + 0.25)) * (1 - seg(t, end - 0.15, end))
+            if a > 0:
+                f = FD(U(46)); tw = text_width(name + ' view', f)
+                def draw_c(dd, im): dd.ellipse((U(30), U(34), U(50), U(54)), fill=col + (255,)); tracked(dd, (U(68), U(14)), name + ' view', f, WHITE + (255,))
+                glass(cv_, tw + U(100), U(88), U(44), draw_c, RW / 2, U(140) - U(16) * (1 - a), alpha=a, glow=0.5, frost=True)
+        headline(cv_, ['One board.', ('Every point of view.', LIGHT)], t, B['ovl_h'] + 0.6, B['dive2'] - 0.05, size=118, stagger=0.3)
+    return img, [paint], dict(rx=lerp(3, 1, seg(t, B['ovl'], B['dive2'])), ry=lerp(1, -3, seg(t, B['ovl'], B['dive2'])))
+
+
+def sec_frame(t):
+    """Dive into the training folder (security view) and on into config.py: line 4 holds a live key; it strobes red."""
+    if t < B['cfg']:
+        p = seg(t, B['dive2'], B['cfg'])
+        img, cam, a = dive('O1', Cam(TCAM.cx, TCAM.cy, TCAM.z * 1.06), _trn, 'config', CFGC, p)
+        return img, [], {}
+    u = t - B['cfg']; cam = Cam(CFGC.cx + 20 * seg(t, B['cfg'], B['pull']), CFGC.cy, CFGC.z * (1 + 0.06 * seg(t, B['cfg'], B['pull'])))
+    img = render('config', cam)
+    fl = t - B['flash']
+    strobe = [(0.0, 0.1), (0.2, 0.3), (0.4, 0.62), (0.8, 99)]                 # a switch: three quick flashes, then on
+    lit = any(a <= fl < b for a, b in strobe)
+    if lit and fl < 0.8: img = img * np.array([1.0, 0.82, 0.82], np.float32)
+    k = out_back(seg(fl, 0.9, 1.5)) * (1 - inout(seg(t, B['pull'] - 0.4, B['pull'])))
+    img = dof_blur(img, k * 0.7 * (1 - dim_amount(t)))
+    def paint(cv_):
+        if lit:
+            x, y, w, h = cam.rect(KEYLINE)
+            lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
+            dl.rounded_rectangle((x, y, x + w, y + h), int(U(12)), outline=RED + (255,), width=int(U(3)), fill=RED + (30,))
+            cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(18)))); cv_.alpha_composite(lay)
+            if fl < 0.8:
+                d = ImageDraw.Draw(cv_)
+                for yy in range(int(y), int(y + h), int(U(5))): d.line((x, yy, x + w, yy), fill=RED + (50,))
+        lift(cv_, 'config', RISK, cam, k, rx=8, ry=-14, lift_px=0, grow=0.5, dx=-560, dy=-60)
+        headline(cv_, ['It stops what', ('you’d regret.', (255, 150, 155))], t, B['regret'] + 0.6, B['pull'] - 0.05, size=124, stagger=0.3)
+    return img, [paint], dict(ry=lerp(3, -2, seg(t, B['cfg'], B['pull'])))
+
+
+def pull_frame(t):
+    """All the way out: config.py closes back into the board, which backs away into a floating panel."""
+    p = seg(t, B['pull'], B['morph'])
+    if p < 0.5:
+        img, cam, a = dive('board', Cam(OVR.cx, OVR.cy, OVR.z * 1.04), _trn, 'config', Cam(CFGC.cx + 20, CFGC.cy, CFGC.z * 1.06), 1 - p / 0.5)
+        return img, [], {}
+    r = inout_quint((p - 0.5) / 0.5)
+    return render('board', Cam(OVR.cx, OVR.cy, OVR.z * 1.04)), [], dict(scale=lerp(1, 0.6, r), rx=lerp(0, 12, r), ry=lerp(0, -8, r), rim_a=r)
+
+
+# ---- the board flows into the gold Plovane logo ----
+_morph = {}
+def morph_data():
+    if _morph: return _morph
+    img, ov, c = pull_frame(B['morph']); start = finish(img, **c)
+    rng = np.random.default_rng(11); N = 9000
+    lum = start.mean(-1); ys, xs = np.nonzero(lum > 0.20)
+    pick = rng.choice(len(xs), N, replace=len(xs) < N); sx, sy = xs[pick].astype(np.float32), ys[pick].astype(np.float32)
+    lg = logo_img(END_LOGO_W); la = np.asarray(lg)[..., 3]
+    ty, tx = np.nonzero(la > 160); tp = rng.choice(len(tx), N, replace=True)
+    ex = tx[tp] + U(END_LOGO_C[0]) - lg.width / 2; ey = ty[tp] + U(END_LOGO_C[1]) - lg.height / 2
+    o1, o2 = np.argsort(sx + 0.3 * sy), np.argsort(ex + 0.3 * ey); ex2, ey2 = np.empty(N), np.empty(N); ex2[o1] = ex[o2]; ey2[o1] = ey[o2]
+    delay = (sx / RW) * 0.32 + rng.random(N) * 0.06
+    swirl = U(60 + 50 * rng.random(N)) * np.where(sy < RH / 2, 1, -1)
+    _morph.update(start=start, sx=sx, sy=sy, ex=ex2.astype(np.float32), ey=ey2.astype(np.float32), delay=delay.astype(np.float32),
+                  swirl=swirl.astype(np.float32), dens=N / max(1, (la > 160).sum() / 4), lg=lg)
+    return _morph
+
+
+def morph_frame(t):
+    """The board melts into liquid light that flows together and sets as the gold Plovane logo."""
+    M = morph_data(); m = seg(t, B['morph'], B['logo'] + 0.4)
+    p = np.clip((m * 1.45 - M['delay']) / 0.9, 0, 1); q = p * p * p * (p * (6 * p - 15) + 10)
+    x = M['sx'] + (M['ex'] - M['sx']) * q; y = M['sy'] + (M['ey'] - M['sy']) * q
+    dx, dy = M['ex'] - M['sx'], M['ey'] - M['sy']; L = np.hypot(dx, dy) + 1e-3
+    bend = np.sin(np.pi * q) * M['swirl']; x += -dy / L * bend; y += dx / L * bend
+    left = float(np.mean(q > 0.02)); fb = out_cubic(clamp(left * 1.3)); out = M['start'] * (1 - fb)
+    hw, hh = RW // 2, RH // 2
+    xi = np.clip((x / 2).astype(np.int32), 0, hw - 1); yi = np.clip((y / 2).astype(np.int32), 0, hh - 1); live = q > 0.02
+    D = np.zeros((hh, hw), np.float32); Q = np.zeros((hh, hw), np.float32)
+    np.add.at(D, (yi[live], xi[live]), 1.0); np.add.at(Q, (yi[live], xi[live]), q[live])
+    base_s = U(3.0) / 2 * 2
+    sig = base_s + U(6.0) * float(np.mean(np.sin(np.pi * q[live]))) if live.any() else base_s
+    Db = cv2.GaussianBlur(D, (0, 0), sig) * (sig / base_s) ** 2; Qb = cv2.GaussianBlur(Q, (0, 0), sig) * (sig / base_s) ** 2
+    mix = np.clip(Qb / np.maximum(Db, 1e-4), 0, 1); th = M['dens'] * 0.16 / (SS ** 2) * (SS ** 2)
+    A = np.clip((Db - th * 0.6) / (th * 0.8), 0, 1); A = A * A * (3 - 2 * A)
+    gx = cv2.Sobel(Db, cv2.CV_32F, 1, 0, ksize=3); gy = cv2.Sobel(Db, cv2.CV_32F, 0, 1, ksize=3); n = np.hypot(gx, gy) + th * 0.6
+    light = np.clip((-gx * 0.6 - gy * 0.8) / n, 0, 1)
+    cool = np.array(LIGHT, np.float32) / 255; glo = np.array([205, 150, 52], np.float32) / 255; ghi = np.array([255, 228, 156], np.float32) / 255
+    base = cool * (1 - mix[..., None]) + glo * mix[..., None]
+    col = base * (0.72 + 0.28 * light[..., None]) + (ghi - base * 0.5) * (light ** 6)[..., None] * 0.9
+    col = cv2.resize(col, (RW, RH)); Af = cv2.resize(A, (RW, RH))[..., None]
+    glow = cv2.GaussianBlur(Af * col, (0, 0), U(14)) * 0.6
+    la = out_cubic(seg(m, 0.80, 0.99))
+    out = np.clip(out * (1 - Af) + col * Af + glow * (1 - la), 0, 1)
+    if la > 0:
+        out = out * (1 - Af * la); cv_ = to_pil(out); lg = M['lg'].copy(); lg.putalpha(lg.getchannel('A').point(lambda v: int(v * la)))
+        put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1])); out = to_np(cv_)
+    return out
+
+
+def end_frame(t):
+    u = t - B['logo']; cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
+    lg = logo_img(END_LOGO_W * (1 + 0.03 * out_cubic(seg(u, 0, 6)))); put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1]))
+    headline(cv_, ['Plovane'], t, B['end'] - 0.4, 999, cy=545, size=132)
+    headline(cv_, [('Know what your AI built.', (150, 156, 172))], t, B['end'] + 0.2, 999, cy=650, size=46, weight='Medium')
+    k = out_quint(seg(t, B['end'] + 1.0, B['end'] + 1.8))
+    if k > 0:
+        def draw_b(dd, im):
+            f = FD(U(40)); tw = text_width('Join the waitlist', f); tracked(dd, ((im.width - tw) / 2, U(22)), 'Join the waitlist', f, WHITE + (255,))
+        glass(cv_, U(440), U(96), U(48), draw_b, RW / 2, U(800) + U(20) * (1 - k), alpha=k, glow=0.7, frost=False, fill=(36, 92, 230))
+    a = out_quint(seg(t, B['end'] + 1.8, B['end'] + 2.6))
+    if a > 0:
+        d = ImageDraw.Draw(cv_); tw = text_width('WITH ATLAS', FT(U(18), 'SemiBold'), 0.22)
+        caps(d, ((RW - tw) / 2, U(890)), 'with Atlas', 18, (150, 185, 255, int(255 * a)), 0.22)
+    return to_np(cv_)
+
+
+# ====================================================================================================
+def core(t):
+    if t < O_END: return opener_frame(t)
+    r = story_frame(t) if t < B['globe'] - 2.5 else None
+    if r is None:
+        if t < B['snap']: r = globe_frame(t)
+        elif t < B['ovl']: r = snap_frame(t)
+        elif t < B['dive2']: r = ovl_frame(t)
+        elif t < B['pull']: r = sec_frame(t)
+        elif t < B['morph']: r = pull_frame(t)
+        elif t < B['logo'] + 0.4: return morph_frame(t)
+        else: return end_frame(t)
+    img, ov, c3 = r
+    d = dim_amount(t)
+    if d > 0: img = img * (1 - 0.88 * d)
+    if ov:
+        cv_ = to_pil(img)
+        for fn in ov: fn(cv_)
+        img = to_np(cv_)
+    return finish(img, **c3) if c3 else img
+
+
+def frame_at(t, idx=0):
+    n = 1
+    for a, b in FAST:
+        if a - 0.05 <= t < b + 0.05: n = 5; break
+    if n == 1: img = core(t)
+    else:
+        img = None
+        for i in range(n):                                           # 180-degree shutter
+            s = core(t + (i / (n - 1) - 0.5) * 0.5 / FPS)
+            img = s if img is None else img + s
+        img = img / n
+    if t >= O_POINT: img = img * vignette()
+    out = cv2.resize(img, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img
+    rng = np.random.default_rng(idx + 1)
+    grain = rng.normal(0, 0.010, (1080, 1920, 1)).astype(np.float32)
+    out = out + grain * (0.6 + 0.4 * (1 - out.mean(-1, keepdims=True)))
+    return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
+def render_i(i): return frame_at(i / FPS, i).tobytes()
+
+
+if __name__ == '__main__':
+    os.makedirs(os.path.join(HERE, 'render'), exist_ok=True)
+    if os.environ.get('STILLS'):
+        for s in os.environ['STILLS'].split(','):
+            Image.fromarray(frame_at(float(s), int(float(s) * FPS))).save(os.path.join(HERE, 'render', f'film_{float(s):05.2f}.png')); print('still', s, flush=True)
+        sys.exit()
+    out = sys.argv[1]; n = int(round(DUR * FPS))
+    ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-crf', '14', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    with Pool(int(os.environ.get('PROCS', '3'))) as pool:
+        for i, b in enumerate(pool.imap(render_i, range(n), chunksize=6)):
+            ff.stdin.write(b)
+            if i % 150 == 0: print(f'{i}/{n}', flush=True)
+    ff.stdin.close(); ff.wait(); print('wrote', out)
