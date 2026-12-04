@@ -32,7 +32,7 @@ def grad_layer(box, top, bot):
 
 # antenna stem + map pin on top
 paint(shape(lambda d: d.rounded_rectangle(c(497, 200, 527, 330), radius=15 * k, fill=255)), (80, 140, 250, 255))
-pin = shape(lambda d: (d.ellipse(c(432, 70, 592, 230), fill=255), d.polygon([c(440, 170), c(584, 170), c(512, 282)], fill=255)))
+pin = shape(lambda d: (d.ellipse(c(432, 70, 592, 230), fill=255), d.polygon([c(448.4, 198.5), c(575.6, 198.5), c(512, 282)], fill=255)))
 paint(pin, grad_layer(c(432, 70, 592, 280), (255, 140, 150), (240, 90, 110)))
 paint(shape(lambda d: d.ellipse(c(484, 122, 540, 178), fill=255)), (255, 255, 255, 255))
 # ears
@@ -58,7 +58,7 @@ for x in (325, 699):
 paint(shape(lambda d: d.arc(c(462, 660, 562, 750), 20, 160, fill=255, width=int(16 * k))), NAVY + (255,))
 import math
 for ang in (20, 160):   # round the smile's ends
-    x = 512 + 50 * math.cos(math.radians(ang)); y = 705 + 45 * math.sin(math.radians(ang))
+    x = 512 + 42 * math.cos(math.radians(ang)); y = 705 + 37 * math.sin(math.radians(ang))
     paint(shape(lambda d, x=x, y=y: d.ellipse(c(x - 8, y - 8, x + 8, y + 8), fill=255)), NAVY + (255,))
 
 im = im.resize((1024, 1024), Image.LANCZOS); im.save(OUT)

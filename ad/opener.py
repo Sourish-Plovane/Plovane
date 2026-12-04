@@ -14,6 +14,7 @@ FPS = int(sys.argv[4]) if len(sys.argv) > 4 else 30
 W, H = 1920, 1080
 DUR = 15.5
 GOLD, INK, RED = (233, 180, 76), (17, 17, 20), (226, 72, 77)
+BLUE = (70, 130, 245)                                              # Atlas's colour
 random.seed(7)
 
 F = lambda s, w='SemiBold': ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf', s)
@@ -100,7 +101,7 @@ for text, sub, x, y, t0 in TOASTS:
     toast_assets.append(dict(im=np.asarray(im).astype(np.float32) / 255, sh=np.asarray(sh).astype(np.float32) / 255, pad=pad, cx=x, cy=y, t0=t0))
 logo = Image.open(LOGO).convert('RGBA'); logo = logo.resize((360, int(360 * logo.height / logo.width)), Image.LANCZOS)
 LOGO_A = np.asarray(logo).astype(np.float32) / 255
-ICON = os.environ.get('ATLAS_ICON', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets/atlas_icon/atlas_icon_C_mapbot.png'))
+ICON = os.environ.get('ATLAS_ICON', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets/atlas_icon/atlas_mascot.png'))
 atlas = Image.open(ICON).convert('RGBA').resize((250, 250), Image.LANCZOS); ATLAS_A = np.asarray(atlas).astype(np.float32) / 255
 
 # ---------------- compositing ----------------
@@ -205,7 +206,7 @@ def frame(t):
             over(canvas, lay, place(ww, hh, W / 2, H / 2 + 190 + (1 - kk) * 20))
         if t >= T_SIDE + 0.25:
             # gold path from the logo's ring node to Atlas, like the lines in the logo itself
-            p = out_cubic(seg(t, T_SIDE + 0.25, T_SIDE + 0.75)); gc = (GOLD[0] / 255, GOLD[1] / 255, GOLD[2] / 255)
+            p = out_cubic(seg(t, T_SIDE + 0.25, T_SIDE + 0.75)); gc = (BLUE[0] / 255, BLUE[1] / 255, BLUE[2] / 255)
             x0, x1, y = int(lx + 125), int(W / 2 + 300 - 135), int(ly + 4)
             cv2.line(canvas, (x0, y), (int(x0 + (x1 - x0) * p), y), gc, 9, cv2.LINE_AA)
             ka = out_back(seg(t, T_SIDE + 0.55, T_SIDE + 1.25), 1.7); ih, iw = ATLAS_A.shape[:2]
@@ -220,7 +221,7 @@ def frame(t):
             f = F(76, 'Bold'); d0 = ImageDraw.Draw(Image.new('RGB', (1, 1)))
             full = d0.textlength('Meet Atlas.', font=f); pre = d0.textlength('Meet ', font=f); at = d0.textlength('Atlas', font=f)
             xx = W / 2 - full / 2 + pre; yy = H / 2 + 230 + 52
-            if line > 0: cv2.line(canvas, (int(xx), int(yy)), (int(xx + at * line), int(yy)), (GOLD[0] / 255, GOLD[1] / 255, GOLD[2] / 255), 8, cv2.LINE_AA)
+            if line > 0: cv2.line(canvas, (int(xx), int(yy)), (int(xx + at * line), int(yy)), (BLUE[0] / 255, BLUE[1] / 255, BLUE[2] / 255), 8, cv2.LINE_AA)
         if t >= T_SIDE + 1.8:
             kk = out_cubic(seg(t, T_SIDE + 1.8, T_SIDE + 2.3))
             lay = text_layer('The AI agent that reads your code and draws the map.', 38, (110, 112, 120), 'Medium', alpha=kk)
