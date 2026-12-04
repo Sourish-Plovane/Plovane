@@ -1,4 +1,4 @@
-"""Sound mix for the Plovane Atlas ad (86.5 s): music bed + sound effects, placed on the picture's events.
+"""Sound mix for the Plovane Atlas ad (86.5 s): cinematic music bed (beat-matched to the cuts) + sound effects, placed on the picture's events.
 python mix.py [vo.wav]  ->  audio/mix.wav (48 kHz stereo, -14 LUFS). With a voiceover file, the music ducks under it.
 Every time below is seconds from the film's first frame (see ad/film.py: the opener, then B = story beats from T0 = 9.5).
 """
@@ -101,7 +101,7 @@ place('whoosh_backwards.mp3', 75.9, -8, peak=True)
 
 # ---------------------------------------------------------------- swirl into light -> gold logo -> end card
 place('whoosh_reverse_low.mp3', 79.1, -9, peak=True, fade=0.2)               # swirl down into a point of light
-place('bass_swell.mp3', 79.6, -14, peak=True, cut=(5.0, 6.0), fade=0.8)
+place('bass_swell.mp3', 82.0, -16, cut=(9.0, 5.0), fade=1.2)                   # a low bed under the end card
 place('shimmer_synth.mp3', 79.3, -10, fade=0.2)                              # light warms to gold
 place('shimmer_coin.mp3', 80.2, -8)
 place('boom_03.mp3', 80.45, -8)                                              # the logo sets
@@ -109,9 +109,31 @@ place('pop_clean.mp3', 82.6, -18)                                            # "
 place('click.mp3', 83.3, -12)
 
 # ---------------------------------------------------------------- music bed
-mus = load('music_ambient_corporate.mp3')[int(0.5 * SR):]                   # its built-in ending lands on 86.5
-mus = np.pad(mus, ((0, max(0, N - len(mus))), (0, 0)))[:N]
-env = np.interp(np.arange(N) / SR, [0, 7.3, 7.6, 8.30, 8.40, 86.5], [0.30, 0.38, 0.0, 0.0, 1.0, 1.0])
+# "Hybrid Cinematic" (Alex Productions), 117.45 BPM, sped up 2.2 % to exactly 120 BPM so its beats sit on the cut grid.
+# Three beat-aligned pieces of the track:  intro -> build -> climax   |   the second drop on the montage   |   the final
+# hit on the gold logo, ringing out under the end card.
+TEMPO = 120 / 117.4538
+raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.path.join(SRC, 'music_hybrid_cinematic.mp3'), '-af', f'atempo={TEMPO:.6f}',
+                      '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
+trk = np.frombuffer(raw, np.float32).reshape(-1, 2)
+def src(orig): return orig / TEMPO                                          # original track seconds -> sped-up seconds
+PIECES = [  # (film start, film end, track second (original) that plays at `anchor`, anchor film time, crossfade in)
+    (8.30, 62.50, 0.604, 8.50, 0.03),       # first beat of the track on 8.5 (just after the gold flare)
+    (62.50, 76.50, 121.20, 62.50, 0.06),    # the peak section hits on the first montage wipe
+    (76.50, DUR, 167.30, 80.50, 0.50),      # the track's final hit lands as the logo sets, then rings out
+]
+mus = np.zeros((N, 2), np.float32)
+for k, (f0, f1, orig, anc, xf) in enumerate(PIECES):
+    s0 = src(orig) - (anc - f0)                                             # track (sped-up) second at film f0
+    a, b = int((f0 - xf / 2) * SR), int((f1 + (PIECES[k + 1][4] / 2 if k + 1 < len(PIECES) else 0)) * SR)
+    b = min(b, N); seg_ = trk[int((s0 - xf / 2) * SR):][:b - a].copy()
+    if len(seg_) < b - a: seg_ = np.pad(seg_, ((0, b - a - len(seg_)), (0, 0)))
+    w = np.ones(b - a, np.float32); fi = int(xf * SR)
+    if fi: w[:fi] = np.sin(np.linspace(0, np.pi / 2, fi)) ** 2
+    if k + 1 < len(PIECES):
+        fo = int(PIECES[k + 1][4] * SR); w[-fo:] *= np.cos(np.linspace(0, np.pi / 2, fo)) ** 2
+    mus[a:b] += seg_ * w[:, None]
+env = np.interp(np.arange(N) / SR, [0, 8.30, 8.40, 86.5], [0.0, 0.0, 1.0, 1.0])
 dr = load('tension_drones.mp3')[:int(8.4 * SR)]
 dr = dr * np.interp(np.arange(len(dr)) / SR, [0, 1.0, 5.0, 7.5, 7.7], [0, 0.6, 1.0, 1.0, 0])[:, None]
 vo = None
@@ -120,8 +142,8 @@ if len(sys.argv) > 1:                                                       # du
     w = int(0.25 * SR); act = np.convolve(np.abs(vo).mean(1), np.ones(w) / w, 'same') > 0.01
     act = np.convolve(act.astype(np.float32), np.ones(int(0.3 * SR)) / int(0.3 * SR), 'same')
     env = env * (1 - 0.6 * np.clip(act, 0, 1))
-music = mus * (env[:, None] * 0.55)
-music[:len(dr)] += dr * 0.6
+music = mus * (env[:, None] * 0.50)
+music[:len(dr)] += dr * 0.9
 
 mix = music + bus + (vo if vo is not None else 0)
 tmp = os.path.join(HERE, 'mix_raw.wav'); out = os.path.join(HERE, 'mix.wav')

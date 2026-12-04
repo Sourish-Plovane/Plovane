@@ -641,7 +641,7 @@ def dim_amount(t):
     """Footage fades down to near-black for every story headline."""
     d = 0.0
     for a, b in [(B['drew'], B['first'] + 4.0), (B['every'], B['push']), (B['words'], B['out']), (B['logic_h'], B['globe'] - 0.3),
-                 (B['ovl_h'], B['dive2']), (B['regret'], B['pull'])]:
+                 (B['ovl_h'], B['dive2']), (B['regret'] - 0.3, B['pull'])]:
         d = max(d, smooth(seg(t, a, a + 0.6)) * (1 - smooth(seg(t, b - 0.5, b))))
     return d
 
@@ -913,7 +913,10 @@ def sec_frame(t):
     if lit and fl < 0.8: img = img * np.array([1.0, 0.82, 0.82], np.float32)
     k = out_back(seg(fl, 0.9, 1.5)) * (1 - inout(seg(t, B['pull'] - 0.4, B['pull'])))
     img = dof_blur(img, k * 0.7 * (1 - dim_amount(t)))
+    dk = 1 - 0.95 * dim_amount(t)
     def paint(cv_):
+        if dk < 0.999:                                               # the headline gets a clean dark stage: draw the
+            base = cv_; cv_ = Image.new('RGBA', base.size, (0, 0, 0, 0))   # red line and the lifted card dimmed with the footage
         if lit:
             x, y, w, h = cam.rect(KEYLINE)
             lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
@@ -923,7 +926,10 @@ def sec_frame(t):
                 d = ImageDraw.Draw(cv_)
                 for yy in range(int(y), int(y + h), int(U(5))): d.line((x, yy, x + w, yy), fill=RED + (50,))
         lift(cv_, 'config', RISK, cam, k, rx=8, ry=-14, lift_px=0, grow=0.5, dx=-560, dy=-60)
-        headline(cv_, ['It stops what', ('you’d regret.', (255, 150, 155))], t, B['regret'] + 0.6, B['pull'] - 0.05, size=124, stagger=0.3)
+        if dk < 0.999:
+            a_ = cv_.getchannel('A'); lay = Image.eval(cv_.convert('RGB'), lambda v: int(v * dk)).convert('RGBA'); lay.putalpha(a_)
+            base.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(10) * (1 - dk)))); cv_ = base
+        headline(cv_, ['It stops what', ('you’d regret.', (255, 96, 104))], t, B['regret'] + 0.3, B['pull'] - 0.05, size=140, stagger=0.16)
     return img, [paint], dict(ry=lerp(3, -2, seg(t, B['cfg'], B['pull'])))
 
 
