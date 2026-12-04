@@ -169,15 +169,20 @@ def globe_scene():
     for p, m, _ in dots:
         d.ellipse((p[0] - 7, p[1] - 7, p[0] + 7, p[1] + 7), fill=(140, 220, 255, 255))           # source on the map
         cv_.alpha_composite(small_piece((110, 160, 255), 40, 26), (int(m[0] - 26), int(m[1] - 20)))  # a piece in flight
-    for name, k, tt in [('Hugging Face', 3, 0.42), ('GitHub', 0, 0.30), ('open-source libraries', 5, 0.34)]:  # where pieces come from (labels only)
-        pts = dots[min(k, len(dots) - 1)][2]; m = pts[int(len(pts) * tt)]; f = F(24, 'Bold'); tw = d.textlength(name, font=f)
-        cv_.alpha_composite(small_piece((150, 200, 255), 40, 26), (int(m[0] - 26), int(m[1] - 20)))
-        d.rounded_rectangle((m[0] + 26, m[1] - 20, m[0] + 26 + tw + 32, m[1] + 20), 20, fill=(255, 255, 255, 240))
-        d.text((m[0] + 42, m[1] - 14), name, font=f, fill=INK)
     card = add_rim(rounded(Image.new('RGB', (380, 96), (18, 20, 30)), 22), 22, 3); dc = ImageDraw.Draw(card)
     lg = Image.open(LOGO).convert('RGBA').resize((60, 62), Image.LANCZOS); card.alpha_composite(lg, (24, 17))
     dc.text((100, 28), 'Plovane library', font=F(32, 'Bold'), fill=(255, 255, 255))
     glow(cv_, card, (hub[0] - 190, hub[1] - 60), 26, 1.0); cv_.alpha_composite(card, (hub[0] - 190, hub[1] - 60))
+    # source labels, drawn last so nothing covers them: Hugging Face on the outermost right arc, GitHub on the left
+    by_x = sorted(dots, key=lambda e: e[0][0])
+    for name, entry, tt, big in [('Hugging Face', by_x[-1], 0.38, True), ('GitHub', by_x[0], 0.40, False), ('open-source libraries', by_x[len(by_x) // 2], 0.12, False)]:
+        pts = entry[2]; m = pts[int(len(pts) * tt)]; f = F(32 if big else 26, 'Bold'); tw = d.textlength(name, font=f); hh = 54 if big else 44
+        x0 = m[0] + 30 if name != 'GitHub' else m[0] - 30 - tw - 36
+        x0 = min(x0, W - 60 - tw - 36)                                   # keep the whole label in frame
+        lab = rounded(Image.new('RGB', (int(tw + 36), hh), (255, 255, 255)), hh // 2); dl2 = ImageDraw.Draw(lab)
+        dl2.text((18, (hh - (38 if big else 31)) / 2), name, font=f, fill=INK)
+        cv_.alpha_composite(small_piece((150, 200, 255), 40, 26), (int(m[0] - 26), int(m[1] - 20)))
+        glow(cv_, lab, (int(x0), int(m[1] - hh / 2)), 18, 0.9 if big else 0.6); cv_.alpha_composite(lab, (int(x0), int(m[1] - hh / 2)))
     d.text((110, 400), 'The Plovane library', font=F(62, 'Bold'), fill=(245, 246, 250))
     d.text((110, 478), 'gathers code from', font=F(62, 'Bold'), fill=(245, 246, 250))
     d.text((110, 556), 'across the globe.', font=F(62, 'Bold'), fill=(245, 246, 250))

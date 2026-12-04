@@ -131,11 +131,14 @@ def place(w, h, cx, cy, scale=1.0, tilt_deg=0.0, rot_deg=0.0):
 
 def text_layer(s, size, color, weight='Bold', blur=0.0, alpha=1.0, glow=False):
     f = F(size, weight); d0 = ImageDraw.Draw(Image.new('RGB', (1, 1))); b = d0.textbbox((0, 0), s, font=f)
-    pad = 60; im = Image.new('RGBA', (b[2] - b[0] + pad * 2, b[3] - b[1] + pad * 2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    if glow:  # soft white plate so type reads over the chaos
-        g = Image.new('L', im.size, 0); ImageDraw.Draw(g).text((pad - b[0], pad - b[1]), s, font=f, fill=255)
-        g = g.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(22))
-        im.paste(Image.new('RGBA', im.size, (255, 255, 255, 255)), (0, 0), g.point(lambda v: int(v * 0.95)))
+    pad = 90; im = Image.new('RGBA', (b[2] - b[0] + pad * 2, b[3] - b[1] + pad * 2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if glow:  # solid white plate with a soft shadow so the line reads clearly over the chaos
+        tw, th = b[2] - b[0], b[3] - b[1]; px, py = 44, 30
+        box = (pad - px, pad - py, pad + tw + px, pad + th + py)
+        sh = Image.new('L', im.size, 0); ImageDraw.Draw(sh).rounded_rectangle((box[0], box[1] + 10, box[2], box[3] + 10), 34, fill=90)
+        im.paste(Image.new('RGBA', im.size, (0, 0, 0, 255)), (0, 0), sh.filter(ImageFilter.GaussianBlur(16)))
+        plate = Image.new('L', im.size, 0); ImageDraw.Draw(plate).rounded_rectangle(box, 34, fill=250)
+        im.paste(Image.new('RGBA', im.size, (255, 255, 255, 255)), (0, 0), plate)
     d.text((pad - b[0], pad - b[1]), s, font=f, fill=color + (255,))
     if blur > 0.3: im = im.filter(ImageFilter.GaussianBlur(blur))
     arr = np.asarray(im).astype(np.float32) / 255; arr[..., 3] *= alpha
