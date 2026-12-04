@@ -113,7 +113,7 @@ place('shimmer_coin.mp3', B['logo'] - 0.25, -9)
 place('boom_03.mp3', B['logo'], -9)                                          # the logo sets, on the music's final hit
 place('bass_swell.mp3', B['end'], -18, cut=(9.0, 4.0), fade=1.0)             # a low bed under the end card
 place('pop_clean.mp3', B['end'] + 1.05, -19)                                 # "Join the waitlist" appears
-place('click.mp3', B['end'] + 1.7, -13)
+place('click.mp3', B['end'] + 2.75, -11)                                      # the cursor clicks "Join the waitlist"
 
 # ---------------------------------------------------------------- music bed: one track, whole, the edit is cut to it
 mus = load(MUSIC_FILE); a = int(MUSIC_AT * SR)

@@ -1181,16 +1181,44 @@ def morph_frame(t):
     return np.clip(out, 0, 1)
 
 
+CLICK_AT = 2.75                     # seconds after B['end']: the cursor clicks "Join the waitlist"
+CUR_END = (1080, 818)               # where it clicks (1080p units), just right of the button's centre
+_CUR = [(0, 0), (0, 17.5), (4.2, 13.6), (7.0, 20.2), (9.6, 19.1), (6.9, 12.7), (12.6, 12.7)]
+def draw_cursor(cv_, x, y, sc=1.0):
+    """A plain arrow pointer: white, thin dark outline, soft shadow."""
+    k = U(2.3) * sc; pts = [(x + px * k, y + py * k) for px, py in _CUR]
+    sh = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); ImageDraw.Draw(sh).polygon([(px + U(3), py + U(6)) for px, py in pts], fill=(0, 0, 0, 150))
+    cv_.alpha_composite(sh.filter(ImageFilter.GaussianBlur(U(5))))
+    d = ImageDraw.Draw(cv_); d.polygon(pts, fill=(250, 250, 252, 255)); d.line(pts + [pts[0]], fill=(20, 20, 24, 255), width=max(1, int(U(1.6))), joint='curve')
+
+
 def end_frame(t):
     u = t - B['logo']; cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
     lg = logo_img(END_LOGO_W * (1 + 0.03 * out_cubic(seg(u, 0, 6)))); put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1]))
     headline(cv_, ['Plovane'], t, B['end'] - 0.4, 999, cy=545, size=132)
     headline(cv_, [('Know what your AI built.', (150, 156, 172))], t, B['end'] + 0.2, 999, cy=650, size=46, weight='Medium')
     k = out_quint(seg(t, B['end'] + 1.0, B['end'] + 1.8))
+    tc = B['end'] + CLICK_AT                                             # the cursor clicks the button
+    press = math.sin(math.pi * seg(t, tc - 0.04, tc + 0.16)); done = smooth(seg(t, tc, tc + 0.3))
     if k > 0:
+        bs = 1 - 0.05 * press
         def draw_b(dd, im):
-            f = FD(U(40)); tw = text_width('Join the waitlist', f); tracked(dd, ((im.width - tw) / 2, U(22)), 'Join the waitlist', f, WHITE + (255,))
-        glass(cv_, U(440), U(96), U(48), draw_b, RW / 2, U(800) + U(20) * (1 - k), alpha=k, glow=0.7, frost=False, fill=(36, 92, 230))
+            f = FD(U(40 * bs)); tw = text_width('Join the waitlist', f); tracked(dd, ((im.width - tw) / 2, U(22 * bs)), 'Join the waitlist', f, WHITE + (255,))
+        fill = tuple(int(lerp(c0, c1, done)) for c0, c1 in zip((36, 92, 230), (64, 126, 255)))
+        glass(cv_, U(440) * bs, U(96) * bs, U(48) * bs, draw_b, RW / 2, U(800) + U(20) * (1 - k), alpha=k, glow=0.7 + 0.6 * press + 0.2 * done, frost=False, fill=fill)
+        rp = seg(t, tc, tc + 0.55)                                       # a ripple from the click point
+        if 0 < rp < 1:
+            lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); r = U(30) + U(260) * out_cubic(rp)
+            ImageDraw.Draw(lay).ellipse((U(CUR_END[0]) - r, U(CUR_END[1]) - r, U(CUR_END[0]) + r, U(CUR_END[1]) + r), outline=(200, 220, 255, int(200 * (1 - rp))), width=max(1, int(U(3))))
+            mk = Image.new('L', (RW, RH), 0); bw, bh = U(440) * bs, U(96) * bs; by = U(800) + U(20) * (1 - k)
+            ImageDraw.Draw(mk).rounded_rectangle((RW / 2 - bw / 2, by - bh / 2, RW / 2 + bw / 2, by + bh / 2), int(bh / 2), fill=255)
+            ImageDraw.Draw(lay).ellipse((U(CUR_END[0]) - r, U(CUR_END[1]) - r, U(CUR_END[0]) + r, U(CUR_END[1]) + r), fill=(255, 255, 255, int(60 * (1 - rp))))
+            lay.putalpha(Image.fromarray(np.minimum(np.asarray(lay.getchannel('A')), np.asarray(mk))))
+            cv_.alpha_composite(lay.filter(ImageFilter.GaussianBlur(U(2))))
+    cm = inout_cubic(seg(t, tc - 0.95, tc - 0.12))                       # the cursor glides in from the lower right
+    if t > tc - 0.95:
+        x = lerp(U(1500), U(CUR_END[0]), cm); y = lerp(U(1060), U(CUR_END[1]), cm) + U(4) * math.sin(math.pi * cm)
+        draw_cursor(cv_, x, y, 1 - 0.12 * press)
     a = out_quint(seg(t, B['end'] + 1.8, B['end'] + 2.6))
     if a > 0:
         d = ImageDraw.Draw(cv_); tw = text_width('WITH ATLAS', FT(U(18), 'SemiBold'), 0.22)
@@ -1248,11 +1276,11 @@ if __name__ == '__main__':
         for s in os.environ['STILLS'].split(','):
             Image.fromarray(frame_at(float(s), int(float(s) * FPS))).save(os.path.join(HERE, 'render', f'film_{float(s):05.2f}.png')); print('still', s, flush=True)
         sys.exit()
-    out = sys.argv[1]; n = int(round(DUR * FPS))
+    out = sys.argv[1]; n = int(round(DUR * FPS)); i0 = int(os.environ.get('START', '0'))
     ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
                            '-c:v', 'libx264', '-crf', '20' if os.environ.get('PREVIEW') else '14', '-preset', 'veryfast' if os.environ.get('PREVIEW') else 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
     with Pool(int(os.environ.get('PROCS', '3'))) as pool:
-        for i, b in enumerate(pool.imap(render_i, range(n), chunksize=6)):
+        for i, b in enumerate(pool.imap(render_i, range(i0, n), chunksize=6)):
             ff.stdin.write(b)
             if i % 150 == 0: print(f'{i}/{n}', flush=True)
     ff.stdin.close(); ff.wait(); print('wrote', out)
