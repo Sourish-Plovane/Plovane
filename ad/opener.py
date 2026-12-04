@@ -17,6 +17,7 @@ GOLD, INK, RED = (233, 180, 76), (17, 17, 20), (226, 72, 77)
 BLUE = (70, 130, 245)                                              # Atlas's colour
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stage import stage_bg                                         # faint fluid colour background
+from rim import add_rim, glow_of, GLOW                             # luminous edge on dark windows
 
 random.seed(7)
 
@@ -51,7 +52,7 @@ def code_window(path, w=620, h=400):
             if x > w - 20: break
         ys.append(y); y += 25
         if y > h - 24: break
-    return im, ys
+    return add_rim(im, 16, 4), ys
 
 def toast(kind, text, sub):
     f1, f2 = F(22, 'Bold'), F(18, 'Medium')
@@ -95,8 +96,9 @@ TOASTS = [  # text, sub, x, y, time
 ]
 win_assets = []
 for path, cx, cy, t0, tilt, label, col in WINDOWS:
-    im, ys = code_window(path); sh, pad = shadow_of(im)
+    im, ys = code_window(path); sh, pad = shadow_of(im); gl, _ = glow_of(im.split()[-1], 22, 0.8)
     win_assets.append(dict(im=np.asarray(im).astype(np.float32) / 255, sh=np.asarray(sh).astype(np.float32) / 255, pad=pad, ys=ys,
+                           gl=np.asarray(gl).astype(np.float32) / 255,
                            cx=cx, cy=cy, t0=t0, tilt=tilt, cur=np.asarray(cursor_label(label, col)).astype(np.float32) / 255))
 toast_assets = []
 for text, sub, x, y, t0 in TOASTS:
@@ -173,7 +175,9 @@ def frame(t):
             layer[..., 3] *= clamp(k)
             M = place(w, h, cx, cy, sc, a['tilt'] * (1 - suck), rot)
             sh = a['sh']; Ms = place(sh.shape[1], sh.shape[0], cx, cy + 10 * sc, sc, a['tilt'] * (1 - suck), rot)
-            shade(canvas, sh * clamp(k) * (1 - suck), Ms); over(canvas, layer, M)
+            shade(canvas, sh * clamp(k) * (1 - suck), Ms)
+            gl = a['gl']; Mg = place(gl.shape[1], gl.shape[0], cx, cy, sc, a['tilt'] * (1 - suck), rot)
+            shade(canvas, gl * clamp(k) * (1 - suck), Mg, tuple(c / 255 for c in GLOW)); over(canvas, layer, M)
             if 0 < shown < len(a['ys']) and suck == 0:            # labelled cursor typing in this window
                 cy0 = a['ys'][shown - 1] + 10
                 tx, ty_ = (a['cx'] - w * 0.82 / 2 + (180 + 140 * math.sin(t * 3 + a['cx'])) * 0.82), (a['cy'] - h * 0.82 / 2 + cy0 * 0.82)

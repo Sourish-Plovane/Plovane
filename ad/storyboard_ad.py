@@ -26,6 +26,12 @@ def shadow(canvas, rgba, xy, blur=30, alpha=0.28, off=18):
     sh = sh.filter(ImageFilter.GaussianBlur(blur)); canvas.alpha_composite(sh, (xy[0] - blur * 2, xy[1] - blur * 2 + off))
 
 
+def glow(canvas, rgba, xy, blur=24, strength=0.55):
+    """Soft blue glow just outside a dark layer's edge."""
+    g, pad = glow_of(rgba.getchannel('A'), blur, strength)
+    layer = Image.new('RGBA', g.size, GLOW + (255,)); layer.putalpha(g); canvas.alpha_composite(layer, (xy[0] - pad, xy[1] - pad))
+
+
 def tilt(rgba, deg):
     """Turn a flat layer slightly around its vertical axis (the floating-screen look)."""
     w, h = rgba.size; t = math.radians(deg); f = 2200.0; pts = []
@@ -38,6 +44,7 @@ def tilt(rgba, deg):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stage import stage_bg
+from rim import add_rim, glow_of, GLOW
 
 
 def stage(t=0.0):
@@ -101,8 +108,8 @@ def demo_look(shot, frac, crop, caption, pop_at=(1450, 520), pop_w=720, tilt_deg
     src = frame_at(shot, frac) if isinstance(shot, str) else shot; cv_ = stage()
     SW = 1240; s = SW / src.width; scr = src.resize((SW, int(src.height * s)), Image.LANCZOS)
     scr = Image.blend(scr, Image.new('RGB', scr.size, (255, 255, 255)), 0.10)        # screen recedes a touch
-    scr_r, M = tilt(rounded(scr, 22), tilt_deg); sx, sy = 120, 250
-    shadow(cv_, scr_r, (sx, sy)); cv_.alpha_composite(scr_r, (sx, sy))
+    scr_r, M = tilt(add_rim(rounded(scr, 22), 22, 5), tilt_deg); sx, sy = 120, 250
+    shadow(cv_, scr_r, (sx, sy)); glow(cv_, scr_r, (sx, sy), 30, 0.85); cv_.alpha_composite(scr_r, (sx, sy))
     # where the crop sits on the screen (through the tilt) -> outline + connector to the pop-out
     x0, y0, x1, y1 = [v * s for v in crop]
     q = cv2.perspectiveTransform(np.float32([[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]), M)[0] + (sx, sy)
@@ -111,11 +118,10 @@ def demo_look(shot, frac, crop, caption, pop_at=(1450, 520), pop_w=720, tilt_deg
         d.line([tuple(p) for p in q] + [tuple(q[0])], fill=BLUE + (255,), width=5)
         part = src.crop(crop); pw = pop_w; ph = int(part.height * pw / part.width)
         if ph > 520: ph = 520; pw = int(part.width * ph / part.height)
-        pop = rounded(part.resize((pw, ph), Image.LANCZOS), 18)
-        border = rounded(Image.new('RGB', (pw + 16, ph + 16), (255, 255, 255)), 24)
+        pop = add_rim(rounded(part.resize((pw, ph), Image.LANCZOS), 18), 18, 3)
         px, py = int(pop_at[0] - pw / 2), int(pop_at[1] - ph / 2)
         d.line([tuple(q[1]), (px, py + ph / 2)], fill=BLUE + (200,), width=4)
-        shadow(cv_, border, (px - 8, py - 8), 36, 0.35, 26); cv_.alpha_composite(border, (px - 8, py - 8)); cv_.alpha_composite(pop, (px, py))
+        shadow(cv_, pop, (px, py), 36, 0.35, 26); glow(cv_, pop, (px, py), 24, 0.9); cv_.alpha_composite(pop, (px, py))
     if extra: extra(cv_, q)
     f = F(64, 'Bold'); tw = d.textlength(caption, font=f); d.text(((W - tw) / 2, 70), caption, font=f, fill=INK)
     return cv_.convert('RGB')
