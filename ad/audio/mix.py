@@ -54,7 +54,8 @@ for i, t in enumerate([0.5, 0.9, 1.3, 1.7, 2.0, 2.3, 2.6, 2.9]):            # co
     place(('pop_bubble.mp3', 'pop_bubble4.mp3', 'pop_clean.mp3')[i % 3], t, -15 - (i % 2) * 2, pan=(-0.4, 0.4)[i % 2])
 for i, t in enumerate([3.6, 3.85, 4.1, 4.3, 4.5, 4.7]):                    # error toasts
     place('glitch_short.mp3', t, -20 - i % 2, cut=(0.30, 0.22), pan=(0.3, -0.3)[i % 2])
-place('glitch_hd.mp3', 6.48, -9, cut=(0.15, 1.0), fade=0.05)                # "Until it breaks."
+place('glitch_hd.mp3', 6.48, -14, cut=(0.15, 1.0), fade=0.05)                # "Until it breaks."
+place('alarm_clock_ring.mp3', 6.62, -9, cut=(0.0, 1.62), fade=0.01)        # the siren: the alarm rings, twice, before the logo
 place('whoosh_reverse_cine.mp3', 8.25, -6, peak=True, fade=0.1)             # everything is sucked into a point
 place('whoosh_reverse_low.mp3', 8.25, -12, peak=True, fade=0.1)
 place('boom_03.mp3', 8.33, -4)                                              # gold flare: "Meet Plovane."
@@ -103,7 +104,7 @@ for i in range(4):
     place('glitch_long.mp3', t, -19, cut=(1.00 + 0.6 * i, 0.25))
 place('whoosh_luxury_air.mp3', B['dive2'] + 0.1, -9)                         # dive into config.py
 for k, (a, b) in enumerate(STROBE):                                          # the red key flash
-    place('alarm_buzzer.mp3', B['flash'] + a, -13, cut=(0.38, 0.10 if k < 3 else 0.45), fade=0.008)
+    place('alarm_clock_beep.mp3', B['flash'] + a, -5, cut=(0.0, 0.26 if k < 3 else 1.36), fade=0.008)   # digital alarm clock
 place('boom_05.mp3', B['regret'] + 0.3, -10)                                 # "It stops what you'd regret."
 place('whoosh_backwards.mp3', B['pull'] + 0.4, -9, peak=True)
 
