@@ -45,6 +45,7 @@ def tilt(rgba, deg):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stage import stage_bg
 from rim import add_rim, glow_of, GLOW
+from globe import render_globe, project
 
 
 def stage(t=0.0):
@@ -131,7 +132,6 @@ def demo_look(shot, frac, crop, caption, pop_at=(1450, 520), pop_w=720, tilt_deg
     return cv_.convert('RGB')
 
 
-SOURCES = [('GitHub', (1420, 300)), ('Hugging Face', (1640, 560)), ('Plovane library', (1380, 800))]
 PICKS = [('windowed', 'more-itertools'), ('chunked', 'more-itertools'), ('backoff', 'boltons')]   # the real reused pieces
 
 
@@ -142,58 +142,58 @@ def small_piece(col, w=70, h=44, alpha=255):
     p = Image.new('RGBA', m.size, col + (255,)); p.putalpha(m); return p
 
 
-def portal(cv_, cx, cy, r):
-    """The 'other world': a glowing round window full of open-source pieces, grouped by where they come from."""
-    neb = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dn = ImageDraw.Draw(neb)
-    for rr, col, a in [(r + 60, (90, 120, 255), 60), (r + 25, (150, 110, 255), 90), (r, (20, 24, 48), 255)]:
-        dn.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=col + (a,))
-    neb = neb.filter(ImageFilter.GaussianBlur(6)); cv_.alpha_composite(neb)
-    inner = Image.new('L', (W, H), 0); ImageDraw.Draw(inner).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
-    tex = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dt = ImageDraw.Draw(tex)
-    rng = np.random.default_rng(4)
-    for _ in range(140):   # stars
-        x, y = rng.uniform(cx - r, cx + r), rng.uniform(cy - r, cy + r); s = rng.uniform(1, 3)
-        dt.ellipse((x - s, y - s, x + s, y + s), fill=(200, 215, 255, int(rng.uniform(80, 220))))
-    for name, (sx, sy) in SOURCES:   # each source is a cloud of pieces
-        for _ in range(16):
-            x, y = sx + rng.normal(0, 70), sy + rng.normal(0, 45)
-            p = small_piece((95, 102, 135), alpha=170).rotate(rng.uniform(-30, 30), expand=True, resample=Image.BICUBIC)
-            tex.alpha_composite(p, (int(x), int(y)))
-    tex.putalpha(Image.composite(tex.getchannel('A'), Image.new('L', (W, H), 0), inner)); cv_.alpha_composite(tex)
-    d = ImageDraw.Draw(cv_)
-    for name, (sx, sy) in SOURCES:
-        f = F(26, 'Bold'); tw = d.textlength(name, font=f)
-        d.rounded_rectangle((sx - tw / 2 - 18, sy - 74, sx + tw / 2 + 18, sy - 30), 22, fill=(255, 255, 255, 235))
-        d.text((sx - tw / 2, sy - 68), name, font=f, fill=INK)
-    ring = Image.new('RGBA', (W, H), (0, 0, 0, 0)); ImageDraw.Draw(ring).ellipse((cx - r, cy - r, cx + r, cy + r), outline=(130, 200, 255, 255), width=5)
-    cv_.alpha_composite(ring.filter(ImageFilter.GaussianBlur(5))); cv_.alpha_composite(ring)
+CITIES = [(37.8, -122.4), (40.7, -74.0), (51.5, -0.1), (48.9, 2.35), (52.5, 13.4), (-23.5, -46.6), (6.5, 3.4),
+          (40.4, -3.7), (19.4, -99.1), (43.7, -79.4), (59.3, 18.1), (-34.6, -58.4), (30.0, 31.2), (55.8, 37.6)]
 
 
-def world_scene():
-    """Behind your back: Plovane looks through what already exists and picks the pieces it can use."""
-    cv_ = stage(); portal(cv_, 1500, 560, 430)
+def arc_pts(p0, p1, lift):
+    """Quadratic arc from p0 up to p1, bowed outward by `lift`."""
+    mx, my = (p0[0] + p1[0]) / 2, min(p0[1], p1[1]) - lift
+    return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * mx + t * t * p1[0], (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * my + t * t * p1[1]) for t in np.linspace(0, 1, 40)]
+
+
+def globe_scene():
+    """The Plovane library gathers code from open-source libraries all over the world (Hugging Face, GitHub, ...)."""
+    cv_ = stage(); R, LON0, LAT0 = 560, -25, 28
+    g = render_globe(R, LON0, LAT0); gx, gy = 1380 - g.width // 2, 880 - g.height // 2
+    cv_.alpha_composite(g, (gx, gy))
+    hub = (1380, 175)
+    lines = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dl = ImageDraw.Draw(lines); dots = []
+    for i, (la, lo) in enumerate(CITIES):
+        p = project(la, lo, R, LON0, LAT0)
+        if not p: continue
+        p = (p[0] + gx, p[1] + gy); pts = arc_pts(p, hub, 120 + 40 * (i % 3))
+        dl.line(pts, fill=(120, 200, 255, 170), width=3); dots.append((p, pts[int(len(pts) * (0.18 + 0.12 * (i % 4)))], pts))
+    cv_.alpha_composite(lines.filter(ImageFilter.GaussianBlur(4))); cv_.alpha_composite(lines)
     d = ImageDraw.Draw(cv_)
-    # scanning beam sweeping the portal
-    beam = Image.new('L', (W, H), 0); ImageDraw.Draw(beam).pieslice((1070, 130, 1930, 990), 200, 228, fill=120)
-    cv_.alpha_composite(Image.composite(Image.new('RGBA', (W, H), (120, 210, 255, 255)), Image.new('RGBA', (W, H), (0, 0, 0, 0)), beam.filter(ImageFilter.GaussianBlur(14))))
-    # the three real picks light up and lift toward the viewer
-    for (lab, src), (x, y) in zip(PICKS, [(1150, 330), (1500, 610), (1180, 800)]):
-        p = puzzle_piece(lab, src)
-        glow(cv_, p, (x, y), 22, 0.9); cv_.alpha_composite(p, (x, y))
-    f = F(64, 'Bold'); s1 = 'Plovane searches what already exists.'
-    d.text((120, 380), 'Plovane searches', font=f, fill=(245, 246, 250)); d.text((120, 460), 'what already exists.', font=f, fill=(245, 246, 250))
-    d.text((122, 570), 'GitHub · Hugging Face · Plovane library', font=F(32, 'Medium'), fill=(150, 175, 230))
+    for p, m, _ in dots:
+        d.ellipse((p[0] - 7, p[1] - 7, p[0] + 7, p[1] + 7), fill=(140, 220, 255, 255))           # source on the map
+        cv_.alpha_composite(small_piece((110, 160, 255), 40, 26), (int(m[0] - 26), int(m[1] - 20)))  # a piece in flight
+    for name, k, tt in [('Hugging Face', 3, 0.42), ('GitHub', 0, 0.30), ('open-source libraries', 5, 0.34)]:  # where pieces come from (labels only)
+        pts = dots[min(k, len(dots) - 1)][2]; m = pts[int(len(pts) * tt)]; f = F(24, 'Bold'); tw = d.textlength(name, font=f)
+        cv_.alpha_composite(small_piece((150, 200, 255), 40, 26), (int(m[0] - 26), int(m[1] - 20)))
+        d.rounded_rectangle((m[0] + 26, m[1] - 20, m[0] + 26 + tw + 32, m[1] + 20), 20, fill=(255, 255, 255, 240))
+        d.text((m[0] + 42, m[1] - 14), name, font=f, fill=INK)
+    card = add_rim(rounded(Image.new('RGB', (380, 96), (18, 20, 30)), 22), 22, 3); dc = ImageDraw.Draw(card)
+    lg = Image.open(LOGO).convert('RGBA').resize((60, 62), Image.LANCZOS); card.alpha_composite(lg, (24, 17))
+    dc.text((100, 28), 'Plovane library', font=F(32, 'Bold'), fill=(255, 255, 255))
+    glow(cv_, card, (hub[0] - 190, hub[1] - 60), 26, 1.0); cv_.alpha_composite(card, (hub[0] - 190, hub[1] - 60))
+    d.text((110, 400), 'The Plovane library', font=F(62, 'Bold'), fill=(245, 246, 250))
+    d.text((110, 478), 'gathers code from', font=F(62, 'Bold'), fill=(245, 246, 250))
+    d.text((110, 556), 'across the globe.', font=F(62, 'Bold'), fill=(245, 246, 250))
+    d.text((112, 660), 'From libraries like Hugging Face and GitHub.', font=F(30, 'Medium'), fill=(150, 175, 230))
     return cv_.convert('RGB')
 
 
 def assemble(cv_, q):
-    """The picked pieces stream out of the portal edge and lock into the code; a counter with the app's own numbers."""
-    rim = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dr = ImageDraw.Draw(rim)
-    dr.ellipse((1640, 140, 2440, 940), outline=(130, 200, 255, 255), width=6)        # the portal, peeking in from the right
-    cv_.alpha_composite(rim.filter(ImageFilter.GaussianBlur(10))); cv_.alpha_composite(rim)
+    """Plovane's recommendation engine assembles the picked pieces into the code template; the app's own numbers."""
+    g = render_globe(430, 10, 25); cv_.alpha_composite(g, (2010 - g.width // 2, 600 - g.height // 2))          # the globe, peeking in
     d = ImageDraw.Draw(cv_)
-    for (lab, src), (x, y), (tx, ty) in zip(PICKS, [(1330, 250), (1480, 470), (1320, 690)], [(980, 430), (1080, 560), (980, 700)]):
-        for i in range(0, 100, 10):   # light trail back toward the portal
+    chip = add_rim(rounded(Image.new('RGB', (380, 64), (18, 20, 30)), 32), 32, 3); dc = ImageDraw.Draw(chip)
+    dc.text((30, 14), 'Recommendation engine', font=F(28, 'Bold'), fill=(110, 214, 255))
+    glow(cv_, chip, (1300, 160), 20, 0.9); cv_.alpha_composite(chip, (1300, 160))
+    for (lab, src), (x, y), (tx, ty) in zip(PICKS, [(1330, 260), (1480, 470), (1320, 690)], [(980, 430), (1080, 560), (980, 700)]):
+        for i in range(0, 100, 10):   # light trail into the code
             t = i / 100; cx_, cy_ = x + 10 + (tx - x) * t, y + 70 + (ty - y - 70) * t
             d.ellipse((cx_ - 4, cy_ - 4, cx_ + 4, cy_ + 4), fill=(130, 200, 255, 120 + i))
         p = puzzle_piece(lab, src); glow(cv_, p, (x, y), 20, 0.9); cv_.alpha_composite(p, (x, y))
@@ -251,10 +251,10 @@ PANELS = [
     ('0:13 – 0:15.5', 'What Atlas is', op(14.5), '"The AI agent that reads your code and draws the map."', 'Hold, then a fast whip-swipe to the screen.'),
     ('0:15.5 – 0:20', '1 · Reads and draws', demo_look('A0_atlas_draws', 0.6, (150, 300, 1290, 712), 'Atlas reads your project and draws the map.', (1480, 600), 600, 14, magic),
      '"Atlas reads your project and draws the map."', 'Whip-cut from white into the dark stage. The glowing screen swings in; light sweep and sparkles as the map draws itself.'),
-    ('0:20 – 0:24', '2 · Behind your back', world_scene(),
-     '"Plovane searches what already exists." / GitHub · Hugging Face · Plovane library', 'A portal opens to another world of open-source pieces. A beam sweeps it; the pieces Plovane can use light up and lift out.'),
-    ('0:24 – 0:28.5', '3 · Assembles it, you watch', demo_look(OLD(98), 0, (300, 210, 1290, 920), 'It assembles the code. You just watch.', (1480, 620), 0, -12, assemble),
-     '"It assembles the code. You just watch." + "2,097 tokens saved"', 'The picked pieces (windowed, chunked from more-itertools; backoff from boltons) stream out of the portal and lock into the code template. Counter rolls up.'),
+    ('0:20 – 0:24', '2 · From across the globe', globe_scene(),
+     '"The Plovane library gathers code from across the globe." / "From libraries like Hugging Face and GitHub."', 'A realistic Earth turns slowly. Arcs light up from all over the world; code pieces travel along them into the Plovane library.'),
+    ('0:24 – 0:28.5', '3 · Recommendation engine', demo_look(OLD(98), 0, (300, 210, 1290, 920), 'Plovane assembles it. You just watch.', (1480, 620), 0, -12, assemble),
+     '"Plovane assembles it. You just watch." + "Recommendation engine" + "2,097 tokens saved"', "Plovane's recommendation engine picks the pieces that fit (windowed, chunked from more-itertools; backoff from boltons) and snaps them into the code template behind your back. Counter rolls up."),
     ('0:28.5 – 0:33', '4 · Many agents, one context', demo_look(OLD(40), 0, (500, 175, 1680, 255), 'Many agents. One context.', (1300, 260), 900, 12),
      '"Many agents. One context." / "You see what each one is doing."', 'Agent chips (architect, data, model, web, sentinel) pop out one by one; their folders light up as they work in parallel.'),
     ('0:33 – 0:37', '5 · Every arrow is real code', demo_look('A2_arrow', 0.45, (300, 420, 1140, 900), 'Every arrow leads to real code.', (1480, 600), 600, -12),
