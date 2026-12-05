@@ -18,7 +18,7 @@ from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, F
                    shift_down, quad, put_screen, word_img, blit, words, layer, comp, cursor, glass_box, soft_shadow, phone)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OPEN = 2.3; V1_CUT = 7.4; DUR = 58.0 + OPEN        # the film opens with the first film's problem scene (0 - 7.4 s); every scene below runs OPEN s later
+OPEN = 2.3; V1_CUT = 7.4; DUR = 51.0 + OPEN + 3.6        # the film opens with the first film's problem scene (0 - 7.4 s); every scene below runs OPEN s later
 BEAT = 60 / 107.666; LOGO_HIT = 6.7; END_HIT = 51.0
 def beat(k): return LOGO_HIT + k * BEAT
 T = dict(ask=8.8, build=11.2, agents=16.0, safe=20.6, flash=25.0, wall=31.2, big=33.6, tree=36.8, split=41.0, share=43.0, join=47.4, end=END_HIT)
@@ -389,7 +389,7 @@ def sc_flash(cv, t):
     elif what in ('music', 'recipe'): shot_single(cv, t, t0, what, 1640, push=(140 if i % 2 else -140))
     elif what == 'grid4': shot_grid(cv, t, t0, ['recipe', 'analytics', 'reviews', 'trip'], 2, 2, stagger=0.02)
     elif what == 'grid9':                                               # the wall: nine projects, slowly backing away
-        z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))) * lerp(1.45, 1.0, smooth(seg(t, T['wall'] + 0.75, T['wall'] + 1.25))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
+        z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))) * lerp(1.45, 1.0, inout_cubic(seg(t, T['wall'] + 0.55, T['wall'] + 1.15))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
         if out < 1:
             sk = 1 - 0.45 * out; z = z * (1 + 1.3 * out) / sk          # cards fly outwards, shrinking, to make room
             shot_grid(cv, t, t0, ALL9, 3, 3, stagger=0.025, zoom=z, size_k=sk, alpha=1 - smooth(out))
@@ -741,7 +741,7 @@ def collapse(cv, t):
 
 
 HITS = sorted([6.5, LOGO_HIT + OPEN] + [c[0] + OPEN for c in CUTS] + [x + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2)] + [END_HIT + OPEN])
-ZOOMS = [(7.55, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
+ZOOMS = [(7.55, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (T['safe'] + OPEN, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
 
 def camera_fx(cv, t):
     k, rot = 0.0, 0.0
