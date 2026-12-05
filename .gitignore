@@ -6,3 +6,5 @@ ad/audio/mix_raw.wav
 ad/audio/mix.wav
 ad/audio/vo.wav
 ad/audio/mix.wav
+ad/v2/render/
+ad/v2/audio/*.wav

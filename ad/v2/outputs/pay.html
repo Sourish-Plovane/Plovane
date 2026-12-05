@@ -1,0 +1,25 @@
+<!doctype html><html><head><link rel=stylesheet href=base.css><style>
+.side{width:230px;height:100vh;background:#fff;border-right:1px solid #eceef4;padding:28px 18px;position:fixed}
+.logo{font-weight:700;font-size:20px;display:flex;gap:10px;align-items:center;margin-bottom:34px}
+.logo i{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#6d5dfc,#a78bfa)}
+.nav div{padding:11px 14px;border-radius:11px;font-weight:500;color:#4a5163;margin-bottom:4px}.nav .on{background:#f0eeff;color:#5a48f5}
+main{margin-left:230px;padding:34px 40px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:20px;margin-top:24px}
+.bal{padding:26px;background:linear-gradient(135deg,#5b4bf5,#8b6cff);color:#fff;border:none}
+.bal .v{font-size:40px;font-weight:700;letter-spacing:-.03em;margin:10px 0 18px}
+.stat{padding:24px}.stat .v{font-size:28px;font-weight:700;margin-top:8px;letter-spacing:-.02em}
+.up{color:#14a06a;font-weight:600;font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:15px 10px;border-top:1px solid #f0f1f6;font-size:14px}
+.ok{background:#e6f7ef;color:#14a06a}.rf{background:#fff3e6;color:#d9822b}.av{width:34px;height:34px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:12px}
+.chart{height:120px;display:flex;align-items:flex-end;gap:10px;margin-top:18px}.chart b{flex:1;border-radius:8px 8px 4px 4px;background:#e4e0ff}.chart b.h{background:#6d5dfc}
+</style></head><body>
+<div class=side><div class=logo><i></i>Nebula Pay</div><div class=nav><div class=on>Overview</div><div>Payments</div><div>Refunds</div><div>Ledger</div><div>Customers</div><div>Settings</div></div></div>
+<main><div class=row><div class=grow><h1>Good morning, Maya</h1><div class="muted" style="margin-top:6px">Here's how your payments are doing today.</div></div><span class="btn" style="background:#141821;color:#fff">+ New payment</span></div>
+<div class=grid><div class="card bal"><div style="opacity:.85;font-weight:500">Available balance</div><div class=v>$48,920.50</div><div class=row style="gap:10px"><span class=btn style="background:rgba(255,255,255,.18)">Send</span><span class=btn style="background:#fff;color:#5b4bf5">Withdraw</span></div></div>
+<div class="card stat"><div class=muted>Payments today</div><div class=v>1,284</div><div class=up>▲ 12.4% vs yesterday</div><div class=chart><b style="height:40%"></b><b style="height:55%"></b><b style="height:48%"></b><b style="height:70%"></b><b style="height:62%"></b><b class=h style="height:92%"></b></div></div>
+<div class="card stat"><div class=muted>Refunds</div><div class=v>23</div><div class=up style="color:#7a8194">0.6% of payments</div><div class=chart><b style="height:30%"></b><b style="height:22%"></b><b style="height:35%"></b><b style="height:18%"></b><b style="height:26%"></b><b class=h style="height:20%;background:#f5a25d"></b></div></div></div>
+<div class=card style="margin-top:20px;padding:22px 24px"><div class=row><h2 class=grow>Recent payments</h2><span class="muted tiny">View all →</span></div><table>
+<tr><td><span class=av style="background:#ffd6c9"></span>Lena Brooks</td><td class=muted>Card •••• 4242</td><td><span class="pill ok">Paid</span></td><td style="text-align:right;font-weight:600">$129.00</td></tr>
+<tr><td><span class=av style="background:#c9e7ff"></span>Arjun Mehta</td><td class=muted>Card •••• 1881</td><td><span class="pill ok">Paid</span></td><td style="text-align:right;font-weight:600">$64.50</td></tr>
+<tr><td><span class=av style="background:#d9f5d6"></span>Sofia Rossi</td><td class=muted>Card •••• 0007</td><td><span class="pill rf">Refunded</span></td><td style="text-align:right;font-weight:600">$18.00</td></tr>
+<tr><td><span class=av style="background:#eadcff"></span>Tom Park</td><td class=muted>Card •••• 5100</td><td><span class="pill ok">Paid</span></td><td style="text-align:right;font-weight:600">$240.00</td></tr></table></div></main></body></html>
