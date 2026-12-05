@@ -17,7 +17,8 @@ from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, F
                    smooth, out_cubic, out_quint, out_expo, inout_cubic, inout_quint, out_back, img, rects, rounded_mask, background,
                    shift_down, quad, put_screen, word_img, blit, words, layer, comp, cursor, glass_box, soft_shadow, phone)
 
-HERE = os.path.dirname(os.path.abspath(__file__)); DUR = 58.0
+HERE = os.path.dirname(os.path.abspath(__file__))
+OPEN = 2.3; V1_CUT = 7.4; DUR = 58.0 + OPEN        # the film opens with the first film's problem scene (0 - 7.4 s); every scene below runs OPEN s later
 BEAT = 60 / 107.666; LOGO_HIT = 6.7; END_HIT = 51.0
 def beat(k): return LOGO_HIT + k * BEAT
 T = dict(ask=8.8, build=11.2, agents=16.0, safe=20.6, flash=25.0, wall=31.2, big=33.6, tree=36.8, split=41.0, share=43.0, join=47.4, end=END_HIT)
@@ -139,7 +140,7 @@ def _logo_points(n=650):
     lg = np.asarray(LOGO.resize((_LW, _LH), Image.LANCZOS)).astype(np.float32) / 255
     ys, xs = np.nonzero(lg[..., 3] > 0.5); r = np.random.default_rng(5); idx = r.choice(len(xs), min(n, len(xs)), replace=False)
     pts = [(960 - _LW / 2 + xs[i], 430 - _LH / 2 + ys[i], tuple(int(v * 255) for v in lg[ys[i], xs[i], :3])) for i in idx]
-    starts = [(r.uniform(0, 6.283), r.uniform(700, 1300), r.uniform(5.35, 5.85), r.uniform(-1, 1)) for _ in pts]
+    starts = [(r.uniform(0, 6.283), r.uniform(250, 650), r.uniform(5.72, 5.95), r.uniform(-1, 1)) for _ in pts]
     return pts, starts
 PTS, PSTART = _logo_points()
 
@@ -149,9 +150,9 @@ def sc_logo(cv, t):
         for (tx, ty, col), (ang, R, st, sw) in zip(PTS, PSTART):
             p = seg(t, st, arrive)
             if p <= 0: continue
-            e = inout_cubic(p); rr = R * (1 - e); a = ang + (1 - e) * 2.4 * (1 if sw > 0 else -1)
-            x, y = tx + rr * math.cos(a), ty + rr * math.sin(a); s = U(lerp(7, 2.2, e))
-            al = int(255 * smooth(p * 5) * (1 - smooth(seg(t, LOGO_HIT, LOGO_HIT + 0.3))))
+            e = inout_cubic(p); a = ang + e * 1.6 * (1 if sw > 0 else -1); burst = R * math.sin(math.pi * e) * (1 - 0.3 * e)
+            x = lerp(960, tx, e) + burst * math.cos(a); y = lerp(430, ty, e) + burst * math.sin(a); s = U(lerp(5, 2.2, e))
+            al = int(255 * smooth(p * 8) * (1 - smooth(seg(t, LOGO_HIT, LOGO_HIT + 0.3))))
             c = tuple(int(lerp(l, cc, e)) for l, cc in zip(LAV, col))
             d.rectangle((U(x) - s / 2, U(y) - s / 2, U(x) + s / 2, U(y) + s / 2), fill=c + (al,))
     rings(d, 960, 430, LOGO_HIT, t, n=3, rmax=1000)
@@ -205,9 +206,11 @@ def sc_ask(cv, t):
     if SHATTER <= t < T['build'] + 0.25 + 0.32 * 6 + 0.5:
         lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
         for i, dx, dy, dl in TILES:
-            st = SHATTER + dl + 0.03 * i; ar = T['build'] + 0.3 + 0.32 * i; p = seg(t, st, ar)
+            st = SHATTER + dl + 0.03 * i; ar = (ROOM0 + 0.35 + 0.05 * i) if HAVE_ROOM else T['build'] + 0.3 + 0.32 * i; p = seg(t, st, ar)
             if p <= 0 or p >= 1: continue
-            e = inout_cubic(p); (bx, by), sc = block_screen(t, R[i])
+            e = inout_cubic(p)
+            if HAVE_ROOM: (bx, by), sc = (U(1075 + (i - 3) * 34), U(637 + (i % 2 - 0.5) * 50)), 0.06 * SS
+            else: (bx, by), sc = block_screen(t, R[i])
             sx, sy = U(960 + dx), U(560 + dy); cxp, cyp = (sx + bx) / 2, min(sy, by) - U(260)
             x = (1 - e) ** 2 * sx + 2 * (1 - e) * e * cxp + e * e * bx; y = (1 - e) ** 2 * sy + 2 * (1 - e) * e * cyp + e * e * by
             tw, th = lerp(U(70), R[i]['w'] * sc * 0.55, e), lerp(U(44), R[i]['h'] * sc * 0.55, e)
@@ -216,7 +219,23 @@ def sc_ask(cv, t):
         comp(cv, lay.filter(ImageFilter.GaussianBlur(U(8))), 0.5); comp(cv, lay)
 
 
+ROOM_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', 'room_b'); ROOM0, ROOM1 = 11.0, 15.6
+HAVE_ROOM = os.path.exists(os.path.join(ROOM_DIR, 'f_0150.png'))
+
+@lru_cache(4)
+def room_frame(k):
+    im = cv2.cvtColor(cv2.imread(os.path.join(ROOM_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
+
+
 def sc_build(cv, t):
+    if HAVE_ROOM and ROOM0 - 0.1 <= t < ROOM1:                         # the photoreal room (GPU): wide, then pushing into the screen
+        a = smooth(seg(t, ROOM0 - 0.1, ROOM0 + 0.25)) * (1 - smooth(seg(t, ROOM1 - 0.6, ROOM1)))
+        if t >= ROOM1 - 0.6: F2.sc_build(cv, t)                       # the flat app is already underneath where the screen lands
+        k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.2 - ROOM0)) * 149))
+        cv[:] = cv * (1 - a) + room_frame(k) * a
+        words(cv, t, [('every', True, T['build'] + 3.0), ('piece.', True, T['build'] + 3.15)], 105, size=80, t_out=T['agents'] - 0.1)
+        return
     F2.sc_build(cv, t)
     lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
     for i in range(7):                                                  # a ring of light as each block lands
@@ -652,15 +671,32 @@ def sc_end(cv, t):
     words(cv, t, [('Know', False, END_HIT + 1.3), ('what', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('AI', False, END_HIT + 1.66), ('built.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
 
 
-SCENES = [(0, 6.7, sc_fly), (5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
+SCENES = [(5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
-FAST = [(0.0, 6.0, 5), (10.9, 13.0, 5), (20.5, 21.4, 5), (24.9, 31.0, 7), (33.0, 34.2, 5)]
+FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.9, 31.0, 7), (33.0, 34.2, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
+
+
+@lru_cache(4)
+def v1_frame(k):
+    im = cv2.cvtColor(cv2.imread(os.path.join(HERE, 'render', 'v1open', f'f_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if SS != 1 else im
+
+
+def collapse(cv, t):
+    """The whole pile of code and errors is pulled, spinning, into a point; the blocks of the logo come out of it."""
+    e = inout_cubic(seg(t, V1_CUT, V1_CUT + 0.95))
+    if e >= 1: return
+    im = v1_frame(int(V1_CUT * 30))
+    put_screen(cv, im, 960, 540 - 110 * e, max(8, 1920 * (1 - e) ** 1.6), alpha=1 - smooth(seg(e, 0.75, 1.0)), rz=55 * e ** 1.5,
+               radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
 
 
 def core(t):
-    cv = background(t)
+    if t < V1_CUT: return v1_frame(int(round(t * 30))).copy()
+    tt = t - OPEN; cv = background(tt)
+    collapse(cv, t)
     for a, b, fn in SCENES:
-        if a <= t < b: fn(cv, t)
+        if a <= tt < b: fn(cv, tt)
     fade = smooth(seg(t, DUR - 1.2, DUR))
     return cv * (1 - fade) + fade
 
