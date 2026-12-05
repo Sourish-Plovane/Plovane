@@ -4,6 +4,7 @@ film's own cues, so every block, arrow, signal and fix on screen has its own sou
 Writes audio/mix_sd.wav (48 kHz stereo, -14 LUFS).
   python mix_sd.py                        # Precision Drop
   MUSIC=path M_DROP=7.3 M_END=58.37 KEY=D python mix_sd.py   # another track: its drop and last hit, its key
+  MUSIC=music/clean_impact_2.m4a KEY=D MODE=major python mix_sd.py   # tracks listed in EDITS are cut on their bars
 """
 import os, subprocess, sys, wave
 import numpy as np
@@ -111,7 +112,22 @@ def reverb_ir(d=1.6):
 
 
 # ---------------------------------------------------------------- placement
-music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
+# a cut of the track: (track start, track end, track seconds per film second) played back to back from film 0
+EDITS = {"clean_impact_2.m4a": lambda P=1.955, D1=47.18, D2=76.44, E=113.65: (lambda r1, r2: [
+    (D1 - F_DROP * r1, D1 + 3 * P, r1), (D1 + 2 * P, D2, r1),                 # into the drop on the logo, one groove bar repeated
+    (D2, D2 + 6 * P, r2), (D2 + 15 * P, E + 3.0, r2)])(                        # the second drop on ANYTHING, then the outro to the final hit
+    (D2 - D1 + P) / (F.shL(F.T["wall"]) + F.OPEN - F_DROP), (E - D2 - 9 * P) / (F_END - F.shL(F.T["wall"]) - F.OPEN))}
+if os.path.basename(MUSIC) in EDITS:
+    music = np.zeros((N, 2), np.float32); at = 0; XF = int(0.012 * SR)
+    for m0, m1, r in EDITS[os.path.basename(MUSIC)]():
+        seg_ = load(MUSIC, tempo=r, start=max(0.0, m0 - 0.012 * r))
+        n_ = int((m1 - m0) / r * SR); seg_ = seg_[:n_ + 2 * XF]
+        seg_[:XF] *= np.linspace(0, 1, XF)[:, None]; seg_[-XF:] *= np.linspace(1, 0, XF)[:, None]
+        i = at - XF; a_, b_ = max(0, i), min(N, i + len(seg_))
+        if b_ > a_: music[a_:b_] += seg_[a_ - i:b_ - i]
+        at += n_
+else:
+    music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
 music[:int(0.04 * SR)] *= np.linspace(0, 1, int(0.04 * SR))[:, None]
 fx = np.zeros((N, 2), np.float32)        # supplied whooshes and impacts (dry)
 ui = np.zeros((N, 2), np.float32)        # synthesized UI sounds (sent to a soft room)
