@@ -1,4 +1,4 @@
-"""Generate photographic background plates for the film on a rented Vast.ai GPU, with FLUX.1-schnell (Apache-2.0, from Hugging Face).
+"""Generate photographic background plates for the film on a rented Vast.ai GPU, with RealVisXL v4.0 (an SDXL model, OpenRAIL++, from Hugging Face).
 The instance runs diffusers and a small token-protected file server behind a Cloudflare quick tunnel: we send a list of prompts,
 it renders each one at several seeds, we download the PNGs to ad/v2/assets/plates/.
 usage:
@@ -73,15 +73,15 @@ curl -s -X DELETE -H "Authorization: Bearer ${CONTAINER_API_KEY}" "https://conso
 
 GEN = r'''
 import json, os, torch
-from diffusers import FluxPipeline
+from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
 spec = json.load(open("/root/work/plates.json"))
-pipe = FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", torch_dtype=torch.bfloat16)
-if torch.cuda.get_device_properties(0).total_memory > 40e9: pipe.to("cuda")
-else: pipe.enable_model_cpu_offload()
+pipe = StableDiffusionXLPipeline.from_pretrained("SG161222/RealVisXL_V4.0", torch_dtype=torch.float16).to("cuda")
+pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
+NEG = "text, watermark, logo, letters, words, cartoon, illustration, painting, 3d render, cgi, blurry face, deformed, low quality"
 for p in spec:
     for sd in p["seeds"]:
-        im = pipe(p["prompt"], height=p.get("h", 1088), width=p.get("w", 1920), guidance_scale=0.0, num_inference_steps=4, max_sequence_length=256,
-                  generator=torch.Generator("cpu").manual_seed(sd)).images[0]
+        im = pipe(p["prompt"], negative_prompt=NEG, height=768, width=1344, guidance_scale=5.0, num_inference_steps=30,
+                  generator=torch.Generator("cuda").manual_seed(sd)).images[0]
         im.save(f"/root/work/out_plates/{p['name']}_{sd}.png"); print("saved", p["name"], sd, flush=True)
 '''
 
