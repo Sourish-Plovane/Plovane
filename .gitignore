@@ -8,3 +8,6 @@ ad/audio/vo.wav
 ad/audio/mix.wav
 ad/v2/render/
 ad/v2/audio/*.wav
+ad/audio/vo_kokoro_rejected.wav
+ad/v2/v3_preview*.mp4
+shots/room_*/
