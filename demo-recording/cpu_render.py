@@ -2,6 +2,7 @@
 The film renderer is CPU code (numpy, OpenCV, Pillow), so what matters is cores and memory, not the GPU.
 The box runs a small token-protected file server behind a Cloudflare quick tunnel: we upload the code and the
 frames it reads, start the render in parallel chunks, and download the finished chunks.
+env for go: CHUNKS=720,768 (render only these start frames), PAR (chunks at once), PROCS (workers per chunk), STEP
 usage:
   VAST_API_KEY=... python3 cpu_render.py rent <offer_id>
   VAST_API_KEY=... python3 cpu_render.py url                 # status and tunnel URL once it is up
@@ -124,13 +125,14 @@ if __name__ == "__main__":
         data = bundle(); parts = [data[i:i + PART] for i in range(0, len(data), PART)]
         print(f"uploading {len(data) >> 20} MB in {len(parts)} parts", flush=True)
         for i, p in enumerate(parts): box(url, "PUT", f"/file/part_{i:03d}", p); print("  part", i, flush=True)
+        starts = os.environ.get("CHUNKS", "").replace(",", " ") or " ".join(str(a) for a in range(0, n, step)); procs = os.environ.get("PROCS", "4")
         run = ("cat part_* > b.tar && rm part_* && tar xf b.tar && rm b.tar && cp -r fonts/* /usr/share/fonts/ && "
                "cd Plovane/ad/v2 && mkdir -p out && "
-               f"seq 0 {step} {n - 1} | xargs -P {par} -I{{}} bash -c 'a={{}}; b=$((a+{step})); [ $b -gt {n} ] && b={n}; "
-               "SS=2 PROCS=4 FROM=$a TO=$b python3 film3.py out/c_$(printf %04d $a).mp4 > out/log_$a.txt 2>&1 && echo chunk $a ok || echo chunk $a FAILED'; echo ALLDONE")
+               f"printf '%s\\n' {starts} | xargs -P {par} -I{{}} bash -c 'a={{}}; b=$((a+{step})); [ $b -gt {n} ] && b={n}; "
+               f"SS=2 PROCS={procs} FROM=$a TO=$b python3 film3.py out/c_$(printf %04d $a).mp4 > out/log_$a.txt 2>&1 && echo chunk $a ok || echo chunk $a FAILED'; echo ALLDONE")
         box(url, "POST", "/run", json.dumps({"cmd": run}).encode(), {"Content-Type": "application/json"})
         out = os.path.join(REPO, "ad", "v2", "render", "fbchunks_remote"); os.makedirs(out, exist_ok=True); got = set()
-        total = len(range(0, n, step))
+        total = len(starts.split())
         while True:
             time.sleep(15)
             log = box(url, "GET", "/log").decode(errors="replace")
