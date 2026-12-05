@@ -363,10 +363,10 @@ def type_fill(cv, t, text, t0, t1):
     cxw, cyw = ox + tw * lerp(0.5, 0.555, dive), oy + th * 0.5              # dive towards the gap in the middle of the word
     M = np.float32([[s, 0, U(960) - cxw * s], [0, s, U(540) - cyw * s]])
     m = cv2.warpAffine(a, M, (RW, RH), flags=cv2.INTER_LINEAR)
-    full = smooth(seg(t, t1 - 0.25, t1)); m0 = m
+    full = smooth(seg(t, t1 - 0.6, t1 - 0.3)); m0 = m                          # the letters show the wall itself before they grow huge
     sh = cv2.GaussianBlur(shift_down(m0, int(U(14))), (0, 0), U(14))[..., None] * 0.22 * (1 - full)
     edge = np.clip(cv2.dilate(m0, np.ones((max(3, int(U(5))), max(3, int(U(5)))), np.uint8)) - m0, 0, 1)[..., None] * (1 - full)
-    m = np.maximum(m0, full)[..., None]
+    m = np.maximum(m0, smooth(seg(t, t1 - 0.25, t1)))[..., None]
     bg = (background(t) * 0.97 + 0.03) * (1 - sh)
     strip = background(t).copy(); x = 960 - 1500 - 260 * (t - t0)              # a colourful strip of projects scrolls inside the letters
     for n in ['trip', 'music', 'pay', 'analytics', 'recipe', 'store', 'trip', 'music']:
@@ -401,12 +401,10 @@ def sc_flash(cv, t):
             shot_grid(cv, t, t0, ALL9, 3, 3, stagger=0.025, zoom=z, size_k=sk, alpha=1 - smooth(out))
         type_fill(cv, t, 'ANYTHING.', T['wall'] - 0.05, T['wall'] + 1.25)
         a = smooth(seg(t, T['wall'] + 1.15, T['wall'] + 1.45)) * (1 - smooth(seg(t, T['big'] - 0.45, T['big'] - 0.1)))
-        if a > 0:
-            lay = layer(); d = ImageDraw.Draw(lay)
-            d.rounded_rectangle((U(470), U(465), U(1450), U(615)), int(U(75)), fill=(255, 255, 255, int(240 * a)))
-            comp(cv, lay.filter(ImageFilter.GaussianBlur(U(10))))
+        if a > 0:                                                       # the grid frosts over: the words sit on calm glass
+            frost(cv, 0.92 * a); glow_plate(cv, 960, 540, 1500, 420, 0.55 * a)
         if t >= T['wall'] + 1.2:
-            slam(cv, t, [('Whatever', False, T['wall'] + 1.25), ('you', False, T['wall'] + 1.37), ('build.', True, T['wall'] + 1.49)], 540, size=96, t_out=T['big'] - 0.1, frm=1.3)
+            slam(cv, t, [('Whatever', False, T['wall'] + 1.25), ('you', False, T['wall'] + 1.37), ('build.', True, T['wall'] + 1.49)], 540, size=112, t_out=T['big'] - 0.1, frm=1.25)
     if what != 'grid9' or t < t0 + 0.05:                                # a quick white flash on every cut
         f = 1 - smooth(seg(t, t0, t0 + 0.12))
         if f > 0: cv[:] = cv * (1 - 0.35 * f) + 0.35 * f
