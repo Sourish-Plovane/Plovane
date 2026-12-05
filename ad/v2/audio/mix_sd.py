@@ -1,0 +1,245 @@
+"""Soundtrack for film v3 with full sound design: the music fitted to the film, the supplied whooshes and impacts,
+and soft UI sounds (clicks, pops, typing, chimes, ticks, dings, glass sweeps) synthesized here and placed on the
+film's own cues, so every block, arrow, signal and fix on screen has its own sound. Tonal sounds are tuned to KEY.
+Writes audio/mix_sd.wav (48 kHz stereo, -14 LUFS).
+  python mix_sd.py                        # Precision Drop
+  MUSIC=path M_DROP=7.3 M_END=58.37 KEY=D python mix_sd.py   # another track: its drop and last hit, its key
+"""
+import os, subprocess, sys, wave
+import numpy as np
+from scipy import signal
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
+import film3 as F
+
+SR = 48000; N = int(F.DUR * SR); rng = np.random.default_rng(7)
+MUSIC = os.environ.get("MUSIC", os.path.join(HERE, "music", "precision_drop.m4a"))
+M_DROP, M_END = float(os.environ.get("M_DROP", 7.3)), float(os.environ.get("M_END", 58.37))
+F_DROP, F_END = F.LOGO_HIT + F.OPEN, F.END_FILM
+K = (F_END - F_DROP) / (M_END - M_DROP); M0 = M_DROP - F_DROP / K
+NOTES = "C C# D D# E F F# G G# A A# B".split()
+ROOT = 261.63 * 2 ** (NOTES.index(os.environ.get("KEY", "D")) / 12)          # tonic, octave 4
+MINOR = os.environ.get("MODE", "minor") == "minor"
+SCALE = [0, 3, 5, 7, 10] if MINOR else [0, 2, 4, 7, 9]                       # pentatonic: every chime sits in the music
+def note(deg, octv=1):
+    o, d = divmod(deg, 5); return ROOT * 2 ** (octv + o + SCALE[d] / 12)
+
+
+def load(path, tempo=1.0, start=0.0):
+    af = f"atrim=start={start},asetpts=PTS-STARTPTS,atempo={tempo}" if start or tempo != 1.0 else "anull"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-af", af, "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
+
+
+# ---------------------------------------------------------------- synthesized UI sounds (mono, peak 1)
+def T_(d): return np.arange(int(d * SR)) / SR
+def bp(x, lo, hi, o=2): return signal.sosfilt(signal.butter(o, [lo, hi], "band", fs=SR, output="sos"), x)
+def lpf(x, fc, o=2): return signal.sosfilt(signal.butter(o, fc, "low", fs=SR, output="sos"), x)
+def hpf(x, fc, o=2): return signal.sosfilt(signal.butter(o, fc, "high", fs=SR, output="sos"), x)
+def noise(d): return rng.normal(0, 1, int(d * SR))
+def norm(x): return (x / max(1e-9, np.abs(x).max())).astype(np.float32)
+def att(t, a=0.002): return np.minimum(1, t / a)
+
+def tick(f=3200, d=0.04):                       # tiny glassy tick
+    t = T_(d); return norm(np.sin(2 * np.pi * f * t) * np.exp(-t * 140) * att(t, 0.0008) + 0.3 * hpf(noise(d), 4000) * np.exp(-t * 400))
+def pop(f=500, d=0.12):                         # soft bubble pop: a quick upward pitch flick
+    t = T_(d); fr = f * (1 + 0.9 * np.exp(-t * 90)) ; ph = 2 * np.pi * np.cumsum(fr) / SR
+    return norm(np.sin(ph) * np.exp(-t * 38) * att(t, 0.001))
+def snap(d=0.12):                               # a block clicking into place: crisp transient and a small body
+    t = T_(d); cl = bp(noise(d), 2500, 7000) * np.exp(-t * 500); body = np.sin(2 * np.pi * 180 * t) * np.exp(-t * 60)
+    return norm(cl * 0.9 + body * 0.7)
+def key(d=0.06):                                # one soft key of a quiet keyboard
+    t = T_(d); f = rng.uniform(1600, 2600); cl = bp(noise(d), f, f * 1.8) * np.exp(-t * 320)
+    return norm(cl + 0.4 * np.sin(2 * np.pi * rng.uniform(150, 220) * t) * np.exp(-t * 90))
+def enter(d=0.25):                              # a deeper key with a soft thump under it
+    t = T_(d); return norm(key(d) * 0.8 + np.sin(2 * np.pi * 85 * t) * np.exp(-t * 22) * att(t, 0.003))
+def chime(f, d=1.8, bright=1.0):                # glass bell: slightly inharmonic partials, the highs fading first
+    t = T_(d); s = np.zeros_like(t)
+    for m, g, dec in ((1, 1, 2.2), (2.0, 0.35 * bright, 4), (3.01, 0.18 * bright, 6), (4.17, 0.08 * bright, 9), (1.003, 0.6, 2.4)):
+        s += g * np.sin(2 * np.pi * f * m * t + rng.random() * 6) * np.exp(-t * dec)
+    return norm(s * att(t, 0.003))
+def ding(f1, f2, gap=0.09):                     # two notes, the second rings out
+    a, b = chime(f1, 1.0), chime(f2, 1.8); o = np.zeros(len(b) + int(gap * SR)); o[:len(a)] += a * 0.7; o[int(gap * SR):] += b
+    return norm(o)
+def blip(f=1400, d=0.06):                       # a request dot: a soft rounded digital blip
+    t = T_(d); return norm(lpf(np.sign(np.sin(2 * np.pi * f * t)) * 0.3 + np.sin(2 * np.pi * f * t), 3500) * np.sin(np.pi * t / d) ** 2)
+def sweep(f0, f1, d, tone=0.6):                 # rising or falling tonal sweep with air
+    t = T_(d); x = t / d; fr = f0 * (f1 / f0) ** x; ph = 2 * np.pi * np.cumsum(fr) / SR
+    env = np.sin(np.pi * x) ** 1.5; air = bp(noise(d), 2000, 9000) * 0.25
+    return norm((np.sin(ph) * tone + air) * env)
+def pulse(f=196, d=0.9):                        # low muted warning: two soft pulses, no edge
+    t = T_(d); am = np.clip(np.sin(2 * np.pi * 2.3 * t), 0, 1) ** 2 * np.exp(-t * 1.5)
+    return norm(lpf(np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 2 * t), 900) * am * att(t, 0.01))
+def error2(f=None):                             # two notes falling: something broke
+    f = f or note(2, 0); a, b = chime(f * 1.335, 0.5, 0.4), chime(f, 0.9, 0.4); o = np.zeros(len(b) + int(0.13 * SR))
+    o[:len(a)] += a * 0.8; o[int(0.13 * SR):] += b; return norm(o)
+def ping(f=1760, d=1.4):                        # radial ping with a faint echo
+    t = T_(d); s = np.sin(2 * np.pi * f * t) * np.exp(-t * 5) * att(t, 0.002); e = np.zeros_like(s); k = int(0.16 * SR); e[k:] = s[:-k] * 0.35
+    return norm(s + e)
+def thunk(d=0.9):                               # muffled shield block, a shimmer behind it
+    t = T_(d); body = lpf(noise(d), 300) * np.exp(-t * 25) * 3 + np.sin(2 * np.pi * 95 * t) * np.exp(-t * 18)
+    sh = sum(np.sin(2 * np.pi * note(k, 2) * t) * np.exp(-t * 4) for k in (0, 2, 4)) * 0.12 * np.clip((t - 0.04) / 0.05, 0, 1)
+    return norm(body + sh)
+def glass(d=1.0, up=True):                      # frosted glass sweep: bright filtered air moving up or down
+    x = np.linspace(0, 1, int(d * SR)); n = noise(d); out = np.zeros_like(n); seg_ = len(n) // 16
+    for j in range(16):
+        c = 2500 + 7000 * ((j / 15) if up else 1 - j / 15); a, b = j * seg_, (j + 1) * seg_ if j < 15 else len(n)
+        out[a:b] = bp(n[max(0, a - 2000):b], c * 0.7, min(c * 1.4, 22000))[-(b - a):]
+    return norm(out * np.sin(np.pi * x) ** 2)
+def sparkle(d=1.2, n=16, deg0=5):               # many tiny chimes, rising
+    o = np.zeros(int((d + 1.2) * SR))
+    for j in range(n):
+        at = int(d * SR * (j / n) ** 0.9); c = chime(note(deg0 + int(rng.integers(0, 6))) , 0.8, 0.3) * rng.uniform(0.3, 0.7)
+        o[at:at + len(c)] += c
+    return norm(o)
+def hum(f=None, d=1.2):                         # warm glow under a highlighted line
+    f = f or note(0, -1); t = T_(d); s = np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 2.003 * t)
+    return norm(s * (0.8 + 0.2 * np.sin(2 * np.pi * 5 * t)) * np.sin(np.pi * t / d) ** 1.2)
+def bloom(d=4.0):                               # the logo: a chord that opens, sub underneath
+    t = T_(d); s = sum(chime(note(k, 0 if k < 5 else 0), d, 0.6) * g for k, g in ((0, 1), (3, 0.6), (5, 0.7), (7, 0.4), (10, 0.25)))
+    sub = np.sin(2 * np.pi * np.cumsum(ROOT / 4 * (1 + 0.5 * np.exp(-t * 6))) / SR) * np.exp(-t * 1.4) * att(t, 0.005)
+    return norm(s * 0.6 + sub)
+def swell(d=1.6):                               # air and a chord rising into a reveal
+    t = T_(d); x = t / d; pad = sum(np.sin(2 * np.pi * note(k, 0) * t) for k in (0, 2, 4, 5)) * 0.25
+    return norm((pad + bp(noise(d), 800, 8000) * 0.6 * x) * x ** 2.5 * (1 - np.clip((x - 0.97) / 0.03, 0, 1)))
+def softhit(d=1.4):                             # a soft punchy hit: sub, a muted transient
+    t = T_(d); sub = np.sin(2 * np.pi * np.cumsum(55 * (1 + 1.5 * np.exp(-t * 25))) / SR) * np.exp(-t * 4)
+    return norm(sub + lpf(noise(d), 2500) * np.exp(-t * 60) * 0.8)
+
+def reverb_ir(d=1.6):
+    t = T_(d); ir = lpf(noise(d), 6000) * np.exp(-t * 4.2); ir[:int(0.012 * SR)] = 0; return (ir / np.abs(ir).sum() * 40).astype(np.float32)
+
+
+# ---------------------------------------------------------------- placement
+music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
+music[:int(0.04 * SR)] *= np.linspace(0, 1, int(0.04 * SR))[:, None]
+fx = np.zeros((N, 2), np.float32)        # supplied whooshes and impacts (dry)
+ui = np.zeros((N, 2), np.float32)        # synthesized UI sounds (sent to a soft room)
+duck = np.ones(N, np.float32)            # the music dips a little under the key moments
+CACHE = {}
+PEAK = {"fast_swoosh": 0.42, "air_whoosh": 0.35, "slow_swoosh": 1.37, "reverse_whoosh": 1.53, "thin_swoosh": 0.62, "simple_whoosh": 0.51,
+        "deep_reverse": 2.35, "backwards_whoosh": 0.52, "light_whoosh": 0.29, "impact_boom": 0.02, "trailer_impact": 0.02}
+
+def mixin(bus, x, at, gain, pan):
+    i = int(at * SR); a, b = max(0, i), min(N, i + len(x))
+    if b <= a: return
+    g = np.array([np.sqrt((1 - pan) / 2), np.sqrt((1 + pan) / 2)], np.float32) * 1.414 * gain
+    bus[a:b] += x[a - i:b - i, None] * g if x.ndim == 1 else x[a - i:b - i] * g
+
+def put(name, at, gain=0.5, pan=0.0):
+    if name not in CACHE:
+        x = load(os.path.join(HERE, "sfx", name + ".mp3")); CACHE[name] = x / max(1e-6, np.abs(x).max())
+    mixin(fx, CACHE[name], at - PEAK[name], gain, pan)
+
+def u(x, at, gain=0.3, pan=0.0): mixin(ui, x, at, gain, float(np.clip(pan, -0.9, 0.9)))
+def dip(at, depth=0.7, d=0.6):
+    i0, i1 = int((at - 0.05) * SR), int((at + d) * SR); k = np.linspace(0, 1, max(1, i1 - i0))
+    env = 1 - (1 - depth) * np.minimum(1, np.minimum(k / 0.08, (1 - k) / 0.6)); duck[max(0, i0):i1] = np.minimum(duck[max(0, i0):i1], env[:len(duck[max(0, i0):i1])])
+def px(x): return (x - 960) / 960 * 0.7           # pan from a screen x
+
+O = F.OPEN; TA = F.T["ask"] + O; L = F.L0 + O
+def LT(uu): return L + F.ur_of(uu)                 # film time of a layers-scene keyframe
+def P(x): return F.shL(x) + O                      # film time of an old-timeline time
+
+# 1. the logo: particles gather with a rising sparkle, a deep reverse pulls in, the chord blooms on the drop
+u(sparkle(1.0, 14, 3), F_DROP - 1.05, 0.16)
+put("deep_reverse", F_DROP, 0.5); put("impact_boom", F_DROP, 0.3); u(bloom(), F_DROP, 0.42); dip(F_DROP, 0.75, 1.0)
+u(tick(4200), F.LOGO_HIT + 0.15 + O, 0.12, -0.15); u(tick(4800), F.LOGO_HIT + 0.3 + O, 0.14, 0.15)       # "Meet" "Plovane."
+
+# 2. the prompt: the bar slides up, quiet typing, the cursor glides to the button, a soft enter
+u(sweep(note(0), note(4), 0.35, 0.3), TA + 0.02, 0.14)
+n = len(F.PROMPT); j = 0
+while j < n:
+    u(key(), TA + 0.45 + 1.3 * j / n + rng.uniform(-0.01, 0.01), rng.uniform(0.22, 0.34), rng.uniform(-0.15, 0.15)); j += int(rng.integers(2, 4))
+u(enter(), TA + 2.02, 0.32, 0.45); dip(TA + 2.02, 0.8, 0.4)
+# the bar breaks into tiles that fly to the screen and land, one note each
+SH = F.SHATTER + O
+u(glass(0.5, True), SH - 0.05, 0.16); [u(pop(rng.uniform(900, 1500), 0.08), SH + rng.uniform(0, 0.12), 0.06, rng.uniform(-0.6, 0.6)) for _ in range(8)]
+for i in range(7): u(pop(note(i, 0)), F.ROOM0 + 0.35 + 0.05 * i + O, 0.14, -0.1 + 0.035 * i)
+u(tick(3600), F.T["build"] + 3.0 + O, 0.1); u(tick(4300), F.T["build"] + 3.15 + O, 0.12)                # "every piece."
+
+# 3. agents: each one pops in, draws a line to its block, then data pulses run down the lines
+TG = F.T["agents"] + O
+for i in range(3):
+    u(pop(note(2 + 2 * i, 0)), TG + 0.2 + 0.35 * i + 0.18, 0.3, 0.55)
+    u(sweep(2400, 1200, 0.45, 0.15), TG + 0.7 + 0.35 * i, 0.08, 0.3)
+    u(snap(), TG + 1.25 + 0.35 * i, 0.16, -0.05)
+t_ = TG + 1.4
+while t_ < 18.3:
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.uniform(0.14, 0.3)
+u(glass(0.8, True), 18.2 + O, 0.14); u(pop(note(7, 0)), 18.75 + O, 0.16); u(ding(note(5, 1), note(7, 1)), 18.85 + O, 0.2)   # test-writer card
+
+# 4. safe: connections draw, a checkmark, a scan line finds the secret, the fix lands
+TS = F.T["safe"] + O
+u(sweep(1800, 3200, 0.8, 0.12), TS + 0.05, 0.07)
+u(tick(3000), TS + 1.9, 0.18, 0.3); u(ding(note(5, 1), note(7, 1)), TS + 1.95, 0.16, 0.3)
+u(glass(0.8, False), TS + 1.95, 0.16, 0.35); u(blip(note(0, 1), 0.08), TS + 2.55, 0.08, 0.35)
+u(ding(note(7, 1), note(10, 1)), TS + 3.05, 0.22, 0.35); dip(TS + 3.05, 0.85, 0.4)
+
+# 5. the layers: the map slides in, arrows draw with a pen, the stack explodes, each layer arrives
+u(sweep(note(0, -1), note(4, -1), 0.6, 0.4), L - 0.05, 0.12)
+for k, (a, b, lab, ok) in enumerate(F.LARROWS):
+    (x0, y0), (x1, y1) = F._edge(a, b); pn = ((x0 + x1) / 2 - 850) / 850 * 0.5
+    u(sweep(1600, 2600, 0.42, 0.06), L + 0.15 + 0.1 * k, 0.06, pn)
+    u(tick(2600 + 180 * k), L + 0.15 + 0.1 * k + 0.33, 0.1, pn)
+t_ = L + 0.9                                       # live requests: quiet blips while the map is up
+while t_ < LT(4.3):
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1), note(10, 1)]), 0.045), t_, 0.045, rng.uniform(-0.5, 0.5)); t_ += rng.uniform(0.18, 0.4)
+u(glass(0.9, True), L + 0.6, 0.14); put("light_whoosh", L + 1.05, 0.2)
+for i in range(2, 5): u(pop(note(i + 1, 0)), LT(0.75 + 0.18 * i) + 0.12, 0.12, 0.1)
+# the refunds call fails: a muted pulse and two falling notes, then the alarm rings ping softly
+FT = L + F.FAIL_UR
+u(pulse(note(0, -1)), FT, 0.24, -0.3); u(error2(), FT + 0.02, 0.24, -0.3); dip(FT, 0.8, 0.5)
+for r in range(3): u(ping(note(4, 1) if r == 0 else note(2, 1)), FT + 0.35 + r / 1.1, 0.07 * (0.75 ** r), -0.35)
+# one layer at a time comes forward: a rising chime each, with what that layer shows
+SP = [F.H0 + 0.02 + (F.H1 - F.H0) / 4 * (i - 1) for i in range(1, 5)]
+for i, st in enumerate(SP):
+    u(chime(note(5 + i if i < 3 else 10, 0), 2.2), LT(st) + 0.04, 0.24, (-0.25, 0.25, -0.15, 0.15)[i])
+u(sweep(note(0, 0), note(5, 0), 1.6, 0.25), LT(SP[1]) + 0.3, 0.06)                                       # agent tasks: progress
+for k in range(5): u(tick(3000 + 300 * k), LT(SP[2]) + 0.3 + 0.07 * k, 0.1, -0.6 + 0.3 * k)              # tests: badges tick in
+u(error2(note(0, 0)), LT(SP[2]) + 0.75, 0.08, -0.5)
+u(thunk(), LT(SP[3]) + 0.3, 0.22, 0.45)                                                                   # security: blocked
+# the stack collapses and settles, the camera pushes into the red arrow, the file opens
+u(softhit(0.8), LT(4.3) - 0.05, 0.14)
+u(glass(0.9, True), LT(5.0), 0.16); u(sweep(note(0, -1), note(4, 0), 0.55, 0.3), LT(5.0) + 0.05, 0.1)
+for j in range(4): u(tick(2400 + 250 * j, 0.05), LT(5.2 + 0.11 * j) + 0.12, 0.2, -0.2 + 0.13 * j)
+u(error2(), LT(5.95), 0.16, 0.1)
+u(hum(), LT(6.15), 0.12)
+u(ding(note(7, 1), note(10, 1)), LT(6.4), 0.26, 0.1); dip(LT(6.4), 0.8, 0.5)
+
+# 6. the project scroll: a tick each time a row of tiles passes, speeding up into the wall
+S0, S1 = F.S0 + O, F.S1 + O; D = S1 - S0; last = 0
+for s in np.linspace(0, 1, 4000):
+    off = 5200 * (0.5 * s + 0.5 * s * s); r = int(off // 301)
+    if r > last: last = r; u(tick(2200 + 900 * s, 0.03), S0 + s * D, 0.16 + 0.1 * s, 0.4 if r % 2 else -0.4)
+put("fast_swoosh", S0, 0.5); u(glass(D, True), S0 + 0.1, 0.1)
+for jj, x in enumerate(np.linspace(S0 + 0.9, S1 - 0.6, 4)): put("simple_whoosh", x, 0.2 + 0.04 * jj, pan=(-0.5 if jj % 2 else 0.5))
+put("backwards_whoosh", S1, 0.5)
+
+# 7. words and the big project
+W = P(F.T["wall"]); u(softhit(), W, 0.38); u(snap(), W, 0.2); dip(W, 0.7, 0.6)                          # ANYTHING.
+u(sparkle(1.0, 18, 5), W + 1.2, 0.14)                                                                     # letters fill
+B = P(F.T["big"]); u(swell(1.5), B - 1.5, 0.22); u(softhit(), B, 0.3); u(bloom(2.5), B, 0.14)
+SPL = P(F.T['split'] + 0.4); put("light_whoosh", SPL, 0.3, -0.7); put("light_whoosh", SPL + 0.05, 0.3, 0.7); u(softhit(0.8), SPL, 0.16)
+SHR = P(F.T['share'] + 0.1); put("fast_swoosh", SHR, 0.3, 0.4); u(ping(note(7, 1)), SHR + 0.15, 0.12, 0.5)
+JN = P(F.T['join'] + 0.2); u(snap(), JN - 0.06, 0.4, -0.3); u(snap(), JN, 0.45, 0.3); u(chime(note(5, 1), 1.4), JN, 0.22)
+
+# 8. the pushes through the screen and the finale
+for c, dr, amt in F.ZOOMS:
+    if abs(c - F_DROP) < 0.5 or abs(c - F_END) < 1.0 or abs(c - S0) < 0.2: continue
+    if dr > 0:
+        put("air_whoosh", c, 0.42 * amt, pan=-0.15)
+        if amt >= 1.0 and c > 9: put("thin_swoosh", c, 0.22, pan=0.25)
+    else: put("slow_swoosh", c, 0.36 * amt)
+put("reverse_whoosh", F_END, 0.45); put("trailer_impact", F_END, 0.4); u(bloom(4.5), F_END, 0.4); dip(F_END, 0.7, 1.2)
+
+# ---------------------------------------------------------------- mix
+wet = np.stack([signal.fftconvolve(ui[:, c], reverb_ir(), mode="full")[:N] for c in (0, 1)], 1).astype(np.float32)
+bus = ui * 0.85 + wet * 0.35
+out = music * 0.82 * duck[:, None] + fx * 0.5 + bus * 0.9
+out[-int(0.9 * SR):] *= np.linspace(1, 0, int(0.9 * SR))[:, None]
+tmp = os.path.join(HERE, "_mix_sd_raw.wav")
+with wave.open(tmp, "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(out / max(1, np.abs(out).max()), -1, 1) * 32767).astype("<i2").tobytes())
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tmp, "-af", "loudnorm=I=-14:TP=-1.0", "-ar", str(SR), os.path.join(HERE, "mix_sd.wav")], check=True)
+os.remove(tmp); print(f"wrote mix_sd.wav  (stretch {K:.4f}, key {os.environ.get('KEY', 'D')} {'minor' if MINOR else 'major'})")
