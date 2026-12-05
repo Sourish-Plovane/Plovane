@@ -720,9 +720,123 @@ def sc_end(cv, t):
     words(cv, t, [('Know', False, END_HIT + 1.3), ('what', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('AI', False, END_HIT + 1.66), ('built.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
 
 
+# ================================================================ 2b. the diagram Atlas builds, in layers, with live signals (inserted at 25.0, LD long)
+L0 = 25.0; LD = 10 * BEAT                                               # everything after L0 runs LD later
+BW_, BH_ = 1700, 1000                                                   # board space
+LBLK = {'web': ('Web app', 'web/ · 42 files', 100, 170), 'pay': ('Payments API', 'payments/ · 61 files', 700, 170),
+        'auth': ('Auth', 'auth/ · 23 files', 1300, 170), 'ref': ('Refunds worker', 'refunds/ · 18 files', 100, 640),
+        'ledger': ('Ledger DB', 'ledger/ · 15 files', 1300, 640), 'stripe': ('Stripe', 'external service', 700, 640)}
+LW, LH = 300, 190
+LARROWS = [('web', 'pay', 'POST /charge', True), ('pay', 'auth', 'GET /session', True), ('pay', 'ledger', 'INSERT entry', True),
+           ('pay', 'stripe', 'charge card', True), ('web', 'ref', 'POST /refunds', True), ('ref', 'stripe', 'POST /refunds', False)]
+LAYERS = [('Structure', INK), ('API requests', (40, 140, 230)), ('Agent tasks', PURPLE), ('Tests', GREEN), ('Security', (227, 116, 0))]
+FAIL_AT = 1.9                                                           # local time the refunds call turns red
+
+def _edge(a, b):
+    ax, ay = LBLK[a][2] + LW / 2, LBLK[a][3] + LH / 2; bx, by = LBLK[b][2] + LW / 2, LBLK[b][3] + LH / 2
+    if abs(ax - bx) > abs(ay - by): s = 1 if bx > ax else -1; return (ax + s * LW / 2, ay), (bx - s * LW / 2, by)
+    s = 1 if by > ay else -1; return (ax, ay + s * LH / 2), (bx, by - s * LH / 2)
+
+def _plate(d, q, i, a):
+    name, col = LAYERS[i]
+    if i == 0: d.rounded_rectangle((0, 0, BW_ * q, BH_ * q), int(40 * q), fill=(255, 255, 255, int(250 * a)), outline=(222, 224, 236, int(255 * a)), width=int(3 * q))
+    else: d.rounded_rectangle((0, 0, BW_ * q, BH_ * q), int(40 * q), fill=col + (int(16 * a),), outline=col + (int(150 * a),), width=int(4 * q))
+    f = fd(30 * q, 'SemiBold'); tw = d.textlength(name, font=f)
+    d.rounded_rectangle((40 * q, 30 * q, 40 * q + tw + 70 * q, 92 * q), int(31 * q), fill=col + (int(235 * a),))
+    d.text((75 * q, 61 * q), name, font=f, fill=(255, 255, 255, int(255 * a)), anchor='lm')
+
+def _layer_img(i, u, a=1.0, plate=True):
+    """One layer of the board as an RGBA image (board space times q)."""
+    q = SS * 0.75; im = Image.new('RGBA', (int(BW_ * q), int(BH_ * q)), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if plate: _plate(d, q, i, a)
+    fail = smooth(seg(u, FAIL_AT, FAIL_AT + 0.2)); blink = 0.8 + 0.2 * math.cos((u - FAIL_AT) * 14) if u > FAIL_AT else 1
+    if i == 0:                                                          # cards and folders
+        for k, (name, sub, x, y) in LBLK.items():
+            d.rounded_rectangle((x * q, y * q, (x + LW) * q, (y + LH) * q), int(24 * q), fill=(255, 255, 255, int(255 * a)), outline=(214, 216, 230, int(255 * a)), width=int(3 * q))
+            d.text(((x + 28) * q, (y + 62) * q), name, font=fd(34 * q, 'SemiBold'), fill=INK + (int(255 * a),), anchor='lm')
+            d.text(((x + 28) * q, (y + 108) * q), sub, font=ft(22 * q), fill=GREY + (int(255 * a),), anchor='lm')
+            for j in range(4): d.rounded_rectangle(((x + 28 + j * 62) * q, (y + 140) * q, (x + 80 + j * 62) * q, (y + 156) * q), int(8 * q), fill=(232, 233, 242, int(255 * a)))
+    elif i == 1:                                                        # API arrows with traffic, one fails
+        for (s_, e_, lab, ok) in LARROWS:
+            (x0, y0), (x1, y1) = _edge(s_, e_); col = (40, 160, 106) if ok else tuple(int(lerp(c0, c1, fail)) for c0, c1 in zip((40, 160, 106), (217, 48, 37)))
+            aa = a * (blink if not ok else 1)
+            d.line((x0 * q, y0 * q, x1 * q, y1 * q), fill=col + (int(255 * aa),), width=int(7 * q))
+            ang = math.atan2(y1 - y0, x1 - x0); h = 26 * q
+            d.polygon([(x1 * q, y1 * q), (x1 * q - h * math.cos(ang - 0.45), y1 * q - h * math.sin(ang - 0.45)), (x1 * q - h * math.cos(ang + 0.45), y1 * q - h * math.sin(ang + 0.45))], fill=col + (int(255 * aa),))
+            for j in range(3):                                          # request dots
+                p = (u * 0.9 + j / 3) % 1
+                if not ok and fail > 0.5 and p > 0.55: continue         # failing requests stop half way
+                px, py = lerp(x0, x1, p) * q, lerp(y0, y1, p) * q; r = 9 * q
+                d.ellipse((px - r, py - r, px + r, py + r), fill=(255, 255, 255, int(255 * a)), outline=col + (int(255 * a),), width=int(4 * q))
+            if not ok and fail > 0:                                     # an alarm ring where the request stopped
+                for j in range(2):
+                    pp = ((u - FAIL_AT) * 1.1 + j / 2) % 1; rr = (14 + 70 * pp) * q; px, py = lerp(x0, x1, 0.55) * q, lerp(y0, y1, 0.55) * q
+                    d.ellipse((px - rr, py - rr, px + rr, py + rr), outline=RED + (int(230 * (1 - pp) * a * fail),), width=int(5 * q))
+            mx, my = (x0 + x1) / 2, (y0 + y1) / 2; tag = (f'✓ 200 · {lab}' if ok or fail < 0.5 else f'✗ 500 · {lab}')
+            f = ft(21 * q, 'SemiBold'); tw = d.textlength(tag, font=f); oy = (-34 if ok else 40) if abs(y1 - y0) < 5 else 0; ox = 0 if abs(y1 - y0) < 5 else tw / q / 2 + 20
+            d.rounded_rectangle(((mx + ox) * q - tw / 2 - 16 * q, (my + oy - 20) * q, (mx + ox) * q + tw / 2 + 16 * q, (my + oy + 20) * q), int(20 * q), fill=col + (int(240 * aa),))
+            d.text(((mx + ox) * q, (my + oy) * q), tag, font=f, fill=(255, 255, 255, int(255 * aa)), anchor='mm')
+    elif i == 2:                                                        # agents working: progress bars
+        for k, agent, n, col, t0 in [('ref', 'refund-agent', 18, (62, 200, 210), 0.3), ('pay', 'reviewer', 61, (64, 140, 230), 0.6), ('ledger', 'test-writer', 15, (60, 190, 120), 0.9)]:
+            x, y = LBLK[k][2], LBLK[k][3]; p = clamp((u - t0) / 3.2) ** 0.8; done = int(round(p * n))
+            d.rounded_rectangle(((x - 6) * q, (y - 58) * q, (x + LW + 6) * q, (y - 8) * q), int(25 * q), fill=(255, 255, 255, int(245 * a)), outline=col + (int(255 * a),), width=int(3 * q))
+            d.ellipse(((x + 14) * q, (y - 42) * q, (x + 32) * q, (y - 24) * q), fill=col + (int(255 * a * (0.6 + 0.4 * math.sin(u * 9))),))
+            d.text(((x + 44) * q, (y - 33) * q), f'{agent} · {done}/{n} files', font=ft(20 * q, 'SemiBold'), fill=INK + (int(255 * a),), anchor='lm')
+            d.rounded_rectangle(((x + 28) * q, (y + 172) * q, (x + LW - 28) * q, (y + 180) * q), int(4 * q), fill=(230, 230, 240, int(255 * a)))
+            d.rounded_rectangle(((x + 28) * q, (y + 172) * q, (x + 28 + (LW - 56) * max(0.03, p)) * q, (y + 180) * q), int(4 * q), fill=col + (int(255 * a),))
+    elif i == 3:                                                        # tests: fill and counts
+        for k, txt, ok in [('web', '38 passing', True), ('pay', '52 passing', True), ('auth', '19 passing', True), ('ledger', '12 passing', True), ('ref', '2 failing', False)]:
+            x, y = LBLK[k][2], LBLK[k][3]; col = GREEN if ok else RED
+            d.rounded_rectangle((x * q, y * q, (x + LW) * q, (y + LH) * q), int(24 * q), fill=col + (int(30 * a),), outline=col + (int(200 * a),), width=int(4 * q))
+            f = ft(20 * q, 'SemiBold'); tw = d.textlength(('✓ ' if ok else '✗ ') + txt, font=f)
+            d.rounded_rectangle(((x + LW) * q - tw - 44 * q, (y + 16) * q, (x + LW - 14) * q, (y + 50) * q), int(17 * q), fill=col + (int(255 * a),))
+            d.text(((x + LW) * q - tw / 2 - 29 * q, (y + 33) * q), ('✓ ' if ok else '✗ ') + txt, font=f, fill=(255, 255, 255, int(255 * a)), anchor='mm')
+    elif i == 4:                                                        # security: a border and a badge
+        x, y = LBLK['auth'][2], LBLK['auth'][3]; col = LAYERS[4][1]
+        d.rounded_rectangle(((x - 10) * q, (y - 10) * q, (x + LW + 10) * q, (y + LH + 10) * q), int(30 * q), outline=col + (int(255 * a),), width=int(6 * q))
+        f = ft(20 * q, 'SemiBold'); tag = '⚠ 3 failed logins · blocked'; tw = d.textlength(tag, font=f)
+        d.rounded_rectangle(((x + LW / 2) * q - tw / 2 - 18 * q, (y + LH + 18) * q, (x + LW / 2) * q + tw / 2 + 18 * q, (y + LH + 58) * q), int(20 * q), fill=col + (int(250 * a),))
+        d.text(((x + LW / 2) * q, (y + LH + 38) * q), tag, font=f, fill=(255, 255, 255, int(255 * a)), anchor='mm')
+    return np.asarray(im).astype(np.float32) / 255
+
+
+def sc_layers(cv, t):
+    u = t - L0
+    if u < 0 or u > LD: return
+    enter = out_expo(seg(u, 0.0, 0.6)); ex = inout_cubic(seg(u, 0.6, 1.5)) * (1 - inout_cubic(seg(u, 3.5, 4.3)))   # explode, then collapse
+    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD - 0.35, LD))
+    rx = 56 * ex; rz = -24 * ex + 6 * ex * math.sin(u * 0.9); sep = 105 * ex
+    w = lerp(1250, 1060, ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
+    cx = lerp(1500, 960, enter) + push * (300 * w / BW_); cy0 = lerp(590, 800, ex) + push * (470 - 590 - 235 * w / BW_)
+    n_on = [smooth(seg(u, 0.75 + 0.18 * i, 1.05 + 0.18 * i)) if i else 1 for i in range(5)]
+    for i in range(5):
+        if i and n_on[i] <= 0 and ex > 0.5: continue
+        a = (n_on[i] if ex > 0.02 else 1.0) * (1 - leave)
+        if i and u < 0.75: continue
+        src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05))
+        put_screen(cv, src, cx, cy0 - sep * i, w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
+                   shadow=(1.0 if i == 0 else 0.6 * ex), border=False)
+    # the AI explains the failure
+    k = out_back(seg(u, 4.75, 5.15), 1.3) * (1 - leave)
+    if k > 0:
+        lay = layer(); d = ImageDraw.Draw(lay); x0, y0, x1, y1 = U(560), U(640), U(1360), U(840); a = clamp(k)
+        soft_shadow(cv, (x0, y0, x1, y1), U(30), 0.18 * a)
+        glass_box(d, x0, y0 + U(20) * (1 - k), x1, y1 + U(20) * (1 - k), U(30), fill=(255, 255, 255, int(248 * a)), outline=RED + (int(255 * a),))
+        d.ellipse((x0 + U(40), y0 + U(39), x0 + U(58), y0 + U(57)), fill=PURPLE + (int(255 * a),)); d.text((x0 + U(72), y0 + U(48)), 'Why POST /refunds failed', font=fd(U(30), 'SemiBold'), fill=RED + (int(255 * a),), anchor='lm')
+        d.text((x0 + U(40), y0 + U(100)), 'Stripe rejected the call: the refund amount is sent', font=ft(U(24)), fill=INK + (int(255 * a),), anchor='lm')
+        d.text((x0 + U(40), y0 + U(138)), 'in dollars, it expects cents.  refunds/client.py:41', font=ft(U(24)), fill=INK + (int(255 * a),), anchor='lm')
+        comp(cv, lay)
+    gp = smooth(seg(u, 0.6, 1.0)) * (1 - smooth(seg(u, 3.8, 4.2))); glow_plate(cv, 960, 96, 1200, 170, 0.85 * gp)
+    words(cv, t, [('It', False, L0 + 0.2), ('maps', False, L0 + 0.32), ('everything.', True, L0 + 0.44)], 96, size=74, t_out=L0 + 1.55)
+    words(cv, t, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
+    glow_plate(cv, 960, 96, 1300, 230, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
+    words(cv, t, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 96, size=74, t_out=L0 + LD - 0.1)
+
+
 SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
-FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.9, 31.0, 7), (33.0, 34.2, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
+def shL(x): return x + LD if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
+FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + 3.4, L0 + 4.4, 3), (L0 + LD - 0.4, L0 + LD, 5), (24.9 + LD, 31.0 + LD, 7), (33.0 + LD, 34.2 + LD, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
 
 @lru_cache(4)
@@ -740,8 +854,11 @@ def collapse(cv, t):
                radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
 
 
-HITS = sorted([6.5, LOGO_HIT + OPEN] + [c[0] + OPEN for c in CUTS] + [x + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2)] + [END_HIT + OPEN])
+HITS = sorted([6.5, LOGO_HIT + OPEN] + [shL(c[0]) + OPEN for c in CUTS] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
+              + [x + OPEN for x in (L0 + FAIL_AT, L0 + 4.4)])
 ZOOMS = [(7.55, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (T['safe'] + OPEN, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
+ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LD, dr, a) for c, dr, a in ZOOMS] + [(L0 + 3.9 + OPEN, -1, 0.6), (L0 + LD + OPEN, 1, 1.0)]
+DUR = DUR + LD; END_FILM = END_HIT + OPEN + LD
 
 def camera_fx(cv, t):
     k, rot = 0.0, 0.0
@@ -765,8 +882,11 @@ def core(t):
     if t < V1_CUT: return camera_fx(v1_frame(int(round(t * 30))).copy(), t)
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
-    for a, b, fn in SCENES:
-        if a <= tt < b: fn(cv, tt)
+    if L0 <= tt < L0 + LD: sc_layers(cv, tt)
+    else:
+        t2 = tt if tt < L0 else tt - LD
+        for a, b, fn in SCENES:
+            if a <= t2 < b: fn(cv, t2)
     cv = camera_fx(cv, t)
     fade = smooth(seg(t, DUR - 1.2, DUR))
     return cv * (1 - fade) + fade

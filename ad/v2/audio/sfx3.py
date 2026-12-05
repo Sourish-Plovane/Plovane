@@ -46,9 +46,9 @@ add(F.LOGO_HIT + F.OPEN - 2.2, riser(2.2), g=0.45); add(F.LOGO_HIT + F.OPEN, bra
 for c, dr, amt in F.ZOOMS[1:]: add(c - 0.45, whoosh(0.9, dr > 0), pan=0.2 * dr, g=0.5 * amt)
 for h in F.HITS:
     if abs(h - (F.LOGO_HIT + F.OPEN)) > 0.1 and abs(h - 6.5) > 0.1: add(h, boom(1.2), g=0.55)
-add(F.T['flash'] + F.OPEN - 2.0, riser(2.0), g=0.4); add(F.END_HIT + F.OPEN - 2.4, riser(2.4), g=0.45)
-add(F.END_HIT + F.OPEN, braam(4.5, 41.2), g=0.7); add(F.END_HIT + F.OPEN, boom(2.4), g=1.0)
+add(F.T['flash'] + F.OPEN - 2.0, riser(2.0), g=0.4); add(F.L0 + F.LD + F.OPEN - 1.6, riser(1.6), g=0.4); add(F.END_FILM - 2.4, riser(2.4), g=0.45)
+add(F.END_FILM, braam(4.5, 41.2), g=0.7); add(F.END_FILM, boom(2.4), g=1.0)
 # a low drone from the logo to the end card, breathing with the act changes
 t = np.arange(N) / SR; dr = (np.sin(2 * np.pi * 55 * t) + 0.5 * np.sin(2 * np.pi * 82.4 * t) + 0.3 * np.sin(2 * np.pi * 110.3 * t)) * 0.06
-dr *= np.clip((t - (F.LOGO_HIT + F.OPEN)) / 1.5, 0, 1) * np.clip((F.END_HIT + F.OPEN - t) / 0.4, 0, 1); out += dr[:, None].astype(np.float32)
+dr *= np.clip((t - (F.LOGO_HIT + F.OPEN)) / 1.5, 0, 1) * np.clip((F.END_FILM - t) / 0.4, 0, 1); out += dr[:, None].astype(np.float32)
 out /= max(1e-6, np.abs(out).max() / 0.89); sf.write(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sfx3.wav'), out, SR); print('wrote sfx3.wav')
