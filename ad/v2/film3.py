@@ -1666,12 +1666,138 @@ def core(f):
     return core_one(f)
 
 
-def frame_at(t, idx=0):
+# ================================================================ v4 Acts 1-2: the fix-it loop in a gloomy room; Plovane boots on the same monitor
+V4_N = 16.0                                          # length of the new opening; the old film continues from its own 9.0
+V4_SHIFT = V4_N - 9.0
+QUAD = np.float32([[292, 156 - 8], [1146, 234 - 8], [1152, 666 - 8], [298, 700 - 8]])   # the monitor's screen in the plate (1920 wide)
+SCW, SCH = 1600, 930                                 # the screen's own pixels
+
+@lru_cache(1)
+def desk_plate():
+    im = cv2.cvtColor(cv2.imread(os.path.join(HERE, 'assets', 'plates', 'desk_dark_12.png')), cv2.COLOR_BGR2RGB)
+    im = cv2.resize(im, (1920, 1097), interpolation=cv2.INTER_LANCZOS4)[8:1088]
+    m = np.zeros(im.shape[:2], np.uint8); cv2.circle(m, (786, 716 - 8), 22, 255, -1)       # paint out the maker's logo on the chin
+    im = cv2.inpaint(im, m, 9, cv2.INPAINT_TELEA)
+    im = cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if SS != 1 else im
+    return im.astype(np.float32) / 255
+
+CODE_V4 = [('def ', 'k'), ('refund', 'f'), ('(payment_id, amount):', 'c')], [('    charge = ', 'c'), ('stripe', 'f'), ('.Charge.retrieve(payment_id)', 'c')], \
+    [('    if ', 'k'), ('amount > charge.amount:', 'c')], [('        raise ', 'k'), ('ValueError', 'f'), ('("too much")', 's')], \
+    [('    r = ', 'c'), ('stripe', 'f'), ('.Refund.create(charge=charge.id,', 'c')], [('                            amount=amount)', 'c')], \
+    [('    ledger', 'f'), ('.record(r.id, -amount)', 'c')], [('    return ', 'k'), ('r', 'c')], [('', 'c')], \
+    [('def ', 'k'), ('retry', 'f'), ('(fn, tries=3):', 'c')], [('    for ', 'k'), ('i ', 'c'), ('in ', 'k'), ('range(tries):', 'c')], \
+    [('        try: return ', 'k'), ('fn()', 'c')], [('        except ', 'k'), ('Exception:', 'f'), (' sleep(2 ** i)', 'c')], [('', 'c')], \
+    [('@app.post', 'f'), ('("/refunds")', 's')], [('def ', 'k'), ('create_refund', 'f'), ('(req):', 'c')], \
+    [('    return ', 'k'), ('retry(', 'c'), ('lambda', 'k'), (': refund(req.id, req.amt))', 'c')]
+CCOL = {'k': (198, 120, 221), 'f': (97, 175, 239), 's': (152, 195, 121), 'c': (200, 204, 214)}
+LOOP = [(2.4, 'fix this', 3.1, 'Fixed it! I updated 6 files.', 3.7), (4.9, 'fix it', 5.6, 'Done. It should work now.', 6.2),
+        (7.4, 'fix that', 8.1, "Sorry, I couldn't fix this. The tests still fail.", None)]
+ERRS = [(0.6, 3, "TypeError: 'NoneType' has no attribute 'amount'"), (3.7, 6, '500 on POST /refunds'), (3.9, 12, 'test_refund_partial failed'),
+        (6.2, 4, 'KeyError: payment_id'), (6.4, 16, 'test_retry failed: timeout'), (8.6, 7, 'ImportError: ledger')]
+def tokens_at(t):
+    keys = [(0, 212480), (2.4, 236000), (3.4, 418000), (4.9, 452000), (5.9, 690000), (7.4, 731000), (8.4, 905000), (10.6, 1042880)]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if t < t1: return int(v0 + (v1 - v0) * smooth(seg(t, t0, t1)))
+    return keys[-1][1]
+
+def screen_v4(t):
+    """The monitor's picture: an editor with errors piling up, the AI chat going round in circles, the token count."""
+    im = Image.new('RGB', (SCW, SCH), (22, 23, 28)); d = ImageDraw.Draw(im); fm = MONO(21); fu = FT(19, 'Medium'); fb = FT(19, 'SemiBold')
+    d.rectangle((0, 0, SCW, 44), fill=(30, 31, 38)); d.text((24, 22), 'refunds/client.py', font=fb, fill=(220, 222, 232), anchor='lm')
+    d.rectangle((0, 44, 1040, SCH), fill=(22, 23, 28))
+    nerr = sum(1 for t0, _, _ in ERRS if t >= t0)
+    for i, line in enumerate(CODE_V4):
+        y = 70 + 36 * i; d.text((50, y), str(i + 1), font=fm, fill=(86, 90, 106), anchor='rm'); x = 70
+        for txt, k in line: d.text((x, y), txt, font=fm, fill=CCOL[k], anchor='lm'); x += d.textlength(txt, font=fm)
+    for t0, ln, msg in ERRS:                                            # red squiggles and gutter dots on the failing lines
+        if t < t0: continue
+        y = 70 + 36 * (ln - 1) + 15
+        for x in range(74, 74 + 520, 12): d.line((x, y, x + 6, y + 4), fill=(240, 80, 80), width=2); d.line((x + 6, y + 4, x + 12, y), fill=(240, 80, 80), width=2)
+        d.ellipse((56, y - 22, 66, y - 12), fill=(240, 80, 80))
+    d.rectangle((0, SCH - 170, 1040, SCH), fill=(26, 27, 33)); d.text((24, SCH - 146), f'PROBLEMS  {nerr}', font=fb, fill=(240, 110, 110) if nerr else (150, 150, 160), anchor='lm')
+    for j, (t0, ln, msg) in enumerate([e for e in ERRS if t >= e[0]][-4:]):
+        d.text((24, SCH - 110 + 30 * j), f'●  {msg}', font=FT(17, 'Medium'), fill=(236, 120, 120), anchor='lm')
+    # the chat
+    CX = 1040; d.rectangle((CX, 0, SCW, SCH), fill=(30, 31, 40)); d.line((CX, 0, CX, SCH), fill=(48, 50, 62), width=2)
+    d.text((CX + 24, 22), 'AI assistant', font=fb, fill=(220, 222, 232), anchor='lm')
+    tk = tokens_at(t); col = (240, 96, 96) if tk >= 1_000_000 else (200, 204, 220)
+    d.text((SCW - 22, 22), f'{tk:,} tokens', font=FT(19, 'SemiBold'), fill=col, anchor='rm')
+    msgs = [(1.0, 'add refunds to the payments API', True), (1.6, 'Done! Refunds are in. 14 files changed.', False)]
+    typing = None
+    for t_me, me, t_ai, ai, _ in LOOP:
+        if t >= t_me + 0.5: msgs.append((t_me + 0.5, me, True))
+        elif t >= t_me: typing = me[:int(len(me) * clamp((t - t_me) / 0.45))]
+        if t >= t_ai: msgs.append((t_ai, ai, False))
+    yy = 70; shown = [m for m in msgs if t >= m[0]][-7:]
+    for t0, m, me in shown:
+        n = len(m) if me else int(len(m) * clamp((t - t0) / 0.5)); txt = m[:n]; w = min(470, d.textlength(m, font=fu) + 32)
+        x0 = SCW - 20 - w if me else CX + 20
+        d.rounded_rectangle((x0, yy, x0 + w, yy + 44), 14, fill=(84, 70, 200) if me else (46, 48, 64)); d.text((x0 + 16, yy + 22), txt, font=fu, fill=(240, 240, 248), anchor='lm'); yy += 58
+    d.rounded_rectangle((CX + 20, SCH - 74, SCW - 20, SCH - 22), 14, fill=(40, 42, 54), outline=(70, 72, 92), width=2)
+    d.text((CX + 40, SCH - 48), (typing if typing is not None else '') + ('▏' if (t * 2.2) % 1 < 0.6 else ''), font=fu, fill=(236, 236, 246), anchor='lm')
+    return np.asarray(im).astype(np.float32) / 255
+
+def _cam(z, cx, cy): return np.float32([[z, 0, (1 - z) * U(cx)], [0, z, (1 - z) * U(cy)], [0, 0, 1]])
+
+def opener_v4(f):
+    t = f
+    # the camera: dolly in; push into the token count; ease back; hold while it boots; fly into the screen
+    qc = QUAD.mean(0); counter = (1110, 205)
+    keys = [(0, 1.0, *qc), (9.0, 1.16, *qc), (10.4, 2.3, *counter), (11.9, 2.3, *counter), (12.7, 1.18, *qc), (13.9, 1.22, *qc), (V4_N, 1.9, *qc)]
+    for (t0, z0, x0, y0), (t1, z1, x1, y1) in zip(keys, keys[1:]):
+        if t < t1: p = inout_cubic(seg(t, t0, t1)); z, cx, cy = lerp(z0, z1, p), lerp(x0, x1, p), lerp(y0, y1, p); break
+    else: z, cx, cy = keys[-1][1:]
+    A = _cam(z, cx, cy)
+    # the room: yellow gloom, then warmer, brighter daylight once Plovane is on
+    on = smooth(seg(t, 13.0, 14.6)); pl = desk_plate()
+    gloom = pl * np.float32([1.04, 0.86, 0.58]) * 0.82
+    lit = np.clip(np.power(pl, 0.62) * np.float32([1.02, 1.0, 0.97]) * 1.18, 0, 1)
+    room = gloom * (1 - on) + lit * on
+    cv = cv2.warpAffine(room, A[:2], (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    # the screen
+    if t < 12.0: sc = screen_v4(t); dark = smooth(seg(t, 11.6, 12.0)); sc = sc * (1 - dark)
+    elif t < 12.8: sc = np.zeros((SCH, SCW, 3), np.float32)
+    else: sc = cv2.resize(core(t - V4_SHIFT), (SCW, SCH), interpolation=cv2.INTER_AREA) * smooth(seg(t, 12.8, 13.2))
+    Hq = cv2.getPerspectiveTransform(np.float32([[0, 0], [SCW, 0], [SCW, SCH], [0, SCH]]), QUAD * SS)
+    H = A @ Hq
+    pf = inout_cubic(seg(t, 13.9, V4_N))                               # fly in: the screen's corners glide out to the frame's corners
+    if pf > 0:
+        src = np.float32([[0, 0], [SCW, 0], [SCW, SCH], [0, SCH]])
+        cur = cv2.perspectiveTransform(src[None], H)[0]; full = np.float32([[0, 0], [RW, 0], [RW, RH], [0, RH]])
+        H = cv2.getPerspectiveTransform(src, cur * (1 - pf) + full * pf)
+    w = cv2.warpPerspective(sc, H, (RW, RH), flags=cv2.INTER_LINEAR); m = cv2.warpPerspective(np.ones((SCH, SCW), np.float32), H, (RW, RH), flags=cv2.INTER_LINEAR)[..., None]
+    lum = float(sc.mean())                                              # the screen lights the room
+    glow = cv2.GaussianBlur(m[..., 0], (0, 0), U(120) * z)[..., None] * (0.12 + 0.9 * lum)
+    cv = np.clip(cv + glow * np.float32([0.75, 0.8, 0.95]) * 0.5, 0, 1)
+    cv = cv * (1 - m) + w * m
+    vig = desk_vignette() ** (1 - 0.7 * on); cv = cv * vig[..., None]
+    # the words
+    old = F2.INK; F2.INK = (245, 245, 250)
+    try: words(cv, t, [('1,042,880', False, 10.5), ('tokens.', False, 10.62), ('Still', False, 11.0), ('broken.', False, 11.12)], 950, size=64, t_out=12.2)
+    finally: F2.INK = old
+    # hand over to the film as the screen fills the frame
+    hb = smooth(seg(t, V4_N - 0.25, V4_N))
+    if hb > 0: cv = cv * (1 - hb) + frame_at_v3(t - V4_SHIFT) * hb
+    return cv
+
+@lru_cache(1)
+def desk_vignette():
+    yy, xx = np.mgrid[0:RH, 0:RW].astype(np.float32); r = np.sqrt(((xx - RW * 0.42) / (RW * 0.75)) ** 2 + ((yy - RH * 0.45) / (RH * 0.8)) ** 2)
+    return np.clip(1.15 - r * 0.75, 0.25, 1).astype(np.float32)
+
+
+def frame_at_v3(t):
+    """The v3 film at its own time, as a float frame (motion blur on the fast moves)."""
     n = 1
     if not os.environ.get('PREVIEW'):
         for a, b, m in FAST_FILM:
             if a <= t < b: n = m; break
-    img_ = core(t) if n == 1 else sum(core(t + (i / (n - 1) - 0.5) * 0.45 / FPS) for i in range(n)) / n
+    return core(t) if n == 1 else sum(core(t + (i / (n - 1) - 0.5) * 0.45 / FPS) for i in range(n)) / n
+
+
+DUR_V4 = DUR + V4_SHIFT
+def frame_at(t, idx=0):
+    img_ = opener_v4(t) if t < V4_N else frame_at_v3(t - V4_SHIFT)
     out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_
     g = np.random.default_rng(idx + 1).normal(0, 0.006, (1080, 1920, 1)).astype(np.float32)
     return (np.clip(out + g, 0, 1) * 255 + 0.5).astype(np.uint8)
@@ -1686,7 +1812,7 @@ if __name__ == '__main__':
         for s in os.environ['STILLS'].split(','):
             Image.fromarray(frame_at(float(s), int(float(s) * FPS))).save(os.path.join(HERE, 'render', f'v3_{float(s):05.2f}.png')); print('still', s, flush=True)
         sys.exit()
-    out = sys.argv[1]; n = int(round(DUR * FPS)); a0 = int(os.environ.get('FROM', '0')); a1 = int(os.environ.get('TO', str(n)))
+    out = sys.argv[1]; n = int(round(DUR_V4 * FPS)); a0 = int(os.environ.get('FROM', '0')); a1 = int(os.environ.get('TO', str(n)))
     ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
                            '-c:v', 'libx264', '-crf', '20' if os.environ.get('PREVIEW') else '14', '-preset', 'veryfast' if os.environ.get('PREVIEW') else 'slow',
                            '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
