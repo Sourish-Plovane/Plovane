@@ -3,7 +3,7 @@
 Story: chaos on white -> "Meet Plovane." on black -> the board builds itself ("Atlas drew it.") -> headline -> dive
 system -> folder -> file -> steps -> "It writes the logic, too." -> globe / Plovane library -> the real pieces snap in
 with the app's numbers -> overlay montage (Backend / Testing / Developer / Security) -> dive into config.py, key flash
--> the board flows into the gold Plovane logo -> "With Atlas."
+-> the board flows into the gold Plovane logo -> end card.
 
 Every screen is a still of the real app (ad/assets/film, app chrome hidden, DPR 3, extra close-ups at each dive
 level so nothing is enlarged more than ~1.5x). Rendered at 2x (3840x2160) and downscaled; sub-frame motion blur on
@@ -620,7 +620,7 @@ def op_dim(t, a, b): return smooth(seg(t, a, a + 0.35)) * (1 - smooth(seg(t, b -
 
 LOGO = Image.open(os.path.join(HERE, 'assets', 'plovane_logo.png')).convert('RGBA')
 LOGO_C, LOGO_W = (960, 470), 300                       # "Meet Plovane." logo (1080p units)
-END_LOGO_C, END_LOGO_W = (960, 360), 230               # end-card logo
+END_LOGO_C, END_LOGO_W = (960, 435), 230               # end-card logo
 
 
 def logo_img(w):
@@ -1276,10 +1276,8 @@ def draw_cursor(cv_, x, y, sc=1.0):
 def end_frame(t):
     u = t - B['logo']; cv_ = Image.new('RGBA', (RW, RH), (0, 0, 0, 255))
     lg = logo_img(END_LOGO_W * (1 + 0.03 * out_cubic(seg(u, 0, 6)))); put(cv_, lg, U(END_LOGO_C[0]), U(END_LOGO_C[1]))
-    headline(cv_, ['Plovane'], t, B['logo'] + BEAT - 0.12, 999, cy=545, size=132)   # on the next beat after the logo hit
-    headline(cv_, [('Know what your AI built.', (150, 156, 172))], t, B['end'] + 0.2, 999, cy=650, size=46, weight='Medium')
-    WITH_AT = B['logo'] + 4 * BEAT - 0.12                                # "With Atlas." on the beat (no call to action)
-    headline(cv_, [('With Atlas.', (150, 185, 255))], t, WITH_AT, 999, cy=790, size=60)
+    headline(cv_, ['Plovane'], t, B['logo'] + BEAT - 0.12, 999, cy=620, size=132)   # on the next beat after the logo hit
+    headline(cv_, [('Know what your AI built.', (150, 156, 172))], t, B['end'] + 0.2, 999, cy=725, size=46, weight='Medium')
     return to_np(cv_)
 
 

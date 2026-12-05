@@ -28,11 +28,10 @@ Lines marked *(beat)* should land right on that moment. The gaps are deliberate:
 | 1:12.7 – 1:18.0 | pull out, swirl into the logo | *(silence)* |
 | 1:18.5 – 1:19.1 | "Plovane" appears *(beat)* | Plovane. |
 | 1:19.2 – 1:20.2 | "Know what your AI built." | Know what your AI built. |
-| 1:20.4 – 1:21.5 | "With Atlas." appears *(beat)* | With Atlas. |
 
 ## Recording notes
 
-- Calm, warm and unhurried, like a keynote rather than an ad read. Smile slightly on the last three lines.
+- Calm, warm and unhurried, like a keynote rather than an ad read. Smile slightly on the last two lines.
 - Record in a quiet room, close to the mic, with no music. WAV (48 kHz) is best; a high-quality MP3 works too.
 - One take of the whole script is fine. If it's easier, record each line separately with a short pause between them, and I'll place each one at its time.
 - Don't worry about hitting the times exactly. I'll move each line onto its moment and duck the music under your voice.
