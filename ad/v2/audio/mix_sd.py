@@ -4,6 +4,7 @@ film's own cues, so every block, arrow, signal and fix on screen has its own sou
 Writes audio/mix_sd.wav (48 kHz stereo, -14 LUFS).
   python mix_sd.py                        # Precision Drop
   MUSIC=path M_DROP=7.3 M_END=58.37 KEY=D python mix_sd.py   # another track: its drop and last hit, its key
+  MUSIC=music/launch_day.m4a python mix_sd.py        # the current soundtrack
   MUSIC=music/d_minor_drop.m4a python mix_sd.py      # written to the film at 120 BPM; every effect snaps to its sixteenths
   MUSIC=music/final_dry_hit.m4a KEY=D# python mix_sd.py
   MUSIC=music/clean_impact_2.m4a KEY=D MODE=major python mix_sd.py   # tracks listed in EDITS are cut on their bars
@@ -139,13 +140,25 @@ def _dmd(B0=0.116):                                 # D Minor Drop (120 BPM, wri
             (b(17), b(21), r2),                     # four bars of the drop
             (b(23), b(29) + 3.0, r2)]               # the breakdown under the split, the last groove, the final hit and its ring
 EDITS["d_minor_drop.m4a"] = _dmd
+def _lday(D0=19.73, BAR=1.95076):                   # Launch Day (123 BPM, D minor): bar j counted from its first big drop
+    d = lambda j: D0 + BAR * j; FW = F.film_of(F.shL(F.T["wall"]) + F.OPEN)
+    r1 = 23 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
+    return [(None, F_DROP - 3 * BAR / r1, r1),
+            (d(-3), d(16), r1),                     # three bars of rising intro, the drop on the logo, sixteen bars of groove
+            (d(20), d(26), r1),                     # the chord breakdown under the layers, the lift under the scroll
+            (d(7), d(8), r1),                       # the one-bar break and riser
+            (d(8), d(14), r2),                      # the big drop on ANYTHING, six bars
+            (d(24), d(28) + 3.4, r2)]               # the hit on the share, the build, the final hit and its ring
+EDITS["launch_day.m4a"] = _lday
+GRIDP = {"d_minor_drop.m4a": (0.116, 0.5), "launch_day.m4a": (19.73, 1.95076 / 4)}   # first beat and beat length of each track
 GRID = np.array([])                                  # film times of the music's sixteenth notes: every effect is snapped to one
 if os.path.basename(MUSIC) in EDITS:
     music = np.zeros((N, 2), np.float32); at = 0; XF = int(0.012 * SR)
     for m0, m1, r in EDITS[os.path.basename(MUSIC)]():
         if m0 is None: at += int(m1 * SR); continue
-        if os.path.basename(MUSIC) == "d_minor_drop.m4a":    # its sixteenths: 0.125 s apart from its first beat at 0.116
-            tb = np.arange(0.116 + np.ceil((m0 - 0.116) / 0.125) * 0.125, m1 - 1e-6, 0.125); GRID = np.concatenate([GRID, at / SR + (tb - m0) / r])
+        if os.path.basename(MUSIC) in GRIDP:                 # its sixteenth notes, as film times
+            g0, bt = GRIDP[os.path.basename(MUSIC)]; q = bt / 4
+            tb = np.arange(g0 + np.ceil((m0 - g0) / q) * q, m1 - 1e-6, q); GRID = np.concatenate([GRID, at / SR + (tb - m0) / r])
         seg_ = load(MUSIC, tempo=r, start=max(0.0, m0 - 0.012 * r))
         n_ = int((m1 - m0) / r * SR); seg_ = seg_[:n_ + 2 * XF]
         seg_[:XF] *= np.linspace(0, 1, XF)[:, None]; seg_[-XF:] *= np.linspace(1, 0, XF)[:, None]
