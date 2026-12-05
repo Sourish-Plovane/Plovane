@@ -228,7 +228,7 @@ def sc_ask(cv, t):
         comp(cv, lay.filter(ImageFilter.GaussianBlur(U(8))), 0.5); comp(cv, lay)
 
 
-ROOM_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', 'room_b'); ROOM0, ROOM1 = 11.0, 15.6
+ROOM_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', os.environ.get('ROOM', 'room_day')); ROOM0, ROOM1 = 11.0, 15.6
 HAVE_ROOM = os.path.exists(os.path.join(ROOM_DIR, 'f_0150.png'))
 
 @lru_cache(4)

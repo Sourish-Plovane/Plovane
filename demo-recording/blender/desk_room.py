@@ -45,7 +45,7 @@ sc.cycles.caustics_reflective = sc.cycles.caustics_refractive = False; sc.cycles
 sc.render.use_persistent_data = True
 sc.render.resolution_x, sc.render.resolution_y, sc.render.fps = 1920, 1080, FPS
 sc.render.resolution_percentage = int(os.environ.get('RES', '100'))
-sc.render.use_motion_blur = True; sc.render.motion_blur_shutter = 0.4
+sc.render.use_motion_blur = True; sc.render.motion_blur_shutter = 0.25
 sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'; sc.view_settings.exposure = float(os.environ.get('EXPOSURE', '0.0'))
 sc.frame_start, sc.frame_end = 1, N
 sc.render.image_settings.file_format = 'PNG'; sc.render.image_settings.color_depth = '8'
@@ -252,6 +252,13 @@ box('phone', (0.072, 0.15, 0.008), (0.62, -0.06, DZ + 0.004), principled('phone'
 
 # scanned props
 lamp = ph_model(A['lamp'], (-0.72, 0.42, DZ), math.radians(35), fit_height=float(os.environ.get('LAMP_H', '0.48')))
+if lamp and os.environ.get('LAMP_BLACK', '1') == '1':                 # a matte black lamp: the red paint pulls the eye
+    for o in lamp.children_recursive:
+        for sl in getattr(o, 'material_slots', []):
+            b = sl.material.node_tree.nodes.get('Principled BSDF') if sl.material and sl.material.use_nodes else None
+            if b:
+                for lk in list(b.inputs['Base Color'].links): sl.material.node_tree.links.remove(lk)
+                b.inputs['Base Color'].default_value = (0.025, 0.025, 0.027, 1); b.inputs['Roughness'].default_value = 0.5
 ph_model(A['plant'], (0.8, 0.45, DZ), 0.0, fit_height=0.42)
 ph_model(A['books'], (-0.45, 0.5, DZ), math.radians(-90), fit_height=0.24)
 ph_model(A['chair'], (0.1, -0.62, 0.0), math.radians(180), fit_height=0.95)

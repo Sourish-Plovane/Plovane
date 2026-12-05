@@ -21,6 +21,7 @@ else:
     res = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--res" else "2k"
     for slug in [a for a in sys.argv[2:] if not a.startswith("--") and a != res]:
         typ = allm[slug]["type"]; files = j(f"{API}/files/{slug}")        # 0 hdri, 1 texture, 2 model
+        if typ == 2 and "gltf" not in files: print("no gltf for", slug, list(files)); continue
         if typ == 0:
             f = files["hdri"][res]["hdr"]; dl(f["url"], f"{OUT}/{slug}.hdr")
         elif typ == 1:
