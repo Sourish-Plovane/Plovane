@@ -42,6 +42,7 @@ for kind, a, b, a5, L, p, k in V.TL:
         x = place(a, p, a5); x = place(p - k * V.B, p, x); place(p, b, x)
     elif kind == 'dc':
         x = place(p - 4 * V.B, p, a5); place(p - V.B, p, x)                  # the breakdown again, four bars and one more
+    elif kind == 'map': place(a - k * V.B2, a, a5)                    # the four bars before the share part, again
     else: place(a, b, a5)
 # the first 0.05 s of the music entry fade is inside section 0: fine
 

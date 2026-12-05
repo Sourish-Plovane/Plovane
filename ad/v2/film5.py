@@ -8,6 +8,7 @@ from functools import lru_cache
 from multiprocessing import Pool
 import numpy as np, cv2
 import film3 as F
+from mapscene import map_frame
 from film3 import smooth, seg, FPS, RW, RH, SS
 
 R1 = 31 * 1.95076 / (F.film_of(F.shL(F.T['wall']) + F.OPEN) - (F.LOGO_HIT + F.OPEN))
@@ -23,10 +24,11 @@ SHARE = 85.10                                                        # v4: the s
 # (kind, v4 start, v4 end, extra bars)   kind v4: the v4 film, eased; dc: inserted; pj: replaces v4 [a, b)
 SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('v4', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 1),
             ('v4', 36.2, 44.2, 2), ('v4', 44.2, 51.9, 1), ('v4', 51.9, 59.5, 2), ('v4', 59.5, P_DC, 2),
-            ('dc', P_DC, P_DC, 5), ('pj', P_DC, SHARE, 0), ('v4', SHARE, F.DUR_V4, 0)]
+            ('dc', P_DC, P_DC, 5), ('pj', P_DC, SHARE, 0), ('map', SHARE, SHARE, 4), ('v4', SHARE, F.DUR_V4, 0)]
+B2 = 1.95076 / 0.98523                                               # one bar of the r2 part (the map sits there)
 TL = []; at = 0.0                                                    # (kind, a, b, v5 start, v5 length, music insert point, bars)
 for kind, a, b, k in SECTIONS:
-    L = (b - a) + k * B
+    L = (b - a) + k * (B2 if kind == 'map' else B)
     p = bar(round(((a + b) / 2 - G0) / B)) if kind == 'v4' and k else (P_DC if kind == 'dc' else None)
     TL.append((kind, a, b, at, L, p, k)); at += L
 DUR5 = at
@@ -75,6 +77,7 @@ def frame5(T):
             u = T - a5
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
+            if kind == 'map': return map_frame(u, L)
             return pj_frame(u, L)
     return v4_frame(F.DUR_V4 - 1e-3)
 
