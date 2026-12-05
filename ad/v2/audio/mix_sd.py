@@ -162,9 +162,11 @@ def _dmd(B0=0.116):                                 # D Minor Drop (120 BPM, wri
 EDITS["d_minor_drop.m4a"] = _dmd
 def _lday(D0=19.73, BAR=1.95076):                   # Launch Day (123 BPM, D minor): bar j counted from its first big drop
     d = lambda j: D0 + BAR * j; FW = F.film_of(F.shL(F.T["wall"]) + F.OPEN)
-    r1 = 27 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
+    r1 = 31 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
     return [(None, F_DROP - BAR / r1, r1),
-            (d(-1), d(26), r1),                     # a bar of intro under a filter, the drop on the logo, twenty bars of groove (the last four under
+            (d(-1), d(16), r1),                     # a bar of intro under a filter, the drop on the logo, sixteen bars of groove
+            (d(12), d(16), r1),                     # four bars of groove again under the garden
+            (d(16), d(26), r1),                     # a bar of intro under a filter, the drop on the logo, twenty bars of groove (the last four under
                                                     # Atlas), the chord breakdown under the layers, the lift under the scroll
             (d(7), d(8), r1),                       # the one-bar break and riser
             (d(8), d(14), r2),                      # the big drop on ANYTHING, six bars
@@ -188,7 +190,7 @@ if os.path.basename(MUSIC) in EDITS:
 else:
     music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
 music[:int(0.04 * SR)] *= np.linspace(0, 1, int(0.04 * SR))[:, None]
-R1 = 27 * 1.95076 / (F.film_of(F.shL(F.T["wall"]) + F.OPEN) - F_DROP)                         # Launch Day's speed up to ANYTHING.
+R1 = 31 * 1.95076 / (F.film_of(F.shL(F.T["wall"]) + F.OPEN) - F_DROP)                         # Launch Day's speed up to ANYTHING.
 ENTRY = F_DROP - 1.95076 / R1                                                                    # where the music comes in
 def sweep_open(x, t0, t1, f0=260, f1=16000, n=48):  # a low-pass that opens from f0 to f1 over t0 - t1, in short blocks
     i0, i1 = int(t0 * SR), int(t1 * SR); y = x.copy(); edges = np.linspace(i0, i1, n + 1).astype(int); zi = None
@@ -267,6 +269,12 @@ BT = 2 * 1.95076 / 4 / R1                                            # two beats
 for hb in ENTRY - BT * np.arange(1, 6)[::-1]: u(heart(), hb, 0.3 * min(1, hb / 2.0), raw=True)   # on the beat the music will bring
 u(lowboom(), F.V1_HIT, 0.5, raw=True); u(glass(1.2, False), F.V1_HIT, 0.1, raw=True)
 u(sweep(note(0, -1), note(0, 1), F_DROP - ENTRY, 0.25), ENTRY, 0.08, raw=True)
+
+# 0b. the dark room on screen: soft typing, the AI's replies, an error tone for each failure, the screen floods with light
+for tk in np.arange(0.5, 2.3, 0.125): u(key(), tk, rng.uniform(0.05, 0.09), rng.uniform(-0.3, 0.3), raw=True)
+for t0 in (1.1, 2.15): u(blip(note(5, 1), 0.06), t0, 0.06, 0.4, raw=True)
+for i, t0 in enumerate((2.55, 2.95, 3.35, 3.75, 4.1)): u(pulse(note(0, -1) * (1 + 0.06 * i), 0.5), t0, 0.12 + 0.03 * i, (-0.4, 0.4)[i % 2], raw=True)
+u(glass(0.7, True), 4.75, 0.14, raw=True); u(swell(0.8), 4.5, 0.16, raw=True)
 
 # 1. the logo: particles gather with a rising sparkle, a deep reverse pulls in, the chord blooms on the drop
 u(sparkle(1.0, 14, 3), F_DROP - 1.05, 0.16)
@@ -359,6 +367,27 @@ for k3, (Bp, dr) in enumerate(F.PUSHES):                                        
 put("light_whoosh", R + 4.75, 0.26, -0.6, raw=True); put("light_whoosh", R + 4.8, 0.26, 0.6, raw=True)   # the cards slide away
 u(swell(1.0), R + 4.0, 0.12, raw=True); u(chime(note(0, 1), 2.0, 0.5), R + 5.0, 0.12, raw=True)           # the app board fades in
 for q, tk in enumerate(np.arange(R + 6.0, R + 7.2, 0.25)): u(marimba(note(q, 1), 0.35), tk, 0.11, -0.3 + 0.12 * q, raw=True)   # the curve draws
+
+# 5b'. the library panel: Hugging Face and GitHub pop in
+u(pop(note(4, 0)), R + 1.75, 0.14, -0.5, raw=True); u(pop(note(7, 0)), R + 1.9, 0.14, -0.4, raw=True)
+
+# 5bb. the garden (film time): the Save click, the seed falls and lands, the tree grows, leaves open, the projects come in
+G = F.GREEN_AT; gb = lambda n: G + 0.32 + F.ABT * n
+u(sweep(note(0, 0), note(7, 0), 0.5, 0.2), G + 0.05, 0.1, raw=True)
+air = bp(noise(F.GREEN_LEN + 0.6), 300, 2500) * 0.25; tt = T_(F.GREEN_LEN + 0.6); air *= np.minimum(1, tt / 0.8) * np.minimum(1, (tt[-1] - tt) / 0.8) * (0.7 + 0.3 * np.sin(tt * 0.9))
+mixin(ui, norm(air), G, 0.05, 0.0)                                                                     # wind through the grass
+def bird(f0=3200, d=0.5):                                                                              # a small bird: two quick chirps
+    t = T_(d); o = np.zeros_like(t)
+    for c0 in (0.0, 0.16):
+        m = (t >= c0) & (t < c0 + 0.09); tc = t[m] - c0; o[m] = np.sin(2 * np.pi * (f0 + 2400 * tc / 0.09) * tc) * np.sin(np.pi * tc / 0.09) ** 2
+    return norm(o)
+for t0, f0, pn in ((gb(1), 3400, 0.7), (gb(6.5), 3000, -0.6), (gb(12), 3600, 0.5)): u(bird(f0), t0, 0.05, pn, raw=True)
+u(click(1800), gb(3), 0.3, 0.3, raw=True); u(kalimba(note(5, 1)), gb(3), 0.14, 0.3, raw=True)
+u(sweep(note(7, 1), note(0, 0), 0.9, 0.3), gb(3.2), 0.08, raw=True); u(wood(300, 0.12), gb(4.4), 0.3, raw=True); u(softhit(0.8), gb(4.4), 0.12, raw=True)
+u(swell(1.6), gb(4.5), 0.12, raw=True)
+for q in range(10): u(marimba(note([0, 2, 3, 4, 5, 7, 9, 10, 12, 14][q], 0), 0.35), gb(6.2) + 0.1 * q, 0.08, -0.5 + 0.1 * q, raw=True)   # leaves open
+for i in range(9): u(kalimba(note(5 + (i % 5), 1), 0.5), gb(8) + 0.12 * i, 0.06, (-0.5, 0.5)[i % 2], raw=True)            # names appear
+for i in range(3): u(pop(note(3 + 2 * i, 0)), gb(11 + 0.6 * i), 0.16, (-0.6, 0.6, 0.6)[i], raw=True); u(tick(3000), gb(11 + 0.6 * i) + 0.3, 0.08, (-0.6, 0.6, 0.6)[i], raw=True)
 
 # 5c. Atlas builds the whiteboard (film time, on the beat): the command, the template drops in, edits, colors, widgets
 AT = F.ATLAS_AT; ab = lambda n: AT + 0.32 + F.ABT * n

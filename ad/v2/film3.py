@@ -243,7 +243,7 @@ def sc_build(cv, t):
         if t >= ROOM1 - 0.6: F2.sc_build(cv, t)                       # the flat app is already underneath where the screen lands
         k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.2 - ROOM0)) * 149))
         cv[:] = cv * (1 - a) + room_frame(k) * a
-        words(cv, t, [('every', True, T['build'] + 3.0), ('piece.', True, T['build'] + 3.15)], 105, size=80, t_out=T['agents'] - 0.1)
+        words(cv, t, [('Watch', False, T['build'] + 2.8), ('every', True, T['build'] + 2.95), ('piece', True, T['build'] + 3.1), ('come', False, T['build'] + 3.25), ('together.', False, T['build'] + 3.4)], 105, size=76, t_out=T['agents'] - 0.1)
         return
     F2.sc_build(cv, t)
     lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
@@ -995,9 +995,8 @@ def collapse(cv, t):
     """The whole pile of code and errors is pulled, spinning, into a point; the blocks of the logo come out of it."""
     e = inout_cubic(seg(t, V1_CUT, V1_CUT + 0.95))
     if e >= 1: return
-    im = v1_frame(int(V1_S1 * 30))
-    put_screen(cv, im, 960, 540 - 110 * e, max(8, 1920 * (1 - e) ** 1.6), alpha=1 - smooth(seg(e, 0.75, 1.0)), rz=55 * e ** 1.5,
-               radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
+    k = 1 - smooth(seg(t, V1_CUT, V1_CUT + 0.6))                       # the screen's light fades and leaves the bright page; the logo forms in it
+    if k > 0: cv[:] = cv * (1 - k) + k
 
 
 HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [S0 + OPEN, G9 + LDO + OPEN] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
@@ -1008,10 +1007,11 @@ END_FILM_BASE = END_HIT + OPEN + LDO
 
 # ================================================================ two scenes inserted into the base film (whole bars of the music, 2 s each)
 MCP_AT, MCP_LEN, REUSE_AT, REUSE_LEN = 9.0, 6.0, 29.2, 8.0                # film seconds; the MCP scene replaces the prompt (base 9 - 11)
-ATLAS_AT = REUSE_AT + REUSE_LEN                                         # Atlas builds the whiteboard: four bars of the music, right after the reuse scene
+GREEN_AT = REUSE_AT + REUSE_LEN                                         # the garden: save what works (four bars), then Atlas (four bars)
 _BW = shL(T['wall']) + OPEN                                             # base time of ANYTHING.
 ATLAS_LEN = 4 * (_BW + 12.0 - (LOGO_HIT + OPEN)) / 23                   # 4 of the 23 bars that ran from the logo drop to ANYTHING before the insert
-SH1, SH2 = 4.0, 12.0 + ATLAS_LEN                                        # film = base + SH1 between the inserts, + SH2 after them
+GREEN_LEN = ATLAS_LEN; ATLAS_AT = GREEN_AT + GREEN_LEN
+SH1, SH2 = 4.0, 12.0 + GREEN_LEN + ATLAS_LEN                            # film = base + SH1 between the inserts, + SH2 after them
 DUR = DUR0 + SH2
 def base_of(f):
     if f < MCP_AT: return f
@@ -1026,7 +1026,7 @@ def film_of(b):
 END_FILM = film_of(END_FILM_BASE)
 FAST_FILM = [(film_of(a), film_of(a) + b - a, m) for a, b, m in FAST if film_of(a) is not None]
 ABT = ATLAS_LEN / 16                                                     # one beat of the music
-PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (ATLAS_AT, 1), (ATLAS_AT + ATLAS_LEN, -1)]   # film time, direction; content moves left for 1
+PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (GREEN_AT, 1), (ATLAS_AT, -1), (ATLAS_AT + ATLAS_LEN, 1)]   # film time, direction; content moves left for 1
 PUSH_D = 0.45
 A_ = ATLAS_AT
 CAM = [[(6.3, 1.0, 960, 540), (9.0, 1.05, 960, 540)],                    # shots: keyframes (film time, zoom, toward x, toward y), eased between
@@ -1034,6 +1034,8 @@ CAM = [[(6.3, 1.0, 960, 540), (9.0, 1.05, 960, 540)],                    # shots
        [(film_of(15.6 + OPEN), 1.0, 960, 560), (film_of(17.5 + OPEN), 1.06, 960, 560), (film_of(18.2 + OPEN), 1.15, 1250, 520)],      # onto the agents at work
        [(film_of(20.6 + OPEN), 1.0, 700, 500), (film_of(24.7 + OPEN), 1.06, 700, 500)],
        [(REUSE_AT, 1.0, 1150, 560), (REUSE_AT + 4.5, 1.08, 1150, 560), (REUSE_AT + 5.2, 1.02, 960, 600), (REUSE_AT + REUSE_LEN, 1.07, 960, 600)],
+       [(GREEN_AT, 1.04, 960, 500), (GREEN_AT + 0.32 + ABT * 3, 1.08, 980, 520), (GREEN_AT + 0.32 + ABT * 4.5, 1.08, 960, 700),   # the seed falls
+        (GREEN_AT + 0.32 + ABT * 9, 1.0, 960, 560), (GREEN_AT + GREEN_LEN, 1.03, 960, 540)],                                       # pull back as it grows
        [(A_, 1.0, 1200, 560), (A_ + 0.32 + ABT * 4.5, 1.05, 1200, 560), (A_ + 0.32 + ABT * 6, 1.09, 760, 760),    # onto the rename
         (A_ + 0.32 + ABT * 8, 1.06, 1150, 520), (A_ + 0.32 + ABT * 10, 1.17, 1175, 420),                            # into Payments as its color changes
         (A_ + 0.32 + ABT * 11.3, 1.04, 800, 560), (A_ + ATLAS_LEN, 1.10, 1000, 640)]]                              # back out for the widgets
@@ -1060,8 +1062,8 @@ MCP_RULES = [('refunds/', 'read and write', GREEN), ('payments/', 'read only', (
 def sc_mcp(cv, u):
     """Plovane plugs into the agent you already use, over MCP, and you decide what it may touch."""
     out = 1.0
-    words(cv, u, [('Plug', False, 0.1), ('Plovane', True, 0.22), ('into', False, 0.34), ('your', False, 0.46), ('agent.', False, 0.58)], 175, size=72, t_out=2.9)
-    words(cv, u, [('You', False, 3.0), ('stay', False, 3.12), ('in', False, 3.24), ('control.', True, 3.36)], 175, size=72, t_out=MCP_LEN - 0.1)
+    words(cv, u, [('One', False, 0.1), ('command.', False, 0.22), ('Plovane', True, 0.5), ('is', False, 0.62), ('in', False, 0.74), ('your', False, 0.86), ('agent.', False, 0.98)], 175, size=72, t_out=2.9)
+    words(cv, u, [('You', False, 3.0), ('decide', False, 3.12), ('what', False, 3.24), ('it', False, 3.36), ('can', False, 3.48), ('touch.', True, 3.6)], 175, size=72, t_out=MCP_LEN - 0.1)
     lay = layer(); d = ImageDraw.Draw(lay)
     k = out_quint(seg(u, 0.05, 0.6)) * out; mv = inout_cubic(seg(u, 2.0, 2.7))
     w, h = lerp(1120, 760, mv), 230; cx, cy = lerp(960, 560, mv), lerp(560, 610, mv) + 40 * (1 - k)
@@ -1110,9 +1112,9 @@ def sc_reuse(cv, u):
         put_screen(cv, img('app_full.png'), 960 + 120 * (1 - wa), 600, lerp(1500, 1620, seg(u, 4.6, 8.0)), alpha=0.4 * wa, rx=10,
                    ry=lerp(-14, -6, seg(u, 4.6, 8.0)), radius=26, shadow=0.6 * wa)
         glow_plate(cv, 960, 150, 1500, 190, 0.9 * wa)
-    words(cv, u, [('Your', False, 0.1), ('agent', False, 0.22), ('asks', False, 0.34), ('Plovane', True, 0.46), ('first.', False, 0.58)], 150, size=66, t_out=2.55)
-    words(cv, u, [('It', False, 2.65), ('finds', False, 2.77), ('code', False, 2.89), ('that', False, 3.01), ('already', True, 3.13), ('works.', True, 3.25)], 150, size=66, t_out=4.85)
-    words(cv, u, [('Every', False, 4.95), ('reuse', False, 5.07), ('saves', False, 5.19), ('tokens.', False, 5.31), ('It', False, 5.9), ('compounds.', True, 6.02)], 150, size=66, t_out=REUSE_LEN - 0.1)
+    words(cv, u, [('Before', False, 0.1), ('it', False, 0.22), ('writes,', False, 0.34), ('your', False, 0.46), ('agent', False, 0.58), ('asks', False, 0.7), ('Plovane.', True, 0.82)], 150, size=66, t_out=2.55)
+    words(cv, u, [('Open-source', False, 2.65), ('code', False, 2.77), ('that', False, 2.89), ('already', True, 3.01), ('works.', True, 3.13)], 150, size=66, t_out=4.85)
+    words(cv, u, [('Every', False, 4.95), ('reuse', False, 5.07), ('saves', False, 5.19), ('tokens.', False, 5.31), ('And', False, 5.9), ('it', False, 6.0), ('compounds.', True, 6.1)], 150, size=66, t_out=REUSE_LEN - 0.1)
     lay = layer(); d = ImageDraw.Draw(lay); A = lambda v: int(255 * clamp(v))
     # left: the agent
     k = out_quint(seg(u, 0.1, 0.6)) * (1 - smooth(seg(u, 4.9, 5.15))); dxl = -1150 * gone
@@ -1131,6 +1133,7 @@ def sc_reuse(cv, u):
                 pulse = math.exp(-max(0, u - t0 - 0.1) * 4) * lk
                 d.rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=mixw(PURPLE, 0.1 + 0.12 * pulse / max(lk, 1e-3)) + (A(lk),), outline=PURPLE + (A(lk),), width=int(U(2)))
             d.text((U(L0_ + 44), U(yy)), txt, font=MONO(U(24)), fill=col + (A(lk),), anchor='lm')
+        library_panel(cv, d, L0_ + 26, T0_ + 330, R0_ - 26, smooth(seg(u, 1.6, 1.9)) * (1 - smooth(seg(u, 3.45, 3.7))) * a1, 1.6, u)
         bk = seg(u, 4.2, 4.6) * a1                                      # writing the rest
         if bk > 0:
             yy = T0_ + 140 + 78 * 4 + 44
@@ -1366,10 +1369,245 @@ def sc_atlas(cv, u):
         d.text((U(x0 + 20), U(y0 + 52)), '+12 −3 · just now', font=ft(U(16), 'SemiBold'), fill=(190, 120, 0, 255), anchor='lm')
         comp(cv, lay, tk)
     # words
-    words_on_dark(cv, u, [('Atlas', True, ab(0)), ('draws', False, ab(0.25)), ('your', False, ab(0.5)), ('whiteboard.', False, ab(0.75))], 120, 62, ab(4.8))
+    words_on_dark(cv, u, [('Atlas', True, ab(0)), ('draws', False, ab(0.25)), ('the', False, ab(0.4)), ('whiteboard', False, ab(0.55)), ('for', False, ab(0.8)), ('you.', False, ab(0.95))], 120, 62, ab(4.8))
     words_on_dark(cv, u, [('Then', False, ab(5)), ('makes', False, ab(5.25)), ('it', False, ab(5.4)), ('yours.', True, ab(5.5))], 120, 62, ab(7.9))
     words_on_dark(cv, u, [('Colors', False, ab(8)), ('follow', False, ab(8.25)), ('your', False, ab(8.4)), ('code.', True, ab(8.5))], 120, 62, ab(10.9))
-    words_on_dark(cv, u, [('Needs', False, ab(11)), ('a', False, ab(11.15)), ('metric?', False, ab(11.3)), ('It', False, ab(11.8)), ('brings', False, ab(11.95)), ('one', False, ab(12.1)), ('in.', True, ab(12.25))], 120, 62, ATLAS_LEN + 1)
+    words_on_dark(cv, u, [('Needs', False, ab(11)), ('a', False, ab(11.15)), ('metric?', False, ab(11.3)), ('Atlas', False, ab(11.8)), ('pulls', False, ab(11.95)), ('one', False, ab(12.1)), ('in.', True, ab(12.25))], 120, 62, ATLAS_LEN + 1)
+
+
+# ================================================================ the dark room: people shipping code with AI, then it breaks (replaces the first film's opener)
+DROOM_ERR = [(2.55, 'Build failed', '3 tests failing in refunds/'), (2.95, '500 on POST /refunds', 'payments/charge.py:88'),
+             (3.35, 'API key exposed', 'committed in config.py'), (3.75, 'Who changed charge.py?', '14 files, no one reviewed'),
+             (4.1, 'Deploy rolled back', 'production is down')]
+DCODE = [(4, 18, 'k'), (8, 26, 'f'), (8, 14, 's'), (12, 30, 'c'), (12, 22, 's'), (8, 10, 'k'), (4, 20, 'f'), (8, 24, 'c'), (12, 16, 's'), (12, 28, 'c'),
+         (8, 12, 'k'), (4, 22, 'f'), (8, 18, 's'), (12, 26, 'c'), (8, 20, 'c'), (4, 16, 'k')]
+DCOL = {'k': (198, 120, 221), 'f': (97, 175, 239), 's': (152, 195, 121), 'c': (171, 178, 191)}
+
+def _silhouette(d, cx, top, s, rim_side):
+    """Back of a person at a desk: head and shoulders, black, a thin rim of screen light on one side."""
+    hw, hh = 95 * s, 115 * s; sw = 330 * s
+    d.ellipse((U(cx - hw), U(top), U(cx + hw), U(top + 2 * hh)), fill=(4, 5, 9, 255))
+    d.rounded_rectangle((U(cx - 40 * s), U(top + 1.7 * hh), U(cx + 40 * s), U(top + 2.3 * hh)), int(U(10)), fill=(4, 5, 9, 255))
+    d.rounded_rectangle((U(cx - sw), U(top + 2.15 * hh), U(cx + sw), U(top + 6 * hh)), int(U(150 * s)), fill=(4, 5, 9, 255))
+
+def dark_open(t):
+    """0 - V1_CUT: a dark room; two people ship code with an AI on one big screen; the errors pile up; the screen floods with light."""
+    red = smooth(seg(t, 2.6, 4.6)); glow = lerp(np.array([0.16, 0.26, 0.55]), np.array([0.62, 0.10, 0.12]), red)
+    w, h = 192, 108; yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    g = np.exp(-(((xx - 96) / 70) ** 2 + ((yy - 45) / 42) ** 2))[..., None]
+    base = np.array([0.018, 0.022, 0.04], np.float32)
+    cv = cv2.resize((base * (1 - g) + (base + glow * 0.32) * g).astype(np.float32), (RW, RH), interpolation=cv2.INTER_CUBIC)
+    lay = layer(); d = ImageDraw.Draw(lay)
+    # desk and the screen's light on it
+    d.rectangle((0, U(800), RW, RH), fill=(12, 13, 20, 255))
+    SX0, SY0, SX1, SY1 = 450, 150, 1470, 740
+    d.rounded_rectangle((U(SX0 - 18), U(SY0 - 18), U(SX1 + 18), U(SY1 + 18)), int(U(22)), fill=(20, 21, 28, 255))
+    d.rectangle((U(935), U(SY1 + 18), U(985), U(800)), fill=(18, 19, 26, 255)); d.rounded_rectangle((U(820), U(790), U(1100), U(808)), int(U(8)), fill=(22, 23, 30, 255))
+    # side laptops, dim
+    for lx, fl in ((90, 1), (1560, -1)):
+        d.polygon([(U(lx), U(700)), (U(lx + 270), U(700)), (U(lx + 250), U(560)), (U(lx + 20), U(560))], fill=(16, 18, 30, 255))
+        d.rectangle((U(lx + 30), U(570), U(lx + 240), U(690)), fill=tuple(int(18 + 40 * c) for c in glow) + (255,))
+    # the screen: editor on the left, the AI chat on the right
+    d.rectangle((U(SX0), U(SY0), U(SX1), U(SY1)), fill=(16, 18, 28, 255))
+    d.rectangle((U(SX0), U(SY0), U(SX0 + 160), U(SY1)), fill=(20, 22, 34, 255))
+    for i in range(12): d.rounded_rectangle((U(SX0 + 20), U(SY0 + 30 + 34 * i), U(SX0 + 20 + (70 + 37 * i % 60)), U(SY0 + 40 + 34 * i)), int(U(4)), fill=(60, 64, 86, 255))
+    scroll = max(0.0, t - 0.4) * 9.0
+    for i in range(22):
+        k = int(scroll) + i; ind, ln, cl = DCODE[k % len(DCODE)]; y = SY0 + 24 + 25 * i - (scroll % 1) * 25
+        if y > SY1 - 30 or y < SY0 + 10: continue
+        d.text((U(SX0 + 176), U(y + 5)), str(k + 1), font=MONO(U(13)), fill=(80, 84, 104, 255), anchor='lm')
+        d.rounded_rectangle((U(SX0 + 214 + 8 * ind), U(y), U(SX0 + 214 + 8 * ind + 12 * ln), U(y + 10)), int(U(4)), fill=DCOL[cl] + (255,))
+    CX0 = SX1 - 330
+    d.rectangle((U(CX0), U(SY0), U(SX1), U(SY1)), fill=(24, 26, 40, 255))
+    d.text((U(CX0 + 20), U(SY0 + 28)), 'AI assistant', font=ft(U(17), 'SemiBold'), fill=(200, 204, 225, 255), anchor='lm')
+    msgs = [(0.5, 'Add refunds to the payments API', True), (1.1, 'Done! I updated 14 files.', False), (1.7, 'Ship it.', True), (2.15, 'Deployed to production.', False)]
+    yy_ = SY0 + 70
+    for t0, m, me in msgs:
+        if t < t0: break
+        n = len(m) if me else int(len(m) * clamp((t - t0) / 0.45)); txt = m[:n]
+        f = ft(U(16), 'Medium'); tw = d.textlength(m, font=f) / SS
+        x0 = SX1 - 22 - tw - 28 if me else CX0 + 18
+        d.rounded_rectangle((U(x0), U(yy_), U(x0 + tw + 28), U(yy_ + 40)), int(U(14)), fill=((98, 76, 230) if me else (44, 47, 70)) + (255,))
+        d.text((U(x0 + 14), U(yy_ + 20)), txt, font=f, fill=(240, 240, 250, 255), anchor='lm'); yy_ += 54
+    # errors pile up on the screen
+    for i, (t0, a_, b_) in enumerate(DROOM_ERR):
+        k = out_back(seg(t, t0, t0 + 0.3)) if t < t0 + 0.3 else 1.0
+        if t < t0: continue
+        x0 = SX0 + 200 + 40 * i; y0 = SY0 + 120 + 92 * i; sc = lerp(0.85, 1, k)
+        d.rounded_rectangle((U(x0), U(y0), U(x0 + 470 * sc), U(y0 + 74 * sc)), int(U(14)), fill=(46, 16, 22, 255), outline=(235, 72, 72, 255), width=int(U(2)))
+        d.ellipse((U(x0 + 18), U(y0 + 24), U(x0 + 44), U(y0 + 50)), fill=(235, 72, 72, 255)); d.text((U(x0 + 31), U(y0 + 37)), '!', font=fd(U(18), 'Bold'), fill=(255, 255, 255, 255), anchor='mm')
+        d.text((U(x0 + 60), U(y0 + 26)), a_, font=ft(U(19), 'SemiBold'), fill=(255, 225, 225, 255), anchor='lm')
+        d.text((U(x0 + 60), U(y0 + 52)), b_, font=ft(U(15)), fill=(230, 160, 160, 255), anchor='lm')
+    comp(cv, lay)
+    # the screen floods with light, the way out
+    wf = smooth(seg(t, 4.75, V1_CUT))
+    if wf > 0:
+        m = np.zeros((RH, RW), np.float32); m[int(U(SY0)):int(U(SY1)), int(U(SX0)):int(U(SX1))] = 1; m = cv2.GaussianBlur(m, (0, 0), U(40) * (0.3 + wf))[..., None]
+        cv[:] = cv * (1 - m * wf) + m * wf
+    # the people, in front, soft (out of focus), a rim of the screen's light
+    lay = layer(); d = ImageDraw.Draw(lay); _silhouette(d, 300, 610, 1.15, 1); _silhouette(d, 1640, 640, 1.05, -1)
+    a = np.asarray(lay).astype(np.float32) / 255; al = cv2.GaussianBlur(a[..., 3], (0, 0), U(6))[..., None]
+    rim = np.clip(cv2.GaussianBlur(a[..., 3], (0, 0), U(14)) - cv2.GaussianBlur(a[..., 3], (0, 0), U(4)), 0, 1)[..., None]
+    cv[:] = cv * (1 - al) + np.array([0.015, 0.017, 0.03], np.float32) * al
+    cv[:] = np.clip(cv + rim * np.array(glow, np.float32) * 1.4, 0, 1)
+    # the camera: a slow push toward the screen, then into it as it turns to light
+    z = lerp(1.0, 1.08, smooth(seg(t, 0, 4.6))) * lerp(1.0, 2.1, inout_cubic(seg(t, 4.6, V1_CUT)) ** 1.5)
+    M = np.float32([[z, 0, (1 - z) * U(960)], [0, z, (1 - z) * U(445)]])
+    cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    # the words, white then red
+    old = F2.INK; F2.INK = WHT
+    try:
+        words(cv, t, [('Your', False, 0.3), ('AI', False, 0.42), ('writes', False, 0.54), ('code', False, 0.66), ('fast.', True, 0.78)], 940, size=66, t_out=2.0)
+        words(cv, t, [('But', False, 2.1), ('nobody', False, 2.22), ('knows', False, 2.34), ('what', False, 2.46), ('it', False, 2.58), ('built.', False, 2.7)], 940, size=66, t_out=4.4)
+        F2.INK = (255, 96, 96)
+        words(cv, t, [('Until', False, V1_HIT), ('it', False, V1_HIT + 0.08), ('breaks.', False, V1_HIT + 0.16)], 940, size=74, t_out=V1_CUT - 0.05)
+    finally: F2.INK = old
+    return cv
+
+
+# ================================================================ the Plovane library (in the reuse scene): open source from Hugging Face and GitHub
+LOGOS = {n: Image.open(os.path.join(HERE, 'assets', n)).convert('RGBA') for n in ('logo_hf.png', 'logo_github.png')}
+
+def library_panel(cv, d, x0, y0, x1, a, u0, u):
+    if a <= 0: return
+    A = lambda v: int(255 * clamp(v))
+    d.rounded_rectangle((U(x0), U(y0), U(x1), U(y0 + 230)), int(U(18)), fill=mixw(PURPLE, 0.05) + (A(a),), outline=mixw(PURPLE, 0.35) + (A(a),), width=int(U(2)))
+    d.text((U(x0 + 24), U(y0 + 34)), 'Searching the Plovane library', font=ft(U(21), 'SemiBold'), fill=INK + (A(a),), anchor='lm')
+    for i, (logo, name) in enumerate((('logo_hf.png', 'Hugging Face'), ('logo_github.png', 'GitHub'))):
+        k = smooth(seg(u, u0 + 0.15 + 0.15 * i, u0 + 0.4 + 0.15 * i)) * a
+        lx = x0 + 24 + 250 * i; ly = y0 + 70
+        d.rounded_rectangle((U(lx), U(ly), U(lx + 232), U(ly + 64)), int(U(14)), fill=(255, 255, 255, A(k)), outline=(226, 224, 240, A(k)), width=int(U(2)))
+        li = LOGOS[logo]; sz = int(U(40)); li = li.resize((int(sz * li.width / li.height), sz), Image.LANCZOS)
+        li.putalpha(li.split()[3].point(lambda v: int(v * k))); d._image.alpha_composite(li, (int(U(lx + 14)), int(U(ly + 12))))
+        d.text((U(lx + 68), U(ly + 32)), name, font=ft(U(20), 'SemiBold'), fill=INK + (A(k),), anchor='lm')
+    d.text((U(x0 + 24), U(y0 + 168)), 'Open-source code, matched to your file', font=ft(U(18)), fill=GREY + (A(a),), anchor='lm')
+    d.text((U(x0 + 24), U(y0 + 196)), 'and verified before your agent uses it', font=ft(U(18)), fill=GREY + (A(a),), anchor='lm')
+
+
+# ================================================================ the garden: Plovane asks to save what worked; the library grows like a tree, project after project
+LEAVES = ['retry_with_backoff', 'refund_flow', 'stripe_client', 'auth_session', 'rate_limit', 'ledger_entry', 'webhooks', 'test_billing',
+          'idempotency', 'audit_log', 'pagination', 'feature_flags']
+def gb(n): return 0.32 + ABT * n
+
+def garden_bg(u):
+    w, h = 384, 216
+    yy = np.mgrid[0:h, 0:w][0].astype(np.float32) / h; xx = np.mgrid[0:h, 0:w][1].astype(np.float32) / w
+    sky = (1 - yy[..., None]) * np.array([0.86, 0.94, 0.90], np.float32) + yy[..., None] * np.array([0.98, 0.97, 0.90], np.float32)
+    sun = np.exp(-(((xx - 0.8) / 0.25) ** 2 + ((yy - 0.12) / 0.25) ** 2))[..., None] * np.array([1.0, 0.97, 0.85], np.float32)
+    out = sky * (1 - 0.6 * sun[..., :1]) + sun * 0.6
+    for k, (base_, amp, fr, ph, col) in enumerate([(0.62, 0.05, 2.1, 0.3, (0.70, 0.83, 0.66)), (0.70, 0.06, 1.4, 1.9, (0.50, 0.72, 0.48)), (0.80, 0.05, 1.1, 3.1, (0.33, 0.58, 0.36))]):
+        drift = u * 0.006 * (k + 1)
+        ridge = base_ + amp * np.sin((xx + drift) * fr * 6.28 + ph) + amp * 0.4 * np.sin((xx + drift) * fr * 15 + ph * 2)
+        m = np.clip((yy - ridge) * 300, 0, 1)[..., None]; out = out * (1 - m) + np.array(col, np.float32) * m
+    cv = cv2.resize(out.astype(np.float32), (RW, RH), interpolation=cv2.INTER_CUBIC)
+    return cv
+
+def _branches(x, y, ang, ln, depth, g, out, seed=1):
+    """Grow a tree: each branch appears once its parent has grown; returns line segments and leaf points."""
+    if depth == 0 or g <= 0: return
+    p = clamp(g); ex, ey = x + math.cos(ang) * ln * p, y - math.sin(ang) * ln * p
+    out['seg'].append((x, y, ex, ey, depth))
+    if p < 1: return
+    if depth <= 3: out['leaf'].append((ex, ey, seed))
+    rs = (seed * 9301 + 49297) % 233280
+    for j, da in enumerate((0.42 + 0.1 * (rs % 3), -0.38 - 0.1 * (rs % 2))):
+        _branches(ex, ey, ang + da, ln * 0.74, depth - 1, (g - 1) * 1.6, out, seed * 2 + j)
+
+def sc_garden(cv, u):
+    cv[:] = garden_bg(u)
+    lay = layer(); d = ImageDraw.Draw(lay); A = lambda v: int(255 * clamp(v))
+    GX, GY = 960, 900                                                   # where the seed lands
+    # soil
+    d.ellipse((U(GX - 260), U(GY - 30), U(GX + 260), U(GY + 50)), fill=(120, 92, 64, 255))
+    d.ellipse((U(GX - 230), U(GY - 40), U(GX + 230), U(GY + 20)), fill=(140, 108, 76, 255))
+    # the tree grows from the seed
+    g = seg(u, gb(4.5), gb(13)) * 6.2; tree = {'seg': [], 'leaf': []}
+    sway = 0.03 * math.sin(u * 1.3)
+    _branches(GX, GY - 20, math.pi / 2 + sway, 210, 6, g, tree)
+    for x0, y0, x1, y1, dep in tree['seg']:
+        d.line((U(x0), U(y0), U(x1), U(y1)), fill=(96, 70, 48, 255), width=max(1, int(U(4 + 3.2 * dep))))
+    for i, (lx, ly, sd) in enumerate(tree['leaf']):
+        h_ = (sd * 7919) % 97 / 97; k = smooth(seg(u, gb(6.2) + 0.9 * h_, gb(6.2) + 0.9 * h_ + 0.35))
+        if k <= 0: continue
+        for j in range(3):
+            col = [(118, 196, 120), (96, 178, 110), (146, 208, 128), (84, 160, 98)][(sd + j) % 4]
+            ox, oy = 22 * math.cos(sd + j * 2.1), 16 * math.sin(sd * 1.7 + j * 2.1); r = (30 - 5 * j) * k
+            d.ellipse((U(lx + ox - r), U(ly + oy - r * 0.85), U(lx + ox + r), U(ly + oy + r * 0.85)), fill=col + (255,))
+    # some leaves are named: the code saved to the library (spread out so the labels never touch)
+    named = []
+    for lf in sorted(tree['leaf'], key=lambda q: (q[2] * 7919) % 97):
+        if all(abs(lf[0] - n[0]) > 190 or abs(lf[1] - n[1]) > 44 for n in named): named.append(lf)
+    named = named[:9]
+    for i, (lx, ly, sd) in enumerate(named):
+        k = smooth(seg(u, gb(8) + 0.12 * i, gb(8) + 0.12 * i + 0.3))
+        if k <= 0: continue
+        name = LEAVES[i % len(LEAVES)]; f = MONO(U(16)); tw = d.textlength(name, font=f) / SS
+        d.rounded_rectangle((U(lx - tw / 2 - 12), U(ly - 16), U(lx + tw / 2 + 12), U(ly + 16)), int(U(16)), fill=(255, 255, 255, A(k)), outline=(80, 160, 100, A(k)), width=int(U(2)))
+        d.text((U(lx), U(ly)), name, font=f, fill=(30, 100, 60, A(k)), anchor='mm')
+    comp(cv, lay)
+    lay = layer(); d = ImageDraw.Draw(lay)                              # grass along the bottom, swaying
+    for i in range(140):
+        x = (i * 137.5) % 1960 - 20; hh = 40 + (i * 53) % 70; lean = 10 * math.sin(u * 1.6 + i * 0.7) + ((i * 31) % 21 - 10)
+        col = [(70, 140, 80), (92, 160, 92), (60, 122, 70)][i % 3]
+        d.polygon([(U(x - 6), U(1085)), (U(x + 6), U(1085)), (U(x + lean), U(1085 - hh))], fill=col + (255,))
+    comp(cv, lay)
+    lay = layer(); d = ImageDraw.Draw(lay)                              # out-of-focus leaves in the near corners
+    for i, (x, y, r) in enumerate([(-40, 60, 170), (120, -40, 130), (60, 220, 110), (1980, 80, 180), (1820, -50, 140), (1900, 260, 120)]):
+        sw = 8 * math.sin(u * 1.1 + i)
+        d.ellipse((U(x - r + sw), U(y - r * 0.6), U(x + r + sw), U(y + r * 0.6)), fill=[(52, 110, 62), (70, 132, 76)][i % 2] + (235,))
+    a_ = np.asarray(lay).astype(np.float32) / 255; a_ = cv2.GaussianBlur(a_, (0, 0), U(18))
+    cv[:] = cv * (1 - a_[..., 3:]) + a_[..., :3] / np.maximum(a_[..., 3:], 1e-3) * a_[..., 3:]
+    # the save prompt: Plovane offers to keep what worked
+    pk = out_quint(seg(u, 0.1, 0.55)); gone = inout_cubic(seg(u, gb(3.2), gb(4.4)))
+    if gone < 1:
+        lay = layer(); d = ImageDraw.Draw(lay)
+        sc = lerp(1, 0.04, gone); cx, cy = lerp(960, GX, gone), lerp(470, GY - 30, gone ** 2)
+        W_, H_ = 780 * sc, 350 * sc; x0, y0 = cx - W_ / 2, cy - H_ / 2 + 30 * (1 - pk)
+        if gone < 0.85:
+            soft_shadow(cv, (U(x0), U(y0), U(x0 + W_), U(y0 + H_)), U(28 * sc), 0.16 * pk)
+            d.rounded_rectangle((U(x0), U(y0), U(x0 + W_), U(y0 + H_)), int(U(28 * sc)), fill=(255, 255, 255, A(pk)), outline=(226, 224, 240, A(pk)), width=int(U(2)))
+            if sc > 0.6:
+                q = lambda v: v * sc
+                lg = LOGO.resize((int(U(q(34))), int(U(q(34)) * LOGO.height / LOGO.width)), Image.LANCZOS); lg.putalpha(lg.split()[3].point(lambda v: int(v * pk)))
+                d._image.alpha_composite(lg, (int(U(x0 + q(36))), int(U(y0 + q(30)))))
+                d.text((U(x0 + q(84)), U(y0 + q(48))), 'Plovane', font=fd(U(q(24)), 'SemiBold'), fill=INK + (A(pk),), anchor='lm')
+                d.text((U(x0 + q(36)), U(y0 + q(104))), 'Save these to your library?', font=fd(U(q(34)), 'SemiBold'), fill=INK + (A(pk),), anchor='lm')
+                for i, (nm, why) in enumerate((('retry_with_backoff', 'reused 3 times'), ('refund_flow', 'tests passing'))):
+                    yy = y0 + q(196 + 44 * i)
+                    d.text((U(x0 + q(36)), U(yy)), '✓', font=ft(U(q(22)), 'SemiBold'), fill=GREEN + (A(pk),), anchor='lm')
+                    d.text((U(x0 + q(66)), U(yy)), nm, font=MONO(U(q(22))), fill=INK + (A(pk),), anchor='lm')
+                    d.text((U(x0 + W_ - q(36)), U(yy)), why, font=ft(U(q(19))), fill=GREY + (A(pk),), anchor='rm')
+                d.text((U(x0 + q(36)), U(y0 + q(142))), 'Your next project can reuse them and spend fewer tokens.', font=ft(U(q(19))), fill=GREY + (A(pk),), anchor='lm')
+                press = math.exp(-max(0, u - gb(3)) * 8) if u > gb(3) else 0
+                bx1 = x0 + W_ - q(36); bx0 = bx1 - q(210); by0 = y0 + q(272)
+                d.rounded_rectangle((U(bx0), U(by0), U(bx1), U(by0 + q(52))), int(U(q(26))), fill=mx((140, 120, 255), PURPLE, 1 - press) + (A(pk),))
+                d.text((U((bx0 + bx1) / 2), U(by0 + q(26))), 'Save to library', font=ft(U(q(20)), 'SemiBold'), fill=(255, 255, 255, A(pk)), anchor='mm')
+        else:
+            r = 12; d.ellipse((U(cx - r), U(cy - r), U(cx + r), U(cy + r)), fill=(120, 90, 230, 255))
+        comp(cv, lay)
+        if pk > 0 and u < gb(3.2):                                      # the cursor goes to Save and clicks
+            cl = layer(); dc = ImageDraw.Draw(cl); p = inout_cubic(seg(u, gb(1.2), gb(2.8)))
+            F2.cursor(dc, U(lerp(1300, 1240, p)), U(lerp(840, 612, p)), 1.0 - 0.1 * (u > gb(3))); comp(cv, cl, pk)
+    # projects along the bottom: each one starts with more of the library and spends fewer tokens
+    lay = layer(); d = ImageDraw.Draw(lay)
+    for i, (nm, pct) in enumerate((('Project 1', 1.0), ('Project 2', 0.62), ('Project 3', 0.41))):
+        k = out_quint(seg(u, gb(11 + 0.6 * i), gb(11 + 0.6 * i) + 0.35))
+        if k <= 0: continue
+        x0, y0 = [(110, 330), (1480, 330), (1480, 520)][i]; y0 += 20 * (1 - k)
+        d.rounded_rectangle((U(x0), U(y0), U(x0 + 330), U(y0 + 130)), int(U(20)), fill=(255, 255, 255, A(k * 0.96)), outline=(200, 226, 204, A(k)), width=int(U(2)))
+        d.text((U(x0 + 24), U(y0 + 34)), nm, font=fd(U(24), 'SemiBold'), fill=INK + (A(k),), anchor='lm')
+        d.text((U(x0 + 306), U(y0 + 34)), f'{int(pct * 100)}% tokens', font=ft(U(18), 'SemiBold'), fill=((30, 130, 80) if i else GREY) + (A(k),), anchor='rm')
+        fk = smooth(seg(u, gb(11 + 0.6 * i) + 0.2, gb(11 + 0.6 * i) + 0.9))
+        d.rounded_rectangle((U(x0 + 24), U(y0 + 74), U(x0 + 306), U(y0 + 86)), int(U(6)), fill=(232, 238, 232, A(k)))
+        d.rounded_rectangle((U(x0 + 24), U(y0 + 74), U(x0 + 24 + 282 * pct * fk + 1), U(y0 + 86)), int(U(6)), fill=(GREEN if i else GREY) + (A(k),))
+        d.text((U(x0 + 24), U(y0 + 108)), ['starts from scratch', 'starts with 9 saved blocks', 'starts with 21 saved blocks'][i], font=ft(U(16)), fill=GREY + (A(k),), anchor='lm')
+    ik = smooth(seg(u, gb(12.5), gb(12.5) + 0.3))
+    if ik > 0: d.text((U(1810), U(680)), 'illustrative numbers', font=ft(U(15)), fill=GREY + (A(ik),), anchor='rm')
+    comp(cv, lay)
+    glow_plate(cv, 960, 130, 1300, 170, 0.6)
+    words(cv, u, [('Save', False, gb(3.5)), ('what', False, gb(3.75)), ('works.', True, gb(4.0))], 130, size=72, t_out=gb(7.8))
+    words(cv, u, [('Your', False, gb(8)), ('library', True, gb(8.25)), ('grows', False, gb(8.5)), ('with', False, gb(8.65)), ('every', False, gb(8.8)), ('build.', False, gb(9.0))], 130, size=66, t_out=gb(10.9))
+    words(cv, u, [('Each', False, gb(11)), ('project', False, gb(11.2)), ('starts', False, gb(11.4)), ('further', True, gb(11.6)), ('ahead.', True, gb(11.8))], 130, size=66, t_out=GREEN_LEN + 1)
 
 
 def camera_fx(cv, t):
@@ -1385,7 +1623,7 @@ def camera_fx(cv, t):
 
 
 def core_base(t):
-    if t < V1_CUT: return camera_fx(v1_frame(min(int(V1_S1 * 30), int(round(v1_src(t) * 30)))).copy(), t)
+    if t < V1_CUT: return dark_open(t)
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
     if L0 <= tt < L0 + LD: sc_layers(cv, tt)
@@ -1403,6 +1641,7 @@ def core_one(f):
     """Film time -> frame: the two inserted scenes, otherwise the base film at its own time; a slow camera drift on some shots."""
     if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT)
     elif REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT)
+    elif GREEN_AT <= f < GREEN_AT + GREEN_LEN: cv = background(f - OPEN); sc_garden(cv, f - GREEN_AT)
     elif ATLAS_AT <= f < ATLAS_AT + ATLAS_LEN: cv = background(f - OPEN); sc_atlas(cv, f - ATLAS_AT)
     else: cv = core_base(base_of(f))
     for keys in CAM:                                                    # the camera: eased moves between keyframes
