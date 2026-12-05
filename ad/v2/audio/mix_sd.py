@@ -110,6 +110,26 @@ def softhit(d=1.4):                             # a soft punchy hit: sub, a mute
     t = T_(d); sub = np.sin(2 * np.pi * np.cumsum(55 * (1 + 1.5 * np.exp(-t * 25))) / SR) * np.exp(-t * 4)
     return norm(sub + lpf(noise(d), 2500) * np.exp(-t * 60) * 0.8)
 
+# ---- other timbres, so repeated events do not sound identical
+def marimba(f, d=0.5):                          # wooden bar: fundamental and a 4x partial, fast decay
+    t = T_(d); return norm((np.sin(2 * np.pi * f * t) + 0.35 * np.sin(2 * np.pi * f * 3.93 * t) * np.exp(-t * 30)) * np.exp(-t * 9) * att(t, 0.0015))
+def kalimba(f, d=0.9):                          # a plucked tine: a bright click, then a pure tone
+    t = T_(d); return norm((np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * f * 5.4 * t) * np.exp(-t * 40)) * np.exp(-t * 4.5) * att(t, 0.001) + 0.15 * hpf(noise(d), 5000) * np.exp(-t * 600))
+def wood(f=900, d=0.08):                        # a small wood block
+    t = T_(d); return norm(bp(noise(d), f * 0.8, f * 1.4) * np.exp(-t * 120) * 0.6 + np.sin(2 * np.pi * f * t) * np.exp(-t * 70))
+def click(f=2200, d=0.03):                      # a dry plastic click
+    t = T_(d); return norm(bp(noise(d), f, f * 2.2) * np.exp(-t * 700))
+_pop0, _tick0, _ding0 = pop, tick, ding
+def pop(f=500, d=0.12):                         # a pop in one of four timbres
+    k = rng.integers(4); return [lambda: _pop0(f, d), lambda: marimba(f * 2, 0.4), lambda: wood(f * 1.6), lambda: kalimba(f * 2, 0.5)][k]()
+def tick(f=3200, d=0.04):                       # a tick, a click or a tiny wood knock
+    k = rng.integers(3); return [lambda: _tick0(f, d), lambda: click(f * 0.7), lambda: wood(f * 0.45, 0.05)][k]()
+def ding(f1, f2, gap=0.09):                     # two notes: glass, marimba or kalimba
+    k = rng.integers(3)
+    if k == 0: return _ding0(f1, f2, gap)
+    v = marimba if k == 1 else kalimba; a, b = v(f1), v(f2, 1.2); o = np.zeros(len(b) + int(gap * SR)); o[:len(a)] += a * 0.7; o[int(gap * SR):] += b
+    return norm(o)
+
 def reverb_ir(d=1.6):
     t = T_(d); ir = lpf(noise(d), 6000) * np.exp(-t * 4.2); ir[:int(0.012 * SR)] = 0; return (ir / np.abs(ir).sum() * 40).astype(np.float32)
 
@@ -143,8 +163,8 @@ EDITS["d_minor_drop.m4a"] = _dmd
 def _lday(D0=19.73, BAR=1.95076):                   # Launch Day (123 BPM, D minor): bar j counted from its first big drop
     d = lambda j: D0 + BAR * j; FW = F.film_of(F.shL(F.T["wall"]) + F.OPEN)
     r1 = 23 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
-    return [(None, F_DROP - 3 * BAR / r1, r1),
-            (d(-3), d(16), r1),                     # three bars of rising intro, the drop on the logo, sixteen bars of groove
+    return [(None, F_DROP - BAR / r1, r1),
+            (d(-1), d(16), r1),                     # one bar of rising intro under a filter, the drop on the logo, sixteen bars of groove
             (d(20), d(26), r1),                     # the chord breakdown under the layers, the lift under the scroll
             (d(7), d(8), r1),                       # the one-bar break and riser
             (d(8), d(14), r2),                      # the big drop on ANYTHING, six bars
@@ -168,6 +188,35 @@ if os.path.basename(MUSIC) in EDITS:
 else:
     music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
 music[:int(0.04 * SR)] *= np.linspace(0, 1, int(0.04 * SR))[:, None]
+ENTRY = F_DROP - 1.95076 / (23 * 1.95076 / (F.film_of(F.shL(F.T["wall"]) + F.OPEN) - F_DROP))   # where the music comes in
+def sweep_open(x, t0, t1, f0=260, f1=16000, n=48):  # a low-pass that opens from f0 to f1 over t0 - t1, in short blocks
+    i0, i1 = int(t0 * SR), int(t1 * SR); y = x.copy(); edges = np.linspace(i0, i1, n + 1).astype(int); zi = None
+    for k in range(n):
+        fc = f0 * (f1 / f0) ** (((k + 0.5) / n) ** 1.6); sos = signal.butter(2, min(fc, SR / 2.2), "low", fs=SR, output="sos")
+        if zi is None: zi = np.zeros((sos.shape[0], 2, 2))
+        blk = x[edges[k]:edges[k + 1]]; out_ = np.empty_like(blk)
+        for c in (0, 1): out_[:, c], zi[:, :, c] = signal.sosfilt(sos, blk[:, c], zi=zi[:, :, c])
+        y[edges[k]:edges[k + 1]] = out_
+    return y
+if os.path.basename(MUSIC) == "launch_day.m4a": music = sweep_open(music, ENTRY, F_DROP - 0.02)
+else: ENTRY = F_DROP - 2.0
+
+def eerie(d):                                       # the problem scene: a dark drone, a glassy cluster that rubs, air
+    t = T_(d); D_ = ROOT / 4
+    saw = sum(np.sin(2 * np.pi * D_ * k * t * (1 + 0.0015 * np.sin(2 * np.pi * 0.13 * t))) / k for k in range(1, 12))
+    drone = lpf(saw, 220) * 0.5 + np.sin(2 * np.pi * D_ / 2 * t) * 0.4
+    cl = sum(np.sin(2 * np.pi * f * t + 0.6 * np.sin(2 * np.pi * (0.21 + 0.07 * j) * t)) * (0.5 + 0.5 * np.sin(2 * np.pi * (0.17 + 0.05 * j) * t + j)) ** 2
+             for j, f in enumerate([ROOT * 2, ROOT * 2 * 2 ** (1 / 12), ROOT * 3 * 2 ** (-1 / 12), ROOT * 4 * 2 ** (6 / 12)]))
+    air = bp(noise(d), 2500, 7000) * (0.5 + 0.5 * np.sin(2 * np.pi * 0.31 * t)) * 0.15
+    env = np.minimum(1, t / 1.6)
+    L_ = drone + 0.09 * cl + air; R_ = drone + 0.09 * np.roll(cl, int(0.013 * SR)) + np.roll(air, int(0.02 * SR))
+    x = np.stack([L_, R_], 1) * env[:, None]; return (x / np.abs(x).max()).astype(np.float32)
+def heart(d=0.5):                                   # a muffled heartbeat: two soft low thumps
+    t = T_(d); th = lambda t0, a: a * np.sin(2 * np.pi * 52 * (t - t0)) * np.exp(-np.maximum(0, t - t0) / 0.06) * (t >= t0)
+    return norm(lpf(th(0, 1.0) + th(0.17, 0.7), 300))
+def lowboom(d=2.6):                                 # a deep soft boom with a long tail
+    t = T_(d); f = 42 + 30 * np.exp(-t / 0.15)
+    return norm(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.7) + lpf(noise(d), 180) * np.exp(-t / 0.25) * 0.5)
 fx = np.zeros((N, 2), np.float32)        # supplied whooshes and impacts (dry)
 ui = np.zeros((N, 2), np.float32)        # synthesized UI sounds (sent to a soft room)
 duck = np.ones(N, np.float32)            # the music dips a little under the key moments
@@ -210,6 +259,14 @@ O = F.OPEN; L = F.L0 + O
 def LT(uu): return L + F.ur_of(uu)                 # film time of a layers-scene keyframe
 def P(x): return F.shL(x) + O                      # film time of an old-timeline time
 
+# 0. the problem scene: an eerie bed, a heartbeat on the beat, a low boom on 'Until it breaks.', the music creeps in filtered
+EB = eerie(ENTRY + 1.2); EB[-int(1.4 * SR):] *= np.linspace(1, 0, int(1.4 * SR))[:, None] ** 2
+EB[int((F.V1_HIT) * SR):] *= 0.6; mixin(ui, EB, 0.0, 0.34, 0.0)
+BT = 2 * 1.95076 / 4 / (23 * 1.95076 / (F.film_of(F.shL(F.T['wall']) + F.OPEN) - F_DROP))   # two beats of the music, in film seconds
+for hb in ENTRY - BT * np.arange(1, 6)[::-1]: u(heart(), hb, 0.3 * min(1, hb / 2.0), raw=True)   # on the beat the music will bring
+u(lowboom(), F.V1_HIT, 0.5, raw=True); u(glass(1.2, False), F.V1_HIT, 0.1, raw=True)
+u(sweep(note(0, -1), note(0, 1), F_DROP - ENTRY, 0.25), ENTRY, 0.08, raw=True)
+
 # 1. the logo: particles gather with a rising sparkle, a deep reverse pulls in, the chord blooms on the drop
 u(sparkle(1.0, 14, 3), F_DROP - 1.05, 0.16)
 put("deep_reverse", F_DROP, 0.5); put("impact_boom", F_DROP, 0.3); u(bloom(), F_DROP, 0.42); dip(F_DROP, 0.75, 1.0)
@@ -234,7 +291,7 @@ for i in range(3):
     u(snap(), TG + 1.25 + 0.35 * i, 0.16, -0.05)
 t_ = TG + 1.4
 while t_ < 18.3:
-    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.choice([0.25, 0.25, 0.5])
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.choice([0.25, 0.5, 0.5, 0.75])
 u(glass(0.8, True), 18.2 + O, 0.14); u(pop(note(7, 0)), 18.75 + O, 0.16); u(ding(note(5, 1), note(7, 1)), 18.85 + O, 0.2)   # test-writer card
 
 # 4. safe: connections draw, a checkmark, a scan line finds the secret, the fix lands
@@ -252,7 +309,7 @@ for k, (a, b, lab, ok) in enumerate(F.LARROWS):
     u(tick(2600 + 180 * k), L + 0.15 + 0.1 * k + 0.33, 0.1, pn)
 t_ = L + 0.9                                       # live requests: quiet blips while the map is up
 while t_ < LT(4.3):
-    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1), note(10, 1)]), 0.045), t_, 0.045, rng.uniform(-0.5, 0.5)); t_ += rng.choice([0.25, 0.5, 0.5])
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1), note(10, 1)]), 0.045), t_, 0.045, rng.uniform(-0.5, 0.5)); t_ += rng.choice([0.5, 0.5, 0.75, 1.0])
 u(glass(0.9, True), L + 0.6, 0.14); put("light_whoosh", L + 1.05, 0.2)
 for i in range(2, 5): u(pop(note(i + 1, 0)), LT(0.75 + 0.18 * i) + 0.12, 0.12, 0.1)
 # the refunds call fails: a muted pulse and two falling notes, then the alarm rings ping softly
@@ -292,10 +349,15 @@ for q, tk in enumerate(np.arange(R + 5.125, R + 5.85, 0.125)): u(tick(3400 - 160
 u(ding(note(5, 1), note(7, 1)), R + 5.85, 0.22, -0.4, raw=True); dip(R + 5.85, 0.85, 0.4, raw=True)
 u(sweep(note(0, 0), note(7, 0), 1.2, 0.3), R + 5.9, 0.1, -0.4, raw=True); u(softhit(0.8), R + 5.9, 0.16, raw=True)   # "It compounds."
 u(ding(note(7, 1), note(10, 1)), R + 7.0, 0.2, -0.4, raw=True)
+for k3, (Bp, dr) in enumerate(F.PUSHES):                                                 # the slide transitions
+    put(["fast_swoosh", "light_whoosh", "simple_whoosh", "air_whoosh"][k3], Bp + 0.2, 0.32, 0.5 * dr, raw=True)
+put("light_whoosh", R + 4.75, 0.26, -0.6, raw=True); put("light_whoosh", R + 4.8, 0.26, 0.6, raw=True)   # the cards slide away
+u(swell(1.0), R + 4.0, 0.12, raw=True); u(chime(note(0, 1), 2.0, 0.5), R + 5.0, 0.12, raw=True)           # the app board fades in
+for q, tk in enumerate(np.arange(R + 6.0, R + 7.2, 0.25)): u(marimba(note(q, 1), 0.35), tk, 0.11, -0.3 + 0.12 * q, raw=True)   # the curve draws
 
 # 6. the project scroll: a tick each time a row of tiles passes, speeding up into the wall
 S0, S1 = F.S0 + O, F.S1 + O; D = S1 - S0; last = 0
-for r, tk in enumerate(np.concatenate([np.arange(S0, S0 + D / 2, 0.25), np.arange(S0 + D / 2, S1 - 0.05, 0.125)])):   # eighths, then sixteenths
+for r, tk in enumerate(np.arange(S0, S1 - 0.05, 0.25)):   # eighths
     s = (tk - S0) / D; u(tick(2200 + 900 * s, 0.03), tk, 0.16 + 0.1 * s, 0.4 if r % 2 else -0.4)
 put("fast_swoosh", S0, 0.5); u(glass(D, True), S0 + 0.1, 0.1)
 for jj, x in enumerate(np.linspace(S0 + 0.9, S1 - 0.6, 4)): put("simple_whoosh", x, 0.2 + 0.04 * jj, pan=(-0.5 if jj % 2 else 0.5))
@@ -310,11 +372,12 @@ SHR = P(F.T['share'] + 0.1); put("fast_swoosh", SHR, 0.3, 0.4); u(ping(note(7, 1
 JN = P(F.T['join'] + 0.2); u(snap(), JN - 0.06, 0.4, -0.3); u(snap(), JN, 0.45, 0.3); u(chime(note(5, 1), 1.4), JN, 0.22)
 
 # 8. the pushes through the screen and the finale
+ZK = 0
 for c, dr, amt in F.ZOOMS:
     if abs(c - F_DROP) < 0.5 or abs(c - F.END_FILM_BASE) < 1.0 or abs(c - F.S0 - O) < 0.2: continue
     if dr > 0:
-        put("air_whoosh", c, 0.42 * amt, pan=-0.15)
-        if amt >= 1.0 and c > 9: put("thin_swoosh", c, 0.22, pan=0.25)
+        nm = ["air_whoosh", "simple_whoosh", "thin_swoosh", "fast_swoosh"][ZK % 4]; ZK += 1
+        put(nm, c, 0.42 * amt, pan=(-0.2 if ZK % 2 else 0.2))
     else: put("slow_swoosh", c, 0.36 * amt)
 FEB = F.END_FILM_BASE; put("reverse_whoosh", FEB, 0.45); put("trailer_impact", FEB, 0.4); u(bloom(4.5), FEB, 0.4); dip(FEB, 0.7, 1.2)
 

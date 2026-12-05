@@ -886,7 +886,7 @@ def sc_layers(cv, t):
             tw = d.textlength('Refunds worker', font=fd(U(26), 'Medium'))
             d.text((U(X0 + 44) + tw + U(14), U(Y0 + 56)), '›  client.py', font=fd(U(30), 'SemiBold'), fill=INK + (A(),), anchor='lm')
             chip = 'Plain English · 4 parts'; f = ft(U(20), 'SemiBold'); cw = d.textlength(chip, font=f)
-            d.rounded_rectangle((U(X1 - 44) - cw - U(36), U(Y0 + 36), U(X1 - 44), U(Y0 + 76)), int(U(20)), fill=PURPLE + (A(0.12),), outline=PURPLE + (A(),), width=int(U(2)))
+            d.rounded_rectangle((U(X1 - 44) - cw - U(36), U(Y0 + 36), U(X1 - 44), U(Y0 + 76)), int(U(20)), fill=mixw(PURPLE, 0.12) + (A(),), outline=PURPLE + (A(),), width=int(U(2)))
             d.text((U(X1 - 44) - cw / 2 - U(18), U(Y0 + 56)), chip, font=f, fill=PURPLE + (A(),), anchor='mm')
             PIECES = [('Set up the Stripe client', 'Reads the key from the environment and opens a session.', 'lines 1-18', (62, 200, 210)),
                       ('Build the refund request', 'Takes an order and works out how much to give back.', 'lines 19-36', (64, 140, 230)),
@@ -899,7 +899,7 @@ def sc_layers(cv, t):
                 h = H + (100 * grow if bad else 0); oy = 30 * (1 - k2); a2 = k2
                 badk = smooth(seg(u, 5.95, 6.2)) if bad else 0
                 d.rounded_rectangle((U(X0 + 40), U(py + oy), U(X1 - 40), U(py + oy + h)), int(U(18)),
-                                    fill=(RED + (A(0.07 * badk * a2),)) if bad and badk > 0 else (248, 248, 252, A(a2)),
+                                    fill=(mixw(RED, 0.07 * badk) + (A(a2),)) if bad and badk > 0 else (248, 248, 252, A(a2)),
                                     outline=(RED + (A(a2),)) if bad and badk > 0.3 else (228, 230, 240, A(a2)), width=int(U(2)))
                 d.rounded_rectangle((U(X0 + 40), U(py + oy), U(X0 + 50), U(py + oy + h)), int(U(5)), fill=col + (A(a2),))
                 d.text((U(X0 + 76), U(py + oy + 46)), title, font=fd(U(28), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
@@ -908,7 +908,7 @@ def sc_layers(cv, t):
                 if j in REUSED:                                         # the parts Plovane assembled from the library
                     tw = d.textlength(title, font=fd(U(28), 'SemiBold')); f = ft(U(19), 'SemiBold'); tag = 'Reused · verified'; gw = d.textlength(tag, font=f)
                     bx = U(X0 + 92) + tw
-                    d.rounded_rectangle((bx, U(py + oy + 28), bx + gw + U(30), U(py + oy + 64)), int(U(18)), fill=GREEN + (A(0.12 * a2),), outline=GREEN + (A(a2),), width=int(U(2)))
+                    d.rounded_rectangle((bx, U(py + oy + 28), bx + gw + U(30), U(py + oy + 64)), int(U(18)), fill=mixw(GREEN, 0.12) + (A(a2),), outline=GREEN + (A(a2),), width=int(U(2)))
                     d.text((bx + U(15) + gw / 2, U(py + oy + 46)), tag, font=f, fill=GREEN + (A(a2),), anchor='mm')
                 if bad and badk > 0:
                     tw = d.textlength(title, font=fd(U(28), 'SemiBold')); f = ft(U(19), 'SemiBold'); tag = '✗ failing · 500 from Stripe'; gw = d.textlength(tag, font=f)
@@ -999,6 +999,10 @@ def film_of(b):
     return b + SH2
 END_FILM = film_of(END_FILM_BASE)
 FAST_FILM = [(film_of(a), film_of(a) + b - a, m) for a, b, m in FAST if film_of(a) is not None]
+PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (REUSE_AT + REUSE_LEN, 1)]   # film time, direction; content moves left for 1
+PUSH_D = 0.45
+DRIFT = [(6.3, 9.0), (MCP_AT, MCP_AT + MCP_LEN), (REUSE_AT, REUSE_AT + REUSE_LEN)]
+FAST_FILM += [(B, B + PUSH_D, 5) for B, _ in PUSHES]
 REUSED = (0, 3)                                                         # parts of refunds/client.py that come from the library
 
 
@@ -1006,9 +1010,11 @@ def card(cv, d, x0, y0, x1, y1, a, r=28):
     soft_shadow(cv, (U(x0), U(y0), U(x1), U(y1)), U(r), 0.13 * a)
     d.rounded_rectangle((U(x0), U(y0), U(x1), U(y1)), int(U(r)), fill=(255, 255, 255, int(250 * a)), outline=(226, 224, 240, int(255 * a)), width=int(U(2)))
 
+def mixw(col, k): return tuple(int(255 + (c - 255) * k) for c in col)   # a tint of col on white, opaque (PIL replaces pixels in a layer)
+
 def chip(d, x, y, text, col, a, f=None, solid=False, anchor='l'):
     f = f or ft(U(20), 'SemiBold'); tw = d.textlength(text, font=f); w = tw + U(32); x0 = U(x) - (w if anchor == 'r' else 0)
-    d.rounded_rectangle((x0, U(y - 18), x0 + w, U(y + 18)), int(U(18)), fill=col + (int((255 if solid else 30) * a),), outline=col + (int(255 * a),), width=int(U(2)))
+    d.rounded_rectangle((x0, U(y - 18), x0 + w, U(y + 18)), int(U(18)), fill=(col if solid else mixw(col, 0.12)) + (int(255 * a),), outline=col + (int(255 * a),), width=int(U(2)))
     d.text((x0 + w / 2, U(y)), text, font=f, fill=((255, 255, 255) if solid else col) + (int(255 * a),), anchor='mm')
     return w / SS
 
@@ -1018,7 +1024,7 @@ MCP_RULES = [('refunds/', 'read and write', GREEN), ('payments/', 'read only', (
 
 def sc_mcp(cv, u):
     """Plovane plugs into the agent you already use, over MCP, and you decide what it may touch."""
-    out = 1 - smooth(seg(u, MCP_LEN - 0.45, MCP_LEN))
+    out = 1.0
     words(cv, u, [('Plug', False, 0.1), ('Plovane', True, 0.22), ('into', False, 0.34), ('your', False, 0.46), ('agent.', False, 0.58)], 175, size=72, t_out=2.9)
     words(cv, u, [('You', False, 3.0), ('stay', False, 3.12), ('in', False, 3.24), ('control.', True, 3.36)], 175, size=72, t_out=MCP_LEN - 0.1)
     lay = layer(); d = ImageDraw.Draw(lay)
@@ -1062,17 +1068,23 @@ REUSE_PARTS = [('Set up the Stripe client', 'stripe_client', '0.93'), ('Build th
 def sc_reuse(cv, u):
     """The agent runs /suggest; the reusability model checks the file against the verified library; Plovane assembles what it finds,
     the agent writes the rest, and the tokens saved add up as the project grows."""
-    out = 1 - smooth(seg(u, REUSE_LEN - 0.45, REUSE_LEN))
+    out = 1.0                                                           # the push into the layers carries it out
+    gone = inout_cubic(seg(u, 4.55, 5.15))                              # the two cards slide away; the website and the graph take over
+    wa = smooth(seg(u, 4.6, 5.2))
+    if wa > 0:                                                          # the Plovane app, translucent, drifting in behind the graph
+        put_screen(cv, img('app_full.png'), 960 + 120 * (1 - wa), 600, lerp(1500, 1620, seg(u, 4.6, 8.0)), alpha=0.4 * wa, rx=10,
+                   ry=lerp(-14, -6, seg(u, 4.6, 8.0)), radius=26, shadow=0.6 * wa)
+        glow_plate(cv, 960, 150, 1500, 190, 0.9 * wa)
     words(cv, u, [('Your', False, 0.1), ('agent', False, 0.22), ('asks', False, 0.34), ('Plovane', True, 0.46), ('first.', False, 0.58)], 150, size=66, t_out=2.55)
     words(cv, u, [('It', False, 2.65), ('finds', False, 2.77), ('code', False, 2.89), ('that', False, 3.01), ('already', True, 3.13), ('works.', True, 3.25)], 150, size=66, t_out=4.85)
     words(cv, u, [('Every', False, 4.95), ('reuse', False, 5.07), ('saves', False, 5.19), ('tokens.', False, 5.31), ('It', False, 5.9), ('compounds.', True, 6.02)], 150, size=66, t_out=REUSE_LEN - 0.1)
     lay = layer(); d = ImageDraw.Draw(lay); A = lambda v: int(255 * clamp(v))
-    # left: the agent, then the tokens it saved
-    k = out_quint(seg(u, 0.1, 0.6)) * out; L0_, T0_, R0_, B0_ = 110, 270 + 30 * (1 - k), 820, 900
-    card(cv, d, L0_, T0_, R0_, B0_, k)
-    ph = smooth(seg(u, 4.75, 5.15))                                     # the agent log gives way to the token panel
-    a1, a2 = k * (1 - ph), k * ph
+    # left: the agent
+    k = out_quint(seg(u, 0.1, 0.6)) * (1 - smooth(seg(u, 4.9, 5.15))); dxl = -1150 * gone
+    L0_, T0_, R0_, B0_ = 110 + dxl, 270 + 30 * (1 - k), 820 + dxl, 900
+    a1 = k
     if a1 > 0:
+        card(cv, d, L0_, T0_, R0_, B0_, k)
         d.ellipse((U(L0_ + 36), U(T0_ + 46), U(L0_ + 54), U(T0_ + 64)), fill=(62, 200, 210, A(a1 * (0.6 + 0.4 * math.sin(u * 9)))))
         d.text((U(L0_ + 68), U(T0_ + 55)), 'refund-agent', font=fd(U(28), 'SemiBold'), fill=INK + (A(a1),), anchor='lm')
         d.text((U(L0_ + 68) + d.textlength('refund-agent', font=fd(U(28), 'SemiBold')) + U(12), U(T0_ + 57)), 'Claude Code', font=ft(U(21)), fill=GREY + (A(a1),), anchor='lm')
@@ -1082,36 +1094,44 @@ def sc_reuse(cv, u):
             yy = T0_ + 140 + 78 * i
             if col == PURPLE:
                 pulse = math.exp(-max(0, u - t0 - 0.1) * 4) * lk
-                d.rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=PURPLE + (A(0.1 * lk + 0.12 * pulse),), outline=PURPLE + (A(lk),), width=int(U(2)))
+                d.rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=mixw(PURPLE, 0.1 + 0.12 * pulse / max(lk, 1e-3)) + (A(lk),), outline=PURPLE + (A(lk),), width=int(U(2)))
             d.text((U(L0_ + 44), U(yy)), txt, font=MONO(U(24)), fill=col + (A(lk),), anchor='lm')
-        bk = seg(u, 4.25, 4.75) * a1                                     # writing the rest
+        bk = seg(u, 4.2, 4.6) * a1                                      # writing the rest
         if bk > 0:
             yy = T0_ + 140 + 78 * 4 + 44
             d.rounded_rectangle((U(L0_ + 44), U(yy), U(R0_ - 44), U(yy + 8)), int(U(4)), fill=(230, 230, 240, A(a1)))
             d.rounded_rectangle((U(L0_ + 44), U(yy), U(L0_ + 44 + (R0_ - L0_ - 88) * max(0.03, bk)), U(yy + 8)), int(U(4)), fill=PURPLE + (A(a1),))
+    # centre: the tokens this feature took, and how the saving compounds as the project grows
+    gc = out_quint(seg(u, 5.0, 5.55)); a2 = gc
     if a2 > 0:
-        d.text((U(L0_ + 44), U(T0_ + 60)), 'Tokens for this feature', font=ft(U(24)), fill=GREY + (A(a2),), anchor='lm')
-        cnt = int(round(lerp(18400, 9600, inout_cubic(seg(u, 5.15, 5.85))) / 100) * 100)
-        d.text((U(L0_ + 44), U(T0_ + 140)), f'{cnt:,}', font=fd(U(84), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
-        ck = smooth(seg(u, 5.8, 6.0))
-        if ck > 0: chip(d, L0_ + 44 + d.textlength('18,400', font=fd(U(84), 'SemiBold')) / SS + 28, T0_ + 145, '−48%', GREEN, a2 * ck, f=fd(U(26), 'SemiBold'), solid=True)
-        # the saving compounds: tokens saved as the project grows
-        gx0, gy0, gx1, gy1 = L0_ + 50, T0_ + 300, R0_ - 50, B0_ - 90
-        d.line((U(gx0), U(gy1), U(gx1), U(gy1)), fill=(220, 222, 232, A(a2)), width=int(U(2)))
-        d.text((U(gx0), U(gy0 - 26)), 'Tokens saved as the project grows', font=ft(U(21), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
-        d.text((U(gx0), U(gy1 + 28)), 'feature 1', font=ft(U(18)), fill=GREY + (A(a2),), anchor='lm')
-        d.text((U(gx1), U(gy1 + 28)), 'feature 50', font=ft(U(18)), fill=GREY + (A(a2),), anchor='rm')
-        gk = inout_cubic(seg(u, 5.9, 7.1)); nP = 60; pts = []
+        CX0, CY0, CX1, CY1 = 500, 300 + 50 * (1 - gc), 1420, 900
+        card(cv, d, CX0, CY0, CX1, CY1, a2)
+        d.text((U(CX0 + 50), U(CY0 + 60)), 'Tokens for this feature', font=ft(U(24)), fill=GREY + (A(a2),), anchor='lm')
+        cnt = int(round(lerp(18400, 9600, inout_cubic(seg(u, 5.3, 6.0))) / 100) * 100)
+        d.text((U(CX0 + 50), U(CY0 + 135)), f'{cnt:,}', font=fd(U(80), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
+        ck = smooth(seg(u, 5.95, 6.15))
+        if ck > 0: chip(d, CX0 + 50 + d.textlength('18,400', font=fd(U(80), 'SemiBold')) / SS + 28, CY0 + 140, '−48%', GREEN, a2 * ck, f=fd(U(26), 'SemiBold'), solid=True)
+        d.text((U(CX1 - 50), U(CY0 + 60)), '2 of 4 parts reused', font=ft(U(22), 'SemiBold'), fill=(14, 120, 80, A(a2)), anchor='rm')
+        gx0, gy0, gx1, gy1 = CX0 + 60, CY0 + 280, CX1 - 60, CY1 - 80
+        for q in range(1, 4): d.line((U(gx0), U(lerp(gy1, gy0, q / 3)), U(gx1), U(lerp(gy1, gy0, q / 3))), fill=(236, 237, 244, A(a2)), width=int(U(1.5)))
+        d.line((U(gx0), U(gy1), U(gx1), U(gy1)), fill=(214, 216, 228, A(a2)), width=int(U(2)))
+        d.text((U(gx0), U(gy0 - 34)), 'Tokens saved as the project grows', font=ft(U(23), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
+        d.text((U(gx0), U(gy1 + 30)), 'feature 1', font=ft(U(19)), fill=GREY + (A(a2),), anchor='lm')
+        d.text((U(gx1), U(gy1 + 30)), 'feature 50', font=ft(U(19)), fill=GREY + (A(a2),), anchor='rm')
+        gk = inout_cubic(seg(u, 6.0, 7.2)); nP = 80; pts = []
         for q in range(int(nP * gk) + 1):
-            x = q / nP; pts.append((U(lerp(gx0, gx1, x)), U(lerp(gy1, gy0 + 20, x ** 1.8))))
+            x = q / nP; pts.append((U(lerp(gx0, gx1, x)), U(lerp(gy1, gy0 + 10, x ** 1.8))))
         if len(pts) > 1:
-            d.polygon(pts + [(pts[-1][0], U(gy1)), (pts[0][0], U(gy1))], fill=PURPLE + (A(0.14 * a2),))
+            d.polygon(pts + [(pts[-1][0], U(gy1)), (pts[0][0], U(gy1))], fill=mixw(PURPLE, 0.14) + (A(a2),))
             d.line(pts, fill=PURPLE + (A(a2),), width=int(U(5)), joint='curve')
-            ex, ey = pts[-1]; d.ellipse((ex - U(9), ey - U(9), ex + U(9), ey + U(9)), fill=PURPLE + (A(a2),))
-        if gk > 0.98: chip(d, gx1 - 6, gy0 + 52, '≈ 380k tokens saved', PURPLE, a2 * smooth(seg(u, 7.0, 7.3)), anchor='r', solid=True)
-        d.text((U(R0_ - 30), U(B0_ - 26)), 'illustrative numbers', font=ft(U(15)), fill=GREY + (A(0.7 * a2),), anchor='rm')
+            ex, ey = pts[-1]; d.ellipse((ex - U(10), ey - U(10), ex + U(10), ey + U(10)), fill=PURPLE + (A(a2),))
+            for fx in (0.2, 0.5, 0.8):                                  # milestones the curve passes
+                if gk > fx:
+                    mx, my = U(lerp(gx0, gx1, fx)), U(lerp(gy1, gy0 + 10, fx ** 1.8)); d.ellipse((mx - U(6), my - U(6), mx + U(6), my + U(6)), fill=(255, 255, 255, A(a2)), outline=PURPLE + (A(a2),), width=int(U(3)))
+        if gk > 0.98: chip(d, gx1 - 6, gy0 + 40, '≈ 380k tokens saved', PURPLE, a2 * smooth(seg(u, 7.2, 7.45)), anchor='r', solid=True)
+        d.text((U(CX1 - 30), U(CY1 - 24)), 'illustrative numbers', font=ft(U(15)), fill=GREY + (A(0.7 * a2),), anchor='rm')
     # right: the file, checked against the library
-    fk = out_quint(seg(u, 0.85, 1.35)) * out; X0, Y0, X1, Y1 = 880, 270 + 30 * (1 - fk), 1810, 900
+    fk = out_quint(seg(u, 0.85, 1.35)) * (1 - smooth(seg(u, 4.9, 5.15))); dxr = 1250 * gone; X0, Y0, X1, Y1 = 880 + dxr, 270 + 30 * (1 - fk), 1810 + dxr, 900
     if fk > 0:
         card(cv, d, X0, Y0, X1, Y1, fk)
         d.text((U(X0 + 40), U(Y0 + 55)), 'refunds/', font=fd(U(26), 'Medium'), fill=GREY + (A(fk),), anchor='lm')
@@ -1122,7 +1142,7 @@ def sc_reuse(cv, u):
             rk = out_quint(seg(u, 1.1 + 0.08 * j, 1.5 + 0.08 * j)) * fk
             hit = lib is not None; land = out_cubic(seg(u, 2.75 + 0.45 * (j > 0), 3.3 + 0.45 * (j > 0))) if hit else 0
             wr = smooth(seg(u, 4.25, 4.5)) if not hit else 0
-            fill = (GREEN + (A(0.08 * land * rk),)) if land > 0.5 else (int(lerp(248, 250, wr)), int(lerp(248, 248, wr)), int(lerp(252, 255, wr)), A(rk))
+            fill = (mixw(GREEN, 0.08) + (A(rk),)) if land > 0.5 else (int(lerp(248, 250, wr)), int(lerp(248, 248, wr)), int(lerp(252, 255, wr)), A(rk))
             d.rounded_rectangle((U(X0 + 36), U(py), U(X1 - 36), U(py + H)), int(U(18)), fill=fill,
                                 outline=(GREEN if land > 0.5 else tuple(int(lerp(c0, c1, wr)) for c0, c1 in zip((226, 228, 240), (196, 186, 255)))) + (A(rk),), width=int(U(2)))
             d.text((U(X0 + 66), U(py + 36)), title, font=fd(U(27), 'SemiBold'), fill=INK + (A(rk),), anchor='lm')
@@ -1140,7 +1160,7 @@ def sc_reuse(cv, u):
             yy = lerp(Y0 + 100, Y1 - 30, inout_cubic(sp)); sa = math.sin(math.pi * sp) * fk
             for q in range(12): d.rectangle((U(X0 + 30), U(yy - q * 3), U(X1 - 30), U(yy - q * 3 + 3)), fill=PURPLE + (int(80 * sa * (1 - q / 12)),))
             d.rectangle((U(X0 + 30), U(yy - 1.5), U(X1 - 30), U(yy + 1.5)), fill=PURPLE + (A(sa),))
-        sk = smooth(seg(u, 5.2, 5.5)) * fk
+        sk = 0
         if sk > 0: d.text((U((X0 + X1) / 2), U(Y1 - 30)), '2 of 4 parts reused  ·  8,800 tokens saved', font=ft(U(23), 'SemiBold'), fill=(14, 120, 80, A(sk)), anchor='mm')
     comp(cv, lay)
 
@@ -1171,11 +1191,30 @@ def core_base(t):
     return cv * (1 - fade) + fade
 
 
+def core_one(f):
+    """Film time -> frame: the two inserted scenes, otherwise the base film at its own time; a slow camera drift on some shots."""
+    if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT)
+    elif REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT)
+    else: cv = core_base(base_of(f))
+    for k, (a, b) in enumerate(DRIFT):                                  # a slow push-in with a little sideways travel
+        if a <= f < b:
+            p = smooth(seg(f, a, a + 0.6)) * seg(f, a, b); sc = 1 + 0.035 * p; dx = U(14 if k % 2 else -14) * p
+            M = np.float32([[sc, 0, (1 - sc) * RW / 2 + dx], [0, sc, (1 - sc) * RH / 2]])
+            cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return cv
+
+
 def core(f):
-    """Film time -> frame: the two inserted scenes, otherwise the base film at its own time."""
-    if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT); return cv
-    if REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT); return cv
-    return core_base(base_of(f))
+    """Push transitions: the last frame of a shot slides out while the next shot slides in, already playing."""
+    for B, dr in PUSHES:
+        if B <= f < B + PUSH_D:
+            p = inout_cubic((f - B) / PUSH_D); a = core_one(B - 1e-3); b = core_one(f); sh = int(RW * p)
+            if sh <= 0: return a
+            out = np.empty_like(a)
+            if dr > 0: out[:, :RW - sh] = a[:, sh:]; out[:, RW - sh:] = b[:, :sh]
+            else: out[:, sh:] = a[:, :RW - sh]; out[:, :sh] = b[:, RW - sh:]
+            return out
+    return core_one(f)
 
 
 def frame_at(t, idx=0):
