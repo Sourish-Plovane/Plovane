@@ -725,7 +725,8 @@ def sc_end(cv, t):
 
 
 # ================================================================ 2b. the diagram Atlas builds, in layers, with live signals (inserted at 25.0, LD long)
-L0 = 25.0; LD0 = 10 * BEAT; LD = 18 * MB                                               # everything after L0 runs LD later
+L0 = 25.0; LD0 = 10 * BEAT; LDS = 18 * MB; LD = 24 * MB; LDO = LDS   # LD: the layers scene; LDO: how much later the old timeline runs
+#                                              # everything after L0 runs LD later
 BW_, BH_ = 1700, 1000                                                   # board space
 LBLK = {'web': ('Web app', 'web/ · 42 files', 100, 170), 'pay': ('Payments API', 'payments/ · 61 files', 700, 170),
         'auth': ('Auth', 'auth/ · 23 files', 1300, 170), 'ref': ('Refunds worker', 'refunds/ · 18 files', 100, 640),
@@ -737,14 +738,12 @@ LAYERS = [('Structure', INK), ('API requests', (40, 140, 230)), ('Agent tasks', 
 FAIL_AT = 1.9                                                           # scene time (u) the refunds call turns red
 H0, H1 = 1.6, 3.4                                                       # the exploded hold, in scene time; real time stretches it to fill LD
 def u_of(ur):
-    return ur                                                           # (no stretch: the extra time goes to the file dive)
-    E = LD - LD0
+    E = LD - LDS                                                        # the extra time goes to the exploded hold
     if ur < H0: return ur
     if ur < H1 + E: return H0 + (ur - H0) * (H1 - H0) / (H1 - H0 + E)
     return ur - E
 def ur_of(u):
-    return u
-    E = LD - LD0
+    E = LD - LDS
     if u < H0: return u
     if u < H1: return H0 + (u - H0) * (H1 - H0 + E) / (H1 - H0)
     return u + E
@@ -755,18 +754,18 @@ def _edge(a, b):
     if abs(ax - bx) > abs(ay - by): s = 1 if bx > ax else -1; return (ax + s * LW / 2, ay), (bx - s * LW / 2, by)
     s = 1 if by > ay else -1; return (ax, ay + s * LH / 2), (bx, by - s * LH / 2)
 
-def _plate(d, q, i, a):
+def _plate(d, q, i, a, hi=0.0):
     name, col = LAYERS[i]
     if i == 0: d.rounded_rectangle((0, 0, BW_ * q, BH_ * q), int(40 * q), fill=(255, 255, 255, int(250 * a)), outline=(222, 224, 236, int(255 * a)), width=int(3 * q))
-    else: d.rounded_rectangle((0, 0, BW_ * q, BH_ * q), int(40 * q), fill=col + (int(16 * a),), outline=col + (int(150 * a),), width=int(4 * q))
+    else: d.rounded_rectangle((0, 0, BW_ * q, BH_ * q), int(40 * q), fill=col + (int((16 + 34 * hi) * a),), outline=col + (int((150 + 105 * hi) * a),), width=int((4 + 4 * hi) * q))
     f = fd(30 * q, 'SemiBold'); tw = d.textlength(name, font=f)
     d.rounded_rectangle((40 * q, 30 * q, 40 * q + tw + 70 * q, 92 * q), int(31 * q), fill=col + (int(235 * a),))
     d.text((75 * q, 61 * q), name, font=f, fill=(255, 255, 255, int(255 * a)), anchor='lm')
 
-def _layer_img(i, u, a=1.0, plate=True, ua=None):
+def _layer_img(i, u, a=1.0, plate=True, ua=None, hi=0.0):
     """One layer of the board as an RGBA image (board space times q)."""
     q = SS * 0.75; im = Image.new('RGBA', (int(BW_ * q), int(BH_ * q)), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    if plate: _plate(d, q, i, a)
+    if plate: _plate(d, q, i, a, hi)
     ua = u if ua is None else ua
     fail = smooth(seg(u, FAIL_AT, FAIL_AT + 0.2)); blink = 0.8 + 0.2 * math.cos((ua - FAIL_UR) * 14) if u > FAIL_AT else 1
     if i == 0:                                                          # cards and folders
@@ -826,22 +825,46 @@ def _layer_img(i, u, a=1.0, plate=True, ua=None):
     return np.asarray(im).astype(np.float32) / 255
 
 
+SPOT = [None, ('API requests', 'Every call, live: green when it works, red when it fails'),
+        ('Agent tasks', 'What each agent is doing, and how far along it is'),
+        ('Tests', 'What is tested, what passes, what fails'),
+        ('Security', 'Attacks and weak spots, flagged as they happen')]
+def spot(u, i):
+    st = H0 + 0.02 + (H1 - H0) / 4 * (i - 1); ln = (H1 - H0) / 4
+    return smooth(seg(u, st, st + 0.07)) * (1 - smooth(seg(u, st + ln - 0.02, st + ln + 0.05)))
+
+def spot_caption(cv, u):
+    for i in range(1, 5):
+        k = spot(u, i)
+        if k <= 0.01: continue
+        name, sub = SPOT[i]; col = LAYERS[i][1]; lay = layer(); d = ImageDraw.Draw(lay)
+        f1, f2 = fd(U(28), 'SemiBold'), ft(U(24)); w1 = d.textlength(name, font=f1); w2 = d.textlength(sub, font=f2)
+        tw = w1 + w2 + U(100); x0 = U(960) - tw / 2; y = U(178) + U(12) * (1 - k); A = int(255 * k)
+        d.rounded_rectangle((x0, y - U(30), x0 + tw, y + U(30)), int(U(30)), fill=(255, 255, 255, int(245 * k)), outline=col + (A,), width=int(U(2)))
+        d.ellipse((x0 + U(22), y - U(8), x0 + U(38), y + U(8)), fill=col + (A,))
+        d.text((x0 + U(52), y), name, font=f1, fill=col + (A,), anchor='lm')
+        d.text((x0 + U(72) + w1, y), sub, font=f2, fill=INK + (A,), anchor='lm')
+        comp(cv, lay)
+
+
 def sc_layers(cv, t):
     ur = t - L0
     if ur < 0 or ur > LD: return
     u = u_of(ur); tl = L0 + u                                           # scene time (keyframes, words) and real time (motion)
     enter = out_expo(seg(u, 0.0, 0.6)); ex = inout_cubic(seg(u, 0.6, 1.5)) * (1 - inout_cubic(seg(u, 3.5, 4.3)))   # explode, then collapse
-    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD - 0.35, LD))
-    rx = 56 * ex; rz = -24 * ex + 10 * ex * math.sin(ur * 0.7); sep = 105 * ex
-    w = lerp(1250, 1060, ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
+    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LDS - 0.35, LDS))
+    rx = 56 * ex; rz = -24 * ex + 8 * ex * math.sin(ur * 0.4); sep = 105 * ex
+    w = lerp(1250, lerp(1060, 1160, smooth(seg(u, H0, H0 + 0.3)) * (1 - smooth(seg(u, H1 - 0.2, H1)))), ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
     cx = lerp(1500, 960, enter) + push * (300 * w / BW_); cy0 = lerp(590, 800, ex) + push * (470 - 590 - 235 * w / BW_)
     n_on = [smooth(seg(u, 0.75 + 0.18 * i, 1.05 + 0.18 * i)) if i > 1 else 1 for i in range(5)]
+    sp = [0] + [spot(u, i) for i in range(1, 5)]; anys = max(sp)        # one layer at a time comes forward
     for i in range(5):
         if i and n_on[i] <= 0 and ex > 0.5: continue
         a = (n_on[i] if ex > 0.02 else 1.0) * (1 - leave)
         if i > 1 and u < 0.75: continue
-        src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05), ua=ur)
-        put_screen(cv, src, cx, cy0 - sep * i, w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
+        src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05), ua=ur, hi=sp[i])
+        a *= (1 - 0.25 * anys) if i == 0 else lerp(1, 0.25 + 0.75 * sp[i], anys)
+        put_screen(cv, src, cx, cy0 - sep * i - 40 * sp[i], w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
                    shadow=(1.0 if i == 0 else 0.6 * ex), border=False)
     # zoom into the failing block: the file opens as plain-English pieces, each with a summary
     dk = inout_cubic(seg(u, 5.0, 5.6))
@@ -856,7 +879,7 @@ def sc_layers(cv, t):
         soft_shadow(cv, (U(X0), U(Y0), U(X1), U(Y1)), U(30), 0.2 * pa)
         d.rounded_rectangle((U(X0), U(Y0), U(X1), U(Y1)), int(U(lerp(24, 32, dk))), fill=(255, 255, 255, int(252 * pa * smooth(dk / 0.35))),
                             outline=tuple(int(lerp(c0, c1, dk)) for c0, c1 in zip(RED, (226, 222, 255))) + (int(255 * pa),), width=int(U(3)))
-        ca = smooth(seg(u, 5.4, 5.7)) * pa
+        ca = smooth(seg(u, 5.12, 5.4)) * pa
         if ca > 0:
             A = lambda v=1.0: int(255 * ca * v)
             d.text((U(X0 + 44), U(Y0 + 56)), 'Refunds worker', font=fd(U(26), 'Medium'), fill=GREY + (A(),), anchor='lm')
@@ -871,7 +894,7 @@ def sc_layers(cv, t):
                       ('Retry and record', 'Retries twice on a timeout, then writes the result to the ledger.', 'lines 53-80', (60, 190, 120))]
             grow = out_cubic(seg(u, 6.15, 6.55)); H, G = 140, 14; py = Y0 + 104
             for j, (title, summ, lines, col) in enumerate(PIECES):
-                k2 = out_quint(seg(u, 5.5 + 0.11 * j, 5.95 + 0.11 * j)); bad = j == 2
+                k2 = out_quint(seg(u, 5.2 + 0.11 * j, 5.65 + 0.11 * j)); bad = j == 2
                 if k2 <= 0: py += H + G; continue
                 h = H + (100 * grow if bad else 0); oy = 30 * (1 - k2); a2 = k2
                 badk = smooth(seg(u, 5.95, 6.2)) if bad else 0
@@ -900,13 +923,38 @@ def sc_layers(cv, t):
     words(cv, tl, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
     glow_plate(cv, 960, 80, 1300, 200, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
     words(cv, tl, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 80, size=70, t_out=L0 + 5.75)
-    words(cv, tl, [('Down', False, L0 + 5.8), ('to', False, L0 + 5.92), ('every', False, L0 + 6.04), ('line.', True, L0 + 6.16)], 80, size=70, t_out=L0 + LD - 0.1)
+    words(cv, tl, [('Down', False, L0 + 5.8), ('to', False, L0 + 5.92), ('every', False, L0 + 6.04), ('line.', True, L0 + 6.16)], 80, size=70, t_out=L0 + LDS - 0.1)
+    spot_caption(cv, u)
+
+
+
+# ================================================================ 3. the projects, as a fast scrolling wall (replaces the one-by-one cuts)
+G9 = [c for c, w_ in CUTS if w_ == 'grid9'][0]                          # old-timeline time of the nine-project wall
+S0, S1 = L0 + LD, G9 + LDO                                              # the scroll, in tt
+SCROLL = ['pay', 'trip', 'music', 'support', 'store', 'recipe', 'reviews', 'analytics', 'app_full']
+
+def sc_scroll(cv, t):
+    v = t - S0; D = S1 - S0; p = clamp(v / D)
+    c2 = background(t).copy(); off = 5200 * (0.5 * p + 0.5 * p * p)    # speeding up all the way into the wall
+    CW, CH, GP = 440, 275, 26
+    for c in range(-2, 7):
+        x = 960 + (c - 2) * (CW + GP); dirn = 1 if c % 2 else -1; base = (c * 137) % (CH + GP)
+        shift = (off * (1.0 if c % 2 else 0.8)) * dirn
+        k0 = int(math.floor((-600 - base - shift) / (CH + GP))) ; k1 = int(math.ceil((1700 - base - shift) / (CH + GP)))
+        for k in range(k0, k1):
+            y = base + shift + k * (CH + GP)
+            put_tile(c2, SCROLL[(k * 3 + c * 5) % len(SCROLL)], x - CW / 2, y, x + CW / 2, y + CH, radius=14, shadow=0.5)
+    pts = quad(U(960), U(540), RW * 1.42, RH * 1.42, 14, 0, -8)
+    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (RW, 0), (RW, RH), (0, RH)]), pts)
+    cv[:] = cv2.warpPerspective(c2, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    f = 1 - smooth(seg(v, 0, 0.12))
+    if f > 0: cv[:] = cv * (1 - 0.35 * f) + 0.35 * f
 
 
 SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
-def shL(x): return x + LD if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
-FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (24.9 + LD, 31.0 + LD, 7), (33.0 + LD, 34.2 + LD, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
+def shL(x): return x + LDO if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
+FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (S0, S1 + 0.3, 5), (33.0 + LDO, 34.2 + LDO, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
 
 @lru_cache(4)
@@ -924,11 +972,11 @@ def collapse(cv, t):
                radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
 
 
-HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [shL(c[0]) + OPEN for c in CUTS] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
+HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [S0 + OPEN, G9 + LDO + OPEN] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
               + [x + OPEN for x in (L0 + FAIL_UR, L0 + ur_of(4.4))])
 ZOOMS = [(V1_CUT + 0.15, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (20.6, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
-ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LD, dr, a) for c, dr, a in ZOOMS] + [(L0 + ur_of(3.9) + OPEN, -1, 0.6), (CUTS[0][0] + LD + OPEN, 1, 1.0)]
-END_FILM = END_HIT + OPEN + LD
+ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LDO, dr, a) for c, dr, a in ZOOMS] + [(L0 + ur_of(3.9) + OPEN, -1, 0.6), (S0 + OPEN, 1, 1.0)]
+END_FILM = END_HIT + OPEN + LDO
 
 def camera_fx(cv, t):
     k, rot = 0.0, 0.0
@@ -953,8 +1001,9 @@ def core(t):
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
     if L0 <= tt < L0 + LD: sc_layers(cv, tt)
+    elif S0 <= tt < S1: sc_scroll(cv, tt)
     else:
-        t2 = tt if tt < L0 else tt - LD
+        t2 = tt if tt < L0 else tt - LDO
         for a, b, fn in SCENES:
             if a <= t2 < b: fn(cv, t2)
     cv = camera_fx(cv, t)
