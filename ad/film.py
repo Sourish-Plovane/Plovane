@@ -356,9 +356,25 @@ def vignette():
     return _vig['v']
 
 
+_rimc = {}
+def cool_rim(img, pts, a):
+    """A cool blue light around the app's screen: a thin bright edge with a soft bloom, blue on the left to cyan on the right."""
+    if a <= 0.01: return img
+    m = Image.new('L', (RW, RH), 0); ImageDraw.Draw(m).line([tuple(p) for p in pts] + [tuple(pts[0])], fill=255, width=max(2, int(U(2))))
+    m = np.asarray(m).astype(np.float32) / 255
+    g = cv2.GaussianBlur(m, (0, 0), U(42)) * 4.0 + cv2.GaussianBlur(m, (0, 0), U(10)) * 1.8 + m * 1.0
+    ph = (_NOW[0] * 0.33) % 1.0 * 1.6 - 0.3                            # a highlight sweeping along the edge, left to right
+    xs = np.linspace(0, 1, RW, dtype=np.float32)[None, :]
+    g = g * (0.75 + 1.1 * np.exp(-((xs - ph) / 0.16) ** 2))
+    if 'c' not in _rimc:
+        xs = np.linspace(0, 1, RW, dtype=np.float32)[None, :, None]
+        _rimc['c'] = (1 - xs) * np.array([0.30, 0.52, 1.0], np.float32) + xs * np.array([0.40, 0.86, 1.0], np.float32)
+    return np.clip(img + g[..., None] * _rimc['c'] * (0.85 * a), 0, 1)
+
+
 def finish(img, rx=0.0, ry=0.0, scale=1.0, ty=0.0, rim_a=0.0):
     """Turn the frame in 3D with depth of field (the receding side goes soft) and a light rim when it floats."""
-    if abs(rx) < 0.05 and abs(ry) < 0.05 and abs(scale - 1) < 0.001 and ty == 0: return img
+    if abs(rx) < 0.05 and abs(ry) < 0.05 and abs(scale - 1) < 0.001 and ty == 0 and rim_a <= 0.01: return img
     out, pts = persp(img, rx, ry, scale, ty)
     tilt = max(abs(rx), abs(ry))
     if tilt > 1.0:
@@ -367,11 +383,7 @@ def finish(img, rx=0.0, ry=0.0, scale=1.0, ty=0.0, rim_a=0.0):
         d = np.abs((yy - RH / 2) / (RH / 2)) * min(1, abs(rx) / 20) + np.abs((xx - RW / 2) / (RW / 2)) * min(1, abs(ry) / 20)
         m = cv2.resize(np.clip((d - 0.25) / 0.75, 0, 1).astype(np.float32), (RW, RH))[..., None]
         out = out * (1 - m) + soft * m
-    if rim_a > 0.01:
-        cv_ = to_pil(out); lay = Image.new('RGBA', (RW, RH), (0, 0, 0, 0))
-        ImageDraw.Draw(lay).line([tuple(p) for p in pts] + [tuple(pts[0])], fill=LIGHT + (int(220 * rim_a),), width=int(U(1.5)))
-        g = lay.filter(ImageFilter.GaussianBlur(U(14))); cv_.alpha_composite(g); cv_.alpha_composite(g); cv_.alpha_composite(lay); out = to_np(cv_)
-    return out
+    return cool_rim(out, pts, rim_a)
 
 
 def dof_blur(img, k):
@@ -818,7 +830,8 @@ def story_frame(t):
         cam = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['dive1'])))
         img = render('board', cam, override=build_board(bt) if bt < 6 else None)
         fin = smooth(seg(t, B['build'], B['build'] + 0.8))
-        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, smooth(seg(t, B['build'], B['lift']))), scale=lerp(0.62, 1, p), rim_a=(1 - p) * fin)
+        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, smooth(seg(t, B['build'], B['lift']))), scale=lerp(0.62, 1, p),
+                  rim_a=fin * (1 - smooth(seg(t, B['hold'] - 0.9, B['hold'] - 0.3))))   # the blue light stays on while it's the app window
         img = app_chrome(img, cam, 1 - smooth(seg(t, B['hold'] - 0.9, B['hold'] - 0.3)))   # the whole app, as a window
         img = img * fin
         kp = out_back(seg(t, B['hold'] - 0.6, B['hold'] + 0.2), 1.2) * (1 - inout_cubic(seg(t, B['first_end'] - 1.0, B['first_end'] - 0.15)))
@@ -960,9 +973,7 @@ def globe_frame(t):
         cv_.alpha_composite(g, (ix, iy))
     mask = Image.new('L', (RW, RH), 0); ImageDraw.Draw(mask).polygon([tuple(p) for p in pts], fill=255)
     cv_.paste(to_pil(panel), (0, 0), mask)
-    if pz < 0.99:
-        rl = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); ImageDraw.Draw(rl).line([tuple(p) for p in pts] + [tuple(pts[0])], fill=LIGHT + (int(230 * (1 - pz)),), width=int(U(1.5)))
-        g2 = rl.filter(ImageFilter.GaussianBlur(U(12))); cv_.alpha_composite(g2); cv_.alpha_composite(rl)
+    if pz < 0.99: cv_ = to_pil(cool_rim(to_np(cv_), pts, 1 - pz))
     hub = ((pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2 + U(60))
     fly = seg(t, B['globe'], B['back'] - 0.3)
     if gin > 0.3 and 0 < fly < 1:
@@ -1297,7 +1308,9 @@ def end_frame(t):
 
 
 # ====================================================================================================
+_NOW = [0.0]
 def core(t):
+    _NOW[0] = t
     if t < O_END: return opener_frame(t)
     r = story_frame(t) if t < B['globe'] - 2.5 else None
     if r is None:
