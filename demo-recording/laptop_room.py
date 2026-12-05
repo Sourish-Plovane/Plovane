@@ -163,7 +163,7 @@ for x in list(n): n.remove(x)
 img = n.new('ShaderNodeTexImage'); img.image = bpy.data.images.load(os.path.abspath(src)); img.interpolation = 'Cubic'
 if src.lower().endswith(('.mp4', '.mov')):
     img.image.source = 'MOVIE'; img.image_user.frame_duration = max(frames, 1); img.image_user.use_auto_refresh = True
-em = n.new('ShaderNodeEmission'); em.inputs['Strength'].default_value = float(os.environ.get('SCREEN', '2.2'))
+em = n.new('ShaderNodeEmission'); em.inputs['Strength'].default_value = float(os.environ.get('SCREEN', '0.85'))
 gl = n.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = 0.05
 fr = n.new('ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.5
 mix = n.new('ShaderNodeMixShader'); o = n.new('ShaderNodeOutputMaterial')
