@@ -18,7 +18,7 @@ from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, F
                    shift_down, quad, put_screen, word_img, blit, words, layer, comp, cursor, glass_box, soft_shadow, phone)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OPEN = 0.2; V1_CUT = 5.3; DUR = 62.4                      # the film opens with the first film's problem scene; every scene below runs OPEN s later
+OPEN = 0.2; V1_CUT = 5.3; DUR0 = 62.4                     # the film opens with the first film's problem scene; every scene below runs OPEN s later
 V1_S0, V1_S1 = 0.6, 7.4                                   # the part of the first film shown (source seconds), played over 0 - V1_CUT
 def v1_src(t): return V1_S0 + t * (V1_S1 - V1_S0) / V1_CUT
 MB = 0.417321; MPH = 6.9437                                # music (Final Braam): beat period and the phase of its beat grid
@@ -905,6 +905,11 @@ def sc_layers(cv, t):
                 d.text((U(X0 + 76), U(py + oy + 46)), title, font=fd(U(28), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
                 d.text((U(X0 + 76), U(py + oy + 92)), summ, font=ft(U(22)), fill=GREY + (A(a2),), anchor='lm')
                 d.text((U(X1 - 70), U(py + oy + 46)), lines, font=MONO(U(19)), fill=GREY + (A(a2),), anchor='rm')
+                if j in REUSED:                                         # the parts Plovane assembled from the library
+                    tw = d.textlength(title, font=fd(U(28), 'SemiBold')); f = ft(U(19), 'SemiBold'); tag = 'Reused · verified'; gw = d.textlength(tag, font=f)
+                    bx = U(X0 + 92) + tw
+                    d.rounded_rectangle((bx, U(py + oy + 28), bx + gw + U(30), U(py + oy + 64)), int(U(18)), fill=GREEN + (A(0.12 * a2),), outline=GREEN + (A(a2),), width=int(U(2)))
+                    d.text((bx + U(15) + gw / 2, U(py + oy + 46)), tag, font=f, fill=GREEN + (A(a2),), anchor='mm')
                 if bad and badk > 0:
                     tw = d.textlength(title, font=fd(U(28), 'SemiBold')); f = ft(U(19), 'SemiBold'); tag = '✗ failing · 500 from Stripe'; gw = d.textlength(tag, font=f)
                     bx = U(X0 + 92) + tw
@@ -951,8 +956,8 @@ def sc_scroll(cv, t):
     if f > 0: cv[:] = cv * (1 - 0.35 * f) + 0.35 * f
 
 
-SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
-          (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
+SCENES = [(5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
+          (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR0, sc_end)]
 def shL(x): return x + LDO if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
 FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (S0, S1 + 0.3, 5), (33.0 + LDO, 34.2 + LDO, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
@@ -976,15 +981,170 @@ HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [S0 + OPEN, G9 + LDO + OP
               + [x + OPEN for x in (L0 + FAIL_UR, L0 + ur_of(4.4))])
 ZOOMS = [(V1_CUT + 0.15, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (20.6, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
 ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LDO, dr, a) for c, dr, a in ZOOMS] + [(L0 + ur_of(3.9) + OPEN, -1, 0.6), (S0 + OPEN, 1, 1.0)]
-END_FILM = END_HIT + OPEN + LDO
+END_FILM_BASE = END_HIT + OPEN + LDO
+
+# ================================================================ two scenes inserted into the base film (whole bars of the music, 2 s each)
+MCP_AT, MCP_LEN, REUSE_AT, REUSE_LEN = 9.0, 6.0, 29.2, 8.0                # film seconds; the MCP scene replaces the prompt (base 9 - 11)
+SH1, SH2 = 4.0, 12.0                                                    # film = base + SH1 between the inserts, + SH2 after the second
+DUR = DUR0 + SH2
+def base_of(f):
+    if f < MCP_AT: return f
+    if f < REUSE_AT: return f - SH1
+    return f - SH2
+def film_of(b):
+    """Base time -> film time; None for the removed prompt (base 9 - 11)."""
+    if b < MCP_AT: return b
+    if b < MCP_AT + MCP_LEN - SH1: return None
+    if b < REUSE_AT - SH1: return b + SH1
+    return b + SH2
+END_FILM = film_of(END_FILM_BASE)
+FAST_FILM = [(film_of(a), film_of(a) + b - a, m) for a, b, m in FAST if film_of(a) is not None]
+REUSED = (0, 3)                                                         # parts of refunds/client.py that come from the library
+
+
+def card(cv, d, x0, y0, x1, y1, a, r=28):
+    soft_shadow(cv, (U(x0), U(y0), U(x1), U(y1)), U(r), 0.13 * a)
+    d.rounded_rectangle((U(x0), U(y0), U(x1), U(y1)), int(U(r)), fill=(255, 255, 255, int(250 * a)), outline=(226, 224, 240, int(255 * a)), width=int(U(2)))
+
+def chip(d, x, y, text, col, a, f=None, solid=False, anchor='l'):
+    f = f or ft(U(20), 'SemiBold'); tw = d.textlength(text, font=f); w = tw + U(32); x0 = U(x) - (w if anchor == 'r' else 0)
+    d.rounded_rectangle((x0, U(y - 18), x0 + w, U(y + 18)), int(U(18)), fill=col + (int((255 if solid else 30) * a),), outline=col + (int(255 * a),), width=int(U(2)))
+    d.text((x0 + w / 2, U(y)), text, font=f, fill=((255, 255, 255) if solid else col) + (int(255 * a),), anchor='mm')
+    return w / SS
+
+
+MCP_CMD = 'claude mcp add plovane -- plovane mcp --dir .'
+MCP_RULES = [('refunds/', 'read and write', GREEN), ('payments/', 'read only', (64, 140, 230)), ('secrets', 'blocked', RED), ('merge to main', 'needs your approval', PURPLE)]
+
+def sc_mcp(cv, u):
+    """Plovane plugs into the agent you already use, over MCP, and you decide what it may touch."""
+    out = 1 - smooth(seg(u, MCP_LEN - 0.45, MCP_LEN))
+    words(cv, u, [('Plug', False, 0.1), ('Plovane', True, 0.22), ('into', False, 0.34), ('your', False, 0.46), ('agent.', False, 0.58)], 175, size=72, t_out=2.9)
+    words(cv, u, [('You', False, 3.0), ('stay', False, 3.12), ('in', False, 3.24), ('control.', True, 3.36)], 175, size=72, t_out=MCP_LEN - 0.1)
+    lay = layer(); d = ImageDraw.Draw(lay)
+    k = out_quint(seg(u, 0.05, 0.6)) * out; mv = inout_cubic(seg(u, 2.0, 2.7))
+    w, h = lerp(1120, 760, mv), 230; cx, cy = lerp(960, 560, mv), lerp(560, 610, mv) + 40 * (1 - k)
+    x0, y0, x1, y1 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+    card(cv, d, x0, y0, x1, y1, k)
+    for j, c in enumerate([(255, 95, 87), (254, 188, 46), (40, 200, 64)]):
+        d.ellipse((U(x0 + 28 + 22 * j), U(y0 + 24), U(x0 + 40 + 22 * j), U(y0 + 36)), fill=c + (int(200 * k),))
+    d.text((U(x1 - 28), U(y0 + 30)), 'Terminal', font=ft(U(18)), fill=GREY + (int(255 * k),), anchor='rm')
+    fs = lerp(28, 21, mv); fm = MONO(U(fs)); n = int(len(MCP_CMD) * seg(u, 0.35, 1.0))
+    d.text((U(x0 + 32), U(y0 + 92)), '$', font=fm, fill=GREY + (int(255 * k),), anchor='lm')
+    d.text((U(x0 + 32 + fs * 1.1), U(y0 + 92)), MCP_CMD[:n], font=fm, fill=INK + (int(255 * k),), anchor='lm')
+    ok = smooth(seg(u, 1.15, 1.4)) * k
+    if ok > 0:
+        d.text((U(x0 + 32), U(y0 + 150)), '✓ Plovane MCP connected', font=ft(U(lerp(28, 22, mv)), 'SemiBold'), fill=GREEN + (int(255 * ok),), anchor='lm')
+        d.text((U(x0 + 32), U(y0 + 190)), 'Works with Claude Code, Cursor or any MCP app', font=ft(U(lerp(22, 18, mv))), fill=GREY + (int(255 * ok),), anchor='lm')
+    pk = out_quint(seg(u, 2.35, 2.95)) * out
+    if pk > 0:
+        X0, Y0, X1, Y1 = 1040 + 60 * (1 - pk), 330, 1760 + 60 * (1 - pk), 890
+        card(cv, d, X0, Y0, X1, Y1, pk)
+        d.text((U(X0 + 40), U(Y0 + 56)), 'refund-agent', font=fd(U(30), 'SemiBold'), fill=INK + (int(255 * pk),), anchor='lm')
+        d.text((U(X0 + 40) + d.textlength('refund-agent', font=fd(U(30), 'SemiBold')) + U(14), U(Y0 + 58)), 'what it may touch', font=ft(U(22)), fill=GREY + (int(255 * pk),), anchor='lm')
+        for i, (what, rule, col) in enumerate(MCP_RULES):
+            rk = out_back(seg(u, 2.9 + 0.3 * i, 3.3 + 0.3 * i), 1.3) * out
+            if rk <= 0: continue
+            yy = Y0 + 140 + 88 * i + 14 * (1 - min(1, rk)); a2 = clamp(rk)
+            d.rounded_rectangle((U(X0 + 32), U(yy - 34), U(X1 - 32), U(yy + 34)), int(U(16)), fill=(248, 248, 252, int(255 * a2)), outline=(232, 232, 242, int(255 * a2)), width=int(U(2)))
+            d.text((U(X0 + 56), U(yy)), what, font=MONO(U(24)), fill=INK + (int(255 * a2),), anchor='lm')
+            chip(d, X1 - 52, yy, rule, col, a2, anchor='r', solid=(col == RED))
+        fk = smooth(seg(u, 4.3, 4.7)) * out
+        d.text((U((X0 + X1) / 2), U(Y1 - 46)), 'Every action logged  ·  undo anytime', font=ft(U(21)), fill=GREY + (int(255 * fk),), anchor='mm')
+    comp(cv, lay)
+
+
+REUSE_LOG = [(0.45, '●  Writing refunds/client.py', GREY), (0.95, '>  /suggest refunds', PURPLE), (1.45, '   Running the reusability model…', GREY),
+             (3.75, '✓  2 verified blocks assembled', GREEN), (4.2, '●  Writing the rest', INK)]
+REUSE_PARTS = [('Set up the Stripe client', 'stripe_client', '0.93'), ('Build the refund request', None, None), ('Send it to Stripe', None, None),
+               ('Retry and record', 'retry_with_backoff', '0.95')]
+
+def sc_reuse(cv, u):
+    """The agent runs /suggest; the reusability model checks the file against the verified library; Plovane assembles what it finds,
+    the agent writes the rest, and the tokens saved add up as the project grows."""
+    out = 1 - smooth(seg(u, REUSE_LEN - 0.45, REUSE_LEN))
+    words(cv, u, [('Your', False, 0.1), ('agent', False, 0.22), ('asks', False, 0.34), ('Plovane', True, 0.46), ('first.', False, 0.58)], 150, size=66, t_out=2.55)
+    words(cv, u, [('It', False, 2.65), ('finds', False, 2.77), ('code', False, 2.89), ('that', False, 3.01), ('already', True, 3.13), ('works.', True, 3.25)], 150, size=66, t_out=4.85)
+    words(cv, u, [('Every', False, 4.95), ('reuse', False, 5.07), ('saves', False, 5.19), ('tokens.', False, 5.31), ('It', False, 5.9), ('compounds.', True, 6.02)], 150, size=66, t_out=REUSE_LEN - 0.1)
+    lay = layer(); d = ImageDraw.Draw(lay); A = lambda v: int(255 * clamp(v))
+    # left: the agent, then the tokens it saved
+    k = out_quint(seg(u, 0.1, 0.6)) * out; L0_, T0_, R0_, B0_ = 110, 270 + 30 * (1 - k), 820, 900
+    card(cv, d, L0_, T0_, R0_, B0_, k)
+    ph = smooth(seg(u, 4.75, 5.15))                                     # the agent log gives way to the token panel
+    a1, a2 = k * (1 - ph), k * ph
+    if a1 > 0:
+        d.ellipse((U(L0_ + 36), U(T0_ + 46), U(L0_ + 54), U(T0_ + 64)), fill=(62, 200, 210, A(a1 * (0.6 + 0.4 * math.sin(u * 9)))))
+        d.text((U(L0_ + 68), U(T0_ + 55)), 'refund-agent', font=fd(U(28), 'SemiBold'), fill=INK + (A(a1),), anchor='lm')
+        d.text((U(L0_ + 68) + d.textlength('refund-agent', font=fd(U(28), 'SemiBold')) + U(12), U(T0_ + 57)), 'Claude Code', font=ft(U(21)), fill=GREY + (A(a1),), anchor='lm')
+        for i, (t0, txt, col) in enumerate(REUSE_LOG):
+            lk = smooth(seg(u, t0, t0 + 0.2)) * a1
+            if lk <= 0: continue
+            yy = T0_ + 140 + 78 * i
+            if col == PURPLE:
+                pulse = math.exp(-max(0, u - t0 - 0.1) * 4) * lk
+                d.rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=PURPLE + (A(0.1 * lk + 0.12 * pulse),), outline=PURPLE + (A(lk),), width=int(U(2)))
+            d.text((U(L0_ + 44), U(yy)), txt, font=MONO(U(24)), fill=col + (A(lk),), anchor='lm')
+        bk = seg(u, 4.25, 4.75) * a1                                     # writing the rest
+        if bk > 0:
+            yy = T0_ + 140 + 78 * 4 + 44
+            d.rounded_rectangle((U(L0_ + 44), U(yy), U(R0_ - 44), U(yy + 8)), int(U(4)), fill=(230, 230, 240, A(a1)))
+            d.rounded_rectangle((U(L0_ + 44), U(yy), U(L0_ + 44 + (R0_ - L0_ - 88) * max(0.03, bk)), U(yy + 8)), int(U(4)), fill=PURPLE + (A(a1),))
+    if a2 > 0:
+        d.text((U(L0_ + 44), U(T0_ + 60)), 'Tokens for this feature', font=ft(U(24)), fill=GREY + (A(a2),), anchor='lm')
+        cnt = int(round(lerp(18400, 9600, inout_cubic(seg(u, 5.15, 5.85))) / 100) * 100)
+        d.text((U(L0_ + 44), U(T0_ + 140)), f'{cnt:,}', font=fd(U(84), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
+        ck = smooth(seg(u, 5.8, 6.0))
+        if ck > 0: chip(d, L0_ + 44 + d.textlength('18,400', font=fd(U(84), 'SemiBold')) / SS + 28, T0_ + 145, '−48%', GREEN, a2 * ck, f=fd(U(26), 'SemiBold'), solid=True)
+        # the saving compounds: tokens saved as the project grows
+        gx0, gy0, gx1, gy1 = L0_ + 50, T0_ + 300, R0_ - 50, B0_ - 90
+        d.line((U(gx0), U(gy1), U(gx1), U(gy1)), fill=(220, 222, 232, A(a2)), width=int(U(2)))
+        d.text((U(gx0), U(gy0 - 26)), 'Tokens saved as the project grows', font=ft(U(21), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
+        d.text((U(gx0), U(gy1 + 28)), 'feature 1', font=ft(U(18)), fill=GREY + (A(a2),), anchor='lm')
+        d.text((U(gx1), U(gy1 + 28)), 'feature 50', font=ft(U(18)), fill=GREY + (A(a2),), anchor='rm')
+        gk = inout_cubic(seg(u, 5.9, 7.1)); nP = 60; pts = []
+        for q in range(int(nP * gk) + 1):
+            x = q / nP; pts.append((U(lerp(gx0, gx1, x)), U(lerp(gy1, gy0 + 20, x ** 1.8))))
+        if len(pts) > 1:
+            d.polygon(pts + [(pts[-1][0], U(gy1)), (pts[0][0], U(gy1))], fill=PURPLE + (A(0.14 * a2),))
+            d.line(pts, fill=PURPLE + (A(a2),), width=int(U(5)), joint='curve')
+            ex, ey = pts[-1]; d.ellipse((ex - U(9), ey - U(9), ex + U(9), ey + U(9)), fill=PURPLE + (A(a2),))
+        if gk > 0.98: chip(d, gx1 - 6, gy0 + 52, '≈ 380k tokens saved', PURPLE, a2 * smooth(seg(u, 7.0, 7.3)), anchor='r', solid=True)
+        d.text((U(R0_ - 30), U(B0_ - 26)), 'illustrative numbers', font=ft(U(15)), fill=GREY + (A(0.7 * a2),), anchor='rm')
+    # right: the file, checked against the library
+    fk = out_quint(seg(u, 0.85, 1.35)) * out; X0, Y0, X1, Y1 = 880, 270 + 30 * (1 - fk), 1810, 900
+    if fk > 0:
+        card(cv, d, X0, Y0, X1, Y1, fk)
+        d.text((U(X0 + 40), U(Y0 + 55)), 'refunds/', font=fd(U(26), 'Medium'), fill=GREY + (A(fk),), anchor='lm')
+        d.text((U(X0 + 40) + d.textlength('refunds/', font=fd(U(26), 'Medium')), U(Y0 + 55)), 'client.py', font=fd(U(28), 'SemiBold'), fill=INK + (A(fk),), anchor='lm')
+        chip(d, X1 - 40, Y0 + 55, 'Reusability model', PURPLE, fk * smooth(seg(u, 1.4, 1.7)), anchor='r')
+        H, G, py = 104, 12, Y0 + 100
+        for j, (title, lib, score) in enumerate(REUSE_PARTS):
+            rk = out_quint(seg(u, 1.1 + 0.08 * j, 1.5 + 0.08 * j)) * fk
+            hit = lib is not None; land = out_cubic(seg(u, 2.75 + 0.45 * (j > 0), 3.3 + 0.45 * (j > 0))) if hit else 0
+            wr = smooth(seg(u, 4.25, 4.5)) if not hit else 0
+            fill = (GREEN + (A(0.08 * land * rk),)) if land > 0.5 else (int(lerp(248, 250, wr)), int(lerp(248, 248, wr)), int(lerp(252, 255, wr)), A(rk))
+            d.rounded_rectangle((U(X0 + 36), U(py), U(X1 - 36), U(py + H)), int(U(18)), fill=fill,
+                                outline=(GREEN if land > 0.5 else tuple(int(lerp(c0, c1, wr)) for c0, c1 in zip((226, 228, 240), (196, 186, 255)))) + (A(rk),), width=int(U(2)))
+            d.text((U(X0 + 66), U(py + 36)), title, font=fd(U(27), 'SemiBold'), fill=INK + (A(rk),), anchor='lm')
+            if hit and land > 0:                                        # the library block flies in and snaps onto the part
+                fx = lerp(2050, X0 + 66, out_cubic(land)); fy = py + 74
+                d.rounded_rectangle((U(fx - 10), U(fy - 20), U(fx + 370), U(fy + 20)), int(U(12)), fill=(255, 255, 255, A(rk)), outline=GREEN + (A(rk),), width=int(U(2)))
+                d.text((U(fx + 6), U(fy)), f'library · {lib}', font=MONO(U(19)), fill=(14, 120, 80, A(rk)), anchor='lm')
+                if land > 0.9: chip(d, X1 - 60, py + 36, f'Reused · verified · {score}', GREEN, rk * smooth(seg(land, 0.9, 1.0)), anchor='r', solid=True)
+            elif not hit:
+                d.text((U(X0 + 66), U(py + 74)), 'no match in the library', font=ft(U(20)), fill=GREY + (A(rk * (1 - wr)),), anchor='lm')
+                if wr > 0: chip(d, X1 - 60, py + 36, 'Your agent writes it', PURPLE, rk * wr, anchor='r')
+            py += H + G
+        sp = seg(u, 1.6, 2.65)                                          # the model scans the file
+        if 0 < sp < 1:
+            yy = lerp(Y0 + 100, Y1 - 30, inout_cubic(sp)); sa = math.sin(math.pi * sp) * fk
+            for q in range(12): d.rectangle((U(X0 + 30), U(yy - q * 3), U(X1 - 30), U(yy - q * 3 + 3)), fill=PURPLE + (int(80 * sa * (1 - q / 12)),))
+            d.rectangle((U(X0 + 30), U(yy - 1.5), U(X1 - 30), U(yy + 1.5)), fill=PURPLE + (A(sa),))
+        sk = smooth(seg(u, 5.2, 5.5)) * fk
+        if sk > 0: d.text((U((X0 + X1) / 2), U(Y1 - 30)), '2 of 4 parts reused  ·  8,800 tokens saved', font=ft(U(23), 'SemiBold'), fill=(14, 120, 80, A(sk)), anchor='mm')
+    comp(cv, lay)
 
 def camera_fx(cv, t):
-    k, rot = 0.0, 0.0
-    for i, h in enumerate(HITS):                                        # a punch on every hit
-        if 0 <= t - h < 0.9: e = math.exp(-(t - h) / 0.15); k += e; rot += e * (0.7 if i % 2 else -0.7)
-    if k > 0.01:
-        M = cv2.getRotationMatrix2D((RW / 2, RH / 2), rot, 1 + 0.045 * min(k, 1.5))
-        cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     for c, dr, amt in ZOOMS:                                                 # zoom-blur on the big transitions
         z = amt * math.exp(-((t - c) / 0.17) ** 2)
         if z > 0.04:
@@ -996,7 +1156,7 @@ def camera_fx(cv, t):
     return cv
 
 
-def core(t):
+def core_base(t):
     if t < V1_CUT: return camera_fx(v1_frame(min(int(V1_S1 * 30), int(round(v1_src(t) * 30)))).copy(), t)
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
@@ -1007,14 +1167,21 @@ def core(t):
         for a, b, fn in SCENES:
             if a <= t2 < b: fn(cv, t2)
     cv = camera_fx(cv, t)
-    fade = smooth(seg(t, DUR - 1.2, DUR))
+    fade = smooth(seg(t, DUR0 - 1.2, DUR0))
     return cv * (1 - fade) + fade
+
+
+def core(f):
+    """Film time -> frame: the two inserted scenes, otherwise the base film at its own time."""
+    if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT); return cv
+    if REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT); return cv
+    return core_base(base_of(f))
 
 
 def frame_at(t, idx=0):
     n = 1
     if not os.environ.get('PREVIEW'):
-        for a, b, m in FAST:
+        for a, b, m in FAST_FILM:
             if a <= t < b: n = m; break
     img_ = core(t) if n == 1 else sum(core(t + (i / (n - 1) - 0.5) * 0.45 / FPS) for i in range(n)) / n
     out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_

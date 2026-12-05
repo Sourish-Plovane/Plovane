@@ -130,10 +130,12 @@ def _fdh(P=2.22911, B0=0.195, D2=86.03, STOP=130.80):   # Final Dry Hit (107.7 B
             (n(16), STOP + 3.0, r2)]                 # the break and the last phrase from its first beat, the dead stop on the final logo
 EDITS["final_dry_hit.m4a"] = _fdh
 def _dmd(B0=0.116):                                 # D Minor Drop (120 BPM, written to the film): bar j starts at B0 + 2 j
-    b = lambda j: B0 + 2.0 * j; FW = F.shL(F.T["wall"]) + F.OPEN
-    r1 = (b(17) - b(1)) / (FW - F_DROP); r2 = (b(21) - b(17) + b(29) - b(23)) / (F_END - FW)
+    b = lambda j: B0 + 2.0 * j; FW = F.film_of(F.shL(F.T["wall"]) + F.OPEN)
+    r1 = (b(17) - b(1) + 12.0) / (FW - F_DROP); r2 = (b(21) - b(17) + b(29) - b(23)) / (F_END - FW)
     return [(None, F_DROP - 3 * 2.0 / r1, r1)] + [(b(0), b(1), r1)] * 3 + [   # the ticking intro bar, three times under the opener
-            (b(1), b(17), r1),                      # the kick on the logo, sixteen bars as written, the drop on ANYTHING
+            (b(1), b(5), r1),                       # the kick on the logo, the MCP scene
+            (b(3), b(9), r1),                       # two bars again (the MCP scene is 2 bars longer than the prompt it replaced)
+            (b(5), b(17), r1),                      # four bars again for the reuse scene, then as written into the drop on ANYTHING
             (b(17), b(21), r2),                     # four bars of the drop
             (b(23), b(29) + 3.0, r2)]               # the breakdown under the split, the last groove, the final hit and its ring
 EDITS["d_minor_drop.m4a"] = _dmd
@@ -170,19 +172,28 @@ def qz(at):
     if not len(GRID): return at
     k = np.abs(GRID - at).argmin(); return GRID[k] if abs(GRID[k] - at) < 0.2 else at
 
-def put(name, at, gain=0.5, pan=0.0):
+def fm(at, raw):                                     # base film time -> film time (None: the removed prompt)
+    return at if raw else F.film_of(at)
+
+def put(name, at, gain=0.5, pan=0.0, raw=False):
+    at = fm(at, raw)
+    if at is None: return
     at = qz(at)
     if name not in CACHE:
         x = load(os.path.join(HERE, "sfx", name + ".mp3")); CACHE[name] = x / max(1e-6, np.abs(x).max())
     mixin(fx, CACHE[name], at - PEAK[name], gain, pan)
 
-def u(x, at, gain=0.3, pan=0.0): mixin(ui, x, qz(at), gain, float(np.clip(pan, -0.9, 0.9)))
-def dip(at, depth=0.7, d=0.6):
+def u(x, at, gain=0.3, pan=0.0, raw=False):
+    at = fm(at, raw)
+    if at is not None: mixin(ui, x, qz(at), gain, float(np.clip(pan, -0.9, 0.9)))
+def dip(at, depth=0.7, d=0.6, raw=False):
+    at = fm(at, raw)
+    if at is None: return
     i0, i1 = int((at - 0.05) * SR), int((at + d) * SR); k = np.linspace(0, 1, max(1, i1 - i0))
     env = 1 - (1 - depth) * np.minimum(1, np.minimum(k / 0.08, (1 - k) / 0.6)); duck[max(0, i0):i1] = np.minimum(duck[max(0, i0):i1], env[:len(duck[max(0, i0):i1])])
 def px(x): return (x - 960) / 960 * 0.7           # pan from a screen x
 
-O = F.OPEN; TA = F.T["ask"] + O; L = F.L0 + O
+O = F.OPEN; L = F.L0 + O
 def LT(uu): return L + F.ur_of(uu)                 # film time of a layers-scene keyframe
 def P(x): return F.shL(x) + O                      # film time of an old-timeline time
 
@@ -191,15 +202,15 @@ u(sparkle(1.0, 14, 3), F_DROP - 1.05, 0.16)
 put("deep_reverse", F_DROP, 0.5); put("impact_boom", F_DROP, 0.3); u(bloom(), F_DROP, 0.42); dip(F_DROP, 0.75, 1.0)
 u(tick(4200), F.LOGO_HIT + 0.15 + O, 0.12, -0.15); u(tick(4800), F.LOGO_HIT + 0.3 + O, 0.14, 0.15)       # "Meet" "Plovane."
 
-# 2. the prompt: the bar slides up, quiet typing, the cursor glides to the button, a soft enter
-u(sweep(note(0), note(4), 0.35, 0.3), TA + 0.02, 0.14)
-for tk in np.arange(TA + 0.45, TA + 1.75, 0.125):     # typing on sixteenth notes
-    if rng.random() < 0.85: u(key(), tk, rng.uniform(0.22, 0.34), rng.uniform(-0.15, 0.15))
-u(enter(), TA + 2.02, 0.32, 0.45); dip(TA + 2.02, 0.8, 0.4)
-# the bar breaks into tiles that fly to the screen and land, one note each
-SH = F.SHATTER + O
-u(glass(0.5, True), SH - 0.05, 0.16); [u(pop(rng.uniform(900, 1500), 0.08), SH + rng.uniform(0, 0.12), 0.06, rng.uniform(-0.6, 0.6)) for _ in range(8)]
-for i in range(7): u(pop(note(i, 0)), F.ROOM0 + 0.35 + 0.05 * i + O, 0.14, -0.1 + 0.035 * i)
+# 2. Plovane MCP (film time): the command, connected, then what the agent may touch
+M = F.MCP_AT
+u(sweep(note(0), note(4), 0.35, 0.3), M + 0.05, 0.14, raw=True)
+for tk in np.arange(M + 0.375, M + 1.0, 0.125): u(key(), tk, rng.uniform(0.2, 0.3), rng.uniform(-0.2, 0.2), raw=True)
+u(enter(), M + 1.0, 0.28, -0.2, raw=True); u(ding(note(5, 1), note(7, 1)), M + 1.15, 0.2, -0.2, raw=True)
+u(glass(0.7, True), M + 2.0, 0.12, raw=True); u(pop(note(4, 0)), M + 2.5, 0.2, 0.4, raw=True)
+for i in range(4): u(snap(), M + 3.0 + 0.3 * i, 0.22, 0.4, raw=True); u(pop(note(5 + i, 0), 0.1), M + 3.0 + 0.3 * i, 0.08, 0.4, raw=True)
+u(thunk(0.6), M + 3.6, 0.12, 0.4, raw=True)                                             # secrets: blocked
+u(tick(3600), M + 4.4, 0.1, 0.4, raw=True)
 u(tick(3600), F.T["build"] + 3.0 + O, 0.1); u(tick(4300), F.T["build"] + 3.15 + O, 0.12)                # "every piece."
 
 # 3. agents: each one pops in, draws a line to its block, then data pulses run down the lines
@@ -251,6 +262,24 @@ u(error2(), LT(5.95), 0.16, 0.1)
 u(hum(), LT(6.15), 0.12)
 u(ding(note(7, 1), note(10, 1)), LT(6.4), 0.26, 0.1); dip(LT(6.4), 0.8, 0.5)
 
+# 5b. the reuse scene (film time): /suggest, the model scans, library blocks snap in, the agent writes the rest, tokens fall
+R = F.REUSE_AT
+u(sweep(note(0, -1), note(4, -1), 0.5, 0.35), R + 0.05, 0.12, raw=True)
+u(tick(3000), R + 0.45, 0.12, -0.4, raw=True); u(enter(), R + 0.95, 0.3, -0.4, raw=True); u(blip(note(5, 1), 0.08), R + 1.0, 0.1, -0.4, raw=True)
+dip(R + 0.95, 0.85, 0.4, raw=True)
+u(pop(note(2, 0)), R + 1.0, 0.16, 0.4, raw=True); u(glass(1.05, False), R + 1.6, 0.15, 0.4, raw=True)
+for tk in np.arange(R + 1.625, R + 2.6, 0.125): u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.04), tk, 0.05, rng.uniform(0.2, 0.6), raw=True)
+for k2, land in enumerate((R + 3.2, R + 3.65)):                                          # the two library blocks fly in and snap
+    put("light_whoosh", land - 0.3, 0.22, 0.7, raw=True); u(snap(), land, 0.32, 0.3, raw=True); u(ding(note(5 + 2 * k2, 1), note(7 + 2 * k2, 1)), land + 0.05, 0.18, 0.3, raw=True)
+u(ding(note(7, 1), note(10, 1)), R + 3.75, 0.16, -0.4, raw=True)                         # "2 verified blocks assembled"
+u(pop(note(3, 0)), R + 4.25, 0.14, 0.4, raw=True); u(pop(note(4, 0)), R + 4.3, 0.14, 0.4, raw=True)
+u(sweep(note(0, 0), note(4, 0), 0.5, 0.25), R + 4.25, 0.07, -0.4, raw=True)
+u(glass(0.5, True), R + 4.75, 0.12, -0.4, raw=True)
+for q, tk in enumerate(np.arange(R + 5.125, R + 5.85, 0.125)): u(tick(3400 - 160 * q, 0.03), tk, 0.12, -0.4, raw=True)   # the count falls
+u(ding(note(5, 1), note(7, 1)), R + 5.85, 0.22, -0.4, raw=True); dip(R + 5.85, 0.85, 0.4, raw=True)
+u(sweep(note(0, 0), note(7, 0), 1.2, 0.3), R + 5.9, 0.1, -0.4, raw=True); u(softhit(0.8), R + 5.9, 0.16, raw=True)   # "It compounds."
+u(ding(note(7, 1), note(10, 1)), R + 7.0, 0.2, -0.4, raw=True)
+
 # 6. the project scroll: a tick each time a row of tiles passes, speeding up into the wall
 S0, S1 = F.S0 + O, F.S1 + O; D = S1 - S0; last = 0
 for r, tk in enumerate(np.concatenate([np.arange(S0, S0 + D / 2, 0.25), np.arange(S0 + D / 2, S1 - 0.05, 0.125)])):   # eighths, then sixteenths
@@ -269,12 +298,12 @@ JN = P(F.T['join'] + 0.2); u(snap(), JN - 0.06, 0.4, -0.3); u(snap(), JN, 0.45, 
 
 # 8. the pushes through the screen and the finale
 for c, dr, amt in F.ZOOMS:
-    if abs(c - F_DROP) < 0.5 or abs(c - F_END) < 1.0 or abs(c - S0) < 0.2: continue
+    if abs(c - F_DROP) < 0.5 or abs(c - F.END_FILM_BASE) < 1.0 or abs(c - F.S0 - O) < 0.2: continue
     if dr > 0:
         put("air_whoosh", c, 0.42 * amt, pan=-0.15)
         if amt >= 1.0 and c > 9: put("thin_swoosh", c, 0.22, pan=0.25)
     else: put("slow_swoosh", c, 0.36 * amt)
-put("reverse_whoosh", F_END, 0.45); put("trailer_impact", F_END, 0.4); u(bloom(4.5), F_END, 0.4); dip(F_END, 0.7, 1.2)
+FEB = F.END_FILM_BASE; put("reverse_whoosh", FEB, 0.45); put("trailer_impact", FEB, 0.4); u(bloom(4.5), FEB, 0.4); dip(FEB, 0.7, 1.2)
 
 # ---------------------------------------------------------------- mix
 wet = np.stack([signal.fftconvolve(ui[:, c], reverb_ir(), mode="full")[:N] for c in (0, 1)], 1).astype(np.float32)
