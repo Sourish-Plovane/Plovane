@@ -18,7 +18,12 @@ from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, F
                    shift_down, quad, put_screen, word_img, blit, words, layer, comp, cursor, glass_box, soft_shadow, phone)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OPEN = 2.3; V1_CUT = 7.4; DUR = 51.0 + OPEN + 3.6        # the film opens with the first film's problem scene (0 - 7.4 s); every scene below runs OPEN s later
+OPEN = 0.2; V1_CUT = 5.3; DUR = 62.4                      # the film opens with the first film's problem scene; every scene below runs OPEN s later
+V1_S0, V1_S1 = 0.6, 7.4                                   # the part of the first film shown (source seconds), played over 0 - V1_CUT
+def v1_src(t): return V1_S0 + t * (V1_S1 - V1_S0) / V1_CUT
+MB = 0.417321; MPH = 6.9437                                # music (Final Braam): beat period and the phase of its beat grid
+def msnap(x, div=2): return MPH + round((x - MPH) / (MB / div)) * (MB / div)
+V1_HIT = (6.5 - V1_S0) * V1_CUT / (V1_S1 - V1_S0)          # 'Until it breaks.' in the opener
 BEAT = 60 / 107.666; LOGO_HIT = 6.7; END_HIT = 51.0
 def beat(k): return LOGO_HIT + k * BEAT
 T = dict(ask=8.8, build=11.2, agents=16.0, safe=20.6, flash=25.0, wall=31.2, big=33.6, tree=36.8, split=41.0, share=43.0, join=47.4, end=END_HIT)
@@ -374,6 +379,7 @@ def type_fill(cv, t, text, t0, t1):
 ALL9 = ['pay', 'trip', 'music', 'support', 'app_full', 'store', 'recipe', 'reviews', 'analytics']
 CUTS = [(beat(33), 'pay'), (beat(35), 'support'), (beat(37), 'store'), (beat(39), 'phones'),
         (beat(41), 'trip'), (beat(41.5), 'music'), (beat(42), 'grid4'), (beat(42.5), 'analytics'), (beat(43), 'recipe'), (beat(43.5), 'grid9')]
+CUTS = [(msnap(c + OPEN + 18 * 0.417321) - OPEN - 18 * 0.417321, w) for c, w in CUTS]   # every cut on the music's half-beat grid
 
 def sc_flash(cv, t):
     cur = None
@@ -721,7 +727,7 @@ def sc_end(cv, t):
 
 
 # ================================================================ 2b. the diagram Atlas builds, in layers, with live signals (inserted at 25.0, LD long)
-L0 = 25.0; LD = 10 * BEAT                                               # everything after L0 runs LD later
+L0 = 25.0; LD0 = 10 * BEAT; LD = 18 * MB                                               # everything after L0 runs LD later
 BW_, BH_ = 1700, 1000                                                   # board space
 LBLK = {'web': ('Web app', 'web/ · 42 files', 100, 170), 'pay': ('Payments API', 'payments/ · 61 files', 700, 170),
         'auth': ('Auth', 'auth/ · 23 files', 1300, 170), 'ref': ('Refunds worker', 'refunds/ · 18 files', 100, 640),
@@ -730,7 +736,19 @@ LW, LH = 300, 190
 LARROWS = [('web', 'pay', 'POST /charge', True), ('pay', 'auth', 'GET /session', True), ('pay', 'ledger', 'INSERT entry', True),
            ('pay', 'stripe', 'charge card', True), ('web', 'ref', 'POST /refunds', True), ('ref', 'stripe', 'POST /refunds', False)]
 LAYERS = [('Structure', INK), ('API requests', (40, 140, 230)), ('Agent tasks', PURPLE), ('Tests', GREEN), ('Security', (227, 116, 0))]
-FAIL_AT = 1.9                                                           # local time the refunds call turns red
+FAIL_AT = 1.9                                                           # scene time (u) the refunds call turns red
+H0, H1 = 1.6, 3.4                                                       # the exploded hold, in scene time; real time stretches it to fill LD
+def u_of(ur):
+    E = LD - LD0
+    if ur < H0: return ur
+    if ur < H1 + E: return H0 + (ur - H0) * (H1 - H0) / (H1 - H0 + E)
+    return ur - E
+def ur_of(u):
+    E = LD - LD0
+    if u < H0: return u
+    if u < H1: return H0 + (u - H0) * (H1 - H0 + E) / (H1 - H0)
+    return u + E
+FAIL_UR = ur_of(FAIL_AT)
 
 def _edge(a, b):
     ax, ay = LBLK[a][2] + LW / 2, LBLK[a][3] + LH / 2; bx, by = LBLK[b][2] + LW / 2, LBLK[b][3] + LH / 2
@@ -745,11 +763,12 @@ def _plate(d, q, i, a):
     d.rounded_rectangle((40 * q, 30 * q, 40 * q + tw + 70 * q, 92 * q), int(31 * q), fill=col + (int(235 * a),))
     d.text((75 * q, 61 * q), name, font=f, fill=(255, 255, 255, int(255 * a)), anchor='lm')
 
-def _layer_img(i, u, a=1.0, plate=True):
+def _layer_img(i, u, a=1.0, plate=True, ua=None):
     """One layer of the board as an RGBA image (board space times q)."""
     q = SS * 0.75; im = Image.new('RGBA', (int(BW_ * q), int(BH_ * q)), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     if plate: _plate(d, q, i, a)
-    fail = smooth(seg(u, FAIL_AT, FAIL_AT + 0.2)); blink = 0.8 + 0.2 * math.cos((u - FAIL_AT) * 14) if u > FAIL_AT else 1
+    ua = u if ua is None else ua
+    fail = smooth(seg(u, FAIL_AT, FAIL_AT + 0.2)); blink = 0.8 + 0.2 * math.cos((ua - FAIL_UR) * 14) if u > FAIL_AT else 1
     if i == 0:                                                          # cards and folders
         for k, (name, sub, x, y) in LBLK.items():
             d.rounded_rectangle((x * q, y * q, (x + LW) * q, (y + LH) * q), int(24 * q), fill=(255, 255, 255, int(255 * a)), outline=(214, 216, 230, int(255 * a)), width=int(3 * q))
@@ -764,13 +783,13 @@ def _layer_img(i, u, a=1.0, plate=True):
             ang = math.atan2(y1 - y0, x1 - x0); h = 26 * q
             d.polygon([(x1 * q, y1 * q), (x1 * q - h * math.cos(ang - 0.45), y1 * q - h * math.sin(ang - 0.45)), (x1 * q - h * math.cos(ang + 0.45), y1 * q - h * math.sin(ang + 0.45))], fill=col + (int(255 * aa),))
             for j in range(3):                                          # request dots
-                p = (u * 0.9 + j / 3) % 1
+                p = (ua * 0.9 + j / 3) % 1
                 if not ok and fail > 0.5 and p > 0.55: continue         # failing requests stop half way
                 px, py = lerp(x0, x1, p) * q, lerp(y0, y1, p) * q; r = 9 * q
                 d.ellipse((px - r, py - r, px + r, py + r), fill=(255, 255, 255, int(255 * a)), outline=col + (int(255 * a),), width=int(4 * q))
             if not ok and fail > 0:                                     # an alarm ring where the request stopped
                 for j in range(2):
-                    pp = ((u - FAIL_AT) * 1.1 + j / 2) % 1; rr = (14 + 70 * pp) * q; px, py = lerp(x0, x1, 0.55) * q, lerp(y0, y1, 0.55) * q
+                    pp = ((ua - FAIL_UR) * 1.1 + j / 2) % 1; rr = (14 + 70 * pp) * q; px, py = lerp(x0, x1, 0.55) * q, lerp(y0, y1, 0.55) * q
                     d.ellipse((px - rr, py - rr, px + rr, py + rr), outline=RED + (int(230 * (1 - pp) * a * fail),), width=int(5 * q))
             mx, my = (x0 + x1) / 2, (y0 + y1) / 2; tag = (f'✓ 200 · {lab}' if ok or fail < 0.5 else f'✗ 500 · {lab}')
             f = ft(21 * q, 'SemiBold'); tw = d.textlength(tag, font=f); oy = (-34 if ok else 40) if abs(y1 - y0) < 5 else 0; ox = 0 if abs(y1 - y0) < 5 else tw / q / 2 + 20
@@ -778,9 +797,9 @@ def _layer_img(i, u, a=1.0, plate=True):
             d.text(((mx + ox) * q, (my + oy) * q), tag, font=f, fill=(255, 255, 255, int(255 * aa)), anchor='mm')
     elif i == 2:                                                        # agents working: progress bars
         for k, agent, n, col, t0 in [('ref', 'refund-agent', 18, (62, 200, 210), 0.3), ('pay', 'reviewer', 61, (64, 140, 230), 0.6), ('ledger', 'test-writer', 15, (60, 190, 120), 0.9)]:
-            x, y = LBLK[k][2], LBLK[k][3]; p = clamp((u - t0) / 3.2) ** 0.8; done = int(round(p * n))
+            x, y = LBLK[k][2], LBLK[k][3]; p = clamp((ua - t0) / 4.6) ** 0.8; done = int(round(p * n))
             d.rounded_rectangle(((x - 6) * q, (y - 58) * q, (x + LW + 6) * q, (y - 8) * q), int(25 * q), fill=(255, 255, 255, int(245 * a)), outline=col + (int(255 * a),), width=int(3 * q))
-            d.ellipse(((x + 14) * q, (y - 42) * q, (x + 32) * q, (y - 24) * q), fill=col + (int(255 * a * (0.6 + 0.4 * math.sin(u * 9))),))
+            d.ellipse(((x + 14) * q, (y - 42) * q, (x + 32) * q, (y - 24) * q), fill=col + (int(255 * a * (0.6 + 0.4 * math.sin(ua * 9))),))
             d.text(((x + 44) * q, (y - 33) * q), f'{agent} · {done}/{n} files', font=ft(20 * q, 'SemiBold'), fill=INK + (int(255 * a),), anchor='lm')
             d.rounded_rectangle(((x + 28) * q, (y + 172) * q, (x + LW - 28) * q, (y + 180) * q), int(4 * q), fill=(230, 230, 240, int(255 * a)))
             d.rounded_rectangle(((x + 28) * q, (y + 172) * q, (x + 28 + (LW - 56) * max(0.03, p)) * q, (y + 180) * q), int(4 * q), fill=col + (int(255 * a),))
@@ -801,11 +820,12 @@ def _layer_img(i, u, a=1.0, plate=True):
 
 
 def sc_layers(cv, t):
-    u = t - L0
-    if u < 0 or u > LD: return
+    ur = t - L0
+    if ur < 0 or ur > LD: return
+    u = u_of(ur); tl = L0 + u                                           # scene time (keyframes, words) and real time (motion)
     enter = out_expo(seg(u, 0.0, 0.6)); ex = inout_cubic(seg(u, 0.6, 1.5)) * (1 - inout_cubic(seg(u, 3.5, 4.3)))   # explode, then collapse
-    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD - 0.35, LD))
-    rx = 56 * ex; rz = -24 * ex + 6 * ex * math.sin(u * 0.9); sep = 105 * ex
+    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD0 - 0.35, LD0))
+    rx = 56 * ex; rz = -24 * ex + 10 * ex * math.sin(ur * 0.7); sep = 105 * ex
     w = lerp(1250, 1060, ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
     cx = lerp(1500, 960, enter) + push * (300 * w / BW_); cy0 = lerp(590, 800, ex) + push * (470 - 590 - 235 * w / BW_)
     n_on = [smooth(seg(u, 0.75 + 0.18 * i, 1.05 + 0.18 * i)) if i else 1 for i in range(5)]
@@ -813,7 +833,7 @@ def sc_layers(cv, t):
         if i and n_on[i] <= 0 and ex > 0.5: continue
         a = (n_on[i] if ex > 0.02 else 1.0) * (1 - leave)
         if i and u < 0.75: continue
-        src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05))
+        src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05), ua=ur)
         put_screen(cv, src, cx, cy0 - sep * i, w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
                    shadow=(1.0 if i == 0 else 0.6 * ex), border=False)
     # the AI explains the failure
@@ -827,16 +847,16 @@ def sc_layers(cv, t):
         d.text((x0 + U(40), y0 + U(138)), 'in dollars, it expects cents.  refunds/client.py:41', font=ft(U(24)), fill=INK + (int(255 * a),), anchor='lm')
         comp(cv, lay)
     gp = smooth(seg(u, 0.6, 1.0)) * (1 - smooth(seg(u, 3.8, 4.2))); glow_plate(cv, 960, 96, 1200, 170, 0.85 * gp)
-    words(cv, t, [('It', False, L0 + 0.2), ('maps', False, L0 + 0.32), ('everything.', True, L0 + 0.44)], 96, size=74, t_out=L0 + 1.55)
-    words(cv, t, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
+    words(cv, tl, [('It', False, L0 + 0.2), ('maps', False, L0 + 0.32), ('everything.', True, L0 + 0.44)], 96, size=74, t_out=L0 + 1.55)
+    words(cv, tl, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
     glow_plate(cv, 960, 96, 1300, 230, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
-    words(cv, t, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 96, size=74, t_out=L0 + LD - 0.1)
+    words(cv, tl, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 96, size=74, t_out=L0 + LD0 - 0.1)
 
 
 SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
 def shL(x): return x + LD if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
-FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + 3.4, L0 + 4.4, 3), (L0 + LD - 0.4, L0 + LD, 5), (24.9 + LD, 31.0 + LD, 7), (33.0 + LD, 34.2 + LD, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
+FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (24.9 + LD, 31.0 + LD, 7), (33.0 + LD, 34.2 + LD, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
 
 @lru_cache(4)
@@ -849,16 +869,16 @@ def collapse(cv, t):
     """The whole pile of code and errors is pulled, spinning, into a point; the blocks of the logo come out of it."""
     e = inout_cubic(seg(t, V1_CUT, V1_CUT + 0.95))
     if e >= 1: return
-    im = v1_frame(int(V1_CUT * 30))
+    im = v1_frame(int(V1_S1 * 30))
     put_screen(cv, im, 960, 540 - 110 * e, max(8, 1920 * (1 - e) ** 1.6), alpha=1 - smooth(seg(e, 0.75, 1.0)), rz=55 * e ** 1.5,
                radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
 
 
-HITS = sorted([6.5, LOGO_HIT + OPEN] + [shL(c[0]) + OPEN for c in CUTS] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
-              + [x + OPEN for x in (L0 + FAIL_AT, L0 + 4.4)])
-ZOOMS = [(7.55, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (T['safe'] + OPEN, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
-ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LD, dr, a) for c, dr, a in ZOOMS] + [(L0 + 3.9 + OPEN, -1, 0.6), (L0 + LD + OPEN, 1, 1.0)]
-DUR = DUR + LD; END_FILM = END_HIT + OPEN + LD
+HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [shL(c[0]) + OPEN for c in CUTS] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
+              + [x + OPEN for x in (L0 + FAIL_UR, L0 + ur_of(4.4))])
+ZOOMS = [(V1_CUT + 0.15, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (20.6, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
+ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LD, dr, a) for c, dr, a in ZOOMS] + [(L0 + ur_of(3.9) + OPEN, -1, 0.6), (CUTS[0][0] + LD + OPEN, 1, 1.0)]
+END_FILM = END_HIT + OPEN + LD
 
 def camera_fx(cv, t):
     k, rot = 0.0, 0.0
@@ -879,7 +899,7 @@ def camera_fx(cv, t):
 
 
 def core(t):
-    if t < V1_CUT: return camera_fx(v1_frame(int(round(t * 30))).copy(), t)
+    if t < V1_CUT: return camera_fx(v1_frame(min(int(V1_S1 * 30), int(round(v1_src(t) * 30)))).copy(), t)
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
     if L0 <= tt < L0 + LD: sc_layers(cv, tt)
@@ -916,7 +936,7 @@ if __name__ == '__main__':
     ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
                            '-c:v', 'libx264', '-crf', '20' if os.environ.get('PREVIEW') else '14', '-preset', 'veryfast' if os.environ.get('PREVIEW') else 'slow',
                            '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
-    with Pool(int(os.environ.get('PROCS', '3'))) as pool:
+    with Pool(int(os.environ.get('PROCS', '3')), maxtasksperchild=40) as pool:
         for i, b in enumerate(pool.imap(render_i, range(a0, a1), chunksize=4)):
             ff.stdin.write(b)
             if i % 150 == 0: print(f'{i}/{a1 - a0}', flush=True)

@@ -38,17 +38,18 @@ def tick():
     t = np.arange(int(0.05 * SR)) / SR; return (np.sin(2 * np.pi * 2400 * t) * np.exp(-t * 160)).astype(np.float32)
 
 # problem opener: a clock that tightens towards "Until it breaks", then a low hit and silence
+MUSIC = bool(os.environ.get('MUSIC'))          # under a music track: only whooshes and soft hits
 tt = 0.3
-while tt < 6.45: add(tt, tick(), pan=0.3 if int(tt * 10) % 2 else -0.3, g=0.25); tt += max(0.12, 0.5 - tt * 0.06)
-add(6.5, boom(2.2), g=0.9); add(6.5, braam(2.0, 41.2), g=0.35)
+while not MUSIC and tt < F.V1_HIT - 0.05: add(tt, tick(), pan=0.3 if int(tt * 10) % 2 else -0.3, g=0.25); tt += max(0.12, 0.5 - tt * 0.06)
+if not MUSIC: add(F.V1_HIT, boom(2.2), g=0.9); add(F.V1_HIT, braam(2.0, 41.2), g=0.35)
 add(F.ZOOMS[0][0] - 0.6, whoosh(1.0), g=0.55)
-add(F.LOGO_HIT + F.OPEN - 2.2, riser(2.2), g=0.45); add(F.LOGO_HIT + F.OPEN, braam(3.6), g=0.6); add(F.LOGO_HIT + F.OPEN, boom(2.0), g=0.9)
+if not MUSIC: add(F.LOGO_HIT + F.OPEN - 2.2, riser(2.2), g=0.45); add(F.LOGO_HIT + F.OPEN, braam(3.6), g=0.6); add(F.LOGO_HIT + F.OPEN, boom(2.0), g=0.9)
 for c, dr, amt in F.ZOOMS[1:]: add(c - 0.45, whoosh(0.9, dr > 0), pan=0.2 * dr, g=0.5 * amt)
 for h in F.HITS:
-    if abs(h - (F.LOGO_HIT + F.OPEN)) > 0.1 and abs(h - 6.5) > 0.1: add(h, boom(1.2), g=0.55)
-add(F.T['flash'] + F.OPEN - 2.0, riser(2.0), g=0.4); add(F.L0 + F.LD + F.OPEN - 1.6, riser(1.6), g=0.4); add(F.END_FILM - 2.4, riser(2.4), g=0.45)
-add(F.END_FILM, braam(4.5, 41.2), g=0.7); add(F.END_FILM, boom(2.4), g=1.0)
+    if abs(h - (F.LOGO_HIT + F.OPEN)) > 0.1 and abs(h - F.V1_HIT) > 0.1: add(h, boom(1.2), g=0.55)
+if not MUSIC: add(F.T['flash'] + F.OPEN - 2.0, riser(2.0), g=0.4); add(F.L0 + F.LD + F.OPEN - 1.6, riser(1.6), g=0.4); add(F.END_FILM - 2.4, riser(2.4), g=0.45)
+if not MUSIC: add(F.END_FILM, braam(4.5, 41.2), g=0.7); add(F.END_FILM, boom(2.4), g=1.0)
 # a low drone from the logo to the end card, breathing with the act changes
 t = np.arange(N) / SR; dr = (np.sin(2 * np.pi * 55 * t) + 0.5 * np.sin(2 * np.pi * 82.4 * t) + 0.3 * np.sin(2 * np.pi * 110.3 * t)) * 0.06
-dr *= np.clip((t - (F.LOGO_HIT + F.OPEN)) / 1.5, 0, 1) * np.clip((F.END_FILM - t) / 0.4, 0, 1); out += dr[:, None].astype(np.float32)
-out /= max(1e-6, np.abs(out).max() / 0.89); sf.write(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sfx3.wav'), out, SR); print('wrote sfx3.wav')
+dr *= (0 if MUSIC else 1) * np.clip((t - (F.LOGO_HIT + F.OPEN)) / 1.5, 0, 1) * np.clip((F.END_FILM - t) / 0.4, 0, 1); out += dr[:, None].astype(np.float32)
+out /= max(1e-6, np.abs(out).max() / 0.89); sf.write(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sfx3_music.wav' if MUSIC else 'sfx3.wav'), out, SR); print('wrote sfx3')
