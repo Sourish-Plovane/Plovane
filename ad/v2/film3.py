@@ -776,10 +776,17 @@ def _layer_img(i, u, a=1.0, plate=True, ua=None):
             d.text(((x + 28) * q, (y + 108) * q), sub, font=ft(22 * q), fill=GREY + (int(255 * a),), anchor='lm')
             for j in range(4): d.rounded_rectangle(((x + 28 + j * 62) * q, (y + 140) * q, (x + 80 + j * 62) * q, (y + 156) * q), int(8 * q), fill=(232, 233, 242, int(255 * a)))
     elif i == 1:                                                        # API arrows with traffic, one fails
-        for (s_, e_, lab, ok) in LARROWS:
+        for k_, (s_, e_, lab, ok) in enumerate(LARROWS):
             (x0, y0), (x1, y1) = _edge(s_, e_); col = (40, 160, 106) if ok else tuple(int(lerp(c0, c1, fail)) for c0, c1 in zip((40, 160, 106), (217, 48, 37)))
             aa = a * (blink if not ok else 1)
-            d.line((x0 * q, y0 * q, x1 * q, y1 * q), fill=col + (int(255 * aa),), width=int(7 * q))
+            dp = out_cubic(clamp((ua - 0.15 - 0.1 * k_) / 0.4))            # Atlas draws each arrow, block to block
+            if dp <= 0: continue
+            hx, hy = lerp(x0, x1, dp), lerp(y0, y1, dp)
+            d.line((x0 * q, y0 * q, hx * q, hy * q), fill=col + (int(255 * aa),), width=int(7 * q))
+            if dp < 1:                                                  # the pen: a bright head while it draws
+                for rr, al in ((26, 50), (15, 110), (8, 255)):
+                    d.ellipse(((hx - rr) * q, (hy - rr) * q, (hx + rr) * q, (hy + rr) * q), fill=((255, 255, 255) if rr == 8 else col) + (int(al * a),))
+                continue
             ang = math.atan2(y1 - y0, x1 - x0); h = 26 * q
             d.polygon([(x1 * q, y1 * q), (x1 * q - h * math.cos(ang - 0.45), y1 * q - h * math.sin(ang - 0.45)), (x1 * q - h * math.cos(ang + 0.45), y1 * q - h * math.sin(ang + 0.45))], fill=col + (int(255 * aa),))
             for j in range(3):                                          # request dots
@@ -828,11 +835,11 @@ def sc_layers(cv, t):
     rx = 56 * ex; rz = -24 * ex + 10 * ex * math.sin(ur * 0.7); sep = 105 * ex
     w = lerp(1250, 1060, ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
     cx = lerp(1500, 960, enter) + push * (300 * w / BW_); cy0 = lerp(590, 800, ex) + push * (470 - 590 - 235 * w / BW_)
-    n_on = [smooth(seg(u, 0.75 + 0.18 * i, 1.05 + 0.18 * i)) if i else 1 for i in range(5)]
+    n_on = [smooth(seg(u, 0.75 + 0.18 * i, 1.05 + 0.18 * i)) if i > 1 else 1 for i in range(5)]
     for i in range(5):
         if i and n_on[i] <= 0 and ex > 0.5: continue
         a = (n_on[i] if ex > 0.02 else 1.0) * (1 - leave)
-        if i and u < 0.75: continue
+        if i > 1 and u < 0.75: continue
         src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05), ua=ur)
         put_screen(cv, src, cx, cy0 - sep * i, w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
                    shadow=(1.0 if i == 0 else 0.6 * ex), border=False)
