@@ -4,3 +4,5 @@ ad/render/
 __pycache__/
 ad/audio/mix_raw.wav
 ad/audio/mix.wav
+ad/audio/vo.wav
+ad/audio/mix.wav

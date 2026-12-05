@@ -1,5 +1,5 @@
 """Sound mix for the Plovane Atlas ad: one music track (the edit is cut to it) + sound effects on the picture's events.
-python mix.py [vo.wav]  ->  audio/mix.wav (48 kHz stereo, -14 LUFS). With a voiceover file, the music ducks under it.
+python mix.py [vo.wav]  ->  audio/mix.wav (48 kHz stereo, -14 LUFS). Uses audio/vo.wav (from voice.py) if present; the music ducks under it.
 Every time is seconds from the film's first frame, read from ../timeline.py (shared with film.py).
 """
 import os, subprocess, sys
@@ -123,10 +123,13 @@ x = np.clip((tt - 75.4) / 1.6, 0, 1)                                      # equa
 mus = body * np.cos(x * np.pi / 2)[:, None] + outro * np.sin(x * np.pi / 2)[:, None]
 env = np.interp(tt, [0, O_LOGO - 0.02, O_LOGO + 0.01, 81.3, DUR], [0.0, 0.0, 1.0, 1.0, 0.0])   # in with the logo, out with the card
 vo = None
-if len(sys.argv) > 1:                                                       # duck the music under the voice
-    vo = load(sys.argv[1])[:N]; vo = np.pad(vo, ((0, N - len(vo)), (0, 0)))
-    w = int(0.25 * SR); act = np.convolve(np.abs(vo).mean(1), np.ones(w) / w, 'same') > 0.01
-    act = np.convolve(act.astype(np.float32), np.ones(int(0.3 * SR)) / int(0.3 * SR), 'same')
+VO = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'vo.wav')    # the AI voiceover (voice.py), if made
+if os.path.exists(VO):                                                      # duck the music under the voice
+    vo = load(VO)[:N]; vo = np.pad(vo, ((0, N - len(vo)), (0, 0)))
+    def avg(x, w):                                                          # fast moving average (cumulative sum)
+        c = np.cumsum(np.pad(x, (w // 2 + 1, w - w // 2)), dtype=np.float64); return ((c[w:] - c[:-w]) / w)[:len(x)].astype(np.float32)
+    act = (avg(np.abs(vo).mean(1), int(0.25 * SR)) > 0.004).astype(np.float32)
+    act = avg(act, int(0.35 * SR))                                          # ease the music down and back up
     env = env * (1 - 0.6 * np.clip(act, 0, 1))
 music = mus * (env[:, None] * 0.45)
 # no drone under the opener: nothing musical before the logo
