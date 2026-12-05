@@ -93,6 +93,7 @@ def put_screen(cv, src, cx, cy, w, alpha=1.0, rx=0.0, ry=0.0, rz=0.0, radius=22,
     sw, sh = max(4, int(W * 1.1)), max(4, int(H * 1.1))
     s = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA if sw < src.shape[1] else cv2.INTER_CUBIC)
     m = rounded_mask(sw, sh, max(2, int(U(radius) * 1.1)))
+    if s.shape[2] == 4: m = m * s[..., 3]; s = np.ascontiguousarray(s[..., :3])          # RGBA sources (devices): use their alpha
     pts = quad(U(cx), U(cy), W, H, rx, ry, rz)
     x0, y0 = np.floor(pts.min(0) - U(90)).astype(int); x1, y1 = np.ceil(pts.max(0) + U(110)).astype(int)
     x0, y0 = max(0, x0), max(0, y0); x1, y1 = min(RW, x1), min(RH, y1)

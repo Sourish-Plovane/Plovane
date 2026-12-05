@@ -32,9 +32,14 @@ def fd(size, w='SemiBold'): return FD(max(1, int(size)), w)
 # ---------------------------------------------------------------- sources at a few sizes (fast resizing)
 PHONES = {'habit', 'fit', 'weather'}
 @lru_cache(None)
+def rgba(fn): return np.asarray(Image.open(os.path.join(F2.A, fn)).convert('RGBA')).astype(np.float32) / 255
+
+@lru_cache(None)
 def full_src(name):
-    if name in PHONES: return phone(img(f'out_{name}.png'))
-    return img(f'out_{name}.png') if not name.startswith('app_') else img(f'{name}.png')
+    if name in PHONES: return rgba(f'dev_{name}.png')                       # realistic phone (rim, island, status bar)
+    if name.startswith('lap_'): return rgba(f'{name}.png')                   # laptop
+    if name.startswith('app_'): return img(f'{name}.png')
+    return img(f'outb_{name}.png')                                          # web app inside a browser window
 
 @lru_cache(None)
 def lvl(name, L):
@@ -237,6 +242,42 @@ def sc_agents(cv, t):
             a = int(255 * math.sin(math.pi * p) * (1 - leave))
             d.ellipse((x - rr * 2.2, y - rr * 2.2, x + rr * 2.2, y + rr * 2.2), fill=col + (a // 4,)); d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, a))
     comp(cv, lay)
+    W2 = lerp(1220, 1320, inout_cubic(seg(t, T['build'], T['agents'] + 4))); r = R['tests']
+    feature_zoom(cv, t, 18.2, 20.4, tests_crop(), (ox / SS + (r['x'] + r['w'] / 2) * scl / SS, oy / SS + (r['y'] + r['h'] / 2) * scl / SS),
+                 (r['w'] + 20) * scl / SS, 'test-writer wrote test_billing.py', 'Every change is tested before it lands')
+    if 18.2 < t < 20.4:
+        words(cv, t, [(w, acc, T['agents'] + d) for w, acc, d in F2.AGENT_WORDS], 105, size=80, t_out=T['safe'] - 0.1)
+
+
+def frost(cv, k):
+    """Frosted glass: the frame behind goes soft and bright."""
+    if k <= 0: return
+    sm = cv2.resize(cv, (RW // 8, RH // 8), interpolation=cv2.INTER_AREA); sm = cv2.GaussianBlur(sm, (0, 0), 3.0)
+    up = cv2.resize(sm, (RW, RH), interpolation=cv2.INTER_CUBIC); cv[:] = cv * (1 - k) + (up * 0.8 + 0.2) * k
+
+
+def feature_zoom(cv, t, t0, t1, crop, src_c, src_w, label, sub, col=GREEN):
+    """The camera pushes in: the frame frosts, one feature lifts out large and sharp, with a label; then it settles back."""
+    e = inout_cubic(seg(t, t0, t0 + 0.7)) * (1 - inout_cubic(seg(t, t1 - 0.45, t1)))
+    if e <= 0: return
+    frost(cv, e)
+    cx, cy = lerp(src_c[0], 960, e), lerp(src_c[1], 520, e); w = lerp(src_w, 820, e)
+    put_screen(cv, crop, cx, cy, w, alpha=1.0, ry=-7 * e * (1 - seg(t, t0 + 0.7, t1)), rx=3 * e, radius=lerp(8, 22, e), shadow=1.4 * e)
+    k = out_back(seg(t, t0 + 0.55, t0 + 1.0), 1.4) * (1 - smooth(seg(t, t1 - 0.5, t1 - 0.2)))
+    if k > 0:
+        lay = layer(); d = ImageDraw.Draw(lay); f1, f2 = fd(U(26)), ft(U(20)); h = crop.shape[0] / crop.shape[1] * 820
+        y = cy + h / 2 + 60; tw = max(d.textlength(label, font=f1), d.textlength(sub, font=f2)) + U(90); x0 = U(960) - tw / 2
+        glass_box(d, x0, U(y - 38), x0 + tw, U(y + 38), U(38), fill=(255, 255, 255, int(250 * clamp(k))), outline=col + (int(255 * clamp(k)),))
+        d.ellipse((x0 + U(22), U(y - 9), x0 + U(40), U(y + 9)), fill=col + (int(255 * clamp(k)),))
+        d.text((x0 + U(56), U(y - 11)), label, font=f1, fill=INK + (int(255 * clamp(k)),), anchor='lm')
+        d.text((x0 + U(56), U(y + 15)), sub, font=f2, fill=GREY + (int(255 * clamp(k)),), anchor='lm')
+        comp(cv, lay)
+
+
+@lru_cache(None)
+def tests_crop():
+    r = {q['name']: q for q in rects('app_full.json')}['tests']; p = 10
+    return img('app_agents.png')[int((r['y'] - p) * 2):int((r['y'] + r['h'] + p) * 2), int((r['x'] - p) * 2):int((r['x'] + r['w'] + p) * 2)]
 
 
 def sc_safe(cv, t):
@@ -271,7 +312,7 @@ def shot_grid(cv, t, t0, names, cols, rows, gap=18, margin=60, stagger=0.03, zoo
         s = lerp(0.6, 1.0, k) * zoom * size_k; cx = 960 + (cx - 960) * zoom; cy = 540 + (cy - 540) * zoom
         put_tile(cv, n, cx - W * s / 2, cy - H * s / 2, cx + W * s / 2, cy + H * s / 2, alpha=smooth(k * 2) * alpha, radius=16, shadow=0.6)
 
-ALL9 = ['pay', 'trip', 'music', 'support', 'analytics', 'store', 'recipe', 'reviews', 'habit']
+ALL9 = ['pay', 'trip', 'music', 'support', 'app_full', 'store', 'recipe', 'reviews', 'analytics']
 CUTS = [(beat(33), 'pay'), (beat(35), 'support'), (beat(37), 'store'), (beat(39), 'phones'),
         (beat(41), 'trip'), (beat(41.5), 'music'), (beat(42), 'grid4'), (beat(42.5), 'analytics'), (beat(43), 'recipe'), (beat(43.5), 'grid9')]
 
@@ -281,11 +322,12 @@ def sc_flash(cv, t):
         if t >= t0: cur = (i, t0, what)
     if cur is None: return
     i, t0, what = cur
-    if what == 'pay': shot_single(cv, t, t0, 'pay', 1500, ry0=-14, push=260)
+    if what == 'pay': shot_single(cv, t, t0, 'lap_pay', 1560, cy=560, ry0=-14, push=260)
     elif what == 'support': shot_single(cv, t, t0, 'support', 1400, rx0=22)
-    elif what == 'store': shot_single(cv, t, t0, 'store', 1450, ry0=16, push=-300)
+    elif what == 'store': shot_single(cv, t, t0, 'lap_store', 1560, cy=560, ry0=16, push=-300)
     elif what == 'phones': shot_phones(cv, t, t0)
-    elif what in ('trip', 'music', 'analytics', 'recipe'): shot_single(cv, t, t0, what, 1720, push=(140 if i % 2 else -140))
+    elif what in ('trip', 'analytics'): shot_single(cv, t, t0, 'lap_' + what, 1700, cy=560, push=(140 if i % 2 else -140))
+    elif what in ('music', 'recipe'): shot_single(cv, t, t0, what, 1640, push=(140 if i % 2 else -140))
     elif what == 'grid4': shot_grid(cv, t, t0, ['recipe', 'analytics', 'reviews', 'trip'], 2, 2, stagger=0.02)
     elif what == 'grid9':                                               # the wall: nine projects, slowly backing away
         z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
