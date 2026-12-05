@@ -1,0 +1,103 @@
+/*
+Input: The whiteboard page
+Output: A calmer, more polished version of the app's own light theme
+Processing: System font, frosted chrome, hairline borders, soft shadows, quieter tiles,
+  wrapping badges, gentle motion for new blocks. Overrides only; no layout changes.
+*/
+
+:root {
+  --rf-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --rf-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  --rf-bg: #f5f5f7;
+  --rf-hair: rgba(0, 0, 0, 0.08);
+  --rf-ink: #1d1d1f;
+  --rf-sub: #6e6e73;
+  --rf-shadow-s: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --rf-shadow-m: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.07);
+  --rf-shadow-l: 0 2px 6px rgba(0, 0, 0, 0.05), 0 30px 80px rgba(0, 0, 0, 0.16);
+  --rf-ease: cubic-bezier(.25, .8, .25, 1);
+}
+
+body { font-family: var(--rf-font) !important; color: var(--rf-ink); background: var(--rf-bg) !important; -webkit-font-smoothing: antialiased; letter-spacing: -0.005em; }
+body .canvas-viewport, body .workspace, body .canvas-area { background-color: var(--rf-bg) !important; }
+#grid-layer { opacity: 0.45; }
+
+/* Frosted chrome */
+.topbar, .canvas-toolbar, .prompt-dock {
+  background: rgba(251, 251, 253, 0.78) !important;
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-color: var(--rf-hair) !important; box-shadow: none !important;
+}
+.brand span { font-family: var(--rf-display); font-weight: 600; letter-spacing: -0.02em; }
+.menu-trigger { font-weight: 450; color: var(--rf-ink) !important; }
+.menu-pop { border-radius: 12px !important; border: 0.5px solid var(--rf-hair) !important; box-shadow: var(--rf-shadow-l) !important;
+  background: rgba(255, 255, 255, 0.86) !important; backdrop-filter: blur(24px) saturate(180%); padding: 5px !important; }
+.menu-pop button { border-radius: 6px !important; }
+.square-btn, .icon-btn, .tool-button, .zoom-controls, .zoom-controls button { border-color: var(--rf-hair) !important; box-shadow: none !important; transition: background .2s var(--rf-ease); }
+.square-btn:hover, .tool-button:hover { background: rgba(0, 0, 0, 0.04) !important; }
+.share-button, .send-btn { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1) !important; transition: transform .2s var(--rf-ease), filter .2s; }
+.share-button:hover, .send-btn:hover { filter: brightness(1.06); }
+.send-btn:active { transform: scale(0.94); }
+
+/* The project frame and its blocks */
+.nest-frame { background: #fff !important; border: 0.5px solid var(--rf-hair) !important; border-radius: 26px !important; box-shadow: var(--rf-shadow-m) !important; }
+.nest-frame > header b { font-family: var(--rf-display); font-weight: 700 !important; letter-spacing: -0.035em; color: var(--rf-ink) !important; }
+.nest-frame > header small { color: var(--rf-sub) !important; font-weight: 400; letter-spacing: -0.015em; }
+.nest-card { background: #fff !important; border: 0.5px solid var(--rf-hair) !important; border-radius: 16px !important; box-shadow: var(--rf-shadow-s) !important;
+  transition: box-shadow .35s var(--rf-ease), transform .35s var(--rf-ease), border-color .35s; }
+.nest-card:hover { box-shadow: var(--rf-shadow-m) !important; }
+.nest-card.database-card { background: linear-gradient(180deg, #f6fbf7, #fff) !important; }
+.nest-card.external-card { background: linear-gradient(180deg, #fffaf0, #fff) !important; }
+.nest-card > header b, .nest-name { font-weight: 600 !important; letter-spacing: -0.01em; color: var(--rf-ink) !important; }
+.nest-card > header, .nest-frame > header { flex-wrap: wrap; row-gap: 4px; }
+.nest-empty { opacity: 0 !important; }
+.conn-dot, .ov-port { opacity: 0; transition: opacity .2s; }
+.nest-card:hover .conn-dot { opacity: 1; }
+
+.nest-tile, .folder-tile { background: #f5f5f7 !important; border: 0.5px solid var(--rf-hair) !important; border-radius: 14px !important; box-shadow: none !important; }
+.file-tile { background: #fbfbfd !important; border: 0.5px solid var(--rf-hair) !important; border-radius: 14px !important; }
+.nest-tile:hover, .folder-tile:hover, .file-tile:hover { background: #eef0f4 !important; }
+.nest-tile b, .folder-tile b, .file-tile b { color: var(--rf-ink) !important; font-weight: 600 !important; letter-spacing: -0.02em; }
+.nest-code { background: #fbfbfd !important; border: 0.5px solid var(--rf-hair) !important; border-radius: 10px !important; }
+
+/* Status pills: quieter, and allowed to wrap instead of being cut off */
+.live-badges, .ov-marks, .agent-chips { flex-wrap: wrap !important; row-gap: 4px; }
+.ov-badge, .api-badge, .live-badges > span { border-radius: 999px !important; font-weight: 500 !important; white-space: nowrap; max-width: none !important; overflow: visible !important; }
+
+/* A new block arrives with a soft rise instead of a flash ring */
+.nest-card.agent-flash, .nest-tile.agent-flash, .file-tile.agent-flash, .folder-tile.agent-flash { animation: rf-arrive .9s var(--rf-ease) both; }
+@keyframes rf-arrive {
+  0% { opacity: 0; transform: translateY(10px) scale(.97); box-shadow: 0 0 0 0 rgba(115, 87, 232, 0); }
+  45% { opacity: 1; box-shadow: 0 0 0 4px rgba(115, 87, 232, .18), var(--rf-shadow-m); }
+  100% { transform: none; box-shadow: var(--rf-shadow-s); }
+}
+
+/* Side panel, popovers, modal, toast */
+.op-panel, .ov-pop, .selection-popup, .focus-bar, .autocomplete, .lib-card, .block-tray, .agent-bubble, .minimap {
+  border: 0.5px solid var(--rf-hair) !important; box-shadow: var(--rf-shadow-l) !important; border-radius: 16px !important;
+}
+.op-panel, .ov-pop { background: rgba(255, 255, 255, 0.9) !important; backdrop-filter: blur(24px) saturate(180%); }
+.selection-popup { background: rgba(30, 30, 32, 0.86) !important; backdrop-filter: blur(20px); border-radius: 10px !important; }
+.modal { border: 0 !important; border-radius: 20px !important; box-shadow: var(--rf-shadow-l) !important; animation: rf-sheet .45s var(--rf-ease); }
+.modal::backdrop { background: rgba(0, 0, 0, 0.18); backdrop-filter: blur(8px); }
+@keyframes rf-sheet { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.modal-head h2 { font-family: var(--rf-display); font-weight: 650; letter-spacing: -0.025em; }
+.modal pre, .modal-body pre { background: #f5f5f7 !important; border: 0 !important; border-radius: 12px !important; color: var(--rf-ink) !important; }
+.modal-actions button { border-radius: 980px !important; padding: 9px 20px !important; font-weight: 500 !important; }
+.toast { background: rgba(30, 30, 32, 0.9) !important; color: #fff !important; border: 0 !important; border-radius: 14px !important;
+  box-shadow: var(--rf-shadow-l) !important; backdrop-filter: blur(20px); font-weight: 500; }
+
+/* Prompt box */
+.prompt-box { background: #fff !important; border: 0.5px solid rgba(0, 0, 0, 0.12) !important; border-radius: 16px !important; box-shadow: var(--rf-shadow-s) !important;
+  transition: box-shadow .3s var(--rf-ease), border-color .3s; }
+.prompt-box:focus-within { border-color: rgba(115, 87, 232, .5) !important; box-shadow: 0 0 0 4px rgba(115, 87, 232, .12), var(--rf-shadow-s) !important; }
+.prompt-box textarea { font-size: 15px !important; color: var(--rf-ink) !important; }
+.prompt-title b { font-weight: 600; }
+.provider-select, select { border-radius: 8px !important; border-color: var(--rf-hair) !important; }
+
+/* Library sheet */
+.lib-sheet { background: rgba(0, 0, 0, 0.18) !important; backdrop-filter: blur(8px); }
+.lib-card { border-radius: 20px !important; overflow: hidden; animation: rf-sheet .4s var(--rf-ease); }
+.lib-row { border-radius: 10px !important; transition: background .2s; }
+.lib-row.sel { background: rgba(115, 87, 232, 0.09) !important; }
+.lib-code { background: #fbfbfd !important; border-radius: 12px !important; border: 0.5px solid var(--rf-hair) !important; }
