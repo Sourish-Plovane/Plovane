@@ -46,6 +46,8 @@ for kind, a, b, a5, L, p, k in V.TL:
     else: place(a, b, a5)
 # the first 0.05 s of the music entry fade is inside section 0: fine
 
+if os.environ.get('NEWMUSIC'):                                       # the composed score (compose_v6.py) instead of the edited track
+    nm = np.load(os.path.join(HERE, 'music_v6.npy'))[:N5]; mus5 = np.pad(nm, ((0, N5 - len(nm)), (0, 0))) * 0.8
 # ---------------------------------------------------------------- new sounds
 ex = np.zeros((N5, 2), np.float32)
 def put(x, at, gain, pan=0.0):

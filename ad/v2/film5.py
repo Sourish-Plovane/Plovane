@@ -67,8 +67,14 @@ def dc_frame(u, L):
 def pj_frame(u, L):
     k = 1 + min(PJ_N - 1, int(round(u / L * (PJ_N - 1)))); cv = shot(PJ_DIR, k).copy()
     drop = 73.22 - P_DC                                              # the big drop, in section time
+    a_ = smooth(seg(u, drop - 0.1, drop + 0.25)) * (1 - smooth(seg(u, L - 0.3, L)))
+    if a_ > 0:                                                       # a frosted band so the words read over the busy wall
+        y0, y1 = int(40 * SS), int(250 * SS); band = cv[y0:y1]
+        fr = cv2.GaussianBlur(band, (0, 0), 18 * SS) * 0.18 + 0.82 * np.array([0.98, 0.98, 0.99], np.float32)
+        ramp = np.minimum(1, np.minimum(np.arange(y1 - y0), np.arange(y1 - y0)[::-1]) / (30 * SS))[:, None, None]
+        cv[y0:y1] = band * (1 - a_ * ramp) + fr * a_ * ramp
     F.words(cv, u, [('Whatever', False, drop + 0.15), ('you', False, drop + 0.3), ('imagine.', True, drop + 0.45)], 140, size=84, t_out=drop + 4.4)
-    F.words(cv, u, [('Build', False, drop + 5.0), ('it.', True, drop + 5.2)], 140, size=96, t_out=L - 0.3)
+    F.words(cv, u, [('Build', False, drop + 5.0), ('it.', True, drop + 5.2)], 140, size=110, t_out=L - 0.3)
     return cv
 
 def frame5(T):
