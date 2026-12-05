@@ -757,7 +757,7 @@ LBLK = {'web': ('Web app', 'web/ · 42 files', 100, 170), 'pay': ('Payments API'
 LW, LH = 300, 190
 LARROWS = [('web', 'pay', 'POST /charge', True), ('pay', 'auth', 'GET /session', True), ('pay', 'ledger', 'INSERT entry', True),
            ('pay', 'stripe', 'charge card', True), ('web', 'ref', 'POST /refunds', True), ('ref', 'stripe', 'POST /refunds', False)]
-LAYERS = [('Structure', INK), ('API requests', (40, 140, 230)), ('Agent tasks', PURPLE), ('Tests', GREEN), ('Security', (227, 116, 0))]
+LAYERS = [('Whiteboard', INK), ('API endpoints', (40, 140, 230)), ('Agent access', PURPLE), ('Test health', GREEN), ('Cyber security', (227, 116, 0))]   # the app's own overlay names
 FAIL_AT = 1.9                                                           # scene time (u) the refunds call turns red
 H0, H1 = 1.6, 3.4                                                       # the exploded hold, in scene time; real time stretches it to fill LD
 def u_of(ur):
@@ -948,7 +948,7 @@ def sc_layers(cv, t):
         comp(cv, lay)
     gp = smooth(seg(u, 0.6, 1.0)) * (1 - smooth(seg(u, 3.8, 4.2))); glow_plate(cv, 960, 96, 1200, 170, 0.85 * gp)
     words(cv, tl, [('It', False, L0 + 0.2), ('maps', False, L0 + 0.32), ('everything.', True, L0 + 0.44)], 96, size=74, t_out=L0 + 1.55)
-    words(cv, tl, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
+    words(cv, tl, [('Every', False, L0 + 1.6), ('overlay.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
     glow_plate(cv, 960, 80, 1300, 200, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
     words(cv, tl, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 80, size=70, t_out=L0 + 5.75)
     words(cv, tl, [('Down', False, L0 + 5.8), ('to', False, L0 + 5.92), ('every', False, L0 + 6.04), ('line.', True, L0 + 6.16)], 80, size=70, t_out=L0 + LDS - 0.1)
@@ -1008,7 +1008,10 @@ END_FILM_BASE = END_HIT + OPEN + LDO
 
 # ================================================================ two scenes inserted into the base film (whole bars of the music, 2 s each)
 MCP_AT, MCP_LEN, REUSE_AT, REUSE_LEN = 9.0, 6.0, 29.2, 8.0                # film seconds; the MCP scene replaces the prompt (base 9 - 11)
-SH1, SH2 = 4.0, 12.0                                                    # film = base + SH1 between the inserts, + SH2 after the second
+ATLAS_AT = REUSE_AT + REUSE_LEN                                         # Atlas builds the whiteboard: four bars of the music, right after the reuse scene
+_BW = shL(T['wall']) + OPEN                                             # base time of ANYTHING.
+ATLAS_LEN = 4 * (_BW + 12.0 - (LOGO_HIT + OPEN)) / 23                   # 4 of the 23 bars that ran from the logo drop to ANYTHING before the insert
+SH1, SH2 = 4.0, 12.0 + ATLAS_LEN                                        # film = base + SH1 between the inserts, + SH2 after them
 DUR = DUR0 + SH2
 def base_of(f):
     if f < MCP_AT: return f
@@ -1022,14 +1025,18 @@ def film_of(b):
     return b + SH2
 END_FILM = film_of(END_FILM_BASE)
 FAST_FILM = [(film_of(a), film_of(a) + b - a, m) for a, b, m in FAST if film_of(a) is not None]
-PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (REUSE_AT + REUSE_LEN, 1)]   # film time, direction; content moves left for 1
+ABT = ATLAS_LEN / 16                                                     # one beat of the music
+PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (ATLAS_AT, 1), (ATLAS_AT + ATLAS_LEN, -1)]   # film time, direction; content moves left for 1
 PUSH_D = 0.45
-DRIFT = [(6.3, 9.0, 0.05, 960, 540), (MCP_AT, MCP_AT + 2.2, 0.10, 760, 330),      # (film from, to, zoom, toward x, y)
-         (MCP_AT + 2.2, MCP_AT + MCP_LEN, 0.07, 1300, 560),                          # side zoom onto the permissions
-         (film_of(15.6 + OPEN), film_of(16.0 + OPEN + 1.5), 0.06, 960, 560),
-         (film_of(16.0 + OPEN + 1.5), film_of(18.2 + OPEN), 0.14, 1250, 520),         # side zoom onto the agents at work
-         (film_of(20.6 + OPEN), film_of(24.7 + OPEN), 0.06, 700, 500),
-         (REUSE_AT, REUSE_AT + 4.5, 0.08, 1150, 560), (REUSE_AT + 4.9, REUSE_AT + REUSE_LEN, 0.06, 960, 600)]
+A_ = ATLAS_AT
+CAM = [[(6.3, 1.0, 960, 540), (9.0, 1.05, 960, 540)],                    # shots: keyframes (film time, zoom, toward x, toward y), eased between
+       [(MCP_AT, 1.0, 760, 330), (MCP_AT + 2.2, 1.10, 760, 330), (MCP_AT + 3.4, 1.10, 1300, 560), (MCP_AT + MCP_LEN, 1.13, 1300, 560)],   # a side move onto the permissions
+       [(film_of(15.6 + OPEN), 1.0, 960, 560), (film_of(17.5 + OPEN), 1.06, 960, 560), (film_of(18.2 + OPEN), 1.15, 1250, 520)],      # onto the agents at work
+       [(film_of(20.6 + OPEN), 1.0, 700, 500), (film_of(24.7 + OPEN), 1.06, 700, 500)],
+       [(REUSE_AT, 1.0, 1150, 560), (REUSE_AT + 4.5, 1.08, 1150, 560), (REUSE_AT + 5.2, 1.02, 960, 600), (REUSE_AT + REUSE_LEN, 1.07, 960, 600)],
+       [(A_, 1.0, 1200, 560), (A_ + 0.32 + ABT * 4.5, 1.05, 1200, 560), (A_ + 0.32 + ABT * 6, 1.09, 760, 760),    # onto the rename
+        (A_ + 0.32 + ABT * 8, 1.06, 1150, 520), (A_ + 0.32 + ABT * 10, 1.17, 1175, 420),                            # into Payments as its color changes
+        (A_ + 0.32 + ABT * 11.3, 1.04, 800, 560), (A_ + ATLAS_LEN, 1.10, 1000, 640)]]                              # back out for the widgets
 FAST_FILM += [(B, B + PUSH_D, 5) for B, _ in PUSHES]
 REUSED = (0, 3)                                                         # parts of refunds/client.py that come from the library
 
@@ -1192,6 +1199,179 @@ def sc_reuse(cv, u):
         if sk > 0: d.text((U((X0 + X1) / 2), U(Y1 - 30)), '2 of 4 parts reused  ·  8,800 tokens saved', font=ft(U(23), 'SemiBold'), fill=(14, 120, 80, A(sk)), anchor='mm')
     comp(cv, lay)
 
+# ================================================================ Atlas builds the whiteboard (dark set, inserted after the reuse scene)
+NAVY, BOARD, BLK, EDGE, WHT, DIM = (13, 15, 28), (21, 24, 42), (31, 35, 60), (64, 70, 108), (238, 240, 252), (146, 151, 184)
+AMBER = (240, 168, 40)
+def mx(c, base, k): return tuple(int(b + (x - b) * clamp(k)) for x, b in zip(c, base))   # c over base at strength k, opaque
+AB0 = 0.32                                                              # the first bar line of the music in the scene
+def ab(n): return AB0 + ABT * n                                         # scene time of beat n
+
+def dark_bg(u):
+    w, h = 192, 108; yy, xx = np.mgrid[0:h, 0:w].astype(np.float32); out = np.ones((h, w, 3), np.float32) * np.array(NAVY, np.float32) / 255
+    for cx, cy, r, col in [(0.25 + 0.03 * math.sin(u * 0.7), 0.2, 0.45, (0.20, 0.14, 0.42)), (0.85, 0.85 - 0.03 * math.cos(u * 0.6), 0.5, (0.07, 0.16, 0.30))]:
+        g = np.exp(-(((xx - cx * w) / (r * w)) ** 2 + ((yy - cy * h) / (r * w)) ** 2))[..., None] * 0.6
+        out = out * (1 - g) + np.array(col, np.float32) * g
+    cv = cv2.resize(out, (RW, RH), interpolation=cv2.INTER_CUBIC)
+    lay = layer(); d = ImageDraw.Draw(lay)                              # a faint dot grid, drifting
+    off = (u * 6) % 40
+    for gx in range(0, 1960, 40):
+        for gy in range(0, 1100, 40): d.ellipse((U(gx - off) - 2, U(gy) - 2, U(gx - off) + 2, U(gy) + 2), fill=(90, 96, 140, 70))
+    comp(cv, lay); return cv
+
+def words_on_dark(cv, t, items, cy, size, t_out):
+    old = F2.INK; F2.INK = WHT
+    try: words(cv, t, items, cy, size=size, t_out=t_out)
+    finally: F2.INK = old
+
+ABLK = [('Web app', 'web/', 610, 300), ('Payments API', 'payments/', 1010, 300), ('Auth', 'auth/', 1410, 300),
+        ('Orders', 'orders/', 610, 620), ('Stripe', 'external', 1010, 620), ('Ledger DB', 'ledger/', 1410, 620)]
+ABW, ABH = 330, 170
+AARR = [(0, 1, 'POST /charge'), (1, 2, 'GET /session'), (1, 4, 'charge card'), (0, 3, 'POST /refunds'), (1, 5, 'INSERT entry')]
+TEMPLATES = [('REST API service', '4 blocks'), ('Payments platform', '5 blocks · 4 arrows'), ('Queue worker', '3 blocks'), ('Auth service', '3 blocks')]
+RULES = [('code changed', AMBER), ('tests running', (90, 150, 240)), ('tests passing', GREEN), ('tests failing', RED)]
+WIDGETS = [('p95 latency', 'metric'), ('Task progress', 'progress bar'), ('Error rate', 'metric')]
+
+def _aedge(a, b):
+    _, _, ax, ay = ABLK[a]; _, _, bx, by = ABLK[b]; ax += ABW / 2; ay += ABH / 2; bx += ABW / 2; by += ABH / 2
+    if abs(ax - bx) > abs(ay - by): s = 1 if bx > ax else -1; return (ax + s * ABW / 2, ay), (bx - s * ABW / 2, by)
+    s = 1 if by > ay else -1; return (ax, ay + s * ABH / 2), (bx, by - s * ABH / 2)
+
+def sc_atlas(cv, u):
+    """Atlas lays the whiteboard out from a library template, makes it yours, colors it from your code, and brings in widgets."""
+    cv[:] = dark_bg(u)
+    lay = layer(); d = ImageDraw.Draw(lay); A = lambda v: int(255 * clamp(v))
+    # the board
+    bk = out_quint(seg(u, 0.0, 0.5)); BX0, BY0, BX1, BY1 = 560, 215 + 40 * (1 - bk), 1830, 905
+    soft_shadow(cv, (U(BX0), U(BY0), U(BX1), U(BY1)), U(30), 0.5 * bk)
+    d.rounded_rectangle((U(BX0), U(BY0), U(BX1), U(BY1)), int(U(30)), fill=BOARD + (A(bk),), outline=EDGE + (A(bk),), width=int(U(2)))
+    d.text((U(BX0 + 34), U(BY0 + 38)), 'Main whiteboard', font=ft(U(20), 'SemiBold'), fill=DIM + (A(bk),), anchor='lm')
+    d.ellipse((U(BX0 + 230), U(BY0 + 32), U(BX0 + 242), U(BY0 + 44)), fill=PURPLE + (A(bk * (0.6 + 0.4 * math.sin(u * 8))),))
+    d.text((U(BX0 + 252), U(BY0 + 38)), 'Atlas', font=ft(U(20), 'SemiBold'), fill=LAV + (A(bk),), anchor='lm')
+    # the side panel: template library, then style rules, then widgets
+    pk = out_quint(seg(u, 0.05, 0.5)); PX0, PY0, PX1, PY1 = 90 - 60 * (1 - pk), 215, 500 - 60 * (1 - pk), 905
+    d.rounded_rectangle((U(PX0), U(PY0), U(PX1), U(PY1)), int(U(26)), fill=BOARD + (A(pk),), outline=EDGE + (A(pk),), width=int(U(2)))
+    mode = 0 if u < ab(8) else (1 if u < ab(11) else 2); mk = smooth(seg(u, ab(8), ab(8) + 0.3)) if mode == 1 else (smooth(seg(u, ab(11), ab(11) + 0.3)) if mode == 2 else 1)
+    title = ['Template library', 'Style rules', 'Widget library'][mode]
+    d.text((U(PX0 + 30), U(PY0 + 46)), title, font=fd(U(26), 'SemiBold'), fill=WHT + (A(pk * mk),), anchor='lm')
+    rows = [TEMPLATES, RULES, WIDGETS][mode]
+    sel = 1 if u >= ab(2) else int(clamp((u - ab(0.5)) / (ab(2) - ab(0.5))) * 3.99) % 4
+    for i, row in enumerate(rows):
+        rk = smooth(seg(u, (0.2 if mode == 0 else [0, ab(8), ab(11)][mode]) + 0.06 * i, (0.45 if mode == 0 else [0, ab(8), ab(11)][mode] + 0.3) + 0.06 * i)) * pk
+        y0 = PY0 + 100 + 118 * i + 16 * (1 - rk); hi = (mode == 0 and i == sel and u > ab(0.5))
+        picked = mode == 0 and i == 1 and u >= ab(2); flown = mode == 2 and ((i == 0 and u > ab(11.5)) or (i == 1 and u > ab(12.5)))
+        oc = PURPLE if (hi or picked) else EDGE
+        d.rounded_rectangle((U(PX0 + 22), U(y0), U(PX1 - 22), U(y0 + 96)), int(U(16)), fill=(mx(PURPLE, BLK, 0.25) if picked else BLK) + (A(rk),), outline=oc + (A(rk),), width=int(U(2 if hi or picked else 1.5)))
+        if mode == 1:
+            name, col = row; d.ellipse((U(PX0 + 46), U(y0 + 36), U(PX0 + 70), U(y0 + 60)), fill=col + (A(rk),))
+            d.text((U(PX0 + 88), U(y0 + 48)), name, font=ft(U(22), 'SemiBold'), fill=WHT + (A(rk),), anchor='lm')
+        else:
+            name, sub = row
+            d.text((U(PX0 + 46), U(y0 + 36)), name, font=ft(U(22), 'SemiBold'), fill=(DIM if flown else WHT) + (A(rk),), anchor='lm')
+            d.text((U(PX0 + 46), U(y0 + 66)), sub, font=ft(U(17)), fill=DIM + (A(rk),), anchor='lm')
+            if mode == 2: d.text((U(PX1 - 44), U(y0 + 48)), '✓ imported' if flown else 'library', font=ft(U(16), 'SemiBold'), fill=(GREEN if flown else DIM) + (A(rk),), anchor='rm')
+    if mode == 1:
+        d.text((U(PX0 + 30), U(PY0 + 100 + 118 * 4 + 40)), 'Applied when your code changes', font=ft(U(17)), fill=DIM + (A(pk * mk),), anchor='lm')
+    # the command bar
+    ck = out_quint(seg(u, 0.25, 0.65)); CY = 965 + 30 * (1 - ck)
+    d.rounded_rectangle((U(560), U(CY - 36), U(1830), U(CY + 36)), int(U(36)), fill=BLK + (A(ck),), outline=EDGE + (A(ck),), width=int(U(2)))
+    cmds = [(ab(1), ab(2), '/template apply payments-platform --layer 1'), (ab(6.5), ab(7), '/template fill payments-platform --from-library')]
+    shown = ''
+    for t0, t1, c in cmds:
+        if u >= t0: shown = c[:int(len(c) * clamp((u - t0) / max(0.01, t1 - t0)))]
+    d.text((U(600), U(CY)), '› ' + shown + ('▏' if (u * 2.5) % 1 < 0.6 else ''), font=MONO(U(24)), fill=(WHT if shown else DIM) + (A(ck),), anchor='lm')
+    # tokens: laying out from a template is cheap
+    tk = smooth(seg(u, ab(4.5), ab(4.5) + 0.3)) * (1 - smooth(seg(u, ab(8) - 0.2, ab(8))))
+    if tk > 0:
+        d.rounded_rectangle((U(1430), U(BY0 + 20), U(1806), U(BY0 + 58)), int(U(19)), fill=mx(GREEN, BOARD, 0.2) + (A(tk),), outline=GREEN + (A(tk),), width=int(U(2)))
+        d.text((U(1618), U(BY0 + 39)), 'layout from template · ~300 tokens', font=ft(U(17), 'SemiBold'), fill=GREEN + (A(tk),), anchor='mm')
+        d.text((U(1806), U(BY0 + 78)), 'vs ~6,000 drawn from scratch · illustrative', font=ft(U(15)), fill=DIM + (A(tk),), anchor='rm')
+    # arrows (drawn under the blocks; their labels go on top)
+    labels = []
+    for k, (a, b, lab) in enumerate(AARR):
+        t0 = ab(3.5 + 0.25 * k) if k < 4 else ab(6.5)
+        p = out_cubic(seg(u, t0, t0 + 0.4))
+        if p <= 0: continue
+        (x0, y0), (x1, y1) = _aedge(a, b); xe, ye = lerp(x0, x1, p), lerp(y0, y1, p)
+        d.line((U(x0), U(y0), U(xe), U(ye)), fill=mx(LAV, BOARD, 0.75) + (255,), width=int(U(3)))
+        if p >= 1:
+            ang = math.atan2(y1 - y0, x1 - x0); hs = 14
+            d.polygon([(U(x1), U(y1)), (U(x1 - hs * math.cos(ang - 0.45)), U(y1 - hs * math.sin(ang - 0.45))), (U(x1 - hs * math.cos(ang + 0.45)), U(y1 - hs * math.sin(ang + 0.45)))], fill=mx(LAV, BOARD, 0.75) + (255,))
+            labels.append((lab, (x0 + x1) / 2, (y0 + y1) / 2 - (34 if abs(y1 - y0) < 1 else 0), smooth(seg(u, t0 + 0.4, t0 + 0.6))))
+        q = ((u - t0) * 0.7) % 1.0                                      # a request moving along
+        if p >= 1: px_, py_ = lerp(x0, x1, q), lerp(y0, y1, q); d.ellipse((U(px_ - 5), U(py_ - 5), U(px_ + 5), U(py_ + 5)), fill=LAV + (A(math.sin(math.pi * q)),))
+    comp(cv, lay)
+    # blocks: they drop in from the template, Orders becomes Refunds, the ledger is added, colors follow the code
+    lay = layer(); d = ImageDraw.Draw(lay)
+    for i, (name, sub, x, y) in enumerate(ABLK):
+        t0 = ab(2.5 + 0.25 * i) if i < 5 else ab(6)
+        p = out_back(seg(u, t0, t0 + 0.45)) if u < t0 + 0.45 else 1.0; a = smooth(seg(u, t0, t0 + 0.2))
+        if a <= 0: continue
+        sc = lerp(0.6, 1.0, p); w, h = ABW * sc, ABH * sc; cx, cy = x + ABW / 2, y + ABH / 2 - 40 * (1 - a)
+        x0, y0, x1, y1 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+        state, oc = None, EDGE
+        if i == 1:
+            if u >= ab(10): state, oc = '✓ 52 passing', GREEN
+            elif u >= ab(9): state, oc = 'tests running', (90, 150, 240)
+            elif u >= ab(8.5): state, oc = 'code changed', AMBER
+        if i == 3 and u >= ab(10.5): state, oc = '✗ 1 failing', RED
+        fill = mx(oc, BLK, 0.14) if state else BLK
+        d.rounded_rectangle((U(x0), U(y0), U(x1), U(y1)), int(U(20 * sc)), fill=mx(fill, BOARD, a) + (255,), outline=mx(oc, BOARD, a) + (255,), width=int(U(3 if state else 2)))
+        nm = name
+        if i == 3:                                                      # the rename: Orders becomes Refunds
+            rk = smooth(seg(u, ab(5.5), ab(5.5) + 0.25)); nm = 'Refunds' if rk > 0.5 else 'Orders'; sub = 'refunds/' if rk > 0.5 else sub
+            if 0 < rk < 1 or (ab(5.5) < u < ab(6.5)):
+                g = math.exp(-max(0, u - ab(5.5)) * 3)
+                d.rounded_rectangle((U(x0 - 6), U(y0 - 6), U(x1 + 6), U(y1 + 6)), int(U(24)), outline=PURPLE + (A(g),), width=int(U(3)))
+        d.text((U(x0 + 24 * sc), U(y0 + 44 * sc)), nm, font=fd(U(28 * sc), 'SemiBold'), fill=mx(WHT, BOARD, a) + (255,), anchor='lm')
+        d.text((U(x0 + 24 * sc), U(y0 + 80 * sc)), sub, font=ft(U(18 * sc)), fill=mx(DIM, BOARD, a) + (255,), anchor='lm')
+        if state:
+            f = ft(U(16), 'SemiBold'); tw = d.textlength(state, font=f)
+            d.rounded_rectangle((U(x1 - 16) - tw - U(26), U(y1 - 48), U(x1 - 16), U(y1 - 16)), int(U(16)), fill=oc + (255,))
+            d.text((U(x1 - 16) - tw / 2 - U(13), U(y1 - 32)), state, font=f, fill=(255, 255, 255, 255) if oc != AMBER else (40, 28, 0, 255), anchor='mm')
+        if i in (1, 4) and u >= ab(7.25 + 0.25 * (i == 4)):              # template fill: verified library code in two slots
+            vk = smooth(seg(u, ab(7.25 + 0.25 * (i == 4)), ab(7.25 + 0.25 * (i == 4)) + 0.2)); lab = '✓ verified'
+            d.text((U(x0 + 24), U(y1 - 32)), lab, font=ft(U(15), 'SemiBold'), fill=mx(GREEN, BLK, vk) + (255,), anchor='lm')
+        if i == 0:
+            for j in range(4): d.rounded_rectangle((U(x0 + 24 + j * 66 * sc), U(y1 - 40 * sc), U(x0 + 76 * sc + j * 66 * sc), U(y1 - 28 * sc)), int(U(6)), fill=mx((52, 57, 92), BOARD, a) + (255,))
+    for lab, mxp, myp, lk in labels:
+        f = ft(U(15), 'SemiBold'); tw = d.textlength(lab, font=f)
+        d.rounded_rectangle((U(mxp) - tw / 2 - U(10), U(myp - 14), U(mxp) + tw / 2 + U(10), U(myp + 14)), int(U(14)), fill=BOARD + (A(lk),), outline=EDGE + (A(lk),), width=1)
+        d.text((U(mxp), U(myp)), lab, font=f, fill=mx(WHT, BOARD, lk) + (255,), anchor='mm')
+    # widgets brought in from the library: a latency metric onto Payments, a progress bar onto Refunds
+    for k, (bi, t0) in enumerate([(1, ab(11.5)), (3, ab(12.5))]):
+        p = inout_cubic(seg(u, t0, t0 + 0.55))
+        if p <= 0: continue
+        _, _, bx, by = ABLK[bi]; sx, sy = 300, 215 + 100 + 118 * k + 48; tx, ty = bx + ABW / 2, by + ABH + 40
+        cx_, cy_ = lerp(sx, tx, p), lerp(sy, ty, p) - 90 * math.sin(math.pi * p)
+        W_, H_ = 300, 60
+        d.rounded_rectangle((U(cx_ - W_ / 2), U(cy_ - H_ / 2), U(cx_ + W_ / 2), U(cy_ + H_ / 2)), int(U(14)), fill=(255, 255, 255, 255) if p < 1 else mx(PURPLE, BLK, 0.18) + (255,), outline=PURPLE + (255,), width=int(U(2)))
+        ink = INK if p < 1 else WHT
+        if k == 0:
+            d.text((U(cx_ - W_ / 2 + 16), U(cy_)), 'p95', font=ft(U(16), 'SemiBold'), fill=(GREY if p < 1 else DIM) + (255,), anchor='lm')
+            val = int(lerp(240, 212, smooth(seg(u, t0 + 0.6, t0 + 1.6)))); d.text((U(cx_ - W_ / 2 + 56), U(cy_)), f'{val} ms', font=fd(U(24), 'SemiBold'), fill=ink + (255,), anchor='lm')
+            pts = [(cx_ + 10 + 12 * j, cy_ + 12 - 18 * (0.5 + 0.5 * math.sin(j * 1.3 + u * 3)) * (0.4 + 0.6 * (j % 3 == 0))) for j in range(11)]
+            d.line([(U(a_), U(b_)) for a_, b_ in pts], fill=(GREEN if p >= 1 else PURPLE) + (255,), width=int(U(2.5)))
+        else:
+            fk = smooth(seg(u, t0 + 0.6, t0 + 2.2)); n = int(round(lerp(1, 4, fk)))
+            d.text((U(cx_ - W_ / 2 + 16), U(cy_ - 10)), f'refund flow · {n}/5 tasks', font=ft(U(16), 'SemiBold'), fill=ink + (255,), anchor='lm')
+            d.rounded_rectangle((U(cx_ - W_ / 2 + 16), U(cy_ + 10), U(cx_ + W_ / 2 - 16), U(cy_ + 18)), int(U(4)), fill=(mx(DIM, BLK, 0.4) if p >= 1 else (230, 230, 240)) + (255,))
+            d.rounded_rectangle((U(cx_ - W_ / 2 + 16), U(cy_ + 10), U(cx_ - W_ / 2 + 16 + (W_ - 32) * n / 5), U(cy_ + 18)), int(U(4)), fill=PURPLE + (255,))
+    comp(cv, lay)
+    # code-change toast from the right
+    tk = smooth(seg(u, ab(8.5), ab(8.5) + 0.25)) * (1 - smooth(seg(u, ab(10.6), ab(10.9))))
+    if tk > 0:
+        lay = layer(); d = ImageDraw.Draw(lay); x0 = 1500 + 360 * (1 - out_cubic(tk)); y0 = 520
+        d.rounded_rectangle((U(x0), U(y0), U(x0 + 330), U(y0 + 74)), int(U(16)), fill=(255, 255, 255, 255), outline=AMBER + (255,), width=int(U(2)))
+        d.text((U(x0 + 20), U(y0 + 26)), 'payments/charge.py', font=MONO(U(18)), fill=INK + (255,), anchor='lm')
+        d.text((U(x0 + 20), U(y0 + 52)), '+12 −3 · just now', font=ft(U(16), 'SemiBold'), fill=(190, 120, 0, 255), anchor='lm')
+        comp(cv, lay, tk)
+    # words
+    words_on_dark(cv, u, [('Atlas', True, ab(0)), ('draws', False, ab(0.25)), ('your', False, ab(0.5)), ('whiteboard.', False, ab(0.75))], 120, 62, ab(4.8))
+    words_on_dark(cv, u, [('Then', False, ab(5)), ('makes', False, ab(5.25)), ('it', False, ab(5.4)), ('yours.', True, ab(5.5))], 120, 62, ab(7.9))
+    words_on_dark(cv, u, [('Colors', False, ab(8)), ('follow', False, ab(8.25)), ('your', False, ab(8.4)), ('code.', True, ab(8.5))], 120, 62, ab(10.9))
+    words_on_dark(cv, u, [('Needs', False, ab(11)), ('a', False, ab(11.15)), ('metric?', False, ab(11.3)), ('It', False, ab(11.8)), ('brings', False, ab(11.95)), ('one', False, ab(12.1)), ('in.', True, ab(12.25))], 120, 62, ATLAS_LEN + 1)
+
+
 def camera_fx(cv, t):
     for c, dr, amt in ZOOMS:                                                 # zoom-blur on the big transitions
         z = amt * math.exp(-((t - c) / 0.17) ** 2)
@@ -1223,11 +1403,13 @@ def core_one(f):
     """Film time -> frame: the two inserted scenes, otherwise the base film at its own time; a slow camera drift on some shots."""
     if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT)
     elif REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT)
+    elif ATLAS_AT <= f < ATLAS_AT + ATLAS_LEN: cv = background(f - OPEN); sc_atlas(cv, f - ATLAS_AT)
     else: cv = core_base(base_of(f))
-    for k, (a, b, amt, cx, cy) in enumerate(DRIFT):                     # a push toward a point, with a little sideways travel
-        if a <= f < b:
-            p = inout_cubic(seg(f, a, b)); sc = 1 + amt * p; dx = U(18 if k % 2 else -18) * p
-            M = np.float32([[sc, 0, (1 - sc) * U(cx) + dx], [0, sc, (1 - sc) * U(cy)]])
+    for keys in CAM:                                                    # the camera: eased moves between keyframes
+        if keys[0][0] <= f < keys[-1][0]:
+            k = max(i for i in range(len(keys) - 1) if keys[i][0] <= f); (f0, z0, x0, y0), (f1, z1, x1, y1) = keys[k], keys[k + 1]
+            p = inout_cubic(seg(f, f0, f1)); sc, cx, cy = lerp(z0, z1, p), lerp(x0, x1, p), lerp(y0, y1, p)
+            M = np.float32([[sc, 0, (1 - sc) * U(cx)], [0, sc, (1 - sc) * U(cy)]])
             cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     return cv
 

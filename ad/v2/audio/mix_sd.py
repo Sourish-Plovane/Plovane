@@ -162,10 +162,10 @@ def _dmd(B0=0.116):                                 # D Minor Drop (120 BPM, wri
 EDITS["d_minor_drop.m4a"] = _dmd
 def _lday(D0=19.73, BAR=1.95076):                   # Launch Day (123 BPM, D minor): bar j counted from its first big drop
     d = lambda j: D0 + BAR * j; FW = F.film_of(F.shL(F.T["wall"]) + F.OPEN)
-    r1 = 23 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
+    r1 = 27 * BAR / (FW - F_DROP); r2 = 10 * BAR / (F_END - FW)
     return [(None, F_DROP - BAR / r1, r1),
-            (d(-1), d(16), r1),                     # one bar of rising intro under a filter, the drop on the logo, sixteen bars of groove
-            (d(20), d(26), r1),                     # the chord breakdown under the layers, the lift under the scroll
+            (d(-1), d(26), r1),                     # a bar of intro under a filter, the drop on the logo, twenty bars of groove (the last four under
+                                                    # Atlas), the chord breakdown under the layers, the lift under the scroll
             (d(7), d(8), r1),                       # the one-bar break and riser
             (d(8), d(14), r2),                      # the big drop on ANYTHING, six bars
             (d(24), d(28) + 3.4, r2)]               # the hit on the share, the build, the final hit and its ring
@@ -188,7 +188,8 @@ if os.path.basename(MUSIC) in EDITS:
 else:
     music = load(MUSIC, tempo=1 / K, start=M0)[:N]; music = np.pad(music, ((0, N - len(music)), (0, 0)))
 music[:int(0.04 * SR)] *= np.linspace(0, 1, int(0.04 * SR))[:, None]
-ENTRY = F_DROP - 1.95076 / (23 * 1.95076 / (F.film_of(F.shL(F.T["wall"]) + F.OPEN) - F_DROP))   # where the music comes in
+R1 = 27 * 1.95076 / (F.film_of(F.shL(F.T["wall"]) + F.OPEN) - F_DROP)                         # Launch Day's speed up to ANYTHING.
+ENTRY = F_DROP - 1.95076 / R1                                                                    # where the music comes in
 def sweep_open(x, t0, t1, f0=260, f1=16000, n=48):  # a low-pass that opens from f0 to f1 over t0 - t1, in short blocks
     i0, i1 = int(t0 * SR), int(t1 * SR); y = x.copy(); edges = np.linspace(i0, i1, n + 1).astype(int); zi = None
     for k in range(n):
@@ -262,7 +263,7 @@ def P(x): return F.shL(x) + O                      # film time of an old-timelin
 # 0. the problem scene: an eerie bed, a heartbeat on the beat, a low boom on 'Until it breaks.', the music creeps in filtered
 EB = eerie(ENTRY + 1.2); EB[-int(1.4 * SR):] *= np.linspace(1, 0, int(1.4 * SR))[:, None] ** 2
 EB[int((F.V1_HIT) * SR):] *= 0.6; mixin(ui, EB, 0.0, 0.34, 0.0)
-BT = 2 * 1.95076 / 4 / (23 * 1.95076 / (F.film_of(F.shL(F.T['wall']) + F.OPEN) - F_DROP))   # two beats of the music, in film seconds
+BT = 2 * 1.95076 / 4 / R1                                            # two beats of the music, in film seconds
 for hb in ENTRY - BT * np.arange(1, 6)[::-1]: u(heart(), hb, 0.3 * min(1, hb / 2.0), raw=True)   # on the beat the music will bring
 u(lowboom(), F.V1_HIT, 0.5, raw=True); u(glass(1.2, False), F.V1_HIT, 0.1, raw=True)
 u(sweep(note(0, -1), note(0, 1), F_DROP - ENTRY, 0.25), ENTRY, 0.08, raw=True)
@@ -354,10 +355,33 @@ u(ding(note(5, 1), note(7, 1)), R + 5.85, 0.22, -0.4, raw=True); dip(R + 5.85, 0
 u(sweep(note(0, 0), note(7, 0), 1.2, 0.3), R + 5.9, 0.1, -0.4, raw=True); u(softhit(0.8), R + 5.9, 0.16, raw=True)   # "It compounds."
 u(ding(note(7, 1), note(10, 1)), R + 7.0, 0.2, -0.4, raw=True)
 for k3, (Bp, dr) in enumerate(F.PUSHES):                                                 # the slide transitions
-    put(["fast_swoosh", "light_whoosh", "simple_whoosh", "air_whoosh"][k3], Bp + 0.2, 0.32, 0.5 * dr, raw=True)
+    put(["fast_swoosh", "light_whoosh", "simple_whoosh", "air_whoosh", "fast_swoosh"][k3 % 5], Bp + 0.2, 0.32, 0.5 * dr, raw=True)
 put("light_whoosh", R + 4.75, 0.26, -0.6, raw=True); put("light_whoosh", R + 4.8, 0.26, 0.6, raw=True)   # the cards slide away
 u(swell(1.0), R + 4.0, 0.12, raw=True); u(chime(note(0, 1), 2.0, 0.5), R + 5.0, 0.12, raw=True)           # the app board fades in
 for q, tk in enumerate(np.arange(R + 6.0, R + 7.2, 0.25)): u(marimba(note(q, 1), 0.35), tk, 0.11, -0.3 + 0.12 * q, raw=True)   # the curve draws
+
+# 5c. Atlas builds the whiteboard (film time, on the beat): the command, the template drops in, edits, colors, widgets
+AT = F.ATLAS_AT; ab = lambda n: AT + 0.32 + F.ABT * n
+u(sweep(note(0, -1), note(7, -1), 0.4, 0.3), AT + 0.05, 0.12, raw=True)
+for kk in range(4): u(tick(3000 + 200 * kk), ab(0.5 + 0.375 * kk), 0.08, -0.6, raw=True)                 # the highlight steps through the library
+for tk in np.arange(ab(1), ab(2), F.ABT / 4): u(key(), tk, rng.uniform(0.14, 0.22), rng.uniform(-0.1, 0.2), raw=True)
+u(enter(), ab(2), 0.28, raw=True); u(kalimba(note(5, 1)), ab(2), 0.14, -0.6, raw=True)
+for i in range(5): u(marimba(note([0, 2, 3, 4, 5][i], 0), 0.4), ab(2.5 + 0.25 * i) + 0.1, 0.2, -0.4 + 0.2 * i, raw=True); u(wood(700 + 90 * i), ab(2.5 + 0.25 * i) + 0.12, 0.1, -0.4 + 0.2 * i, raw=True)
+for k in range(4): u(sweep(1600, 2600, 0.35, 0.06), ab(3.5 + 0.25 * k), 0.05, 0.3, raw=True)
+u(ding(note(7, 1), note(10, 1)), ab(4.5), 0.16, 0.6, raw=True)                                           # tokens chip
+u(glass(0.5, True), ab(5.5), 0.14, -0.4, raw=True); u(pop(note(5, 0)), ab(5.5), 0.16, -0.4, raw=True)    # the rename
+u(marimba(note(7, 0)), ab(6), 0.2, 0.5, raw=True); u(sweep(1600, 2600, 0.35, 0.06), ab(6.5), 0.06, 0.5, raw=True)
+for tk in np.arange(ab(6.5), ab(7), F.ABT / 4): u(key(), tk, 0.14, 0.1, raw=True)
+u(kalimba(note(9, 1), 0.6), ab(7.25), 0.13, 0.1, raw=True); u(kalimba(note(10, 1), 0.6), ab(7.5), 0.13, 0.1, raw=True)
+u(swell(0.5), ab(8) - 0.5, 0.1, raw=True); put("light_whoosh", ab(8.5), 0.22, 0.7, raw=True)            # code changed
+u(pulse(note(0, 0), 0.5), ab(8.5), 0.1, 0.2, raw=True)
+for tk in np.arange(ab(9), ab(10), F.ABT / 2): u(blip(note(5, 1), 0.04), tk, 0.05, 0.2, raw=True)        # tests running
+u(ding(note(5, 1), note(7, 1)), ab(10), 0.22, 0.2, raw=True); dip(ab(10), 0.85, 0.4, raw=True)          # passing
+u(error2(note(0, 0)), ab(10.5), 0.1, -0.3, raw=True)
+for k, t0 in enumerate((ab(11.5), ab(12.5))):                                                            # widgets fly in from the library
+    put(["simple_whoosh", "thin_swoosh"][k], t0 + 0.3, 0.2, -0.3 + 0.4 * k, raw=True); u(snap(), t0 + 0.55, 0.3, 0.1 * k, raw=True)
+    u(marimba(note(7 + 2 * k, 1), 0.5), t0 + 0.58, 0.15, 0.1 * k, raw=True)
+for q, tk in enumerate(np.arange(ab(13.25), ab(15), F.ABT)): u(tick(2600 + 250 * q, 0.03), tk, 0.1, -0.2, raw=True)   # progress fills
 
 # 6. the project scroll: a tick each time a row of tiles passes, speeding up into the wall
 S0, S1 = F.S0 + O, F.S1 + O; D = S1 - S0; last = 0
