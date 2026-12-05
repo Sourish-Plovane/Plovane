@@ -739,11 +739,13 @@ LAYERS = [('Structure', INK), ('API requests', (40, 140, 230)), ('Agent tasks', 
 FAIL_AT = 1.9                                                           # scene time (u) the refunds call turns red
 H0, H1 = 1.6, 3.4                                                       # the exploded hold, in scene time; real time stretches it to fill LD
 def u_of(ur):
+    return ur                                                           # (no stretch: the extra time goes to the file dive)
     E = LD - LD0
     if ur < H0: return ur
     if ur < H1 + E: return H0 + (ur - H0) * (H1 - H0) / (H1 - H0 + E)
     return ur - E
 def ur_of(u):
+    return u
     E = LD - LD0
     if u < H0: return u
     if u < H1: return H0 + (u - H0) * (H1 - H0 + E) / (H1 - H0)
@@ -831,7 +833,7 @@ def sc_layers(cv, t):
     if ur < 0 or ur > LD: return
     u = u_of(ur); tl = L0 + u                                           # scene time (keyframes, words) and real time (motion)
     enter = out_expo(seg(u, 0.0, 0.6)); ex = inout_cubic(seg(u, 0.6, 1.5)) * (1 - inout_cubic(seg(u, 3.5, 4.3)))   # explode, then collapse
-    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD0 - 0.35, LD0))
+    push = inout_cubic(seg(u, 4.3, 5.0)); leave = inout_cubic(seg(u, LD - 0.35, LD))
     rx = 56 * ex; rz = -24 * ex + 10 * ex * math.sin(ur * 0.7); sep = 105 * ex
     w = lerp(1250, 1060, ex) * lerp(1.0, 2.1, push) * lerp(1, 1.6, leave)
     cx = lerp(1500, 960, enter) + push * (300 * w / BW_); cy0 = lerp(590, 800, ex) + push * (470 - 590 - 235 * w / BW_)
@@ -843,21 +845,64 @@ def sc_layers(cv, t):
         src = _layer_img(i, u, 1.0, plate=(i == 0 or ex > 0.05), ua=ur)
         put_screen(cv, src, cx, cy0 - sep * i, w, alpha=a * (1 if i == 0 else lerp(1, 0.97, ex)), rx=rx, rz=rz, radius=30 * w / 1250,
                    shadow=(1.0 if i == 0 else 0.6 * ex), border=False)
-    # the AI explains the failure
-    k = out_back(seg(u, 4.75, 5.15), 1.3) * (1 - leave)
-    if k > 0:
-        lay = layer(); d = ImageDraw.Draw(lay); x0, y0, x1, y1 = U(560), U(640), U(1360), U(840); a = clamp(k)
-        soft_shadow(cv, (x0, y0, x1, y1), U(30), 0.18 * a)
-        glass_box(d, x0, y0 + U(20) * (1 - k), x1, y1 + U(20) * (1 - k), U(30), fill=(255, 255, 255, int(248 * a)), outline=RED + (int(255 * a),))
-        d.ellipse((x0 + U(40), y0 + U(39), x0 + U(58), y0 + U(57)), fill=PURPLE + (int(255 * a),)); d.text((x0 + U(72), y0 + U(48)), 'Why POST /refunds failed', font=fd(U(30), 'SemiBold'), fill=RED + (int(255 * a),), anchor='lm')
-        d.text((x0 + U(40), y0 + U(100)), 'Stripe rejected the call: the refund amount is sent', font=ft(U(24)), fill=INK + (int(255 * a),), anchor='lm')
-        d.text((x0 + U(40), y0 + U(138)), 'in dollars, it expects cents.  refunds/client.py:41', font=ft(U(24)), fill=INK + (int(255 * a),), anchor='lm')
+    # zoom into the failing block: the file opens as plain-English pieces, each with a summary
+    dk = inout_cubic(seg(u, 5.0, 5.6))
+    if dk > 0:
+        frost(cv, 0.85 * dk * (1 - leave))
+        sx = lambda bx: cx + (bx - BW_ / 2) * w / BW_; sy = lambda by: cy0 + (by - BH_ / 2) * w / BW_
+        rx0, ry0, rx1, ry1 = sx(100), sy(640), sx(400), sy(830)
+        gk = 1 + 0.25 * leave
+        X0, Y0, X1, Y1 = [lerp(a_, b_, dk) for a_, b_ in zip((rx0, ry0, rx1, ry1), (330, 150, 1590, 1015))]
+        X0, X1 = 960 + (X0 - 960) * gk, 960 + (X1 - 960) * gk; Y0, Y1 = 580 + (Y0 - 580) * gk, 580 + (Y1 - 580) * gk
+        pa = 1 - leave; lay = layer(); d = ImageDraw.Draw(lay)
+        soft_shadow(cv, (U(X0), U(Y0), U(X1), U(Y1)), U(30), 0.2 * pa)
+        d.rounded_rectangle((U(X0), U(Y0), U(X1), U(Y1)), int(U(lerp(24, 32, dk))), fill=(255, 255, 255, int(252 * pa * smooth(dk / 0.35))),
+                            outline=tuple(int(lerp(c0, c1, dk)) for c0, c1 in zip(RED, (226, 222, 255))) + (int(255 * pa),), width=int(U(3)))
+        ca = smooth(seg(u, 5.4, 5.7)) * pa
+        if ca > 0:
+            A = lambda v=1.0: int(255 * ca * v)
+            d.text((U(X0 + 44), U(Y0 + 56)), 'Refunds worker', font=fd(U(26), 'Medium'), fill=GREY + (A(),), anchor='lm')
+            tw = d.textlength('Refunds worker', font=fd(U(26), 'Medium'))
+            d.text((U(X0 + 44) + tw + U(14), U(Y0 + 56)), '›  client.py', font=fd(U(30), 'SemiBold'), fill=INK + (A(),), anchor='lm')
+            chip = 'Plain English · 4 parts'; f = ft(U(20), 'SemiBold'); cw = d.textlength(chip, font=f)
+            d.rounded_rectangle((U(X1 - 44) - cw - U(36), U(Y0 + 36), U(X1 - 44), U(Y0 + 76)), int(U(20)), fill=PURPLE + (A(0.12),), outline=PURPLE + (A(),), width=int(U(2)))
+            d.text((U(X1 - 44) - cw / 2 - U(18), U(Y0 + 56)), chip, font=f, fill=PURPLE + (A(),), anchor='mm')
+            PIECES = [('Set up the Stripe client', 'Reads the key from the environment and opens a session.', 'lines 1-18', (62, 200, 210)),
+                      ('Build the refund request', 'Takes an order and works out how much to give back.', 'lines 19-36', (64, 140, 230)),
+                      ('Send it to Stripe', 'Posts the refund. Sends dollars, but Stripe expects cents.', 'lines 37-52', RED),
+                      ('Retry and record', 'Retries twice on a timeout, then writes the result to the ledger.', 'lines 53-80', (60, 190, 120))]
+            grow = out_cubic(seg(u, 6.15, 6.55)); H, G = 140, 14; py = Y0 + 104
+            for j, (title, summ, lines, col) in enumerate(PIECES):
+                k2 = out_quint(seg(u, 5.5 + 0.11 * j, 5.95 + 0.11 * j)); bad = j == 2
+                if k2 <= 0: py += H + G; continue
+                h = H + (100 * grow if bad else 0); oy = 30 * (1 - k2); a2 = k2
+                badk = smooth(seg(u, 5.95, 6.2)) if bad else 0
+                d.rounded_rectangle((U(X0 + 40), U(py + oy), U(X1 - 40), U(py + oy + h)), int(U(18)),
+                                    fill=(RED + (A(0.07 * badk * a2),)) if bad and badk > 0 else (248, 248, 252, A(a2)),
+                                    outline=(RED + (A(a2),)) if bad and badk > 0.3 else (228, 230, 240, A(a2)), width=int(U(2)))
+                d.rounded_rectangle((U(X0 + 40), U(py + oy), U(X0 + 50), U(py + oy + h)), int(U(5)), fill=col + (A(a2),))
+                d.text((U(X0 + 76), U(py + oy + 46)), title, font=fd(U(28), 'SemiBold'), fill=INK + (A(a2),), anchor='lm')
+                d.text((U(X0 + 76), U(py + oy + 92)), summ, font=ft(U(22)), fill=GREY + (A(a2),), anchor='lm')
+                d.text((U(X1 - 70), U(py + oy + 46)), lines, font=MONO(U(19)), fill=GREY + (A(a2),), anchor='rm')
+                if bad and badk > 0:
+                    tw = d.textlength(title, font=fd(U(28), 'SemiBold')); f = ft(U(19), 'SemiBold'); tag = '✗ failing · 500 from Stripe'; gw = d.textlength(tag, font=f)
+                    bx = U(X0 + 92) + tw
+                    d.rounded_rectangle((bx, U(py + oy + 28), bx + gw + U(30), U(py + oy + 64)), int(U(18)), fill=RED + (A(badk * a2),))
+                    d.text((bx + U(15) + gw / 2, U(py + oy + 46)), tag, font=f, fill=(255, 255, 255, A(badk * a2)), anchor='mm')
+                if bad and grow > 0:                                    # zoom further: the real line, and the fix
+                    g = A(grow * a2); fm = MONO(U(22)); yy = py + oy + 128
+                    d.rounded_rectangle((U(X0 + 76), U(yy), U(X1 - 70), U(yy + 40)), int(U(10)), fill=RED + (int(g * 0.12),))
+                    d.text((U(X0 + 92), U(yy + 20)), '41  amount = order.total          # 12.50, Stripe wants 1250', font=fm, fill=(170, 30, 36, g), anchor='lm')
+                    d.rounded_rectangle((U(X0 + 76), U(yy + 48), U(X1 - 70), U(yy + 88)), int(U(10)), fill=GREEN + (int(g * 0.12),))
+                    d.text((U(X0 + 92), U(yy + 68)), 'fix amount = round(order.total * 100)', font=fm, fill=(14, 120, 80, g), anchor='lm')
+                py += h + G
         comp(cv, lay)
     gp = smooth(seg(u, 0.6, 1.0)) * (1 - smooth(seg(u, 3.8, 4.2))); glow_plate(cv, 960, 96, 1200, 170, 0.85 * gp)
     words(cv, tl, [('It', False, L0 + 0.2), ('maps', False, L0 + 0.32), ('everything.', True, L0 + 0.44)], 96, size=74, t_out=L0 + 1.55)
     words(cv, tl, [('Every', False, L0 + 1.6), ('layer.', False, L0 + 1.75), ('Every', False, L0 + 2.2), ('signal.', True, L0 + 2.35)], 96, size=74, t_out=L0 + 4.2)
-    glow_plate(cv, 960, 96, 1300, 230, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
-    words(cv, tl, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 96, size=74, t_out=L0 + LD0 - 0.1)
+    glow_plate(cv, 960, 80, 1300, 200, 1.0 * smooth(seg(u, 4.3, 4.6)) * (1 - leave))
+    words(cv, tl, [('See', False, L0 + 4.4), ('what', False, L0 + 4.52), ('it', False, L0 + 4.64), ('does.', True, L0 + 4.76)], 80, size=70, t_out=L0 + 5.75)
+    words(cv, tl, [('Down', False, L0 + 5.8), ('to', False, L0 + 5.92), ('every', False, L0 + 6.04), ('line.', True, L0 + 6.16)], 80, size=70, t_out=L0 + LD - 0.1)
 
 
 SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
