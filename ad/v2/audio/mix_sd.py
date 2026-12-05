@@ -4,6 +4,7 @@ film's own cues, so every block, arrow, signal and fix on screen has its own sou
 Writes audio/mix_sd.wav (48 kHz stereo, -14 LUFS).
   python mix_sd.py                        # Precision Drop
   MUSIC=path M_DROP=7.3 M_END=58.37 KEY=D python mix_sd.py   # another track: its drop and last hit, its key
+  MUSIC=music/final_dry_hit.m4a KEY=D python mix_sd.py
   MUSIC=music/clean_impact_2.m4a KEY=D MODE=major python mix_sd.py   # tracks listed in EDITS are cut on their bars
 """
 import os, subprocess, sys, wave
@@ -117,6 +118,14 @@ EDITS = {"clean_impact_2.m4a": lambda P=1.955, D1=47.18, D2=76.44, E=113.65: (la
     (D1 - F_DROP * r1, D1 + 3 * P, r1), (D1 + 2 * P, D2, r1),                 # into the drop on the logo, one groove bar repeated
     (D2, D2 + 6 * P, r2), (D2 + 15 * P, E + 3.0, r2)])(                        # the second drop on ANYTHING, then the outro to the final hit
     (D2 - D1 + P) / (F.shL(F.T["wall"]) + F.OPEN - F_DROP), (E - D2 - 9 * P) / (F_END - F.shL(F.T["wall"]) - F.OPEN))}
+def _fdh(P=2.22911, B0=0.195, D2=86.03, STOP=130.80):   # Final Dry Hit (107.7 BPM): bar j starts at B0 + j * P; its second drop hits on a beat 3
+    b = lambda j: B0 + j * P; FW = F.shL(F.T["wall"]) + F.OPEN
+    r1 = (b(12) - b(4) + D2 - b(32)) / (FW - F_DROP); r2 = (b(44) - D2 + STOP - b(55)) / (F_END - FW)
+    return [(b(4) - F_DROP * r1, b(12), r1),        # intro, the drop on the logo, the groove up to the layers
+            (b(32), D2, r1),                        # two groove bars, the stripped breakdown under the layers, the build under the scroll
+            (D2, b(44), r2),                        # the drop on ANYTHING, the chorus, a breath on the split
+            (b(55), STOP + 3.0, r2)]                # the last push, the dead stop on the final logo
+EDITS["final_dry_hit.m4a"] = _fdh
 if os.path.basename(MUSIC) in EDITS:
     music = np.zeros((N, 2), np.float32); at = 0; XF = int(0.012 * SR)
     for m0, m1, r in EDITS[os.path.basename(MUSIC)]():
