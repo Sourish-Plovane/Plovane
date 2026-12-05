@@ -4,7 +4,8 @@ film's own cues, so every block, arrow, signal and fix on screen has its own sou
 Writes audio/mix_sd.wav (48 kHz stereo, -14 LUFS).
   python mix_sd.py                        # Precision Drop
   MUSIC=path M_DROP=7.3 M_END=58.37 KEY=D python mix_sd.py   # another track: its drop and last hit, its key
-  MUSIC=music/final_dry_hit.m4a KEY=D python mix_sd.py
+  MUSIC=music/d_minor_drop.m4a python mix_sd.py      # written to the film at 120 BPM; every effect snaps to its sixteenths
+  MUSIC=music/final_dry_hit.m4a KEY=D# python mix_sd.py
   MUSIC=music/clean_impact_2.m4a KEY=D MODE=major python mix_sd.py   # tracks listed in EDITS are cut on their bars
 """
 import os, subprocess, sys, wave
@@ -128,10 +129,21 @@ def _fdh(P=2.22911, B0=0.195, D2=86.03, STOP=130.80):   # Final Dry Hit (107.7 B
             (D2, n(5), r2),                          # the drop on ANYTHING, five bars of chorus
             (n(16), STOP + 3.0, r2)]                 # the break and the last phrase from its first beat, the dead stop on the final logo
 EDITS["final_dry_hit.m4a"] = _fdh
+def _dmd(B0=0.116):                                 # D Minor Drop (120 BPM, written to the film): bar j starts at B0 + 2 j
+    b = lambda j: B0 + 2.0 * j; FW = F.shL(F.T["wall"]) + F.OPEN
+    r1 = (b(17) - b(1)) / (FW - F_DROP); r2 = (b(21) - b(17) + b(29) - b(23)) / (F_END - FW)
+    return [(None, F_DROP - 3 * 2.0 / r1, r1)] + [(b(0), b(1), r1)] * 3 + [   # the ticking intro bar, three times under the opener
+            (b(1), b(17), r1),                      # the kick on the logo, sixteen bars as written, the drop on ANYTHING
+            (b(17), b(21), r2),                     # four bars of the drop
+            (b(23), b(29) + 3.0, r2)]               # the breakdown under the split, the last groove, the final hit and its ring
+EDITS["d_minor_drop.m4a"] = _dmd
+GRID = np.array([])                                  # film times of the music's sixteenth notes: every effect is snapped to one
 if os.path.basename(MUSIC) in EDITS:
     music = np.zeros((N, 2), np.float32); at = 0; XF = int(0.012 * SR)
     for m0, m1, r in EDITS[os.path.basename(MUSIC)]():
         if m0 is None: at += int(m1 * SR); continue
+        if os.path.basename(MUSIC) == "d_minor_drop.m4a":    # its sixteenths: 0.125 s apart from its first beat at 0.116
+            tb = np.arange(0.116 + np.ceil((m0 - 0.116) / 0.125) * 0.125, m1 - 1e-6, 0.125); GRID = np.concatenate([GRID, at / SR + (tb - m0) / r])
         seg_ = load(MUSIC, tempo=r, start=max(0.0, m0 - 0.012 * r))
         n_ = int((m1 - m0) / r * SR); seg_ = seg_[:n_ + 2 * XF]
         seg_[:XF] *= np.linspace(0, 1, XF)[:, None]; seg_[-XF:] *= np.linspace(1, 0, XF)[:, None]
@@ -154,12 +166,17 @@ def mixin(bus, x, at, gain, pan):
     g = np.array([np.sqrt((1 - pan) / 2), np.sqrt((1 + pan) / 2)], np.float32) * 1.414 * gain
     bus[a:b] += x[a - i:b - i, None] * g if x.ndim == 1 else x[a - i:b - i] * g
 
+def qz(at):
+    if not len(GRID): return at
+    k = np.abs(GRID - at).argmin(); return GRID[k] if abs(GRID[k] - at) < 0.2 else at
+
 def put(name, at, gain=0.5, pan=0.0):
+    at = qz(at)
     if name not in CACHE:
         x = load(os.path.join(HERE, "sfx", name + ".mp3")); CACHE[name] = x / max(1e-6, np.abs(x).max())
     mixin(fx, CACHE[name], at - PEAK[name], gain, pan)
 
-def u(x, at, gain=0.3, pan=0.0): mixin(ui, x, at, gain, float(np.clip(pan, -0.9, 0.9)))
+def u(x, at, gain=0.3, pan=0.0): mixin(ui, x, qz(at), gain, float(np.clip(pan, -0.9, 0.9)))
 def dip(at, depth=0.7, d=0.6):
     i0, i1 = int((at - 0.05) * SR), int((at + d) * SR); k = np.linspace(0, 1, max(1, i1 - i0))
     env = 1 - (1 - depth) * np.minimum(1, np.minimum(k / 0.08, (1 - k) / 0.6)); duck[max(0, i0):i1] = np.minimum(duck[max(0, i0):i1], env[:len(duck[max(0, i0):i1])])
@@ -176,9 +193,8 @@ u(tick(4200), F.LOGO_HIT + 0.15 + O, 0.12, -0.15); u(tick(4800), F.LOGO_HIT + 0.
 
 # 2. the prompt: the bar slides up, quiet typing, the cursor glides to the button, a soft enter
 u(sweep(note(0), note(4), 0.35, 0.3), TA + 0.02, 0.14)
-n = len(F.PROMPT); j = 0
-while j < n:
-    u(key(), TA + 0.45 + 1.3 * j / n + rng.uniform(-0.01, 0.01), rng.uniform(0.22, 0.34), rng.uniform(-0.15, 0.15)); j += int(rng.integers(2, 4))
+for tk in np.arange(TA + 0.45, TA + 1.75, 0.125):     # typing on sixteenth notes
+    if rng.random() < 0.85: u(key(), tk, rng.uniform(0.22, 0.34), rng.uniform(-0.15, 0.15))
 u(enter(), TA + 2.02, 0.32, 0.45); dip(TA + 2.02, 0.8, 0.4)
 # the bar breaks into tiles that fly to the screen and land, one note each
 SH = F.SHATTER + O
@@ -194,7 +210,7 @@ for i in range(3):
     u(snap(), TG + 1.25 + 0.35 * i, 0.16, -0.05)
 t_ = TG + 1.4
 while t_ < 18.3:
-    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.uniform(0.14, 0.3)
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.choice([0.25, 0.25, 0.5])
 u(glass(0.8, True), 18.2 + O, 0.14); u(pop(note(7, 0)), 18.75 + O, 0.16); u(ding(note(5, 1), note(7, 1)), 18.85 + O, 0.2)   # test-writer card
 
 # 4. safe: connections draw, a checkmark, a scan line finds the secret, the fix lands
@@ -212,7 +228,7 @@ for k, (a, b, lab, ok) in enumerate(F.LARROWS):
     u(tick(2600 + 180 * k), L + 0.15 + 0.1 * k + 0.33, 0.1, pn)
 t_ = L + 0.9                                       # live requests: quiet blips while the map is up
 while t_ < LT(4.3):
-    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1), note(10, 1)]), 0.045), t_, 0.045, rng.uniform(-0.5, 0.5)); t_ += rng.uniform(0.18, 0.4)
+    u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1), note(10, 1)]), 0.045), t_, 0.045, rng.uniform(-0.5, 0.5)); t_ += rng.choice([0.25, 0.5, 0.5])
 u(glass(0.9, True), L + 0.6, 0.14); put("light_whoosh", L + 1.05, 0.2)
 for i in range(2, 5): u(pop(note(i + 1, 0)), LT(0.75 + 0.18 * i) + 0.12, 0.12, 0.1)
 # the refunds call fails: a muted pulse and two falling notes, then the alarm rings ping softly
@@ -237,9 +253,8 @@ u(ding(note(7, 1), note(10, 1)), LT(6.4), 0.26, 0.1); dip(LT(6.4), 0.8, 0.5)
 
 # 6. the project scroll: a tick each time a row of tiles passes, speeding up into the wall
 S0, S1 = F.S0 + O, F.S1 + O; D = S1 - S0; last = 0
-for s in np.linspace(0, 1, 4000):
-    off = 5200 * (0.5 * s + 0.5 * s * s); r = int(off // 301)
-    if r > last: last = r; u(tick(2200 + 900 * s, 0.03), S0 + s * D, 0.16 + 0.1 * s, 0.4 if r % 2 else -0.4)
+for r, tk in enumerate(np.concatenate([np.arange(S0, S0 + D / 2, 0.25), np.arange(S0 + D / 2, S1 - 0.05, 0.125)])):   # eighths, then sixteenths
+    s = (tk - S0) / D; u(tick(2200 + 900 * s, 0.03), tk, 0.16 + 0.1 * s, 0.4 if r % 2 else -0.4)
 put("fast_swoosh", S0, 0.5); u(glass(D, True), S0 + 0.1, 0.1)
 for jj, x in enumerate(np.linspace(S0 + 0.9, S1 - 0.6, 4)): put("simple_whoosh", x, 0.2 + 0.04 * jj, pan=(-0.5 if jj % 2 else 0.5))
 put("backwards_whoosh", S1, 0.5)
