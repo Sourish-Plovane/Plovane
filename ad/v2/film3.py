@@ -170,6 +170,10 @@ def sc_logo(cv, t):
 F2.AGENT_WORDS = [('Built.', False, 0.4), ('Reviewed.', False, 0.9), ('Tested.', True, 1.4)]
 PROMPT = F2.PROMPT; SHATTER = 10.95
 
+def ask_words(cv, t):
+    words(cv, t, [('Just', False, T['ask'] + 0.2), ('describe', False, T['ask'] + 0.35), ('it.', True, T['ask'] + 0.5)], 360, size=84, t_out=SHATTER)
+
+
 def build_quad(t):
     enter = out_quint(seg(t, T['build'] - 0.2, T['build'] + 0.9))
     w = lerp(1220, 1320, inout_cubic(seg(t, T['build'], T['agents'] + 4))) * lerp(0.9, 1, enter); h = w * APP_H / APP_W
@@ -314,8 +318,22 @@ def sc_safe(cv, t):
 # ================================================================ 3. beat-cut montage of projects (25.0 - 33.6)
 def shot_single(cv, t, t0, name, w, cx=960, cy=545, ry0=0, rx0=0, push=0):
     k = out_expo(seg(t, t0, t0 + 0.35)); s = lerp(1.08, 1.0, k) * (1 + 0.025 * seg(t, t0, t0 + 1.2))
-    put_screen(cv, S(name, w * s), cx + push * (1 - k), cy, w * s, alpha=1.0, ry=lerp(ry0, ry0 * 0.3, k), rx=lerp(rx0, rx0 * 0.4, k),
-               radius=50 if name in PHONES else 24)
+    pts = put_screen(cv, S(name, w * s), cx + push * (1 - k), cy, w * s, alpha=1.0, ry=lerp(ry0, ry0 * 0.3, k), rx=lerp(rx0, rx0 * 0.4, k),
+                     radius=50 if name in PHONES else 24)
+    sweep(cv, pts, seg(t, t0 + 0.12, t0 + 0.75))
+
+
+def sweep(cv, pts, p, strength=0.38):
+    """A diagonal band of light glides across a screen (clipped to its outline)."""
+    if pts is None or not 0 < p < 1: return
+    x0, y0 = pts.min(0); x1, y1 = pts.max(0); w = x1 - x0; bx = lerp(x0 - w * 0.4, x1 + w * 0.2, inout_cubic(p))
+    X0, Y0, X1, Y1 = int(max(0, x0)), int(max(0, y0)), int(min(RW, x1)), int(min(RH, y1))
+    if X1 <= X0 or Y1 <= Y0: return
+    m = Image.new('L', (X1 - X0, Y1 - Y0), 0); d = ImageDraw.Draw(m); h = Y1 - Y0; bw = w * 0.16
+    d.polygon([(bx - X0, 0), (bx + bw - X0, 0), (bx + bw - h * 0.35 - X0, h), (bx - h * 0.35 - X0, h)], fill=255)
+    q = Image.new('L', m.size, 0); ImageDraw.Draw(q).polygon([(a - X0, b - Y0) for a, b in pts], fill=255)
+    a = (np.asarray(m.filter(ImageFilter.GaussianBlur(float(bw) * 0.25))).astype(np.float32) / 255) * (np.asarray(q).astype(np.float32) / 255)
+    a = a[..., None] * strength * math.sin(math.pi * p); cv[Y0:Y1, X0:X1] = cv[Y0:Y1, X0:X1] * (1 - a) + a
 
 def shot_phones(cv, t, t0):
     for j, (n, x, ry) in enumerate([('fit', 560, 18), ('weather', 1360, -18), ('habit', 960, 0)]):
@@ -330,6 +348,28 @@ def shot_grid(cv, t, t0, names, cols, rows, gap=18, margin=60, stagger=0.03, zoo
         x0 = margin + c * (W + gap); y0 = margin + r * (H + gap); cx, cy = x0 + W / 2, y0 + H / 2
         s = lerp(0.6, 1.0, k) * zoom * size_k; cx = 960 + (cx - 960) * zoom; cy = 540 + (cy - 540) * zoom
         put_tile(cv, n, cx - W * s / 2, cy - H * s / 2, cx + W * s / 2, cy + H * s / 2, alpha=smooth(k * 2) * alpha, radius=16, shadow=0.6)
+
+def type_fill(cv, t, text, t0, t1):
+    """Huge letters with the projects showing through them; then the camera dives through the letters into the wall."""
+    if not (t0 <= t < t1): return
+    c, a, ox, oy, tw, th = word_img(text, 300, 'Black', INK, False)
+    k = out_expo(seg(t, t0, t0 + 0.4)); dive = inout_quint(seg(t, t1 - 0.6, t1)); s = lerp(1.25, 1.0, k) * (1 + 18 * dive ** 2)
+    fit = min(1.0, U(1800) / tw); s *= fit
+    cxw, cyw = ox + tw * lerp(0.5, 0.555, dive), oy + th * 0.5              # dive towards the gap in the middle of the word
+    M = np.float32([[s, 0, U(960) - cxw * s], [0, s, U(540) - cyw * s]])
+    m = cv2.warpAffine(a, M, (RW, RH), flags=cv2.INTER_LINEAR)
+    full = smooth(seg(t, t1 - 0.25, t1)); m0 = m
+    sh = cv2.GaussianBlur(shift_down(m0, int(U(14))), (0, 0), U(14))[..., None] * 0.22 * (1 - full)
+    edge = np.clip(cv2.dilate(m0, np.ones((max(3, int(U(5))), max(3, int(U(5)))), np.uint8)) - m0, 0, 1)[..., None] * (1 - full)
+    m = np.maximum(m0, full)[..., None]
+    bg = (background(t) * 0.97 + 0.03) * (1 - sh)
+    strip = background(t).copy(); x = 960 - 1500 - 260 * (t - t0)              # a colourful strip of projects scrolls inside the letters
+    for n in ['trip', 'music', 'pay', 'analytics', 'recipe', 'store', 'trip', 'music']:
+        put_tile(strip, n, x, 300, x + 600, 780, radius=4, shadow=0); x += 610
+    inner = strip * (1 - full) + cv * full
+    cv[:] = bg * (1 - m) + inner * m
+    cv[:] = cv * (1 - edge * 0.9) + np.array(INK, np.float32) / 255 * edge * 0.9
+
 
 ALL9 = ['pay', 'trip', 'music', 'support', 'app_full', 'store', 'recipe', 'reviews', 'analytics']
 CUTS = [(beat(33), 'pay'), (beat(35), 'support'), (beat(37), 'store'), (beat(39), 'phones'),
@@ -349,16 +389,18 @@ def sc_flash(cv, t):
     elif what in ('music', 'recipe'): shot_single(cv, t, t0, what, 1640, push=(140 if i % 2 else -140))
     elif what == 'grid4': shot_grid(cv, t, t0, ['recipe', 'analytics', 'reviews', 'trip'], 2, 2, stagger=0.02)
     elif what == 'grid9':                                               # the wall: nine projects, slowly backing away
-        z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
+        z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))) * lerp(1.45, 1.0, smooth(seg(t, T['wall'] + 0.75, T['wall'] + 1.25))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
         if out < 1:
             sk = 1 - 0.45 * out; z = z * (1 + 1.3 * out) / sk          # cards fly outwards, shrinking, to make room
             shot_grid(cv, t, t0, ALL9, 3, 3, stagger=0.025, zoom=z, size_k=sk, alpha=1 - smooth(out))
-        a = smooth(seg(t, T['wall'] - 0.1, T['wall'] + 0.3)) * (1 - smooth(seg(t, T['big'] - 0.45, T['big'] - 0.1)))
+        type_fill(cv, t, 'ANYTHING.', T['wall'] - 0.05, T['wall'] + 1.25)
+        a = smooth(seg(t, T['wall'] + 1.15, T['wall'] + 1.45)) * (1 - smooth(seg(t, T['big'] - 0.45, T['big'] - 0.1)))
         if a > 0:
             lay = layer(); d = ImageDraw.Draw(lay)
             d.rounded_rectangle((U(470), U(465), U(1450), U(615)), int(U(75)), fill=(255, 255, 255, int(240 * a)))
             comp(cv, lay.filter(ImageFilter.GaussianBlur(U(10))))
-        slam(cv, t, [('Whatever', False, T['wall']), ('you', False, T['wall'] + 0.14), ('build.', True, T['wall'] + 0.28)], 540, size=96, t_out=T['big'] - 0.1, frm=1.3)
+        if t >= T['wall'] + 1.2:
+            slam(cv, t, [('Whatever', False, T['wall'] + 1.25), ('you', False, T['wall'] + 1.37), ('build.', True, T['wall'] + 1.49)], 540, size=96, t_out=T['big'] - 0.1, frm=1.3)
     if what != 'grid9' or t < t0 + 0.05:                                # a quick white flash on every cut
         f = 1 - smooth(seg(t, t0, t0 + 0.12))
         if f > 0: cv[:] = cv * (1 - 0.35 * f) + 0.35 * f
@@ -591,6 +633,13 @@ def sc_big(cv, t):
     tk = out_quint(seg(t, T['tree'], T['tree'] + 0.7)) * (1 - inout_cubic(seg(t, T['split'] - 0.5, T['split'] + 0.1)))
     if tk > 0: tree_panel(cv, t, tk)
     if tfs[0][6] > 0.02: people(cv, t, tfs)
+    ck = out_cubic(seg(t, T['split'] - 0.1, T['split'] + 0.3)) * (1 - smooth(seg(t, T['split'] + 0.35, T['split'] + 0.8)))
+    if ck > 0:                                                          # cracks of light along the seams
+        lay = layer(); d = ImageDraw.Draw(lay); hx, hy = WORLD_W / 2 * s * ck, WORLD_H / 2 * s * ck; X, Y = scx, 540 + (0 - cy) * s
+        for wdt, al in ((14, 70), (5, 160), (2, 255)):
+            d.line((U(X - hx), U(Y), U(X + hx), U(Y)), fill=PURPLE + (al,), width=max(1, int(U(wdt))))
+            d.line((U(X), U(Y - hy), U(X), U(Y + hy)), fill=PURPLE + (al,), width=max(1, int(U(wdt))))
+        comp(cv, lay.filter(ImageFilter.GaussianBlur(U(6)))); comp(cv, lay)
 
 
 def tree_panel(cv, t, k):
@@ -671,7 +720,7 @@ def sc_end(cv, t):
     words(cv, t, [('Know', False, END_HIT + 1.3), ('what', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('AI', False, END_HIT + 1.66), ('built.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
 
 
-SCENES = [(5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
+SCENES = [(5.3, 9.0, sc_logo), (8.8, 11.0, ask_words), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
 FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.9, 31.0, 7), (33.0, 34.2, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
@@ -691,12 +740,34 @@ def collapse(cv, t):
                radius=lerp(0, 40, e), shadow=1.5 * min(1, e * 4), border=False)
 
 
+HITS = sorted([6.5, LOGO_HIT + OPEN] + [c[0] + OPEN for c in CUTS] + [x + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2)] + [END_HIT + OPEN])
+ZOOMS = [(7.55, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
+
+def camera_fx(cv, t):
+    k, rot = 0.0, 0.0
+    for i, h in enumerate(HITS):                                        # a punch on every hit
+        if 0 <= t - h < 0.9: e = math.exp(-(t - h) / 0.15); k += e; rot += e * (0.7 if i % 2 else -0.7)
+    if k > 0.01:
+        M = cv2.getRotationMatrix2D((RW / 2, RH / 2), rot, 1 + 0.045 * min(k, 1.5))
+        cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    for c, dr, amt in ZOOMS:                                                 # zoom-blur on the big transitions
+        z = amt * math.exp(-((t - c) / 0.17) ** 2)
+        if z > 0.04:
+            acc = cv.copy(); n = 6
+            for j in range(1, n + 1):
+                M = cv2.getRotationMatrix2D((RW / 2, RH / 2), 0, 1 + dr * 0.11 * z * j / n)
+                acc += cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+            cv = acc / (n + 1)
+    return cv
+
+
 def core(t):
-    if t < V1_CUT: return v1_frame(int(round(t * 30))).copy()
+    if t < V1_CUT: return camera_fx(v1_frame(int(round(t * 30))).copy(), t)
     tt = t - OPEN; cv = background(tt)
     collapse(cv, t)
     for a, b, fn in SCENES:
         if a <= tt < b: fn(cv, tt)
+    cv = camera_fx(cv, t)
     fade = smooth(seg(t, DUR - 1.2, DUR))
     return cv * (1 - fade) + fade
 
