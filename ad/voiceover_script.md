@@ -26,9 +26,9 @@ Lines marked *(beat)* should land right on that moment. The gaps are deliberate:
 | 1:06.0 – 1:07.6 | zoom into config.py | *(silence)* |
 | 1:08.0 – 1:12.5 | the key lights red | Left a secret in the code? Atlas stops it, before you'd regret it. |
 | 1:12.7 – 1:18.0 | pull out, swirl into the logo | *(silence)* |
-| 1:18.6 – 1:19.6 | "Plovane" appears *(beat)* | Plovane. |
-| 1:20.0 – 1:21.5 | "Know what your AI built." | Know what your AI built. |
-| 1:21.7 – 1:23.0 | the cursor clicks "Join the waitlist" | Join the waitlist. |
+| 1:18.5 – 1:19.1 | "Plovane" appears *(beat)* | Plovane. |
+| 1:19.2 – 1:20.2 | "Know what your AI built." | Know what your AI built. |
+| 1:20.4 – 1:21.5 | "With Atlas." appears *(beat)* | With Atlas. |
 
 ## Recording notes
 

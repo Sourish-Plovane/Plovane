@@ -111,8 +111,7 @@ m = lambda f: B['morph'] + f * (B['logo'] + 0.4 - B['morph'])                # m
 place('whoosh_reverse_low.mp3', m(0.38), -12, peak=True, fade=0.2)           # the board swirls away
 place('boom_03.mp3', m(0.40), -10)                                           # the logo appears, crisp
 place('bass_swell.mp3', B['end'], -18, cut=(9.0, 4.0), fade=1.0)             # a low bed under the end card
-place('pop_clean.mp3', B['end'] + 1.05, -19)                                 # "Join the waitlist" appears
-place('click.mp3', B['end'] + 2.75, -11)                                      # the cursor clicks "Join the waitlist"
+place('shimmer_synth.mp3', B['logo'] + 4 * BEAT, -22, fade=0.3)               # "With Atlas." appears (no call to action)
 
 # ---------------------------------------------------------------- music bed: soft piano, starting on the opening logo
 src = load(MUSIC_FILE); tt = np.arange(N) / SR
