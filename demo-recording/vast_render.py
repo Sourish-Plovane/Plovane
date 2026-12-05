@@ -106,7 +106,7 @@ if __name__ == "__main__":
     elif cmd == "shot":
         url, rec, name, frames = sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
         samples = int(sys.argv[6]) if len(sys.argv) > 6 else 128
-        box(url, "PUT", "/file/laptop_scene.py", open(os.path.join(HERE, "laptop_scene.py"), "rb").read())
+        box(url, "PUT", "/file/laptop_scene.py", open(os.path.join(HERE, os.environ.get("SCENE", "laptop_scene.py")), "rb").read())   # SCENE=laptop_room.py for the room shot
         box(url, "PUT", "/file/" + os.path.basename(rec), open(rec, "rb").read())
         box(url, "POST", "/render", json.dumps({"screen": os.path.basename(rec), "name": name, "frames": frames, "samples": samples}).encode(),
             {"Content-Type": "application/json"})

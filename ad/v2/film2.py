@@ -265,6 +265,7 @@ def sc_build(cv, t):
     words(cv, t, [('every', True, T['build'] + 3.0), ('piece.', True, T['build'] + 3.15)], 105, size=80, t_out=T['agents'] - 0.1)
 
 
+AGENT_WORDS = [('side', True, 0.4), ('by', True, 0.55), ('side.', True, 0.7)]
 AGENTS = [('claude', 'builds', (62, 200, 210), 'src'), ('reviewer', 'reviews', (64, 140, 230), 'Payments API'), ('test-writer', 'tests', (60, 190, 120), 'tests')]
 def sc_agents(cv, t):
     u = t - T['agents']; lay = layer(); d = ImageDraw.Draw(lay); leave = smooth(seg(t, T['safe'] - 0.5, T['safe']))
@@ -289,7 +290,7 @@ def sc_agents(cv, t):
         d.text((cx + cr + U(16) * s, py - U(12) * s), name, font=FD(U(26) * s), fill=INK + (int(255 * clamp(k)),), anchor='lm')
         d.text((cx + cr + U(16) * s, py + U(18) * s), role, font=FT(U(20) * s), fill=GREY + (int(255 * clamp(k)),), anchor='lm')
     comp(cv, lay)
-    words(cv, t, [('side', True, T['agents'] + 0.4), ('by', True, T['agents'] + 0.55), ('side.', True, T['agents'] + 0.7)], 105, size=80, t_out=T['safe'] - 0.1)
+    words(cv, t, [(w, acc, T['agents'] + d) for w, acc, d in AGENT_WORDS], 105, size=80, t_out=T['safe'] - 0.1)
 
 
 def sc_safe(cv, t):

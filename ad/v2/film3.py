@@ -1,0 +1,654 @@
+"""Plovane teaser v3: bolder motion graphics, light theme (about 58 s, 1920x1080, 30 fps).
+python film3.py out.mp4        env: SS=2, PROCS=3, PREVIEW=1 (no motion blur), STILLS="3,12.5" -> render/v3_<t>.png
+Builds on film2.py (helpers and some scenes). New: a fly-through of app cards, blocks assembling into the logo with a
+shockwave, the prompt shattering into the board's blocks, light pulses on the agents' lines, a beat-cut montage of eleven
+example projects with split-screen grids, and a finale: a large project (hundreds of blocks, dozens of agents, hundreds
+of folders) that splits into parts, each shared with a different person in a different city.
+App screens are real captures (demo kit). The eleven projects and the large board in the finale are illustrative.
+"""
+import math, os, subprocess, sys
+from functools import lru_cache
+from multiprocessing import Pool
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+import film2 as F2
+from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, FT, MONO, LOGO, APP_W, APP_H, clamp, seg, lerp,
+                   smooth, out_cubic, out_quint, out_expo, inout_cubic, inout_quint, out_back, img, rects, rounded_mask, background,
+                   shift_down, quad, put_screen, word_img, blit, words, layer, comp, cursor, glass_box, soft_shadow, phone)
+
+HERE = os.path.dirname(os.path.abspath(__file__)); DUR = 58.0
+BEAT = 60 / 107.666; LOGO_HIT = 6.7; END_HIT = 51.0
+def beat(k): return LOGO_HIT + k * BEAT
+T = dict(ask=8.8, build=11.2, agents=16.0, safe=20.6, flash=25.0, wall=31.2, big=33.6, tree=36.8, split=41.0, share=43.0, join=47.4, end=END_HIT)
+
+
+@lru_cache(None)
+def ft(size, w='Medium'): return FT(max(1, int(size)), w)
+@lru_cache(None)
+def fd(size, w='SemiBold'): return FD(max(1, int(size)), w)
+
+
+# ---------------------------------------------------------------- sources at a few sizes (fast resizing)
+PHONES = {'habit', 'fit', 'weather'}
+@lru_cache(None)
+def full_src(name):
+    if name in PHONES: return phone(img(f'out_{name}.png'))
+    return img(f'out_{name}.png') if not name.startswith('app_') else img(f'{name}.png')
+
+@lru_cache(None)
+def lvl(name, L):
+    s = full_src(name)
+    if s.shape[1] <= L: return s
+    return cv2.resize(s, (L, int(L * s.shape[0] / s.shape[1])), interpolation=cv2.INTER_AREA)
+
+def S(name, w):
+    need = U(w) * 1.1
+    for L in (360, 720, 1440, 2200):
+        if L >= need: return lvl(name, L)
+    return full_src(name)
+
+
+def put_tile(cv, name, x0, y0, x1, y1, alpha=1.0, radius=18, shadow=0.8):
+    """An axis-aligned card filled (cover-cropped from the top) with a screen."""
+    if alpha <= 0.003: return
+    X0, Y0, X1, Y1 = int(U(x0)), int(U(y0)), int(U(x1)), int(U(y1)); w, h = X1 - X0, Y1 - Y0
+    if w < 4 or h < 4: return
+    src = S(name, (x1 - x0) * 1.3); sh, sw = src.shape[:2]; asp = w / h
+    if sw / sh > asp: cw = int(sh * asp); crop = src[:, (sw - cw) // 2:(sw - cw) // 2 + cw]
+    else: ch = int(sw / asp); crop = src[:ch]
+    c = cv2.resize(crop, (w, h), interpolation=cv2.INTER_AREA); m = rounded_mask(w, h, max(2, int(U(radius))))[..., None]
+    if shadow > 0: soft_shadow(cv, (X0, Y0, X1, Y1), U(radius), 0.12 * shadow * alpha, blur=26, dy=16)
+    xa, ya, xb, yb = max(0, X0), max(0, Y0), min(RW, X1), min(RH, Y1)
+    if xb <= xa or yb <= ya: return
+    cc = c[ya - Y0:yb - Y0, xa - X0:xb - X0]; mm = m[ya - Y0:yb - Y0, xa - X0:xb - X0] * alpha
+    cv[ya:yb, xa:xb] = cv[ya:yb, xa:xb] * (1 - mm) + cc * mm
+
+
+def slam(cv, t, items, cy, size=120, t_out=None, gap=0.26, frm=1.6):
+    """Words that punch in: each starts large and blurred and lands sharp (out-expo)."""
+    imgs = [word_img(w[0], size, 'SemiBold', INK, w[1]) for w in items]
+    sp = U(size) * gap; total = sum(i[4] for i in imgs) + sp * (len(imgs) - 1); xx = (RW - total) / 2
+    for w, (c, a, ox, oy, tw, th) in zip(items, imgs):
+        ti = w[2]; k = out_expo(seg(t, ti, ti + 0.45)); o = 1 - smooth(seg(t, t_out - 0.3, t_out)) if t_out else 1.0
+        al = smooth(seg(t, ti, ti + 0.12)) * o
+        if al > 0.003:
+            s = lerp(frm, 1.0, k) * (1 + 0.04 * (1 - o)); bl = (1 - k) * U(16) + (1 - o) * U(10)
+            h, ww = a.shape; nw, nh = max(2, int(ww * s)), max(2, int(h * s))
+            cc = cv2.resize(c, (nw, nh)); aa = cv2.resize(a, (nw, nh))
+            if bl > 0.6: aa = cv2.GaussianBlur(aa, (0, 0), bl)
+            cx = xx - ox + ww / 2; cyy = U(cy) - th / 2 - oy + h / 2
+            blit(cv, cc, aa, cx - nw / 2, cyy - nh / 2, al)
+        xx += tw + sp
+
+
+def glow_plate(cv, cx, cy, w, h, a):
+    """A soft white glow behind words."""
+    if a <= 0: return
+    m = np.zeros((RH // 8, RW // 8), np.float32)
+    cv2.ellipse(m, (int(U(cx) / 8), int(U(cy) / 8)), (int(U(w) / 16), int(U(h) / 16)), 0, 0, 360, 1.0, -1)
+    m = cv2.resize(cv2.GaussianBlur(m, (0, 0), U(40) / 8), (RW, RH))[..., None] * a
+    cv[:] = cv * (1 - m) + m
+
+
+def rings(d, cx, cy, t0, t, n=2, rmax=900, col=PURPLE, width=3.0):
+    for j in range(n):
+        p = seg(t, t0 + 0.12 * j, t0 + 1.0 + 0.12 * j)
+        if 0 < p < 1:
+            r = U(rmax) * out_cubic(p); a = int(200 * (1 - p) ** 1.5)
+            d.ellipse((U(cx) - r, U(cy) - r, U(cx) + r, U(cy) + r), outline=col + (a,), width=max(1, int(U(width * (1 - p) + 0.6))))
+
+
+# ================================================================ 1. fly-through, blocks assemble into the logo (0 - 8.8)
+FLY = ['app_full', 'out_pay', 'out_trip', 'app_api', 'out_music', 'out_store', 'app_library', 'out_analytics', 'habit', 'out_support',
+       'out_recipe', 'app_details', 'fit', 'out_reviews', 'app_cli', 'weather', 'app_agents', 'out_pay', 'out_music', 'out_trip',
+       'out_analytics', 'out_store', 'habit', 'app_api', 'out_recipe', 'out_support', 'app_full', 'fit', 'out_reviews', 'weather']
+FLY = [n[4:] if n.startswith('out_') else n for n in FLY]
+_rng = np.random.default_rng(3)
+FLY_POS = [(math.cos(i * 2.39996) * r, math.sin(i * 2.39996) * r * 0.62, 0.9 + i * 0.5)
+           for i, r in enumerate(_rng.uniform(640, 1000, len(FLY)))]
+
+def cam_z(t): return 1.15 * t + 0.22 * t * t
+
+def sc_fly(cv, t):
+    zc = cam_z(min(t, 6.6)); fade = 1 - smooth(seg(t, 5.3, 6.0))
+    vis = []
+    for (x, y, z), n in zip(FLY_POS, FLY):
+        dz = z - zc
+        if 0.3 < dz < 9.5: vis.append((dz, x, y, n))
+    for dz, x, y, n in sorted(vis, reverse=True):
+        sx, sy = x / dz, y / dz; w = (230 if n in PHONES else 620) / dz
+        if abs(sx) - w > 1300 or abs(sy) - w > 900: continue
+        a = smooth(seg(dz, 9.5, 6.5)) * smooth(seg(dz, 0.3, 0.7)) * fade
+        put_screen(cv, S(n, w), 960 + sx, 540 + sy, w, alpha=a, ry=clamp(-sx * 0.025, -28, 28), rx=clamp(sy * 0.025, -22, 22),
+                   radius=(40 if n in PHONES else 16) / max(dz, 0.5), shadow=0.6)
+    glow_plate(cv, 960, 520, 1500, 420, 0.75 * smooth(seg(t, 0.4, 1.0)) * (1 - smooth(seg(t, 5.6, 6.2))))
+    slam(cv, t, [('Ship', False, 0.7), ('with', False, 0.85), ('AI.', True, 1.0)], 520, size=160, t_out=2.9)
+    slam(cv, t, [('Trust', False, 3.0), ('what', False, 3.15), ('it', False, 3.25), ('built.', True, 3.35)], 520, size=150, t_out=4.4, frm=1.4)
+    words(cv, t, [('Every', False, 4.5), ('line.', False, 4.65), ('Every', False, 4.85), ('piece.', True, 5.0)], 520, size=110, t_out=5.75)
+
+
+# particles: small squares sampled from the logo, spiralling in from the edges
+_LW = 170; _LH = int(_LW * LOGO.height / LOGO.width)
+def _logo_points(n=650):
+    lg = np.asarray(LOGO.resize((_LW, _LH), Image.LANCZOS)).astype(np.float32) / 255
+    ys, xs = np.nonzero(lg[..., 3] > 0.5); r = np.random.default_rng(5); idx = r.choice(len(xs), min(n, len(xs)), replace=False)
+    pts = [(960 - _LW / 2 + xs[i], 430 - _LH / 2 + ys[i], tuple(int(v * 255) for v in lg[ys[i], xs[i], :3])) for i in idx]
+    starts = [(r.uniform(0, 6.283), r.uniform(700, 1300), r.uniform(5.35, 5.85), r.uniform(-1, 1)) for _ in pts]
+    return pts, starts
+PTS, PSTART = _logo_points()
+
+def sc_logo(cv, t):
+    lay = layer(); d = ImageDraw.Draw(lay); arrive = LOGO_HIT - 0.06
+    if t < LOGO_HIT + 0.35:
+        for (tx, ty, col), (ang, R, st, sw) in zip(PTS, PSTART):
+            p = seg(t, st, arrive)
+            if p <= 0: continue
+            e = inout_cubic(p); rr = R * (1 - e); a = ang + (1 - e) * 2.4 * (1 if sw > 0 else -1)
+            x, y = tx + rr * math.cos(a), ty + rr * math.sin(a); s = U(lerp(7, 2.2, e))
+            al = int(255 * smooth(p * 5) * (1 - smooth(seg(t, LOGO_HIT, LOGO_HIT + 0.3))))
+            c = tuple(int(lerp(l, cc, e)) for l, cc in zip(LAV, col))
+            d.rectangle((U(x) - s / 2, U(y) - s / 2, U(x) + s / 2, U(y) + s / 2), fill=c + (al,))
+    rings(d, 960, 430, LOGO_HIT, t, n=3, rmax=1000)
+    out = smooth(seg(t, T['ask'] - 0.4, T['ask']))
+    comp(cv, lay.filter(ImageFilter.GaussianBlur(U(6))), 0.6 * (1 - out)); comp(cv, lay, 1 - out)
+    k = out_back(seg(t, LOGO_HIT - 0.05, LOGO_HIT + 0.5), 1.4); a = smooth(seg(t, LOGO_HIT - 0.05, LOGO_HIT + 0.15)) * (1 - out)
+    if a > 0:
+        lw = int(U(_LW) * max(0.05, lerp(1.0, 1.0, k)) * (1 + 0.06 * math.sin(math.pi * seg(t, LOGO_HIT, LOGO_HIT + 0.4))) * (1 + 0.3 * out))
+        lg = LOGO.resize((lw, int(lw * LOGO.height / LOGO.width)), Image.LANCZOS); arr = np.asarray(lg).astype(np.float32) / 255
+        blit(cv, arr[..., :3], arr[..., 3], U(960) - lw / 2, U(430) - arr.shape[0] / 2, a)
+    slam(cv, t, [('Meet', False, LOGO_HIT + 0.15), ('Plovane.', True, LOGO_HIT + 0.3)], 650, size=100, t_out=T['ask'], frm=1.3)
+
+
+# ================================================================ 2. prompt shatters into the board's blocks (8.8 - 12.5)
+F2.AGENT_WORDS = [('Built.', False, 0.4), ('Reviewed.', False, 0.9), ('Tested.', True, 1.4)]
+PROMPT = F2.PROMPT; SHATTER = 10.95
+
+def build_quad(t):
+    enter = out_quint(seg(t, T['build'] - 0.2, T['build'] + 0.9))
+    w = lerp(1220, 1320, inout_cubic(seg(t, T['build'], T['agents'] + 4))) * lerp(0.9, 1, enter); h = w * APP_H / APP_W
+    return quad(U(960), U(lerp(680, 620, enter)), U(w), U(h), lerp(14, 2, enter))
+
+def block_screen(t, r):
+    M = cv2.getPerspectiveTransform(np.float32([(0, 0), (1, 0), (1, 1), (0, 1)]), build_quad(t))
+    p = cv2.perspectiveTransform(np.float32([[[(r['x'] + r['w'] / 2) / APP_W, (r['y'] + r['h'] / 2) / APP_H]]]), M)[0, 0]
+    sc = np.linalg.norm(build_quad(t)[1] - build_quad(t)[0]) / APP_W
+    return p, sc
+
+_tr = np.random.default_rng(9)
+TILES = [(i, _tr.uniform(-560, 560), _tr.uniform(-40, 40), _tr.uniform(0, 0.12)) for i in range(7) for _ in range(5)]
+
+def sc_ask(cv, t):
+    u = t - T['ask']; k = out_quint(seg(u, 0, 0.6)); gone = smooth(seg(t, SHATTER, SHATTER + 0.12))
+    if k > 0 and gone < 1:
+        w, h, cy = 1180, 112, 560 + 40 * (1 - k); a = k * (1 - gone)
+        x0, y0, x1, y1 = U(960 - w / 2), U(cy - h / 2), U(960 + w / 2), U(cy + h / 2)
+        soft_shadow(cv, (x0, y0, x1, y1), U(56), 0.12 * a)
+        lay = layer(); d = ImageDraw.Draw(lay); glass_box(d, x0, y0, x1, y1, U(56))
+        n = int(len(PROMPT) * seg(u, 0.45, 1.75)); f = ft(U(34), 'Regular'); txt = PROMPT[:n] if n else 'Describe what you want to build…'
+        d.text((x0 + U(44), (y0 + y1) / 2), txt, font=f, fill=(INK if n else (160, 164, 178)) + (255,), anchor='lm')
+        if 0 < n < len(PROMPT) or (n == len(PROMPT) and int(u * 2.5) % 2 == 0):
+            tw = d.textlength(PROMPT[:n], font=f); d.rectangle((x0 + U(46) + tw, (y0 + y1) / 2 - U(20), x0 + U(49) + tw, (y0 + y1) / 2 + U(20)), fill=PURPLE + (255,))
+        press = math.sin(math.pi * seg(u, 1.95, 2.15)); bx, by, br = x1 - U(56), (y0 + y1) / 2, U(32 - 3 * press)
+        d.ellipse((bx - br, by - br, bx + br, by + br), fill=PURPLE + (255,))
+        d.line((bx, by + U(12), bx, by - U(12)), fill=(255, 255, 255, 255), width=max(1, int(U(3.5))))
+        d.line((bx - U(10), by - U(2), bx, by - U(12), bx + U(10), by - U(2)), fill=(255, 255, 255, 255), width=max(1, int(U(3.5))), joint='curve')
+        cm = inout_cubic(seg(u, 1.1, 1.9))
+        if u > 1.1: cursor(d, lerp(U(1500), bx - U(4), cm), lerp(U(900), by + U(4), cm), 1 - 0.1 * press)
+        comp(cv, lay, a)
+    # the bar breaks into small tiles that fly to where each block will appear
+    if SHATTER <= t < T['build'] + 0.25 + 0.32 * 6 + 0.5:
+        lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
+        for i, dx, dy, dl in TILES:
+            st = SHATTER + dl + 0.03 * i; ar = T['build'] + 0.3 + 0.32 * i; p = seg(t, st, ar)
+            if p <= 0 or p >= 1: continue
+            e = inout_cubic(p); (bx, by), sc = block_screen(t, R[i])
+            sx, sy = U(960 + dx), U(560 + dy); cxp, cyp = (sx + bx) / 2, min(sy, by) - U(260)
+            x = (1 - e) ** 2 * sx + 2 * (1 - e) * e * cxp + e * e * bx; y = (1 - e) ** 2 * sy + 2 * (1 - e) * e * cyp + e * e * by
+            tw, th = lerp(U(70), R[i]['w'] * sc * 0.55, e), lerp(U(44), R[i]['h'] * sc * 0.55, e)
+            al = int(255 * (1 - smooth(seg(p, 0.75, 1.0))))
+            d.rounded_rectangle((x - tw / 2, y - th / 2, x + tw / 2, y + th / 2), int(U(8)), fill=(236, 232, 255, al), outline=PURPLE + (al,), width=max(1, int(U(3))))
+        comp(cv, lay.filter(ImageFilter.GaussianBlur(U(8))), 0.5); comp(cv, lay)
+
+
+def sc_build(cv, t):
+    F2.sc_build(cv, t)
+    lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
+    for i in range(7):                                                  # a ring of light as each block lands
+        t0 = T['build'] + 0.3 + 0.32 * i
+        if t0 <= t < t0 + 0.9:
+            (bx, by), sc = block_screen(t, R[i]); p = out_cubic(seg(t, t0, t0 + 0.9))
+            w, h = R[i]['w'] * sc * (1 + 0.35 * p), R[i]['h'] * sc * (1 + 0.35 * p)
+            d.rounded_rectangle((bx - w / 2, by - h / 2, bx + w / 2, by + h / 2), int(U(16)), outline=PURPLE + (int(220 * (1 - p)),), width=max(1, int(U(3))))
+    comp(cv, lay)
+
+
+def sc_agents(cv, t):
+    F2.sc_agents(cv, t)
+    u = t - T['agents']; leave = smooth(seg(t, T['safe'] - 0.5, T['safe']))
+    W = lerp(1220, 1320, inout_cubic(seg(t, T['build'], T['agents'] + 4))); scl = U(W) / APP_W
+    ox, oy = U(960) - U(W) / 2, U(620) - U(W) * APP_H / APP_W / 2; R = {r['name']: r for r in rects('app_full.json')}
+    lay = layer(); d = ImageDraw.Draw(lay)
+    for i, (name, role, col, block) in enumerate(F2.AGENTS):
+        if u < 1.3 + 0.35 * i: continue
+        px, py = U(1560), U(400 + 150 * i); r = R[block]; bx, by = ox + (r['x'] + r['w'] / 2) * scl, oy + (r['y'] + r['h'] / 2) * scl
+        for j in range(3):                                              # pulses of light running down each line
+            p = ((u - 1.3 - 0.35 * i) * 0.8 + j / 3) % 1.0; x, y = lerp(px, bx, p), lerp(py, by, p); rr = U(9)
+            a = int(255 * math.sin(math.pi * p) * (1 - leave))
+            d.ellipse((x - rr * 2.2, y - rr * 2.2, x + rr * 2.2, y + rr * 2.2), fill=col + (a // 4,)); d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, a))
+    comp(cv, lay)
+
+
+def sc_safe(cv, t):
+    F2.sc_safe(cv, t)
+    u = t - T['safe']; p = seg(u, 1.95, 2.75)
+    if 0 < p < 1:                                                       # a scan line sweeps the code and finds the secret
+        out = 1 - smooth(seg(t, T['flash'] - 0.5, T['flash'])); x0, x1, y0, y1 = U(990), U(1810), U(535), U(865)
+        y = lerp(y0, y1, inout_cubic(p)); lay = layer(); d = ImageDraw.Draw(lay); a = math.sin(math.pi * p) * out
+        for k in range(14):
+            d.rectangle((x0, y - U(k * 3), x1, y - U(k * 3) + U(3)), fill=PURPLE + (int(90 * a * (1 - k / 14)),))
+        d.rectangle((x0, y - U(1.5), x1, y + U(1.5)), fill=PURPLE + (int(255 * a),))
+        comp(cv, lay)
+
+
+# ================================================================ 3. beat-cut montage of projects (25.0 - 33.6)
+def shot_single(cv, t, t0, name, w, cx=960, cy=545, ry0=0, rx0=0, push=0):
+    k = out_expo(seg(t, t0, t0 + 0.35)); s = lerp(1.08, 1.0, k) * (1 + 0.025 * seg(t, t0, t0 + 1.2))
+    put_screen(cv, S(name, w * s), cx + push * (1 - k), cy, w * s, alpha=1.0, ry=lerp(ry0, ry0 * 0.3, k), rx=lerp(rx0, rx0 * 0.4, k),
+               radius=50 if name in PHONES else 24)
+
+def shot_phones(cv, t, t0):
+    for j, (n, x, ry) in enumerate([('fit', 560, 18), ('weather', 1360, -18), ('habit', 960, 0)]):
+        k = out_expo(seg(t, t0 + 0.06 * j, t0 + 0.45 + 0.06 * j)); s = 1.0 if n == 'habit' else 0.86
+        put_screen(cv, S(n, 400), lerp(960, x, k) if n != 'habit' else 960, lerp(620, 560, k), 400 * s * lerp(0.9, 1, k),
+                   alpha=smooth(k * 3), ry=ry * k, radius=56)
+
+def shot_grid(cv, t, t0, names, cols, rows, gap=18, margin=60, stagger=0.03, zoom=1.0, size_k=1.0, alpha=1.0):
+    W = (1920 - 2 * margin - gap * (cols - 1)) / cols; H = (1080 - 2 * margin - gap * (rows - 1)) / rows
+    for j, n in enumerate(names[:cols * rows]):
+        c, r = j % cols, j // cols; k = out_expo(seg(t, t0 + stagger * j, t0 + 0.35 + stagger * j))
+        x0 = margin + c * (W + gap); y0 = margin + r * (H + gap); cx, cy = x0 + W / 2, y0 + H / 2
+        s = lerp(0.6, 1.0, k) * zoom * size_k; cx = 960 + (cx - 960) * zoom; cy = 540 + (cy - 540) * zoom
+        put_tile(cv, n, cx - W * s / 2, cy - H * s / 2, cx + W * s / 2, cy + H * s / 2, alpha=smooth(k * 2) * alpha, radius=16, shadow=0.6)
+
+ALL9 = ['pay', 'trip', 'music', 'support', 'analytics', 'store', 'recipe', 'reviews', 'habit']
+CUTS = [(beat(33), 'pay'), (beat(35), 'support'), (beat(37), 'store'), (beat(39), 'phones'),
+        (beat(41), 'trip'), (beat(41.5), 'music'), (beat(42), 'grid4'), (beat(42.5), 'analytics'), (beat(43), 'recipe'), (beat(43.5), 'grid9')]
+
+def sc_flash(cv, t):
+    cur = None
+    for i, (t0, what) in enumerate(CUTS):
+        if t >= t0: cur = (i, t0, what)
+    if cur is None: return
+    i, t0, what = cur
+    if what == 'pay': shot_single(cv, t, t0, 'pay', 1500, ry0=-14, push=260)
+    elif what == 'support': shot_single(cv, t, t0, 'support', 1400, rx0=22)
+    elif what == 'store': shot_single(cv, t, t0, 'store', 1450, ry0=16, push=-300)
+    elif what == 'phones': shot_phones(cv, t, t0)
+    elif what in ('trip', 'music', 'analytics', 'recipe'): shot_single(cv, t, t0, what, 1720, push=(140 if i % 2 else -140))
+    elif what == 'grid4': shot_grid(cv, t, t0, ['recipe', 'analytics', 'reviews', 'trip'], 2, 2, stagger=0.02)
+    elif what == 'grid9':                                               # the wall: nine projects, slowly backing away
+        z = lerp(1.0, 0.8, inout_cubic(seg(t, t0 + 0.4, T['wall'] + 1.0))); out = inout_cubic(seg(t, T['big'] - 0.35, T['big'] + 0.25))
+        if out < 1:
+            sk = 1 - 0.45 * out; z = z * (1 + 1.3 * out) / sk          # cards fly outwards, shrinking, to make room
+            shot_grid(cv, t, t0, ALL9, 3, 3, stagger=0.025, zoom=z, size_k=sk, alpha=1 - smooth(out))
+        a = smooth(seg(t, T['wall'] - 0.1, T['wall'] + 0.3)) * (1 - smooth(seg(t, T['big'] - 0.45, T['big'] - 0.1)))
+        if a > 0:
+            lay = layer(); d = ImageDraw.Draw(lay)
+            d.rounded_rectangle((U(470), U(465), U(1450), U(615)), int(U(75)), fill=(255, 255, 255, int(240 * a)))
+            comp(cv, lay.filter(ImageFilter.GaussianBlur(U(10))))
+        slam(cv, t, [('Whatever', False, T['wall']), ('you', False, T['wall'] + 0.14), ('build.', True, T['wall'] + 0.28)], 540, size=96, t_out=T['big'] - 0.1, frm=1.3)
+    if what != 'grid9' or t < t0 + 0.05:                                # a quick white flash on every cut
+        f = 1 - smooth(seg(t, t0, t0 + 0.12))
+        if f > 0: cv[:] = cv * (1 - 0.35 * f) + 0.35 * f
+
+
+# ================================================================ 4. the large project (33.6 - 50.6)
+GN = ['web', 'payments', 'mobile', 'auth', 'data', 'ml', 'search', 'platform']
+GCOL = [(64, 140, 230), (109, 93, 252), (52, 180, 190), (230, 120, 70), (40, 160, 106), (200, 90, 170), (220, 170, 40), (110, 120, 140)]
+VOC = {'web': 'Landing Checkout Dashboard Settings Profile Router Theme Forms Cart Search-UI Onboarding Pricing Docs Blog Emails Analytics-UI Navbar Modals Tables Charts SEO Sitemap i18n Toasts',
+       'payments': 'Auth Payments-API Web-app Ledger-DB Stripe src tests Refunds Cards Webhooks Invoices Fraud Payouts Currency Receipts Disputes Tax Subscriptions Coupons Wallet Reports Audit Retry Ledger-sync',
+       'mobile': 'iOS-app Android-app Push Offline-sync Camera Deep-links Biometrics Widgets Onboarding Settings Feed Chat Maps Uploads Cache Crash-reports Themes Payments-SDK Haptics Store-kit Share Contacts Calendar Wallet',
+       'auth': 'Login Signup OAuth SSO MFA Sessions Tokens Roles Permissions Audit-log Password-reset Invites Teams Orgs API-keys Rate-limiter Captcha Devices Consent Webhooks SCIM Directory Policies Secrets',
+       'data': 'Ingest Events Warehouse ETL Schemas Pipelines Backfill Quality CDC Streams Lake Catalog Lineage Exports Dashboards Metrics Cohorts Funnels Retention Alerts Jobs Scheduler Snapshots Archive',
+       'ml': 'Embeddings Ranker Recommender Features Training Eval Inference Vector-DB Prompts Guardrails Classifier Forecast Anomaly Labels Datasets Registry Serving A-B-tests Monitoring Drift Tokenizer Fine-tune Agents Cache',
+       'search': 'Indexer Query Autocomplete Facets Synonyms Ranking Spellcheck Crawler Shards Replicas Highlight Filters Geo Suggest Logs Relevance Boosts Snippets Analyzer Cache Reindex Stopwords Stemmer Vectors',
+       'platform': 'Gateway Config Secrets Queue Cron Storage CDN Logging Tracing Metrics Alerts Deploy CI Containers Cluster DNS TLS Backups Billing-infra Feature-flags Service-mesh Load-balancer Health Cost'}
+BW, BH, GX, GY = 190, 110, 224, 140                                    # block size and pitch (world units)
+GW, GH = 6 * GX, 6 * GY + 80                                           # a group: 6 x 6 grid plus a header
+PITCH_X, PITCH_Y = GW + 160, GH + 160
+WORLD_W, WORLD_H = 4 * GW + 3 * 160, 2 * GH + 160
+
+def group_origin(g): return (g % 4) * PITCH_X - WORLD_W / 2, (g // 4) * PITCH_Y - WORLD_H / 2
+
+def _make_board():
+    r = np.random.default_rng(21); blocks = []; edges = []
+    for g, n in enumerate(GN):
+        gx, gy = group_origin(g); names = VOC[n].split(); cells = [(c, rr) for rr in range(6) for c in range(6)]
+        keep = [cl for cl in cells if r.random() < 0.86 or n == 'payments']
+        base = len(blocks)
+        for j, (c, rr) in enumerate(keep):
+            nm = names[j % len(names)].replace('-', ' ') if j < len(names) else names[j % len(names)].replace('-', ' ') + ' ' + str(j // len(names) + 1)
+            blocks.append(dict(g=g, x=gx + c * GX + (GX - BW) / 2, y=gy + 80 + rr * GY + (GY - BH) / 2, name=nm, c=c, r=rr))
+        idx = {(blocks[k]['c'], blocks[k]['r']): k for k in range(base, len(blocks))}
+        for (c, rr), k in idx.items():
+            for dc, dr in ((1, 0), (0, 1)):
+                if (c + dc, rr + dr) in idx and r.random() < 0.42: edges.append((k, idx[(c + dc, rr + dr)]))
+    order = r.permutation(len(blocks)); ap = np.empty(len(blocks))
+    for rank, k in enumerate(order): ap[k] = 34.2 + 4.2 * rank / len(blocks)
+    for k, b in enumerate(blocks):
+        b['ap'] = 33.0 if b['g'] == 1 else ap[k]
+    cross = []
+    for _ in range(14):
+        a, b2 = r.integers(0, len(blocks), 2)
+        if blocks[a]['g'] != blocks[b2]['g']: cross.append((int(a), int(b2)))
+    return blocks, edges, cross
+BLOCKS, EDGES, CROSS = _make_board()
+REGION = [0, 0, 1, 1, 2, 2, 3, 3]                                      # groups -> regions (pairs side by side)
+RCOL = [(109, 93, 252), (52, 150, 220), (40, 160, 106), (230, 120, 70)]
+RNAME = ['Product', 'Mobile & identity', 'Data & ML', 'Platform']
+PEOPLE = [('Maya', 'London', 'Can edit', (51.5, -0.1), (470, 300)), ('Kenji', 'Tokyo', 'Can edit', (35.7, 139.7), (1530, 290)),
+          ('Lucía', 'São Paulo', 'Can review', (-23.5, -46.6), (420, 790)), ('Arjun', 'Bengaluru', 'View only', (12.97, 77.6), (1520, 800))]
+ACCESS_COL = {'Can edit': GREEN, 'Can review': (52, 150, 220), 'View only': GREY}
+
+def region_bounds(r):
+    g0, g1 = [g for g in range(8) if REGION[g] == r]; x0, y0 = group_origin(g0); x1, y1 = group_origin(g1)
+    return x0 - 60, y0 - 60, x1 + GW + 60, y1 + GH + 40
+
+# agents: three per group, wandering from block to block
+_ar = np.random.default_rng(33)
+AGENT_LIST = []
+for g in range(8):
+    gb = [k for k, b in enumerate(BLOCKS) if b['g'] == g]
+    for j in range(3):
+        path = list(_ar.choice(gb, 40)); legs = list(_ar.uniform(0.55, 1.0, 40)); AGENT_LIST.append((g, path, legs, f'agent-{g * 3 + j + 1:02d}'))
+
+def agent_state(a, t):
+    g, path, legs, name = a; u = max(0.0, t - 34.0); acc = 0.0
+    for i in range(len(path) - 1):
+        if u < acc + legs[i]:
+            p = (u - acc) / legs[i]; return path[i], path[i + 1], inout_cubic(clamp(p * 1.3)), p
+        acc += legs[i]
+    return path[-1], path[-1], 1.0, 1.0
+
+
+def camera(t):
+    """World -> screen (1080p units): (cx, cy) world point at the centre, s screen units per world unit, screen centre."""
+    gx, gy = group_origin(1); slot = (gx + GW / 2, gy + GH / 2 + 30); s0 = 1240 / GW; s1 = 1700 / WORLD_W
+    z = inout_cubic(seg(t, 34.0, 37.0)); s = math.exp(lerp(math.log(s0), math.log(s1), z))
+    cx, cy = lerp(slot[0], 0, z), lerp(slot[1], 0, z); scx = 960
+    tr = inout_cubic(seg(t, T['tree'] - 0.2, T['tree'] + 0.8)) * (1 - inout_cubic(seg(t, T['split'] - 0.4, T['split'] + 0.4)))
+    s *= lerp(1, 0.8, tr); scx = lerp(960, 640, tr)
+    return cx, cy, s, scx
+
+
+def region_tf(t, r, cam):
+    """How region r is moved: (offset_x, offset_y, scale about its own centre) in screen units."""
+    cx, cy, s, scx = cam; x0, y0, x1, y1 = region_bounds(r); rcx, rcy = (x0 + x1) / 2, (y0 + y1) / 2
+    bx, by = scx + (rcx - cx) * s, 540 + (rcy - cy) * s
+    sp = out_back(seg(t, T['split'] + 0.2, T['split'] + 1.0), 1.3) * (1 - inout_cubic(seg(t, T['join'] + 1.1, T['join'] + 1.9)))
+    sh = inout_cubic(seg(t, T['share'], T['share'] + 1.1)) * (1 - inout_cubic(seg(t, T['join'], T['join'] + 1.1)))
+    sx, sy = [(-1, -1), (1, -1), (-1, 1), (1, 1)][r]; ox, oy, sc = sx * 70 * sp, sy * 60 * sp, 1 - 0.06 * sp
+    card_w = 430; ts = card_w / ((x1 - x0) * s); tx, ty = PEOPLE[r][4]
+    ox, oy, sc = lerp(ox, tx - bx, sh), lerp(oy, ty - by, sh), lerp(sc, ts, sh)
+    return bx, by, ox, oy, sc, sp, sh
+
+
+def to_screen(t, wx, wy, r, cam, tfs):
+    cx, cy, s, scx = cam; bx, by, ox, oy, sc, sp, sh = tfs[r]
+    X, Y = scx + (wx - cx) * s, 540 + (wy - cy) * s
+    return bx + (X - bx) * sc + ox, by + (Y - by) * sc + oy, s * sc
+
+
+@lru_cache(None)
+def map_dots():
+    from global_land_mask import globe
+    pts = []
+    for lat in np.arange(-54, 76, 2.3):
+        for lon in np.arange(-168, 190, 2.3):
+            if globe.is_land(lat, lon if lon <= 180 else lon - 360): pts.append((960 + lon / 180 * 700, 900 - (lat + 56) / 134 * 670))
+    return pts
+
+def geo(lat, lon): return 960 + lon / 180 * 700, 900 - (lat + 56) / 134 * 670
+
+
+TREE_WORDS = 'apps services packages libs api handlers models routes jobs workers adapters clients utils schemas migrations fixtures config scripts components hooks views stores tests e2e mocks infra charts terraform docs'.split()
+FILE_EXT = ['.py', '.ts', '.tsx', '.sql', '.yaml', '.md', '.go', '.json']
+def _make_tree(n=560):
+    r = np.random.default_rng(41); rows = [(0, 'nebula-platform/', True)]; depth = 1
+    while len(rows) < n:
+        if r.random() < 0.38:
+            rows.append((depth, f"{r.choice(TREE_WORDS)}/", True)); depth = min(depth + 1, 6)
+        else:
+            rows.append((depth, f"{r.choice(VOC[GN[r.integers(0, 8)]].split()).lower()}{r.choice(FILE_EXT)}", False))
+            if r.random() < 0.25: depth = max(1, depth - int(r.integers(1, 3)))
+    return rows
+TREE = _make_tree()
+
+
+def draw_block(d, X, Y, s, b, a, hl=None):
+    w, h = BW * s, BH * s; x0, y0 = U(X), U(Y); x1, y1 = U(X + w), U(Y + h); col = GCOL[b['g']]
+    if w < 7:
+        d.rectangle((x0, y0, x1, y1), fill=tuple(int(lerp(255, c, 0.25)) for c in col) + (int(255 * a),)); return
+    d.rounded_rectangle((x0, y0, x1, y1), max(1, int(U(10 * s))), fill=(255, 255, 255, int(255 * a)),
+                        outline=(hl if hl else (222, 224, 234)) + (int(255 * a),), width=max(1, int(U((5 if hl else 1.5) * max(s, 0.35)))))
+    d.rounded_rectangle((x0, y0, x1, y0 + U(8 * s)), max(1, int(U(4 * s))), fill=col + (int(220 * a),))
+    if s > 0.42:
+        d.text((x0 + U(14 * s), y0 + U(34 * s)), b['name'], font=fd(U(22 * s)), fill=INK + (int(255 * a),), anchor='lm')
+    for j, ww in enumerate((0.7, 0.5)):
+        d.rounded_rectangle((x0 + U(14 * s), y0 + U((60 + 18 * j) * s), x0 + U(14 * s) + (w - 28 * s) * ww * SS, y0 + U((68 + 18 * j) * s)), max(1, int(U(3 * s))), fill=(232, 234, 241, int(255 * a)))
+
+
+def sc_big(cv, t):
+    if t < T['big'] - 0.3 or t > END_HIT + 0.2: return
+    cam = camera(t); cx, cy, s, scx = cam; tfs = [region_tf(t, r, cam) for r in range(4)]
+    fin = 1 - inout_cubic(seg(t, END_HIT - 1.0, END_HIT - 0.2))       # the board gathers into the logo at the end
+    shrink = lerp(0.2, 1, fin)
+    def SCR(wx, wy, r):
+        X, Y, ss = to_screen(t, wx, wy, r, cam, tfs); return 960 + (X - 960) * shrink, 540 + (Y - 540) * shrink, ss * shrink
+    vec_pay = smooth(seg(t, 38.0, 39.0)); sp = tfs[0][5]; sh = tfs[0][6]
+    # the map, behind everything, while the parts are shared
+    mk = smooth(seg(t, T['share'] + 0.2, T['share'] + 1.2)) * (1 - smooth(seg(t, T['join'], T['join'] + 0.8)))
+    if mk > 0:
+        lay = layer(); d = ImageDraw.Draw(lay); rr = U(3.3)
+        for (x, y) in map_dots():
+            a = mk * smooth(seg(t, T['share'] + 0.2 + (x / 1920) * 0.6, T['share'] + 0.6 + (x / 1920) * 0.6))
+            if a > 0: d.ellipse((U(x) - rr, U(y) - rr, U(x) + rr, U(y) + rr), fill=(196, 190, 238, int(255 * a)))
+        comp(cv, lay)
+    lay = layer(); d = ImageDraw.Draw(lay)
+    # region plates (when split / shared)
+    for r in range(4):
+        pk = max(tfs[r][5], tfs[r][6]) * fin
+        if pk <= 0.01: continue
+        x0, y0, x1, y1 = region_bounds(r); X0, Y0, _ = SCR(x0, y0, r); X1, Y1, _ = SCR(x1, y1, r)
+        soft_shadow(cv, (U(X0), U(Y0), U(X1), U(Y1)), U(24), 0.13 * clamp(pk))
+        d.rounded_rectangle((U(X0), U(Y0), U(X1), U(Y1)), int(U(lerp(30, 16, tfs[r][6]))), fill=tuple(int(lerp(255, c, 0.05)) for c in RCOL[r]) + (int(250 * clamp(pk)),),
+                            outline=RCOL[r] + (int(255 * clamp(pk)),), width=max(1, int(U(3))))
+        lab = RNAME[r]; f = fd(U(lerp(26, 20, tfs[r][6]))); tw = d.textlength(lab, font=f) + U(36)
+        d.rounded_rectangle((U(X0) + U(16), U(Y0) - U(20), U(X0) + U(16) + tw, U(Y0) + U(22)), int(U(21)), fill=RCOL[r] + (int(255 * clamp(pk)),))
+        d.text((U(X0) + U(34), U(Y0) + U(1)), lab, font=f, fill=(255, 255, 255, int(255 * clamp(pk))), anchor='lm')
+    # connections
+    for a_, b_ in EDGES:
+        A, B = BLOCKS[a_], BLOCKS[b_]; ta = min(1, smooth(seg(t, max(A['ap'], B['ap']) + 0.2, max(A['ap'], B['ap']) + 0.6)))
+        if A['g'] == 1: ta = vec_pay
+        if ta <= 0: continue
+        r = REGION[A['g']]; X0, Y0, ss = SCR(A['x'] + BW / 2, A['y'] + BH / 2, r); X1, Y1, _ = SCR(B['x'] + BW / 2, B['y'] + BH / 2, r)
+        d.line((U(X0), U(Y0), U(X1), U(Y1)), fill=(200, 196, 232, int(255 * ta * fin)), width=max(1, int(U(2.5 * max(ss, 0.3)))))
+    ck = (1 - max(sp, sh)) * smooth(seg(t, 38.6, 39.6)) * fin
+    if ck > 0:
+        for a_, b_ in CROSS:
+            A, B = BLOCKS[a_], BLOCKS[b_]; X0, Y0, ss = SCR(A['x'] + BW / 2, A['y'] + BH / 2, REGION[A['g']]); X1, Y1, _ = SCR(B['x'] + BW / 2, B['y'] + BH / 2, REGION[B['g']])
+            pts = [(U(lerp(X0, X1, q)), U(lerp(Y0, Y1, q) - math.sin(math.pi * q) * 60)) for q in np.linspace(0, 1, 24)]
+            d.line(pts, fill=PURPLE + (int(120 * ck),), width=max(1, int(U(2))), joint='curve')
+    # group headers
+    for g in range(8):
+        gx, gy = group_origin(g); X, Y, ss = SCR(gx, gy, REGION[g]); a = smooth(seg(t, 33.9 + 0.1 * g, 34.4 + 0.1 * g)) * fin * (1 - tfs[REGION[g]][6])
+        if g == 1: a *= vec_pay
+        if a > 0 and ss > 0.12: d.text((U(X), U(Y + 30 * ss)), GN[g] + '/', font=fd(U(max(10, 40 * ss))), fill=GCOL[g] + (int(255 * a),), anchor='lm')
+    # highlights from agents at work
+    hl = {}
+    if t < T['split']:
+        for a in AGENT_LIST:
+            fr, to, e, p = agent_state(a, t)
+            if p > 0.75: hl[to] = GCOL[a[0]]
+    for k, b in enumerate(BLOCKS):
+        if b['g'] == 1: a = vec_pay
+        else: a = smooth(seg(t, b['ap'], b['ap'] + 0.3))
+        if a <= 0: continue
+        pop = out_back(seg(t, b['ap'], b['ap'] + 0.35), 1.8) if b['g'] != 1 else 1.0
+        X, Y, ss = SCR(b['x'] + BW / 2 * (1 - pop), b['y'] + BH / 2 * (1 - pop), REGION[b['g']])
+        draw_block(d, X, Y, ss * pop, b, a * fin, hl.get(k))
+    comp(cv, lay)
+    # the real app, in its place, until it hands over to the drawn board
+    ra = smooth(seg(t, T['big'] - 0.05, T['big'] + 0.5)) * (1 - vec_pay)
+    if ra > 0:
+        gx, gy = group_origin(1); X, Y, ss = SCR(gx + GW / 2, gy + GH / 2 + 30, 0); w = GW * ss * lerp(0.9, 1, smooth(seg(t, T['big'] - 0.2, T['big'] + 0.5)))
+        put_screen(cv, S('app_full', w), X, Y, w, alpha=ra, radius=max(4, 20 * ss / (1240 / GW)), shadow=0.8)
+    # overlays: agents' cursors, counters, folder tree, people
+    lay = layer(); d = ImageDraw.Draw(lay)
+    ag = smooth(seg(t, 34.0, 34.6)) * (1 - smooth(seg(t, T['split'] - 0.4, T['split'])))
+    if ag > 0:
+        for a in AGENT_LIST:
+            fr, to, e, p = agent_state(a, t); A, B = BLOCKS[fr], BLOCKS[to]; r = REGION[a[0]]
+            wx, wy = lerp(A['x'], B['x'], e) + BW * 0.7, lerp(A['y'], B['y'], e) + BH * 0.7
+            X, Y, ss = SCR(wx, wy, r); col = GCOL[a[0]]; x, y = U(X), U(Y); k = U(1.15)
+            poly = [(x, y), (x, y + 22 * k), (x + 6 * k, y + 16 * k), (x + 15 * k, y + 16 * k)]
+            d.polygon(poly, fill=col + (int(255 * ag),), outline=(255, 255, 255, int(255 * ag)), width=max(1, int(U(1.5))))
+            if ss > 0.22:
+                f = ft(U(13), 'SemiBold'); tw = d.textlength(a[3], font=f) + U(14)
+                d.rounded_rectangle((x + 12 * k, y + 18 * k, x + 12 * k + tw, y + 18 * k + U(20)), int(U(10)), fill=col + (int(235 * ag),))
+                d.text((x + 12 * k + U(7), y + 18 * k + U(10)), a[3], font=f, fill=(255, 255, 255, int(255 * ag)), anchor='lm')
+    cka = smooth(seg(t, 34.2, 34.8)) * (1 - smooth(seg(t, T['split'] - 0.5, T['split'])))
+    if cka > 0:
+        vals = [('agents', int(24 * smooth(seg(t, 34.2, 35.8)))), ('folders', int(418 * smooth(seg(t, 36.6, 39.2)))), ('files', int(3912 * smooth(seg(t, 36.6, 39.6))))]
+        x = U(60)
+        for lab, v in vals:
+            txt = f'{v:,} {lab}'; f = fd(U(26)); tw = d.textlength(txt, font=f) + U(44)
+            glass_box(d, x, U(980), x + tw, U(1036), U(28), fill=(255, 255, 255, int(240 * cka)), outline=(226, 222, 255, int(255 * cka)))
+            d.text((x + U(22), U(1008)), txt, font=f, fill=INK + (int(255 * cka),), anchor='lm'); x += tw + U(14)
+    comp(cv, lay)
+    tk = out_quint(seg(t, T['tree'], T['tree'] + 0.7)) * (1 - inout_cubic(seg(t, T['split'] - 0.5, T['split'] + 0.1)))
+    if tk > 0: tree_panel(cv, t, tk)
+    if tfs[0][6] > 0.02: people(cv, t, tfs)
+
+
+def tree_panel(cv, t, k):
+    x0, y0, x1, y1 = 1300 + 600 * (1 - k), 120, 1870 + 600 * (1 - k), 950
+    soft_shadow(cv, (U(x0), U(y0), U(x1), U(y1)), U(24), 0.14 * k)
+    lay = layer(); d = ImageDraw.Draw(lay); glass_box(d, U(x0), U(y0), U(x1), U(y1), U(24), fill=(255, 255, 255, 248), outline=(226, 228, 238, 255))
+    d.text((U(x0 + 28), U(y0 + 40)), 'Files', font=fd(U(26)), fill=INK + (255,), anchor='lm')
+    d.text((U(x1 - 28), U(y0 + 40)), f'{int(418 * smooth(seg(t, 36.6, 39.2)))} folders', font=ft(U(18)), fill=GREY + (255,), anchor='rm')
+    off = 300 * inout_cubic(seg(t, T['tree'] + 0.3, T['split'] - 0.6)); rh = 30; top = y0 + 80
+    i0 = int(off); f = ft(U(18), 'Regular'); fb = ft(U(18), 'Medium')
+    for i in range(i0, min(len(TREE), i0 + 30)):
+        y = top + (i - off) * rh
+        if y < top - 4 or y > y1 - 30: continue
+        dep, nm, isdir = TREE[i]; x = x0 + 28 + dep * 20
+        if isdir: d.rounded_rectangle((U(x), U(y + 6), U(x + 18), U(y + 20)), int(U(3)), fill=(167, 139, 250, 255))
+        else: d.rounded_rectangle((U(x + 3), U(y + 4), U(x + 15), U(y + 22)), int(U(2)), outline=(170, 175, 190, 255), width=max(1, int(U(1.5))))
+        d.text((U(x + 28), U(y + 13)), nm, font=fb if isdir else f, fill=(INK if isdir else (90, 96, 112)) + (255,), anchor='lm')
+    a = np.asarray(lay).astype(np.float32) / 255
+    spd = 300 * 1.5 / (T['split'] - 0.9 - T['tree']) * math.sin(math.pi * seg(t, T['tree'] + 0.3, T['split'] - 0.6)) ** 2
+    bl = int(U(rh) * spd / FPS * 0.3)
+    if bl > 2:                                                          # blur the rows only (keep the panel edge crisp)
+        Y0, Y1, X0, X1 = int(U(top)), int(U(y1 - 30)), max(0, int(U(x0))), min(RW, int(U(x1)))
+        a[Y0:Y1, X0:X1] = cv2.blur(a[Y0:Y1, X0:X1], (1, bl))
+    al = a[..., 3:] * k; cv[:] = cv * (1 - al) + a[..., :3] * al
+
+
+def people(cv, t, tfs):
+    lay = layer(); d = ImageDraw.Draw(lay)
+    for r, (nm, city, acc, (lat, lon), (cx, cy)) in enumerate(PEOPLE):
+        sh = tfs[r][6]; k = smooth(seg(t, T['share'] + 0.8 + 0.25 * r, T['share'] + 1.4 + 0.25 * r)) * (1 - smooth(seg(t, T['join'] - 0.3, T['join'] + 0.2)))
+        if k <= 0: continue
+        px, py = geo(lat, lon); x0, y0, x1, y1 = region_bounds(r)
+        ch = (y1 - y0) / (x1 - x0) * 430; ey = cy + (ch / 2 + (46 if cy < 540 else 70)) * (1 if cy < 540 else -1)
+        lk = out_cubic(seg(t, T['share'] + 1.2 + 0.25 * r, T['share'] + 2.0 + 0.25 * r)) * k
+        if lk > 0:                                                      # a dotted arc from the person to their city
+            for q in np.linspace(0, lk, int(30 * lk) + 1):
+                x = lerp(cx, px, q); y = lerp(ey, py, q) - math.sin(math.pi * q) * 60; rr = U(3)
+                d.ellipse((U(x) - rr, U(y) - rr, U(x) + rr, U(y) + rr), fill=RCOL[r] + (int(230 * k),))
+            if lk > 0.95:
+                pr = U(9); d.ellipse((U(px) - pr, U(py) - pr, U(px) + pr, U(py) + pr), fill=RCOL[r] + (255,), outline=(255, 255, 255, 255), width=max(1, int(U(3))))
+                rings(d, px, py, T['share'] + 2.0 + 0.25 * r, t, n=1, rmax=46, col=RCOL[r], width=2.5)
+                rings(d, px, py, T['share'] + 3.4 + 0.25 * r, t, n=1, rmax=46, col=RCOL[r], width=2.5)
+        # the person chip
+        s = 0.8 + 0.2 * out_back(k, 1.6); f1, f2 = fd(U(24 * s)), ft(U(17 * s)); fa = ft(U(16 * s), 'SemiBold')
+        label = f'{nm} · {city}'; w = max(d.textlength(label, font=f1), d.textlength(acc, font=fa) + U(30)) + U(100 * s); h = U(70 * s)
+        X0, Y0 = U(cx) - w / 2, U(ey) - h / 2
+        glass_box(d, X0, Y0, X0 + w, Y0 + h, h / 2, fill=(255, 255, 255, int(250 * k)), outline=RCOL[r] + (int(255 * k),))
+        ar = h * 0.36; ax = X0 + h / 2; d.ellipse((ax - ar, U(ey) - ar, ax + ar, U(ey) + ar), fill=RCOL[r] + (int(255 * k),))
+        d.text((ax, U(ey)), nm[0], font=fd(ar * 1.1), fill=(255, 255, 255, int(255 * k)), anchor='mm')
+        d.text((ax + ar + U(14 * s), U(ey) - U(13 * s)), label, font=f1, fill=INK + (int(255 * k),), anchor='lm')
+        ac = ACCESS_COL[acc]; tw = d.textlength(acc, font=fa) + U(22 * s); bx = ax + ar + U(14 * s); by = U(ey) + U(15 * s)
+        d.rounded_rectangle((bx, by - U(12 * s), bx + tw, by + U(12 * s)), int(U(12 * s)), fill=tuple(int(lerp(255, c, 0.14)) for c in ac) + (int(255 * k),))
+        d.text((bx + U(11 * s), by), acc, font=fa, fill=ac + (int(255 * k),), anchor='lm')
+    comp(cv, lay)
+
+
+def sc_big_words(cv, t):
+    words(cv, t, [('And', False, 33.8), ('when', False, 33.95), ('it', False, 34.1), ('grows…', True, 34.25)], 95, size=72, t_out=35.5)
+    words(cv, t, [('dozens', False, 35.6), ('of', False, 35.75), ('agents,', True, 35.9)], 95, size=72, t_out=37.0)
+    words(cv, t, [('hundreds', False, 37.05), ('of', False, 37.2), ('folders,', True, 37.35)], 70, size=64, t_out=38.4, align='left', x=110)
+    words(cv, t, [('still', False, 38.5), ('reliable.', True, 38.7)], 70, size=64, t_out=39.7, align='left', x=110)
+    words(cv, t, [('easy', False, 39.75), ('to', False, 39.9), ('maintain.', True, 40.05)], 70, size=64, t_out=40.8, align='left', x=110)
+    slam(cv, t, [('Split', False, T['split'] + 0.1), ('it', False, T['split'] + 0.25), ('up.', True, T['split'] + 0.4)], 92, size=84, t_out=T['share'] - 0.1, frm=1.5)
+    words(cv, t, [('Share', False, T['share'] + 0.1), ('each', False, T['share'] + 0.25), ('part,', False, T['share'] + 0.4), ('anywhere.', True, T['share'] + 1.9)], 92, size=72, t_out=T['join'] - 0.1)
+    slam(cv, t, [('Built', False, T['join'] + 0.2), ('together.', True, T['join'] + 0.4)], 92, size=84, t_out=T['join'] + 1.5, frm=1.3)
+    words(cv, t, [('Understood', True, T['join'] + 1.6), ('by', False, T['join'] + 1.8), ('everyone.', False, T['join'] + 1.95)], 92, size=76, t_out=END_HIT - 0.9)
+
+
+# ================================================================ 5. end card
+def sc_end(cv, t):
+    lay = layer(); d = ImageDraw.Draw(lay); rings(d, 960, 400, END_HIT, t, n=3, rmax=1100); comp(cv, lay)
+    k = out_back(seg(t, END_HIT - 0.2, END_HIT + 0.45), 1.4); a = smooth(seg(t, END_HIT - 0.2, END_HIT + 0.05))
+    if a <= 0: return
+    lw = int(U(190) * max(0.05, k)); lg = LOGO.resize((lw, int(lw * LOGO.height / LOGO.width)), Image.LANCZOS)
+    arr = np.asarray(lg).astype(np.float32) / 255
+    blit(cv, arr[..., :3], arr[..., 3], U(960) - lw / 2, U(400) - arr.shape[0] / 2, a)
+    slam(cv, t, [('Plovane', False, END_HIT + 0.1)], 600, size=120, frm=1.3)
+    words(cv, t, [('Know', False, END_HIT + 1.3), ('what', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('AI', False, END_HIT + 1.66), ('built.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
+
+
+SCENES = [(0, 6.7, sc_fly), (5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (8.8, 13.6, sc_ask), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
+          (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR, sc_end)]
+FAST = [(0.0, 6.0, 5), (10.9, 13.0, 5), (20.5, 21.4, 5), (24.9, 31.0, 7), (33.0, 34.2, 5)]
+
+
+def core(t):
+    cv = background(t)
+    for a, b, fn in SCENES:
+        if a <= t < b: fn(cv, t)
+    fade = smooth(seg(t, DUR - 1.2, DUR))
+    return cv * (1 - fade) + fade
+
+
+def frame_at(t, idx=0):
+    n = 1
+    if not os.environ.get('PREVIEW'):
+        for a, b, m in FAST:
+            if a <= t < b: n = m; break
+    img_ = core(t) if n == 1 else sum(core(t + (i / (n - 1) - 0.5) * 0.45 / FPS) for i in range(n)) / n
+    out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_
+    g = np.random.default_rng(idx + 1).normal(0, 0.006, (1080, 1920, 1)).astype(np.float32)
+    return (np.clip(out + g, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
+def render_i(i): return frame_at(i / FPS, i).tobytes()
+
+
+if __name__ == '__main__':
+    os.makedirs(os.path.join(HERE, 'render'), exist_ok=True)
+    if os.environ.get('STILLS'):
+        for s in os.environ['STILLS'].split(','):
+            Image.fromarray(frame_at(float(s), int(float(s) * FPS))).save(os.path.join(HERE, 'render', f'v3_{float(s):05.2f}.png')); print('still', s, flush=True)
+        sys.exit()
+    out = sys.argv[1]; n = int(round(DUR * FPS)); a0 = int(os.environ.get('FROM', '0')); a1 = int(os.environ.get('TO', str(n)))
+    ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-crf', '20' if os.environ.get('PREVIEW') else '14', '-preset', 'veryfast' if os.environ.get('PREVIEW') else 'slow',
+                           '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    with Pool(int(os.environ.get('PROCS', '3'))) as pool:
+        for i, b in enumerate(pool.imap(render_i, range(a0, a1), chunksize=4)):
+            ff.stdin.write(b)
+            if i % 150 == 0: print(f'{i}/{a1 - a0}', flush=True)
+    ff.stdin.close(); ff.wait(); print('wrote', out)
