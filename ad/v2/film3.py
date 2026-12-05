@@ -1670,7 +1670,7 @@ def core(f):
 V4_N = 16.0                                          # length of the new opening; the old film continues from its own 9.0
 V4_SHIFT = V4_N - 9.0
 QUAD = np.float32([[292, 156 - 8], [1146, 234 - 8], [1152, 666 - 8], [298, 700 - 8]])   # the monitor's screen in the plate (1920 wide)
-SCW, SCH = 1600, 930                                 # the screen's own pixels
+SCW, SCH = 1600, 900                                 # the screen's own pixels
 
 @lru_cache(1)
 def desk_plate():
@@ -1737,6 +1737,27 @@ def screen_v4(t):
     d.text((CX + 40, SCH - 48), (typing if typing is not None else '') + ('▏' if (t * 2.2) % 1 < 0.6 else ''), font=fu, fill=(236, 236, 246), anchor='lm')
     return np.asarray(im).astype(np.float32) / 255
 
+def screen_tex(t):
+    """The monitor's picture at opener time t, 16:9 (for the Blender monitor): the AI loop, black, then Plovane boots."""
+    if t < 12.0: sc = screen_v4(t) * (1 - smooth(seg(t, 11.6, 12.0)))
+    elif t < 12.8: return np.zeros((RH, RW, 3), np.float32)
+    else: return core(t - V4_SHIFT) * smooth(seg(t, 12.8, 13.2))
+    return cv2.resize(sc, (RW, RH), interpolation=cv2.INTER_CUBIC)
+
+BL_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', 'desk_open')     # the Blender opener (GPU), one PNG per frame
+HAVE_BL = os.path.exists(os.path.join(BL_DIR, f'f_{int(V4_N * FPS):04d}.png'))
+
+def opener_bl(t):
+    k = min(int(V4_N * FPS), 1 + int(round(t * FPS)))
+    im = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    cv = cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
+    old = F2.INK; F2.INK = (245, 245, 250)
+    try: words(cv, t, [('1,042,880', False, 10.5), ('tokens.', False, 10.62), ('Still', False, 11.0), ('broken.', False, 11.12)], 950, size=64, t_out=12.2)
+    finally: F2.INK = old
+    hb = smooth(seg(t, V4_N - 0.3, V4_N))
+    if hb > 0: cv = cv * (1 - hb) + frame_at_v3(t - V4_SHIFT) * hb
+    return cv
+
 def _cam(z, cx, cy): return np.float32([[z, 0, (1 - z) * U(cx)], [0, z, (1 - z) * U(cy)], [0, 0, 1]])
 
 def opener_v4(f):
@@ -1797,13 +1818,14 @@ def frame_at_v3(t):
 
 DUR_V4 = DUR + V4_SHIFT
 def frame_at(t, idx=0):
-    img_ = opener_v4(t) if t < V4_N else frame_at_v3(t - V4_SHIFT)
+    img_ = (opener_bl(t) if HAVE_BL else opener_v4(t)) if t < V4_N else frame_at_v3(t - V4_SHIFT)
     out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_
     g = np.random.default_rng(idx + 1).normal(0, 0.006, (1080, 1920, 1)).astype(np.float32)
     return (np.clip(out + g, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
 def render_i(i): return frame_at(i / FPS, i).tobytes()
+def lambda_tex(i): return (np.clip(screen_tex(i / FPS), 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
 
 
 if __name__ == '__main__':
@@ -1812,6 +1834,15 @@ if __name__ == '__main__':
         for s in os.environ['STILLS'].split(','):
             Image.fromarray(frame_at(float(s), int(float(s) * FPS))).save(os.path.join(HERE, 'render', f'v3_{float(s):05.2f}.png')); print('still', s, flush=True)
         sys.exit()
+    if os.environ.get('SCREENTEX'):                                     # the monitor's video for the Blender opener
+        out = sys.argv[1]; n = int(round(V4_N * FPS)) + 1
+        ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{RW}x{RH}', '-r', str(FPS), '-i', '-',
+                               '-c:v', 'libx264', '-crf', '12', '-preset', 'medium', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+        with Pool(int(os.environ.get('PROCS', '3'))) as pool:
+            for i, b in enumerate(pool.imap(lambda_tex, range(n), chunksize=4)):
+                ff.stdin.write(b)
+                if i % 60 == 0: print(f'{i}/{n}', flush=True)
+        ff.stdin.close(); ff.wait(); print('wrote', out); sys.exit()
     out = sys.argv[1]; n = int(round(DUR_V4 * FPS)); a0 = int(os.environ.get('FROM', '0')); a1 = int(os.environ.get('TO', str(n)))
     ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x1080', '-r', str(FPS), '-i', '-',
                            '-c:v', 'libx264', '-crf', '20' if os.environ.get('PREVIEW') else '14', '-preset', 'veryfast' if os.environ.get('PREVIEW') else 'slow',
