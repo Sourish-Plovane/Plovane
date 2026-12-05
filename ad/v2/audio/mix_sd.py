@@ -292,6 +292,10 @@ for i in range(3):
 t_ = TG + 1.4
 while t_ < 18.3:
     u(blip(rng.choice([note(5, 1), note(7, 1), note(9, 1)]), 0.05), t_, 0.07, rng.uniform(-0.3, 0.5)); t_ += rng.choice([0.25, 0.5, 0.5, 0.75])
+for i in range(3):                                                  # each agent's file card: it opens, keys rattle, it finishes
+    c0 = TG + 1.0 + 0.3 * i; u(wood(note(2 + i, 1)), c0, 0.14, 0.2 * i - 0.2)
+    for kk in range(3): u(key(), c0 + 0.375 + 0.25 * kk, 0.1, 0.2 * i - 0.2)
+    u(kalimba(note(5 + i, 1), 0.6), c0 + 1.25, 0.12, 0.2 * i - 0.2)
 u(glass(0.8, True), 18.2 + O, 0.14); u(pop(note(7, 0)), 18.75 + O, 0.16); u(ding(note(5, 1), note(7, 1)), 18.85 + O, 0.2)   # test-writer card
 
 # 4. safe: connections draw, a checkmark, a scan line finds the secret, the fix lands

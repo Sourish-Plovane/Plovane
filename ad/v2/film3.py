@@ -256,6 +256,9 @@ def sc_build(cv, t):
     comp(cv, lay)
 
 
+BUILD_FILES = [('refunds/api.py', 'writing', 84), ('payments/charge.py', 'reviewing', 120), ('test_billing.py', 'testing', 46)]
+
+
 def sc_agents(cv, t):
     F2.sc_agents(cv, t)
     u = t - T['agents']; leave = smooth(seg(t, T['safe'] - 0.5, T['safe']))
@@ -269,6 +272,26 @@ def sc_agents(cv, t):
             p = ((u - 1.3 - 0.35 * i) * 0.8 + j / 3) % 1.0; x, y = lerp(px, bx, p), lerp(py, by, p); rr = U(9)
             a = int(255 * math.sin(math.pi * p) * (1 - leave))
             d.ellipse((x - rr * 2.2, y - rr * 2.2, x + rr * 2.2, y + rr * 2.2), fill=col + (a // 4,)); d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, a))
+    comp(cv, lay)
+    lay = layer(); d = ImageDraw.Draw(lay)                               # the software at work: each agent's file being written
+    for i, (name, role, col, block) in enumerate(F2.AGENTS):
+        t0 = T['agents'] + 1.0 + 0.3 * i; a = smooth(seg(t, t0, t0 + 0.25)) * (1 - smooth(seg(t, 18.0, 18.25)))
+        if a <= 0.01: continue
+        fn, act, n = BUILD_FILES[i]; p = clamp((t - t0 - 0.15) / 1.1); r_ = R[block]
+        bx, by = (ox + (r_['x'] + r_['w'] / 2) * scl) / SS, (oy + (r_['y'] + r_['h'] / 2) * scl) / SS
+        x0, y0 = bx - 190, by - 130 + (1 - a) * 30; x1, y1 = x0 + 380, y0 + 120
+        A = lambda v: int(255 * a * v)
+        d.rounded_rectangle((U(x0 + 3), U(y0 + 6), U(x1 + 3), U(y1 + 6)), int(U(16)), fill=(0, 0, 0, A(0.06)))
+        d.rounded_rectangle((U(x0), U(y0), U(x1), U(y1)), int(U(16)), fill=(255, 255, 255, A(1)), outline=mixw(col, 0.5) + (A(1),), width=int(U(2)))
+        d.ellipse((U(x0 + 16), U(y0 + 17), U(x0 + 26), U(y0 + 27)), fill=col + (A(1),))
+        d.text((U(x0 + 34), U(y0 + 22)), fn, font=MONO(U(17)), fill=INK + (A(1),), anchor='lm')
+        for k in range(3):                                              # code lines streaming in
+            w_ = clamp(p * 3.2 - k) * (210, 280, 160)[k]
+            if w_ > 0: d.rounded_rectangle((U(x0 + 16 + 14 * (k == 1)), U(y0 + 44 + 14 * k), U(x0 + 16 + 14 * (k == 1) + w_), U(y0 + 51 + 14 * k)), int(U(3)), fill=mixw(col, 0.35) + (A(1),))
+        d.rounded_rectangle((U(x0 + 16), U(y1 - 22), U(x1 - 16), U(y1 - 16)), int(U(3)), fill=mixw(GREY, 0.15) + (A(1),))
+        d.rounded_rectangle((U(x0 + 16), U(y1 - 22), U(x0 + 16 + (348 * p)), U(y1 - 16)), int(U(3)), fill=col + (A(1),))
+        txt = f'✓ {act} · {n} lines' if p >= 1 else f'{act}… {int(n * p)} lines'
+        d.text((U(x1 - 16), U(y0 + 22)), txt, font=ft(U(15), 'SemiBold'), fill=(GREEN if p >= 1 else GREY) + (A(1),), anchor='rm')
     comp(cv, lay)
     W2 = lerp(1220, 1320, inout_cubic(seg(t, T['build'], T['agents'] + 4))); r = R['tests']
     feature_zoom(cv, t, 18.2, 20.4, tests_crop(), (ox / SS + (r['x'] + r['w'] / 2) * scl / SS, oy / SS + (r['y'] + r['h'] / 2) * scl / SS),
@@ -1001,7 +1024,12 @@ END_FILM = film_of(END_FILM_BASE)
 FAST_FILM = [(film_of(a), film_of(a) + b - a, m) for a, b, m in FAST if film_of(a) is not None]
 PUSHES = [(MCP_AT, 1), (MCP_AT + MCP_LEN, -1), (REUSE_AT, 1), (REUSE_AT + REUSE_LEN, 1)]   # film time, direction; content moves left for 1
 PUSH_D = 0.45
-DRIFT = [(6.3, 9.0), (MCP_AT, MCP_AT + MCP_LEN), (REUSE_AT, REUSE_AT + REUSE_LEN)]
+DRIFT = [(6.3, 9.0, 0.05, 960, 540), (MCP_AT, MCP_AT + 2.2, 0.10, 760, 330),      # (film from, to, zoom, toward x, y)
+         (MCP_AT + 2.2, MCP_AT + MCP_LEN, 0.07, 1300, 560),                          # side zoom onto the permissions
+         (film_of(15.6 + OPEN), film_of(16.0 + OPEN + 1.5), 0.06, 960, 560),
+         (film_of(16.0 + OPEN + 1.5), film_of(18.2 + OPEN), 0.14, 1250, 520),         # side zoom onto the agents at work
+         (film_of(20.6 + OPEN), film_of(24.7 + OPEN), 0.06, 700, 500),
+         (REUSE_AT, REUSE_AT + 4.5, 0.08, 1150, 560), (REUSE_AT + 4.9, REUSE_AT + REUSE_LEN, 0.06, 960, 600)]
 FAST_FILM += [(B, B + PUSH_D, 5) for B, _ in PUSHES]
 REUSED = (0, 3)                                                         # parts of refunds/client.py that come from the library
 
@@ -1196,10 +1224,10 @@ def core_one(f):
     if MCP_AT <= f < MCP_AT + MCP_LEN: cv = background(f - OPEN); sc_mcp(cv, f - MCP_AT)
     elif REUSE_AT <= f < REUSE_AT + REUSE_LEN: cv = background(f - OPEN); sc_reuse(cv, f - REUSE_AT)
     else: cv = core_base(base_of(f))
-    for k, (a, b) in enumerate(DRIFT):                                  # a slow push-in with a little sideways travel
+    for k, (a, b, amt, cx, cy) in enumerate(DRIFT):                     # a push toward a point, with a little sideways travel
         if a <= f < b:
-            p = smooth(seg(f, a, a + 0.6)) * seg(f, a, b); sc = 1 + 0.035 * p; dx = U(14 if k % 2 else -14) * p
-            M = np.float32([[sc, 0, (1 - sc) * RW / 2 + dx], [0, sc, (1 - sc) * RH / 2]])
+            p = inout_cubic(seg(f, a, b)); sc = 1 + amt * p; dx = U(18 if k % 2 else -18) * p
+            M = np.float32([[sc, 0, (1 - sc) * U(cx) + dx], [0, sc, (1 - sc) * U(cy)]])
             cv = cv2.warpAffine(cv, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     return cv
 
