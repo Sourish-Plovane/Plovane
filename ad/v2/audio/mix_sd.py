@@ -118,17 +118,20 @@ EDITS = {"clean_impact_2.m4a": lambda P=1.955, D1=47.18, D2=76.44, E=113.65: (la
     (D1 - F_DROP * r1, D1 + 3 * P, r1), (D1 + 2 * P, D2, r1),                 # into the drop on the logo, one groove bar repeated
     (D2, D2 + 6 * P, r2), (D2 + 15 * P, E + 3.0, r2)])(                        # the second drop on ANYTHING, then the outro to the final hit
     (D2 - D1 + P) / (F.shL(F.T["wall"]) + F.OPEN - F_DROP), (E - D2 - 9 * P) / (F_END - F.shL(F.T["wall"]) - F.OPEN))}
-def _fdh(P=2.22911, B0=0.195, D2=86.03, STOP=130.80):   # Final Dry Hit (107.7 BPM): bar j starts at B0 + j * P; its second drop hits on a beat 3
-    b = lambda j: B0 + j * P; FW = F.shL(F.T["wall"]) + F.OPEN
-    r1 = (b(12) - b(4) + D2 - b(32)) / (FW - F_DROP); r2 = (b(44) - D2 + STOP - b(55)) / (F_END - FW)
-    return [(b(4) - F_DROP * r1, b(12), r1),        # intro, the drop on the logo, the groove up to the layers
-            (b(32), D2, r1),                        # two groove bars, the stripped breakdown under the layers, the build under the scroll
-            (D2, b(44), r2),                        # the drop on ANYTHING, the chorus, a breath on the split
-            (b(55), STOP + 3.0, r2)]                # the last push, the dead stop on the final logo
+def _fdh(P=2.22911, B0=0.195, D2=86.03, STOP=130.80):   # Final Dry Hit (107.7 BPM): bar j starts at B0 + j * P
+    b = lambda j: B0 + j * P; FW = F.shL(F.T["wall"]) + F.OPEN   # its second drop lands on a beat 3, so later bars run from D2
+    n = lambda j: D2 + j * P
+    r1 = (b(12) - b(4) + D2 - b(32)) / (FW - F_DROP); r2 = (n(5) - D2 + STOP - n(16)) / (F_END - FW)
+    return [(None, F_DROP - (b(4) - b(1)) / r1, r1),   # silence, so the music starts on a downbeat
+            (b(1), b(12), r1),                       # three bars of intro, the drop on the logo, eight bars of groove up to the layers
+            (b(32), D2, r1),                         # two groove bars, the stripped breakdown under the layers, the build under the scroll
+            (D2, n(5), r2),                          # the drop on ANYTHING, five bars of chorus
+            (n(16), STOP + 3.0, r2)]                 # the break and the last phrase from its first beat, the dead stop on the final logo
 EDITS["final_dry_hit.m4a"] = _fdh
 if os.path.basename(MUSIC) in EDITS:
     music = np.zeros((N, 2), np.float32); at = 0; XF = int(0.012 * SR)
     for m0, m1, r in EDITS[os.path.basename(MUSIC)]():
+        if m0 is None: at += int(m1 * SR); continue
         seg_ = load(MUSIC, tempo=r, start=max(0.0, m0 - 0.012 * r))
         n_ = int((m1 - m0) / r * SR); seg_ = seg_[:n_ + 2 * XF]
         seg_[:XF] *= np.linspace(0, 1, XF)[:, None]; seg_[-XF:] *= np.linspace(1, 0, XF)[:, None]
