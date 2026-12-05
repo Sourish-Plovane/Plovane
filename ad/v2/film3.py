@@ -240,12 +240,20 @@ def room_frame(k):
 def sc_build(cv, t):
     if HAVE_ROOM and ROOM0 - 0.1 <= t < ROOM1:                         # the photoreal room (GPU): wide, then pushing into the screen
         a = smooth(seg(t, ROOM0 - 0.1, ROOM0 + 0.25)) * (1 - smooth(seg(t, ROOM1 - 0.6, ROOM1)))
-        if t >= ROOM1 - 0.6: F2.sc_build(cv, t)                       # the flat app is already underneath where the screen lands
+        if t >= ROOM1 - 0.6:                                            # the flat app is already underneath where the screen lands
+            w0 = F2.words; F2.words = lambda *a, **k: None
+            try: F2.sc_build(cv, t)
+            finally: F2.words = w0
         k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.2 - ROOM0)) * 149))
         cv[:] = cv * (1 - a) + room_frame(k) * a
         words(cv, t, [('Watch', False, T['build'] + 2.8), ('every', True, T['build'] + 2.95), ('piece', True, T['build'] + 3.1), ('come', False, T['build'] + 3.25), ('together.', False, T['build'] + 3.4)], 105, size=76, t_out=T['agents'] - 0.1)
         return
-    F2.sc_build(cv, t)
+    if HAVE_ROOM:                                                       # keep the room's one line of words; drop film2's own
+        w0 = F2.words; F2.words = lambda *a, **k: None
+        try: F2.sc_build(cv, t)
+        finally: F2.words = w0
+        words(cv, t, [('Watch', False, T['build'] + 2.8), ('every', True, T['build'] + 2.95), ('piece', True, T['build'] + 3.1), ('come', False, T['build'] + 3.25), ('together.', False, T['build'] + 3.4)], 105, size=76, t_out=T['agents'] - 0.1)
+    else: F2.sc_build(cv, t)
     lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
     for i in range(7):                                                  # a ring of light as each block lands
         t0 = T['build'] + 0.3 + 0.32 * i
@@ -1031,7 +1039,7 @@ PUSH_D = 0.45
 A_ = ATLAS_AT
 CAM = [[(6.3, 1.0, 960, 540), (9.0, 1.05, 960, 540)],                    # shots: keyframes (film time, zoom, toward x, toward y), eased between
        [(MCP_AT, 1.0, 760, 330), (MCP_AT + 2.2, 1.10, 760, 330), (MCP_AT + 3.4, 1.10, 1300, 560), (MCP_AT + MCP_LEN, 1.13, 1300, 560)],   # a side move onto the permissions
-       [(film_of(15.6 + OPEN), 1.0, 960, 560), (film_of(17.5 + OPEN), 1.06, 960, 560), (film_of(18.2 + OPEN), 1.15, 1250, 520)],      # onto the agents at work
+       [(film_of(15.6 + OPEN), 1.0, 960, 560), (film_of(17.5 + OPEN), 1.06, 960, 560), (film_of(18.2 + OPEN), 1.15, 1250, 520), (film_of(19.3 + OPEN), 1.15, 1250, 520), (film_of(20.55 + OPEN), 1.0, 960, 540)],      # onto the agents at work, then ease back out
        [(film_of(20.6 + OPEN), 1.0, 700, 500), (film_of(24.7 + OPEN), 1.06, 700, 500)],
        [(REUSE_AT, 1.0, 1150, 560), (REUSE_AT + 4.5, 1.08, 1150, 560), (REUSE_AT + 5.2, 1.02, 960, 600), (REUSE_AT + REUSE_LEN, 1.07, 960, 600)],
        [(GREEN_AT, 1.04, 960, 500), (GREEN_AT + 0.32 + ABT * 3, 1.08, 980, 520), (GREEN_AT + 0.32 + ABT * 4.5, 1.08, 960, 700),   # the seed falls

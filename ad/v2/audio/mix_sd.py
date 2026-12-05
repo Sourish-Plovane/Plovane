@@ -15,7 +15,7 @@ from scipy import signal
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 import film3 as F
 
-SR = 48000; N = int(F.DUR * SR); rng = np.random.default_rng(7)
+SR = 48000; WARP = globals().get('WARP_FN'); N = int(globals().get('N_SECONDS', F.DUR) * SR); rng = np.random.default_rng(7)
 MUSIC = os.environ.get("MUSIC", os.path.join(HERE, "music", "precision_drop.m4a"))
 M_DROP, M_END = float(os.environ.get("M_DROP", 7.3)), float(os.environ.get("M_END", 58.37))
 F_DROP, F_END = F.LOGO_HIT + F.OPEN, F.END_FILM
@@ -228,6 +228,9 @@ PEAK = {"fast_swoosh": 0.42, "air_whoosh": 0.35, "slow_swoosh": 1.37, "reverse_w
         "deep_reverse": 2.35, "backwards_whoosh": 0.52, "light_whoosh": 0.29, "impact_boom": 0.02, "trailer_impact": 0.02}
 
 def mixin(bus, x, at, gain, pan):
+    if WARP is not None:                              # v5: a v3 film time -> the new timeline (None: that moment was cut)
+        at = WARP(at)
+        if at is None: return
     i = int(at * SR); a, b = max(0, i), min(N, i + len(x))
     if b <= a: return
     g = np.array([np.sqrt((1 - pan) / 2), np.sqrt((1 + pan) / 2)], np.float32) * 1.414 * gain
@@ -442,6 +445,9 @@ FEB = F.END_FILM_BASE; put("reverse_whoosh", FEB, 0.45); put("trailer_impact", F
 wet = np.stack([signal.fftconvolve(ui[:, c], reverb_ir(), mode="full")[:N] for c in (0, 1)], 1).astype(np.float32)
 bus = ui * 0.85 + wet * 0.35
 out = music * 0.82 * duck[:, None] + fx * 0.5 + bus * 0.9
+if os.environ.get('STEMS'):                          # v5: keep the music (v3 time) and the effects (warped time) apart
+    np.save(os.path.join(HERE, '_stem_music_v3.npy'), (music * 0.82 * duck[:, None]).astype(np.float32))
+    np.save(os.path.join(HERE, '_stem_fx.npy'), (fx * 0.5 + bus * 0.9).astype(np.float32))
 out[-int(0.9 * SR):] *= np.linspace(1, 0, int(0.9 * SR))[:, None]
 tmp = os.path.join(HERE, "_mix_sd_raw.wav")
 with wave.open(tmp, "wb") as w:
