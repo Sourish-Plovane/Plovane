@@ -230,6 +230,8 @@ def sc_ask(cv, t):
 
 ROOM_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', os.environ.get('ROOM', 'room_day')); ROOM0, ROOM1 = 11.0, 15.6
 HAVE_ROOM = os.path.exists(os.path.join(ROOM_DIR, 'f_0150.png'))
+ROOM_SCR = (960, 581, 1324)                                             # the laptop screen in the room's last frame: centre x, y, width (1080p)
+ROOM_BAND = np.clip(1 - np.linspace(0, 1, RH, dtype=np.float32) / 0.2, 0, 1)[:, None].repeat(RW, 1) ** 1.6 * 0.82
 
 @lru_cache(4)
 def room_frame(k):
@@ -244,15 +246,24 @@ def sc_build(cv, t):
             w0 = F2.words; F2.words = lambda *a, **k: None
             try: F2.sc_build(cv, t)
             finally: F2.words = w0
-        k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.2 - ROOM0)) * 149))
-        cv[:] = cv * (1 - a) + room_frame(k) * a
-        words(cv, t, [('Watch', False, T['build'] + 2.8), ('every', True, T['build'] + 2.95), ('piece', True, T['build'] + 3.1), ('come', False, T['build'] + 3.25), ('together.', False, T['build'] + 3.4)], 105, size=76, t_out=T['agents'] - 0.1)
+        k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.6 - ROOM0)) * 149))   # the push ends as the dissolve starts, then holds
+        rf = room_frame(k)
+        q = smooth(seg(t, ROOM1 - 1.8, ROOM1 - 0.6))                    # glide the laptop's screen onto where the flat app sits
+        if q > 0:
+            Wt = lerp(1220, 1320, inout_cubic(seg(min(t, ROOM1 - 0.6), T['build'], T['agents'] + 4)))
+            sc_ = lerp(1.0, Wt / ROOM_SCR[2], q); cy0, cy1 = ROOM_SCR[1], 620
+            M = np.float32([[sc_, 0, U(960) * (1 - sc_)], [0, sc_, U(lerp(cy0, cy1, q)) - U(cy0) * sc_]])
+            rf = cv2.warpAffine(rf, M, (RW, RH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        cv[:] = cv * (1 - a) + rf * a
+        band = ROOM_BAND[..., None] * a * (1 - smooth(seg(t, ROOM1 - 0.6, ROOM1)))    # a soft white band so the words read over the window
+        cv[:] = cv * (1 - band) + band
+        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1)
         return
     if HAVE_ROOM:                                                       # keep the room's one line of words; drop film2's own
         w0 = F2.words; F2.words = lambda *a, **k: None
         try: F2.sc_build(cv, t)
         finally: F2.words = w0
-        words(cv, t, [('Watch', False, T['build'] + 2.8), ('every', True, T['build'] + 2.95), ('piece', True, T['build'] + 3.1), ('come', False, T['build'] + 3.25), ('together.', False, T['build'] + 3.4)], 105, size=76, t_out=T['agents'] - 0.1)
+        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1)
     else: F2.sc_build(cv, t)
     lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
     for i in range(7):                                                  # a ring of light as each block lands
@@ -990,7 +1001,7 @@ def sc_scroll(cv, t):
 SCENES = [(5.3, 9.0, sc_logo), (11.0, 20.6, sc_build), (16.0, 20.6, sc_agents), (20.4, 25.2, sc_safe),
           (24.9, 34.0, sc_flash), (33.2, END_HIT + 0.3, sc_big), (33.6, END_HIT, sc_big_words), (END_HIT - 0.3, DUR0, sc_end)]
 def shL(x): return x + LDO if x > L0 + 0.01 else x                     # tt time of the old timeline -> new
-FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(10.9, 13.0, 5), (20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (S0, S1 + 0.3, 5), (33.0 + LDO, 34.2 + LDO, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
+FAST = [(a + OPEN, b + OPEN, m) for a, b, m in [(20.5, 21.4, 5), (24.7, 25.7, 5), (L0 + ur_of(3.4), L0 + ur_of(4.4), 3), (L0 + LD - 0.4, L0 + LD, 5), (S0, S1 + 0.3, 5), (33.0 + LDO, 34.2 + LDO, 5)]] + [(V1_CUT - 0.1, V1_CUT + 1.1, 5)]
 
 
 @lru_cache(4)
@@ -1009,7 +1020,7 @@ def collapse(cv, t):
 
 HITS = sorted([V1_HIT, LOGO_HIT + OPEN, 17.59, 20.6] + [S0 + OPEN, G9 + LDO + OPEN] + [shL(x) + OPEN for x in (T['wall'], T['big'], T['split'] + 0.4, T['share'] + 0.1, T['join'] + 0.2, END_HIT)]
               + [x + OPEN for x in (L0 + FAIL_UR, L0 + ur_of(4.4))])
-ZOOMS = [(V1_CUT + 0.15, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (15.3 + OPEN, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (20.6, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
+ZOOMS = [(V1_CUT + 0.15, 1, 1.0), (T['ask'] + OPEN - 0.1, 1, 1.0), (SHATTER + OPEN + 0.15, 1, 1.0), (T['flash'] + OPEN, 1, 1.0), (20.6, 1, 0.8), (T['big'] + OPEN, -1, 0.5), (END_HIT + OPEN - 0.35, 1, 1.0)]
 ZOOMS = [(c if c - OPEN <= L0 + 0.01 else c + LDO, dr, a) for c, dr, a in ZOOMS] + [(L0 + ur_of(3.9) + OPEN, -1, 0.6), (S0 + OPEN, 1, 1.0)]
 END_FILM_BASE = END_HIT + OPEN + LDO
 
