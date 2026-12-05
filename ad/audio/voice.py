@@ -1,61 +1,71 @@
-"""AI voiceover for the teaser (Kokoro TTS, runs locally). Writes audio/vo.wav (48 kHz stereo), one line per moment.
-python voice.py [voice]   (default af_heart). Model files: KOKORO_DIR (default /tmp/claude-0/tts), from
-https://github.com/thewh1teagle/kokoro-onnx/releases (kokoro-v1.0.onnx, voices-v1.0.bin).
-Each line starts at its time (seconds from the film's first frame); a line that would run into the next is sped up a little.
+"""AI voiceover for the teaser: Chatterbox TTS (open source, expressive), run locally on the CPU. Writes audio/vo.wav.
+Needs its own env (Python 3.11):  uv venv -p python3.11 ttsenv && uv pip install chatterbox-tts soundfile
+python voice.py   ->  audio/vo.wav (48 kHz stereo). Each line starts at its moment (seconds from the film's first frame);
+a line that would run into the next is gently time-stretched (never more than 12% faster).
+
+The script has an arc: the unease (AI ships code nobody understands) -> the reveal (Plovane) -> understanding
+(the map, the code, the steps) -> confidence (ready-made, reused, every point of view) -> protection -> the promise.
 """
-import os, sys
+import os, subprocess, sys
 import numpy as np
-from kokoro_onnx import Kokoro
+import torch
+import soundfile as sf
+from chatterbox.tts import ChatterboxTTS
 
 HERE = os.path.dirname(os.path.abspath(__file__)); SR = 48000; DUR = 83.0
-D = os.environ.get('KOKORO_DIR', '/tmp/claude-0/tts')
-VOICE = sys.argv[1] if len(sys.argv) > 1 else 'af_heart'
 
-LINES = [  # (start, must end by, text)
-    (0.5, 2.1, "AI writes code fast."),
-    (2.3, 4.8, "Faster than anyone can read it."),
-    (4.7, 6.4, "Nobody knows what it built."),
-    (6.5, 7.6, "Until it breaks."),
-    (8.45, 10.2, "Meet Plovane."),
-    (11.0, 15.4, "Plovane Atlas maps everything your AI built."),
-    (15.8, 22.6, "Every part, and how it all connects. Drawn for you, as the code is written."),
-    (23.2, 25.4, "Pick any block,"),
-    (25.6, 28.0, "and step inside."),
-    (28.5, 32.1, "See the code it holds, and what it's for."),
-    (32.4, 37.3, "Every step, explained in words you can actually read."),
-    (39.5, 43.1, "It writes the logic too, starting from code that's already proven."),
-    (43.3, 46.2, "Ready-made by default. New only when needed."),
-    (46.5, 52.2, "It finds what already exists, in the open-source world,"),
-    (52.5, 58.7, "snaps the pieces together, and leaves your agent only the gaps to fill."),
-    (59.95, 61.0, "API."), (61.05, 62.1, "Testing."), (62.2, 63.25, "Developer."), (63.3, 64.0, "Security."),
-    (64.1, 66.2, "One board. Every point of view."),
-    (68.0, 72.6, "Left a secret in the code? Atlas stops it, before you'd regret it."),
-    (78.5, 79.25, "Plovane."),
-    (79.35, 81.5, "Know what your AI built."),
+LINES = [  # (start, must end by, text, exaggeration: how much feeling)
+    (0.4, 2.3, "Your AI writes code all day.", 0.5),
+    (2.4, 4.6, "You ship it. You trust it.", 0.55),
+    (4.7, 6.4, "But do you really know what's inside?", 0.65),
+    (6.5, 7.8, "Until it breaks.", 0.75),
+    (8.45, 10.4, "Meet Plovane.", 0.6),
+    (11.0, 15.5, "Plovane Atlas reads everything your AI built,", 0.5),
+    (15.8, 22.7, "and draws it as one living map. Every part. Every connection. Nothing hidden.", 0.55),
+    (23.2, 25.4, "Every block has a story.", 0.55),
+    (25.6, 28.1, "Step inside one.", 0.5),
+    (28.5, 32.2, "Here's the code. And here's what it actually does.", 0.5),
+    (32.4, 37.4, "One step at a time, in plain words. No more guessing.", 0.55),
+    (39.4, 43.1, "When something fails, Atlas already knows how to respond.", 0.5),
+    (43.3, 46.3, "Ready-made by default. New, only when it has to be.", 0.5),
+    (46.5, 52.3, "It starts from code the world has already tested, and trusted,", 0.55),
+    (52.5, 58.8, "fits the pieces together, and leaves your agent only what's truly new.", 0.55),
+    (59.95, 61.0, "The API.", 0.5), (61.05, 62.15, "Testing.", 0.5), (62.2, 63.25, "Developers.", 0.5), (63.3, 64.05, "Security.", 0.6),
+    (64.15, 66.3, "One map. Every point of view.", 0.55),
+    (67.9, 72.7, "A secret left in the code? Atlas catches it, before it becomes a headline.", 0.65),
+    (78.45, 79.3, "Plovane.", 0.6),
+    (79.35, 81.8, "Know what your AI built.", 0.6),
 ]
 
-k = Kokoro(os.path.join(D, 'kokoro-v1.0.onnx'), os.path.join(D, 'voices-v1.0.bin'))
+torch.manual_seed(7)
+model = ChatterboxTTS.from_pretrained(device='cpu')
 
 
-def say(text, speed):
-    a, sr = k.create(text, voice=VOICE, speed=speed, lang='en-us')
-    a = np.asarray(a, np.float32)
-    nz = np.flatnonzero(np.abs(a) > 0.01)                                     # trim leading/trailing silence
-    if len(nz): a = a[max(0, nz[0] - int(0.02 * sr)):nz[-1] + int(0.08 * sr)]
-    n = int(len(a) * SR / sr)                                                # resample to 48 kHz
-    return np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
+def say(text, ex):
+    torch.manual_seed(abs(hash(text)) % 10000)
+    w = model.generate(text, exaggeration=ex, cfg_weight=0.45, temperature=0.75).squeeze(0).numpy().astype(np.float32)
+    nz = np.flatnonzero(np.abs(w) > 0.012)                                    # trim silence at both ends
+    if len(nz): w = w[max(0, nz[0] - int(0.02 * model.sr)):nz[-1] + int(0.10 * model.sr)]
+    return w
+
+
+def to48(w, sr, tempo=1.0):
+    """Resample to 48 kHz, time-stretching (pitch kept) by tempo with ffmpeg."""
+    p = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af', f'atempo={tempo:.4f}',
+                        '-ar', str(SR), '-f', 'f32le', '-'], input=w.tobytes(), capture_output=True, check=True)
+    return np.frombuffer(p.stdout, np.float32).copy()
 
 
 out = np.zeros(int(DUR * SR), np.float32)
-for start, end, text in LINES:
-    speed = 0.92                                                             # calm, unhurried
-    for _ in range(6):
-        a = say(text, speed)
-        if len(a) / SR <= (end - start) or speed >= 1.25: break
-        speed = min(1.25, speed * (len(a) / SR) / (end - start) * 1.02)
-    print(f'{start:6.2f}  {len(a) / SR:4.2f}s / {end - start:4.2f}s  speed {speed:.2f}  {text}')
+for start, end, text, ex in LINES:
+    best = None
+    for attempt in range(3):                                                 # take the best fitting of up to 3 reads
+        w = say(text if attempt == 0 else text + ' ', ex); d = len(w) / model.sr
+        if best is None or d < best[1]: best = (w, d)
+        if d <= (end - start): break
+    w, d = best; tempo = min(1.12, max(1.0, d / (end - start)))
+    a = to48(w, model.sr, tempo)
+    print(f'{start:6.2f}  {d:4.2f}s -> {len(a) / SR:4.2f}s / {end - start:4.2f}s  {text}', flush=True)
     s = int(start * SR); out[s:s + len(a)] += a[:len(out) - s]
-rms = np.sqrt(np.mean(out[np.abs(out) > 0.01] ** 2)); out *= 0.12 / max(rms, 1e-6)  # a consistent speaking level
-st = np.repeat(np.clip(out, -1, 1)[:, None], 2, 1)
-import soundfile as sf
-sf.write(os.path.join(HERE, 'vo.wav'), st, SR); print('wrote vo.wav', VOICE)
+rms = np.sqrt(np.mean(out[np.abs(out) > 0.01] ** 2)); out *= 0.12 / max(rms, 1e-6)
+sf.write(os.path.join(HERE, 'vo.wav'), np.repeat(np.clip(out, -1, 1)[:, None], 2, 1), SR); print('wrote vo.wav')
