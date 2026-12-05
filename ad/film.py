@@ -634,7 +634,7 @@ def logo_title(img, t, recede=0.0):
 # ====================================================================================================
 from timeline import B, BEAT, VIEW_STEP, STROBE                        # the edit is cut to the music (see timeline.py)
 DUR = B['fin']
-FAST = [(B['recede'], B['build']), (B['dive1'], B['file']), (B['out'], B['logic']), (B['ovl'], B['views']),
+FAST = [(B['recede'], B['build']), (B['build'], B['hold']), (B['dive1'], B['file']), (B['out'], B['logic']), (B['ovl'], B['views']),
         (B['dive2'], B['cfg']), (B['pull'], B['morph']), (B['back'], B['snap']), (B['globe'] - 2.5, B['globe']), (B['morph'], B['morph'] + 2.2)]
 
 OVR = Cam(720, 440, 1.0)                                   # whole board (world = B0 css)
@@ -814,12 +814,13 @@ def story_frame(t):
         img = np.zeros((RH, RW, 3), np.float32); img = logo_title(img, O_END + 0.2, recede=seg(t, B['recede'], B['build']))
         return img, ov, c3
     if t < B['lift']:                                                # the board builds itself, holds, headlines
-        bt = t - B['build'] - 0.4; p = out_quint(seg(t, B['build'], B['hold']))
+        bt = t - B['build'] - 0.4; p = inout_cubic(seg(t, B['build'] - 0.2, B['hold']))     # one even glide in (eased both ends)
         cam = mix_cam(Cam(720, 432, 1.02), Cam(SYSC.cx, SYSC.cy + 40, 1.12), inout_sine(seg(t, B['build'], B['dive1'])))
         img = render('board', cam, override=build_board(bt) if bt < 6 else None)
-        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, smooth(seg(t, B['build'], B['lift']))), scale=lerp(0.62, 1, p), rim_a=1 - p)
+        fin = smooth(seg(t, B['build'], B['build'] + 0.8))
+        c3 = dict(rx=lerp(34, 0, p), ry=lerp(-6, 2, smooth(seg(t, B['build'], B['lift']))), scale=lerp(0.62, 1, p), rim_a=(1 - p) * fin)
         img = app_chrome(img, cam, 1 - smooth(seg(t, B['hold'] - 0.9, B['hold'] - 0.3)))   # the whole app, as a window
-        img = img * smooth(seg(t, B['build'], B['build'] + 0.8))
+        img = img * fin
         kp = out_back(seg(t, B['hold'] - 0.6, B['hold'] + 0.2), 1.2) * (1 - inout_cubic(seg(t, B['first_end'] - 1.0, B['first_end'] - 0.15)))
         img, popd = pop_panel(img, cam, kp)
         if popd:
