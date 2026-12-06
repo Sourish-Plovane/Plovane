@@ -253,7 +253,17 @@ def wall3(u):
         if la > 0.01:
             d.text((lp[0], lp[1]), name, font=FD(max(8, 40 * s)), fill=mix(BG, INK, la), anchor='mm')
             d.text((lp[0], lp[1] + 40 * s), sub, font=FT(max(6, 20 * s)), fill=mix(BG, MUTE, la), anchor='mm')
-    if one > 0.05 and u < ZM0 + 0.3:
+    ra = sm(sg(u, 14.35, 14.8)) * (1 - sm(sg(u, 16.5, 16.9)))
+    if ra > 0:                                                              # what reliable code earned Northbank
+        bx = (260, 945 + 30 * (1 - ra), W - 260, 1060 + 30 * (1 - ra)); shadow(im, bx, 24, a=int(30 * ra))
+        rr(d, bx, 24, fill=mix(BG, WHITE, ra), outline=mix(BG, LINE, ra), width=2)
+        stats = [('0', 'sign-up bugs reached customers'), ('4.8★', 'app rating'), ('+34%', 'more sign-ups finished'), ('+22%', 'revenue this quarter')]
+        cw = (bx[2] - bx[0]) / 4
+        for i, (n_, t_) in enumerate(stats):
+            k = sm(sg(u, 14.45 + 0.18 * i, 14.85 + 0.18 * i)) * ra; cx_ = bx[0] + cw * (i + 0.5)
+            d.text((cx_, bx[1] + 46), n_, font=FD(44), fill=mix(WHITE, GREEN if i != 1 else INK, k), anchor='mm')
+            d.text((cx_, bx[1] + 90), t_, font=FT(18), fill=mix(WHITE, MUTE, k), anchor='mm')
+    if one > 0.05 and u < ZM0 + 0.3 and u > 16.6:
         d.text((W / 2, H - 52), 'All your projects · one map', font=FT(22, 'SemiBold'), fill=mix(BG, MUTE, one * fade_out), anchor='mm')
     if reg > 0 and u < ONE0 + 0.6:                                          # overlay lines: the card's fields to the services they call
         card_signup(im, d, min(u, ONE0), reg * sm(sg(u, REG0 - 0.6, REG0)))
@@ -271,7 +281,11 @@ def wall3(u):
 # ------------------------------------------------------------------------------------------------- holograms (additive: black = nothing)
 HOLO = {'holo1': ('orbitwatch', 'satellite imagery · 214 orbits', ['ingest', 'tiler', 'cloud-mask', 'detector', 'alerts', 'archive', 'api', 'dashboard'], (90, 170, 255)),
         'holo2': ('fleetline', 'warehouse robots · 64 on shift', ['fleet-state', 'route-planner', 'vision', 'chargers', 'task-queue', 'safety', 'telemetry', 'ops-ui'], (255, 170, 80))}
-HPOS = [(260, 260), (560, 180), (520, 420), (860, 300), (1080, 170), (230, 520), (820, 540), (1060, 470)]
+HPOS = [(150, 250), (370, 180), (330, 400), (560, 300), (690, 170), (140, 500), (520, 520), (680, 450)]
+RESULTS = {'holo1': (0.8, [('2 days', 2, ' days', 'for a new engineer to understand the code', 'was 3 weeks'), ('4 min', 4, ' min', 'to trace a bug to its exact line', 'was half a day'),
+                           ('31 h', 31, ' h', 'saved per engineer, every month', 'less time reading, more shipping')]),
+           'holo2': (6.9, [('68%', 68, '%', 'of new code reused from the library', 'tested once, used everywhere'), ('-64%', 64, '%', 'tokens per feature', '1.9M down to 0.7M'),
+                           ('$4,100', 4100, '', 'saved on AI this month', 'no wheel rebuilt twice')])}
 HE = [(0, 1), (0, 5), (1, 2), (2, 3), (1, 3), (3, 4), (3, 6), (6, 7), (4, 7)]
 
 def holo(name, u, Wh=1280, Hh=720):
@@ -287,9 +301,22 @@ def holo(name, u, Wh=1280, Hh=720):
         k = (u * 0.7 + (a_ * 3 + b_) * 0.13) % 1.0; m = p + (q - p) * k; d.ellipse([m[0] - 6, m[1] - 6, m[0] + 6, m[1] + 6], fill=(255, 255, 255))
     for i, (x, y) in enumerate(HPOS):
         y += oy; pul = 0.5 + 0.5 * math.sin(u * 2.2 + i)
-        d.rounded_rectangle([x - 96, y - 26, x + 96, y + 26], radius=12, fill=tuple(int(c * (0.10 + 0.06 * pul)) for c in col), outline=col, width=2)
+        d.rounded_rectangle([x - 86, y - 26, x + 86, y + 26], radius=12, fill=tuple(int(c * (0.10 + 0.06 * pul)) for c in col), outline=col, width=2)
         d.text((x, y), names[i], font=FT(21, 'SemiBold'), fill=(235, 240, 255), anchor='mm')
         d.text((x, y + 44), '✓ healthy', font=FT(16), fill=(110, 220, 150), anchor='mm')
+    t0, rows = RESULTS[name]; x0 = 800
+    a0 = sm(sg(u, t0, t0 + 0.5))
+    if a0 > 0:
+        d.text((x0, 150), 'What changed with Plovane', font=FT(24, 'SemiBold'), fill=tuple(int(c * a0) for c in col), anchor='lm')
+        for i, (txt, val, suf, what, was) in enumerate(rows):
+            k = sm(sg(u, t0 + 0.4 + i * 0.55, t0 + 1.4 + i * 0.55))
+            if k <= 0: continue
+            y = 220 + i * 150; v = int(round(val * k))
+            num = txt if k >= 1 else (('-' if txt.startswith('-') else '') + ('$' if txt.startswith('$') else '') + (f'{v:,}' if val > 999 else str(v)) + suf)
+            wc = tuple(int(c * k) for c in (240, 245, 255))
+            d.text((x0, y + 10), num, font=FD(64), fill=wc, anchor='lm')
+            d.text((x0, y + 62), what, font=FT(21, 'SemiBold'), fill=tuple(int(c * k) for c in col), anchor='lm')
+            d.text((x0, y + 90), was, font=FT(18), fill=tuple(int(c * 0.5 * k) for c in col), anchor='lm')
     g = im.filter(ImageFilter.GaussianBlur(10)); return Image.fromarray(np.clip(np.asarray(im, np.float32) + np.asarray(g, np.float32) * 0.9, 0, 255).astype(np.uint8))
 
 def write(name, fn, size):

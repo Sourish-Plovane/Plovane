@@ -70,12 +70,12 @@ shell(0, 10, navy, floor1, principled('ceil1', (0.015, 0.016, 0.02), 0.8))
 box('back1', (2 * HW_, 0.2, HT), (0, -0.1, HT / 2), navy)
 trim = principled('trim', (0.6, 0.62, 0.66), 0.35, 0.8)
 wall_with_door(10.0, navy, trim)
-GC = Vector((0.6, 5.4, 1.75))                                   # the globe
+GC = Vector((1.5, 5.4, 1.75))                                   # the globe
 core, _ = emission('core', (0.02, 0.05, 0.12), 1.0)
 bpy.ops.mesh.primitive_uv_sphere_add(radius=0.82, location=GC, segments=64, ring_count=32); g_in = bpy.context.object; g_in.data.materials.append(core)
-gridm, _ = emission('grid', (0.25, 0.6, 1.0), 6.0)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.86, location=GC, segments=36, ring_count=18); grid = bpy.context.object
-wf = grid.modifiers.new('wire', 'WIREFRAME'); wf.thickness = 0.006; grid.data.materials.append(gridm); noshadow(grid)
+gridm, _ = emission('grid', (0.25, 0.6, 1.0), 3.5)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.86, location=GC, segments=48, ring_count=24); grid = bpy.context.object
+wf = grid.modifiers.new('wire', 'WIREFRAME'); wf.thickness = 0.0028; grid.data.materials.append(gridm); noshadow(grid)
 key(grid, 'rotation_euler', [(0, (0, 0, 0)), (22, (0, 0, math.radians(110)))], 'LINEAR')
 ringm, _ = emission('ring', (0.35, 0.8, 1.0), 5.0); satm = principled('sat', (0.8, 0.82, 0.85), 0.3, 0.9); panm = principled('pan', (0.05, 0.08, 0.2), 0.2, 0.6)
 for i, (r, tilt, spd) in enumerate([(1.25, 18, 60), (1.45, -28, -45), (1.7, 52, 35)]):
@@ -88,7 +88,7 @@ for i, (r, tilt, spd) in enumerate([(1.25, 18, 60), (1.45, -28, -45), (1.7, 52, 
         a = j * math.pi
         s_ = box('sat', (0.06, 0.06, 0.06), (r * math.cos(a), r * math.sin(a), 0), satm, 0.004, parent=spin)
         for sx in (-1, 1): box('panel', (0.16, 0.05, 0.004), (r * math.cos(a) + sx * 0.12, r * math.sin(a), 0), panm, parent=spin)
-holo1 = plane('holo1', 2.4, 1.35, (-1.75, 5.9, 1.95), (math.radians(90), 0, math.radians(-22)), video_mat('h1', 'holo1.mp4', 2.2, True)); noshadow(holo1)
+holo1 = plane('holo1', 2.4, 1.35, (-1.85, 6.1, 1.95), (math.radians(90), 0, math.radians(12)), video_mat('h1', 'holo1.mp4', 2.8, True)); noshadow(holo1)
 deskm = principled('desk1', (0.06, 0.065, 0.08), 0.4, 0.3); monm, _ = emission('mon1', (0.12, 0.35, 0.8), 1.6); bez = principled('bez', (0.01, 0.01, 0.012), 0.4)
 for sx in (-1, 1):
     for k in range(3):
@@ -98,7 +98,7 @@ for sx in (-1, 1):
         for m in (-0.45, 0.45):
             box('monb', (0.04, 0.72, 0.44), (x + sx * 0.35, y + m, 1.1), bez, 0.004)
             box('mons', (0.005, 0.68, 0.4), (x + sx * 0.325 - sx * 0.0, y + m, 1.1), monm)
-s1m, _ = emission('strip1', (0.5, 0.7, 1.0), 4.0)
+s1m, _ = emission('strip1', (0.5, 0.7, 1.0), 1.2)
 for x in (-2.5, 2.5): box('strip', (0.04, 9.6, 0.02), (x, 5, HT - 0.01), s1m)
 light('globe_glow', 'POINT', GC, 120, (0.3, 0.6, 1.0), 0.6)
 light('fill1', 'AREA', (0, 5, HT - 0.1), 60, (0.6, 0.75, 1.0), (6, 8), rot=(0, 0, 0))
@@ -137,7 +137,10 @@ for i, (x, ya, yb, ph) in enumerate(ROB):
         for t in range(0, 23):
             k = ((t * 0.35 + ph / 4) % 2.0); y = ya + (yb - ya) * (k if k < 1 else 2 - k); pts.append((t, (x, y, 0)))
         key(r, 'location', pts, 'LINEAR')
-holo2 = plane('holo2', 2.6, 1.46, (0.9, 16.0, 2.25), (math.radians(78), 0, math.radians(12)), video_mat('h2', 'holo2.mp4', 2.0, True)); noshadow(holo2)
+glass2 = principled('glass2', (0.01, 0.012, 0.02), 0.15, 0.0); g2n = glass2.node_tree.nodes; g2b = g2n['Principled BSDF']
+g2b.inputs['Alpha'].default_value = 0.72; glass2.blend_method = 'BLEND' if hasattr(glass2, 'blend_method') else None
+back2 = plane('holo2back', 2.7, 1.55, (1.0 + 0.02 * math.sin(math.radians(23)), 17.2 + 0.02, 2.0), (math.radians(86), 0, math.radians(-23)), glass2); noshadow(back2)
+holo2 = plane('holo2', 2.6, 1.46, (1.0, 17.2, 2.0), (math.radians(86), 0, math.radians(-23)), video_mat('h2', 'holo2.mp4', 5.0, True)); noshadow(holo2)
 for y in (12.0, 15.0, 18.0):
     box('lamp', (1.2, 0.3, 0.06), (0, y, HT - 0.15), principled('lampbody', (0.1, 0.1, 0.1), 0.5))
     light(f'bay{y}', 'AREA', (0, y, HT - 0.2), 180, (1.0, 0.82, 0.6), (1.2, 0.3), rot=(0, 0, 0))
@@ -149,7 +152,7 @@ shell(20, 31, white, oak, principled('ceil3', (0.9, 0.9, 0.9), 0.9))
 box('end3', (2 * HW_, 0.2, HT), (0, 31.1, HT / 2), white)
 SCW, SCH = 5.6, 5.6 * 9 / 16; SCZ = 1.9; SCY = 30.98
 box('bezel', (SCW + 0.08, 0.06, SCH + 0.08), (0, SCY + 0.03, SCZ), principled('bezel3', (0.02, 0.02, 0.022), 0.3, 0.2), 0.01)
-wall_screen = plane('wall3', SCW, SCH, (0, SCY - 0.002, SCZ), (math.radians(90), 0, 0), video_mat('w3', 'wall3.mp4', float(os.environ.get('WALL', '1.45'))))
+wall_screen = plane('wall3', SCW, SCH, (0, SCY - 0.002, SCZ), (math.radians(90), 0, 0), video_mat('w3', 'wall3.mp4', float(os.environ.get('WALL', '1.8'))))
 noshadow(wall_screen)
 # windows on the left wall: daylight
 sky, _ = emission('sky', (0.85, 0.92, 1.0), float(os.environ.get('SKY', '6.0')))
@@ -162,7 +165,8 @@ frame3 = principled('frame3', (0.15, 0.15, 0.16), 0.4, 0.6)
 for y in (21.0, 24.0, 27.0, 30.0, 31.0, 20.0): box('mullion', (0.2, 0.12, HT), (-HW_ - 0.1, y, HT / 2), white if y in (20.0, 31.0) else frame3)
 box('sill', (0.25, 11, 0.55), (-HW_ - 0.1, 25.5, 0.275), white); box('head3', (0.25, 11, 0.6), (-HW_ - 0.1, 25.5, HT - 0.3), white)
 sun = light('sun', 'SUN', (0, 0, 10), float(os.environ.get('SUN', '4.0')), (1.0, 0.94, 0.85)); sun.rotation_euler = (math.radians(58), 0, math.radians(-62))
-light('fill3', 'AREA', (0, 25.5, HT - 0.1), 260, (1.0, 0.98, 0.95), (6, 9), rot=(0, 0, 0))
+light('fill3b', 'AREA', (0, 22.0, HT - 0.1), 300, (1.0, 0.98, 0.95), (6, 3), rot=(0, 0, 0))
+light('fill3', 'AREA', (0, 26.5, HT - 0.1), 650, (1.0, 0.98, 0.95), (6, 9), rot=(0, 0, 0))
 # furniture: a long table, chairs, plants
 tabm = principled('tab', (0.92, 0.92, 0.9), 0.35)
 box('table', (1.1, 3.6, 0.05), (2.6, 25.2, 0.75), oak, 0.01);
@@ -172,13 +176,11 @@ for dy in (-1.1, 0.0, 1.1):
     for sx in (-1, 1):
         cx_ = 2.6 + sx * 0.85; box('seat', (0.46, 0.46, 0.06), (cx_, 25.2 + dy, 0.46), chm, 0.02); box('back', (0.06, 0.44, 0.42), (cx_ + sx * 0.22, 25.2 + dy, 0.72), chm, 0.02)
         box('cleg', (0.04, 0.04, 0.44), (cx_, 25.2 + dy, 0.22), tabm)
-leaf = principled('leaf', (0.08, 0.28, 0.1), 0.6); pot = principled('pot', (0.9, 0.88, 0.84), 0.5)
-for (px, py) in ((3.7, 21.0), (-3.6, 30.2), (3.8, 30.3)):
-    cyl('pot', 0.25, 0.5, (px, py, 0.25), pot, 0.01)
-    for j in range(14):
-        a = random.random() * 6.28; rr_ = random.uniform(0.05, 0.32)
-        bpy.ops.mesh.primitive_ico_sphere_add(radius=random.uniform(0.14, 0.24), subdivisions=2, location=(px + rr_ * math.cos(a), py + rr_ * math.sin(a), random.uniform(0.75, 1.5)))
-        o = bpy.context.object; o.scale = (1, 1, 0.55); o.rotation_euler = (random.random(), random.random(), random.random()); o.data.materials.append(leaf)
+slat = noisy('slat', (0.42, 0.3, 0.2), (0.52, 0.38, 0.26), 4.0, 0.45)
+for k in range(22): box('slat', (0.04, 0.05, 2.8), (HW_ - 0.03, 27.4 + k * 0.14, 1.5), slat)     # oak slats on the right wall
+for k in range(10): box('slat', (0.05, 0.04, 2.8), (-3.9 + k * 0.14, SCY - 0.03, 1.5), slat)    # and either side of the screen
+for k in range(10): box('slat', (0.05, 0.04, 2.8), (2.64 + k * 0.14, SCY - 0.03, 1.5), slat)
+box('credenza', (3.6, 0.45, 0.32), (0, SCY - 0.3, 0.16), principled('cred', (0.12, 0.12, 0.13), 0.5), 0.01)
 
 # ================================================================================================= camera
 cam_d = bpy.data.cameras.new('cam'); cam_d.lens = 28; cam_d.sensor_width = 36; cam_d.sensor_fit = 'HORIZONTAL'; cam_d.clip_start = 0.05
@@ -188,17 +190,18 @@ aim = bpy.data.objects.new('aim', None); sc.collection.objects.link(aim)
 tcn = cam.constraints.new('TRACK_TO'); tcn.target = aim; tcn.track_axis = 'TRACK_NEGATIVE_Z'; tcn.up_axis = 'UP_Y'; cam_d.dof.focus_object = aim
 SC = Vector((0, SCY, SCZ)); D_FILL = SCW * 35 / 36            # at 35 mm the screen fills the frame from this distance
 CAMK = [  # (t, camera, aim)
-    (0.0, (-0.9, 0.8, 1.5), (0.4, 5.4, 1.75)),
+    (0.0, (-0.9, 0.8, 1.5), (0.9, 5.4, 1.75)),
     (2.6, (-1.2, 3.2, 1.75), (-0.6, 5.8, 1.85)),
-    (4.5, (0.35, 6.9, 1.6), (0.0, 10.0, 1.45)),
+    (4.5, (-0.15, 7.0, 1.6), (0.0, 10.0, 1.45)),
     (5.7, (0.0, 9.1, 1.55), (0.1, 12.5, 1.45)),
     (6.6, (-0.1, 11.2, 1.6), (0.8, 15.5, 1.75)),
-    (8.6, (-0.7, 13.6, 1.85), (0.9, 16.0, 2.1)),
+    (8.6, (-0.6, 13.4, 1.75), (1.0, 17.2, 2.0)),
     (10.0, (0.25, 16.9, 1.6), (0.0, 20.0, 1.45)),
     (11.0, (0.0, 19.1, 1.55), (0.0, 24.0, 1.6)),
     (12.0, (0.0, 21.2, 1.65), tuple(SC)),
-    (14.8, (0.15, 22.2, 1.8), tuple(SC)),
-    (20.1, (0.0, 22.8, 1.88), tuple(SC)),
+    (14.8, (0.15, 22.5, 1.8), tuple(SC)),
+    (16.6, (0.1, 23.0, 1.84), tuple(SC)),
+    (20.1, (0.0, 24.2, 1.88), tuple(SC)),
     (21.8, (0.0, SCY - D_FILL, SCZ), tuple(SC)),
     (22.5, (0.0, SCY - D_FILL, SCZ), tuple(SC)),
 ]
