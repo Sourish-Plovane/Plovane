@@ -46,7 +46,13 @@ for kind, a, b, a5, L, p, k in V.TL:
     else: place(a, b, a5)
 # the first 0.05 s of the music entry fade is inside section 0: fine
 
-if os.environ.get('NEWMUSIC'):                                       # the composed score (compose_v6.py) instead of the edited track
+if os.environ.get('NEWTRACK'):                                       # a finished track, placed whole (no edits): its last big hit on the logo
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.environ['NEWTRACK'], '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
+    tr = np.frombuffer(raw, np.float32).reshape(-1, 2); off = int(float(os.environ.get('OFFSET', '0')) * SR)
+    mus5 = np.zeros((N5, 2), np.float32); n_ = min(len(tr), N5 - off); mus5[off:off + n_] = tr[:n_]
+    mus5[off:off + int(2 * SR)] *= np.linspace(0, 1, int(2 * SR))[:, None]
+    mus5 *= 0.5 / max(1e-6, np.percentile(np.abs(mus5), 99.5))
+elif os.environ.get('NEWMUSIC'):                                       # the composed score (compose_v6.py) instead of the edited track
     nm = np.load(os.path.join(HERE, 'music_v6.npy'))[:N5]; mus5 = np.pad(nm, ((0, N5 - len(nm)), (0, 0))) * 0.8
 # ---------------------------------------------------------------- new sounds
 ex = np.zeros((N5, 2), np.float32)
