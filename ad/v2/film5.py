@@ -30,7 +30,7 @@ AG4 = 73.22 + 1.95076 / 0.98523                                     # v4: the la
 SHARE = 85.10                                                        # v4: the share scene starts (bar line of the r2 part)
 
 # (kind, v4 start, v4 end, extra bars)   kind v4: the v4 film, eased; dc: inserted; pj: replaces v4 [a, b)
-SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('brt', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 1),
+SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('brt', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 2),
             ('v4', 36.2, 44.2, 2), ('v4', 44.2, 51.9, 1), ('v4', 51.9, 59.5, 2), ('v4', 59.5, P_DC, 2),
             ('dc', P_DC, P_DC, 5), ('pj', P_DC, SHARE, 0), ('map', SHARE, SHARE, 4), ('v4', AG4, SHARE, 0), ('v4', SHARE, F.DUR_V4, 0)]
 B2 = 1.95076 / 0.98523                                               # one bar of the r2 part (the map sits there)
