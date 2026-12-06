@@ -48,7 +48,11 @@ def v4_to_v5(t4):
     return None
 
 GAP = (31.8, 31.95)                                                  # v4: agents fade out before the API scene fades in; dissolve across
+XF = [(35.85, 36.45), (51.9, 52.36)]                                 # v4: an empty fade and a blurred whip pan -> plain crossfades
 def v4_frame(t4):
+    for a_, b_ in XF:
+        if a_ <= t4 < b_:
+            k = smooth(seg(t4, a_, b_)); return v4_frame_raw(a_ - 1e-3) * (1 - k) + v4_frame_raw(b_) * k
     if GAP[0] <= t4 < GAP[1]:
         k = smooth(seg(t4, *GAP)); return (1 - k) + v4_frame_raw(GAP[1]) * k              # in from the white the build scene ends on
     return v4_frame_raw(t4)
@@ -65,7 +69,12 @@ def white_words(cv, t, items, cy, size, t_out):
     try: F.words(cv, t, items, cy, size=size, t_out=t_out)
     finally: F.F2.INK = old
 
+DCNW = os.path.join(F.HERE, 'render', 'dcnw')
 def dc_frame(u, L):
+    if NOWORDS and os.path.isdir(DCNW):                               # the finished shot from v5, framed above its old words
+        k = 1 + min(287, int(round(u / L * 287)))
+        im = cv2.cvtColor(cv2.imread(os.path.join(DCNW, f'd_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+        return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
     k = 1 + min(DC_N - 1, int(round(u / L * (DC_N - 1)))); cv = shot(DC_DIR, k).copy()
     cv = cv * smooth(seg(u, 0, 0.35)) + 0 * (1 - smooth(seg(u, 0, 0.35)))           # in from black (Understand ends on white: a dip)
     white_words(cv, u, [('Even', False, 0.9), ('at', False, 1.02), ('scale.', True, 1.14)], 965, 72, 3.9)
