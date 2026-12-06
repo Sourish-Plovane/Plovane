@@ -105,7 +105,7 @@ def glory(cv, T):
     return 1 - (1 - np.clip(out, 0, 4)) / (1 + 0 * out) if False else np.clip(out / (1 + 0.25 * k * out), 0, 1)
 
 def frame_at(T, idx=0):
-    img_ = glory(frame5(T), T)
+    img_ = frame5(T)
     out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_
     g = np.random.default_rng(idx + 1).normal(0, 0.006, (1080, 1920, 1)).astype(np.float32)
     return (np.clip(out + g, 0, 1) * 255 + 0.5).astype(np.uint8)
