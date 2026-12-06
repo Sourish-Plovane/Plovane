@@ -23,7 +23,7 @@ PLAN = [(2.0, [(1, 0, 3.1)]), (6.0, [(1, 3.5, 6.6)]), (9.0, [(1, 7.1, 10.9)]), (
 
 with wave.open(os.path.join(HERE, 'mix_v5.wav')) as w:
     mix = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(np.float32).reshape(-1, 2) / 32768
-vo = np.zeros(len(mix), np.float32); end = 0.0
+vo = np.zeros(len(mix), np.float32); end = 0.0; CUTS = []
 for t0, takes in PLAN:
     parts = []
     for tk in takes:
@@ -34,8 +34,12 @@ for t0, takes in PLAN:
                 prev = [w for w in Wd if w[0] < t_next - 0.05]; lo = (prev[-1][1] if prev else 0.0) - 0.05; hi = t_next + 0.15
                 if hi <= lo + 0.03: return t_next - 0.1
                 a_, b_ = int(lo * SR), int(hi * SR); h_ = int(0.02 * SR)
-                en = [np.sum(x[i:i + h_] ** 2) for i in range(a_, max(a_ + 1, b_ - h_), h_ // 2)]
-                return (a_ + int(np.argmin(en)) * (h_ // 2) + h_ // 2) / SR
+                en = np.array([10 * np.log10(np.mean(x[i:i + h_] ** 2) + 1e-12) for i in range(a_, max(a_ + 1, b_ - h_), h_ // 2)])
+                quiet = en < min(-50, en.min() + 6); best, run, bi = 0, 0, int(np.argmin(en))
+                for j, qv in enumerate(quiet):                                 # middle of the longest silence
+                    run = run + 1 if qv else 0
+                    if run > best: best, bi = run, j - run // 2
+                t_c = (a_ + bi * (h_ // 2) + h_ // 2) / SR; CUTS.append((t_c, float(en[bi]))); return t_c
             i0 = starts.index(tk[1]); a_t = 0.0 if i0 == 0 else cut(tk[1]); b_t = cut(starts[i0 + 1]) if i0 + 1 < len(starts) else len(x) / SR
             c = x[int(a_t * SR):int(b_t * SR)].copy(); f = int(0.015 * SR); c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
             c /= max(1e-6, np.sqrt(np.mean(c ** 2))) / 0.08; parts += [c, np.zeros(int(0.1 * SR), np.float32)]; continue
@@ -58,6 +62,7 @@ for t0, takes in PLAN:
     t0 = max(t0, end + 0.15); i = int(t0 * SR); m = min(len(clip), len(vo) - i)
     vo[i:i + m] += clip[:m]; end = t0 + len(clip) / SR; print(f'{t0:6.2f}-{end:6.2f}')
 vo = np.tanh(vo * 2.2) / 2.2
+print('loudest cut point', round(max(c[1] for c in CUTS), 1), 'dB (silence is below -50)')
 env = np.convolve(np.abs(vo), np.ones(int(0.25 * SR)) / int(0.25 * SR), 'same'); env = np.minimum(1, env / 0.01)
 env = np.convolve(env, np.ones(int(0.5 * SR)) / int(0.5 * SR), 'same')
 bed = mix * (1 - 0.68 * env)[:, None]                                 # about -10 dB under speech, back up in the gaps
