@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.di
 import film5 as V
 SR = 48000; DUR = V.DUR5 + 0.6; N = int(DUR * SR)
 G0 = 13.9; B1 = V.B; DROP = 103.84; B2 = V.B2
-bars = list(G0 + B1 * np.arange(47)) + list(DROP + B2 * np.arange(20))
+bars = list(G0 + B1 * np.arange(47)) + list(DROP + B2 * np.arange(int((DUR - DROP) / B2) + 1))
 def blen(i): return (bars[i + 1] - bars[i]) if i + 1 < len(bars) else B2
 rng = np.random.default_rng(7)
 L = np.zeros(N, np.float32); R = np.zeros(N, np.float32)
@@ -74,8 +74,10 @@ def section(i):
     if t < 90.3: return 'B-'         # thinner (the layers)
     if t < 99.9: return 'DC'         # breakdown
     if t < 103.8: return 'BUILD'
-    if t < 123.5: return 'ANTHEM'
-    if t < 131.4: return 'OUT'
+    if t < 115.6: return 'ANTHEM'
+    if t < 123.5: return 'B-'        # the big map: held back, tense
+    if t < 133.4: return 'ANTHEM'    # the agents part: biggest
+    if t < 141.3: return 'OUT'
     return 'END'
 
 # ------------------------------------------------------------------ intro (0 to 13.9): drone and sparse piano
@@ -91,7 +93,7 @@ for i in range(len(bars)):
     anth = s_ in ('ANTHEM',); prog, roots = (PROG_B, ROOT_B) if anth else (PROG_A, ROOT_A)
     ch, rt = prog[i % 4], roots[i % 4]
     if s_ == 'END':
-        if t0 < 131.6:
+        if t0 < 141.6:
             add('pad', pad([44, 56, 60, 63, 68], DUR - t0, 2400), t0, 0.5); add('bass', bass(32, DUR - t0 - 0.2) * adsr(int((DUR - t0 - 0.2) * SR), 0.005, 0.5, 0.6, 2.0), t0, 0.55)
             add('drum', kick(), t0, 0.8); add('keys', piano(68, 3.5), t0, 0.3); add('keys', piano(72, 3.5), t0, 0.22); add('keys', piano(75, 3.5), t0 + 0.02, 0.18)
         continue
@@ -140,10 +142,34 @@ for i in range(len(bars)):
     if s_ == 'B' and 65.2 <= t0 < 76.6:
         add('keys', piano(ch[3] + 12, 1.4), t0 + 2.5 * q, 0.1, -0.3)
 
+# ------------------------------------------------------------------ drama: string ostinato, brass swells, taiko
+def ost(m, d):
+    t = tt(d); x = saw(hz(m), t) + saw(hz(m) * 1.004, t, 0.3); return (lp(x, 1500) * np.exp(-t * 9) * np.minimum(1, t / 0.006)).astype(np.float32) * 0.5
+def brass(chord, d):
+    t = tt(d + 0.5); x = sum(saw(hz(m), t, rng.random()) + saw(hz(m) * 1.006, t, rng.random()) for m in chord)
+    cut = 400 + 2600 * np.minimum(1, t / (d * 0.6)); y = np.zeros(len(t)); blk = 2048
+    for a in range(0, len(t), blk): y[a:a + blk] = lp(x[a:a + blk], float(cut[a]), 1)
+    return (y * adsr(len(t), 0.4, 0.2, 0.9, 0.5) / (len(chord) * 2)).astype(np.float32)
+def taiko(f=62):
+    t = tt(0.9); x = np.sin(2 * np.pi * np.cumsum(f + 40 * np.exp(-t * 20)) / SR) * np.exp(-t * 4.5) + 0.3 * lp(rng.standard_normal(len(t)), 900) * np.exp(-t * 18)
+    return x.astype(np.float32)
+for i in range(len(bars)):
+    s_, t0, bl = section(i), bars[i], blen(i); q = bl / 4
+    anth = s_ == 'ANTHEM'; prog, roots = (PROG_B, ROOT_B) if anth else (PROG_A, ROOT_A); ch, rt = prog[i % 4], roots[i % 4]
+    if s_ in ('B', 'B-', 'ANTHEM', 'BUILD') or (s_ == 'DC' and t0 > 95):
+        for k in range(8): add('arp', ost(rt + 12 + (7 if k in (3, 6) else 0), q / 2 * 0.9), t0 + k * q / 2, 0.22 if anth else 0.15, -0.5 if k % 2 else 0.5)
+    if anth and i % 2 == 0: add('pad', brass([m - 12 for m in ch[:3]] + [ch[0]], bl * 2), t0, 0.5)
+    if anth or s_ == 'B-' and t0 > 115:
+        for bt in ((0, 2.5, 3) if anth else (0, 2)): add('drum', taiko(58 if bt == 0 else 70), t0 + bt * q, 0.7 if anth else 0.45)
+    if s_ == 'DC':
+        for bt in (0, 0.6): add('drum', taiko(48), t0 + bt * q, 0.5)                # a heartbeat under the breakdown
+def boom():
+    t = tt(3.0); return (np.sin(2 * np.pi * np.cumsum(30 + 60 * np.exp(-t * 6)) / SR) * np.exp(-t * 1.6) + 0.2 * lp(rng.standard_normal(len(t)), 500) * np.exp(-t * 3)).astype(np.float32)
+for at in (G0, 103.84, 123.64, 141.46): add('drum', boom(), at, 0.9)
 # a crash and a downlifter at the big moments
 def crash(d=2.5):
     t = tt(d); return (hp(rng.standard_normal(len(t)), 5000, 2) * np.exp(-t * 1.8)).astype(np.float32)
-for at in (G0, 103.84): add('fx', crash(), at, 0.12)
+for at in (G0, 103.84, 123.64, 141.46): add('fx', crash(), at, 0.12)
 rs = tt(3.8); add('fx', (hp(rng.standard_normal(len(rs)), 1500) * (rs / 3.8) ** 2.5).astype(np.float32), 100.04, 0.08)
 
 # ------------------------------------------------------------------ mix: sidechain, reverb, glue

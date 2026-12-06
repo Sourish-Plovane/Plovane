@@ -9,6 +9,7 @@ from multiprocessing import Pool
 import numpy as np, cv2
 import film3 as F
 from mapscene import map_frame
+from brtscene import brt_frame
 from film3 import smooth, seg, FPS, RW, RH, SS
 
 R1 = 31 * 1.95076 / (F.film_of(F.shL(F.T['wall']) + F.OPEN) - (F.LOGO_HIT + F.OPEN))
@@ -19,17 +20,18 @@ SHOTS = os.path.join(os.path.dirname(F.HERE), '..', 'shots')
 DC_DIR, DC_N = os.path.join(SHOTS, 'dc'), 289
 PJ_DIR, PJ_N = os.path.join(SHOTS, 'projects'), 345
 P_DC = bar(29)                                                       # end of Understand: the data center goes in here
+AG4 = 73.22 + 1.95076 / 0.98523                                     # v4: the large project grows (agents, folders), one r2 bar after the drop
 SHARE = 85.10                                                        # v4: the share scene starts (bar line of the r2 part)
 
 # (kind, v4 start, v4 end, extra bars)   kind v4: the v4 film, eased; dc: inserted; pj: replaces v4 [a, b)
-SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('v4', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 1),
+SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('brt', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 1),
             ('v4', 36.2, 44.2, 2), ('v4', 44.2, 51.9, 1), ('v4', 51.9, 59.5, 2), ('v4', 59.5, P_DC, 2),
-            ('dc', P_DC, P_DC, 5), ('pj', P_DC, SHARE, 0), ('map', SHARE, SHARE, 4), ('v4', SHARE, F.DUR_V4, 0)]
+            ('dc', P_DC, P_DC, 5), ('pj', P_DC, SHARE, 0), ('map', SHARE, SHARE, 4), ('v4', AG4, SHARE, 0), ('v4', SHARE, F.DUR_V4, 0)]
 B2 = 1.95076 / 0.98523                                               # one bar of the r2 part (the map sits there)
 TL = []; at = 0.0                                                    # (kind, a, b, v5 start, v5 length, music insert point, bars)
 for kind, a, b, k in SECTIONS:
     L = (b - a) + k * (B2 if kind == 'map' else B)
-    p = bar(round(((a + b) / 2 - G0) / B)) if kind == 'v4' and k else (P_DC if kind == 'dc' else None)
+    p = bar(round(((a + b) / 2 - G0) / B)) if kind in ('v4', 'brt') and k else (P_DC if kind == 'dc' else None)
     TL.append((kind, a, b, at, L, p, k)); at += L
 DUR5 = at
 
@@ -39,10 +41,10 @@ def v4_to_v5(t4):
         if kind == 'v4' and a <= t4 < b: return a5 + (t4 - a) / (b - a) * L
     return None
 
-GAP = (31.3, 31.95)                                                  # v4: agents fade out before the API scene fades in; dissolve across
+GAP = (31.8, 31.95)                                                  # v4: agents fade out before the API scene fades in; dissolve across
 def v4_frame(t4):
     if GAP[0] <= t4 < GAP[1]:
-        k = smooth(seg(t4, *GAP)); return v4_frame_raw(GAP[0] - 1e-3) * (1 - k) + v4_frame_raw(GAP[1]) * k
+        k = smooth(seg(t4, *GAP)); return (1 - k) + v4_frame_raw(GAP[1]) * k              # in from the white the build scene ends on
     return v4_frame_raw(t4)
 def v4_frame_raw(t4):
     return (F.opener_bl(t4) if F.HAVE_BL else F.opener_v4(t4)) if t4 < F.V4_N else F.frame_at_v3(t4 - F.V4_SHIFT)
@@ -84,6 +86,7 @@ def frame5(T):
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map': return map_frame(u, L)
+            if kind == 'brt': return brt_frame(u, L)
             return pj_frame(u, L)
     return v4_frame(F.DUR_V4 - 1e-3)
 

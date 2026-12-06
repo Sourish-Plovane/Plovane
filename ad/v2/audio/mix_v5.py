@@ -38,7 +38,7 @@ def place(a4, b4, at5):
     if m > 0: mus5[i:i + m] += seg_[:m]
     return at5 + (b4 - a4)
 for kind, a, b, a5, L, p, k in V.TL:
-    if kind == 'v4' and k:
+    if kind in ('v4', 'brt') and k:
         x = place(a, p, a5); x = place(p - k * V.B, p, x); place(p, b, x)
     elif kind == 'dc':
         x = place(p - 4 * V.B, p, a5); place(p - V.B, p, x)                  # the breakdown again, four bars and one more
