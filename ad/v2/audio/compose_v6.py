@@ -121,9 +121,11 @@ for i in range(len(bars)):
     # drums
     if s_ in ('A', 'B', 'B-', 'ANTHEM'):
         for b in range(4): add('drum', kick(), t0 + b * q, 0.9)
-        for b in (1, 3): add('drum', snare(), t0 + b * q, 0.32 if s_ != 'A' else 0.22)
+        for b in (1, 3): add('drum', snare(), t0 + b * q, 0.4 if s_ != 'A' else 0.3)
+        for k in (3, 7, 11, 14): add('drum', kick(0.5), t0 + k * q / 4, 0.45)                         # fast, driving kick pattern
+        if i % 4 == 3: [add('drum', snare(), t0 + 3 * q + k * q / 4, 0.12 + 0.05 * k) for k in range(4)]   # fill into every 4th bar
         if s_ != 'A':
-            for k in range(8): add('drum', hat(k % 2 == 1 and s_ == 'ANTHEM'), t0 + k * q / 2 + q / 2 * 0, 0.09 if k % 2 else 0.05, 0.25)
+            for k in range(16): add('drum', hat(k % 4 == 2 and s_ == 'ANTHEM'), t0 + k * q / 4, 0.09 if k % 2 == 0 else 0.05, 0.25)
             for k in range(16): add('drum', shaker(), t0 + k * q / 4, 0.04 + 0.03 * (k % 4 == 2), -0.3)
     elif s_ == 'DC':
         for k in range(16): add('drum', hat(), t0 + k * q / 4, 0.05 if k % 4 else 0.08, 0.3)
@@ -157,10 +159,10 @@ for i in range(len(bars)):
     s_, t0, bl = section(i), bars[i], blen(i); q = bl / 4
     anth = s_ == 'ANTHEM'; prog, roots = (PROG_B, ROOT_B) if anth else (PROG_A, ROOT_A); ch, rt = prog[i % 4], roots[i % 4]
     if s_ in ('B', 'B-', 'ANTHEM', 'BUILD') or (s_ == 'DC' and t0 > 95):
-        for k in range(8): add('arp', ost(rt + 12 + (7 if k in (3, 6) else 0), q / 2 * 0.9), t0 + k * q / 2, 0.22 if anth else 0.15, -0.5 if k % 2 else 0.5)
-    if anth and i % 2 == 0: add('pad', brass([m - 12 for m in ch[:3]] + [ch[0]], bl * 2), t0, 0.5)
-    if anth or s_ == 'B-' and t0 > 115:
-        for bt in ((0, 2.5, 3) if anth else (0, 2)): add('drum', taiko(58 if bt == 0 else 70), t0 + bt * q, 0.7 if anth else 0.45)
+        for k in range(16): add('arp', ost(rt + 12 + (7 if k % 8 in (3, 6) else 0) + (12 if k % 4 == 2 else 0), q / 4 * 0.9), t0 + k * q / 4, 0.24 if anth else 0.18, -0.5 if k % 2 else 0.5)
+    if (anth or s_ == 'B') and i % 2 == 0: add('pad', brass([m - 12 for m in ch[:3]] + [ch[0]], bl * 2), t0, 0.5)
+    if anth or s_ in ('B', 'B-'):
+        for bt in ((0, 0.5, 1.5, 2, 2.5, 3, 3.5) if anth else (0, 1.5, 2, 3)): add('drum', taiko(58 if bt == 0 else 70), t0 + bt * q, 0.7 if anth else 0.45)
     if s_ == 'DC':
         for bt in (0, 0.6): add('drum', taiko(48), t0 + bt * q, 0.5)                # a heartbeat under the breakdown
 def boom():
