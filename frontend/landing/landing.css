@@ -76,6 +76,14 @@ h1 { max-width: 760px; margin: 0 auto 22px; font-size: clamp(42px, 6.1vw, 70px);
 .saved-result { margin-top: 12px; padding: 12px; display: grid; grid-template-columns: 8px 1fr; gap: 4px 9px; align-items: center; border-radius: 10px; background: var(--canvas); font-size: 11px; }
 .saved-result .health { width: 8px; height: 8px; border-radius: 50%; grid-row: span 2; }
 .saved-result small { color: var(--subtle); font-size: 10px; }
+.board-tour { margin: 34px 0 0; display: grid; grid-template-columns: .7fr 1.3fr; grid-template-areas: "copy image" ". caption"; align-items: center; column-gap: 38px; row-gap: 10px; }
+.board-tour-copy { grid-area: copy; }
+.board-tour-copy h2 { margin: 0 0 12px; font-size: clamp(27px, 3.2vw, 38px); line-height: 1.12; }
+.board-tour-copy p:last-child { max-width: 370px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.board-tour-viewport { grid-area: image; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; aspect-ratio: 8 / 5; background: var(--canvas); box-shadow: 0 18px 50px #1d1d1f14; }
+.board-tour-viewport img { display: block; width: 100%; height: 100%; object-fit: cover; transform-origin: 52% 53%; animation: whiteboard-tour 18s ease-in-out infinite; }
+.board-tour figcaption { grid-area: caption; color: var(--subtle); font-size: 11px; }
+@keyframes whiteboard-tour { 0%, 18% { transform: translateX(0); } 55%, 72% { transform: translateX(-1.5%); } 100% { transform: translateX(0); } }
 .how { padding-top: 60px; padding-bottom: 96px; }
 .section-heading { max-width: 660px; margin: 0 auto 42px; text-align: center; }
 .section-heading .eyebrow { margin-bottom: 12px; font-family: "Avenir Next", Avenir, "Trebuchet MS", sans-serif; font-size: clamp(32px, 4vw, 48px); line-height: 1.12; font-weight: 700; letter-spacing: -.045em; }
@@ -117,6 +125,7 @@ h1 { max-width: 760px; margin: 0 auto 22px; font-size: clamp(42px, 6.1vw, 70px);
   .hero { padding-top: 76px; padding-bottom: 48px; }
   .hero-description { font-size: 16px; }
   .collage { grid-template-columns: 1fr; gap: 14px; }
+  .board-tour { grid-template-columns: 1fr; grid-template-areas: "copy" "image" "caption"; row-gap: 14px; }
   .steps-grid { grid-template-columns: 1fr; gap: 24px; }
   .how { padding-top: 35px; padding-bottom: 65px; }
   .footer-main { grid-template-columns: 1fr 1fr; gap: 30px 18px; }
@@ -127,4 +136,4 @@ h1 { max-width: 760px; margin: 0 auto 22px; font-size: clamp(42px, 6.1vw, 70px);
   .mini-head { font-size: 10px; }
   .sample { padding: 15px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation: none !important; } }
