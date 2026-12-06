@@ -9,10 +9,11 @@ from multiprocessing import Pool
 import numpy as np, cv2
 import film3 as F
 NOWORDS = bool(os.environ.get('NOWORDS'))                            # the voice says it: no headline words on screen
+_ORIG = {(_m, _n): getattr(_m, _n) for _m in (F, F.F2) for _n in ('words', 'slam', 'type_fill', 'words_on_dark') if hasattr(_m, _n)}
+def set_words(on):
+    for (_m, _n), fn in _ORIG.items(): setattr(_m, _n, fn if on else (lambda *a, **k: None))
 if NOWORDS:
-    for _m in (F, F.F2):
-        for _n in ('words', 'slam', 'type_fill', 'words_on_dark'):
-            if hasattr(_m, _n): setattr(_m, _n, lambda *a, **k: None)
+    set_words(False)
     F.ROOM_BAND = F.ROOM_BAND * 0                                     # and no white band behind them
 from mapscene import map_frame
 from brtscene import brt_frame
@@ -56,7 +57,11 @@ def v4_frame(t4):
     if GAP[0] <= t4 < GAP[1]:
         k = smooth(seg(t4, *GAP)); return (1 - k) + v4_frame_raw(GAP[1]) * k              # in from the white the build scene ends on
     return v4_frame_raw(t4)
+CUT_IN, SETTLED = 13.0, 14.75                                       # Plovane just shows up: skip the logo build and rings
 def v4_frame_raw(t4):
+    if F.HAVE_BL and CUT_IN <= t4 < F.V4_N:
+        t_ = SETTLED + (t4 - CUT_IN) / (F.V4_N - CUT_IN) * (F.V4_N - SETTLED); k = smooth(seg(t4, CUT_IN, CUT_IN + 0.12))
+        return F.opener_bl(t_) if k >= 1 else F.opener_bl(CUT_IN) * (1 - k) + F.opener_bl(t_) * k
     return (F.opener_bl(t4) if F.HAVE_BL else F.opener_v4(t4)) if t4 < F.V4_N else F.frame_at_v3(t4 - F.V4_SHIFT)
 
 @lru_cache(4)
@@ -95,9 +100,16 @@ def pj_frame(u, L):
     return cv
 
 def frame5(T):
+    if NOWORDS: set_words(T < V_OPEN_END or T >= DUR5 - 4.0)          # words only where needed: the opening problem and the closing line
+    return frame5_(T)
+V_OPEN_END = 13.6
+def frame5_(T):
     for kind, a, b, a5, L, p, k in TL:
         if a5 <= T < a5 + L:
             u = T - a5
+            if kind == 'v4' and a == 22.0 or kind == 'brt':            # the laptop scene runs on over the old agents part, slower
+                l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
+                v = T - l0[3]; return v4_frame(22.0 + v / 1.3 if v < 1.3 else 23.0 + (v - 1.3) / (L2 - 1.3) * 3.8 - 1e-3)
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map': return map_frame(u, L)

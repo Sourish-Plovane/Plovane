@@ -1771,7 +1771,7 @@ def opener_bl(t):
     im = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     cv = cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
     old = F2.INK; F2.INK = (245, 245, 250)
-    try: words(cv, t, [('1,042,880', False, 10.5), ('tokens.', False, 10.62), ('Still', False, 11.0), ('broken.', False, 11.12)], 950, size=64, t_out=12.2)
+    try: words(cv, t, [('1,042,880', False, 11.95), ('tokens.', False, 12.05), ('Still', False, 12.2), ('broken.', False, 12.3)], 950, size=64, t_out=13.1)
     finally: F2.INK = old
     hb = smooth(seg(t, V4_N - 0.3, V4_N))
     if hb > 0: cv = cv * (1 - hb) + frame_at_v3(t - V4_SHIFT) * hb
@@ -1813,7 +1813,7 @@ def opener_v4(f):
     vig = desk_vignette() ** (1 - 0.7 * on); cv = cv * vig[..., None]
     # the words
     old = F2.INK; F2.INK = (245, 245, 250)
-    try: words(cv, t, [('1,042,880', False, 10.5), ('tokens.', False, 10.62), ('Still', False, 11.0), ('broken.', False, 11.12)], 950, size=64, t_out=12.2)
+    try: words(cv, t, [('1,042,880', False, 11.95), ('tokens.', False, 12.05), ('Still', False, 12.2), ('broken.', False, 12.3)], 950, size=64, t_out=13.1)
     finally: F2.INK = old
     # hand over to the film as the screen fills the frame
     hb = smooth(seg(t, V4_N - 0.25, V4_N))
