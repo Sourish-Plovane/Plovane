@@ -15,9 +15,9 @@ x = np.frombuffer(raw, np.float32)
 lo = signal.sosfilt(signal.butter(4, 160, 'low', fs=SR, output='sos'), x)
 h = SR // 100; e = np.sqrt(np.convolve(lo ** 2, np.ones(h) / h, 'same'))[::h]          # 100 Hz envelope
 db = 20 * np.log10(e + 1e-5); flux = np.maximum(0, np.diff(db, prepend=db[0]))
-flux = np.convolve(flux, np.ones(3), 'same'); thr = np.percentile(flux, 97)
+flux = np.convolve(flux, np.ones(3), 'same'); thr = np.percentile(flux, 99.4)
 beats = []
-for i in signal.find_peaks(flux, height=thr, distance=18)[0]: beats.append((i / 100, min(1.0, flux[i] / (thr * 2.2))))
+for i in signal.find_peaks(flux, height=thr, distance=180)[0]: beats.append((i / 100, min(1.0, flux[i] / (thr * 2.2))))
 BIG = [V.G0, 33.09, 40.45, 66.0, 103.84, 107.55, 120.06, 123.64, 141.46]
 starts = [r[3] for r in V.TL]
 print(len(beats), 'beats')
