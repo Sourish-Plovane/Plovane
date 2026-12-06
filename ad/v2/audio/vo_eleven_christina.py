@@ -27,7 +27,12 @@ vo = np.zeros(len(mix), np.float32); end = 0.0
 for t0, takes in PLAN:
     parts = []
     for tk in takes:
-        x = SRC[tk[0]][0]; ws = span(*tk); runs = [[max(0.0, ws[0][0] - 0.1), ws[0][1]]]
+        x = SRC[tk[0]][0]
+        if True:                                                          # whole line as read: nothing trimmed inside it
+            nxt = [q[1][0][1] for q in PLAN if q[1][0][1] > tk[1]]; b_ = (min(nxt) - 0.04) if nxt else len(x) / SR
+            c = x[int(max(0.0, tk[1] - 0.06) * SR):int(b_ * SR)].copy(); f = int(0.02 * SR); c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
+            c /= max(1e-6, np.sqrt(np.mean(c ** 2))) / 0.08; parts += [c, np.zeros(int(0.15 * SR), np.float32)]; continue
+        ws = span(*tk); runs = [[max(0.0, ws[0][0] - 0.1), ws[0][1]]]
         for w0, w1, _ in ws[1:]:                                          # long pauses inside a take shrink to 0.22 s
             if w0 - runs[-1][1] > 0.32: runs.append([w0 - 0.08, w1])
             else: runs[-1][1] = w1
