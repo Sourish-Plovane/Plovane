@@ -257,13 +257,13 @@ def sc_build(cv, t):
         cv[:] = cv * (1 - a) + rf * a
         band = ROOM_BAND[..., None] * a * (1 - smooth(seg(t, ROOM1 - 0.6, ROOM1)))    # a soft white band so the words read over the window
         cv[:] = cv * (1 - band) + band
-        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1)
+        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1, line=True)
         return
     if HAVE_ROOM:                                                       # keep the room's one line of words; drop film2's own
         w0 = F2.words; F2.words = lambda *a, **k: None
         try: F2.sc_build(cv, t)
         finally: F2.words = w0
-        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1)
+        words(cv, t, [('Watch', False, T['build'] + 0.5), ('every', True, T['build'] + 0.62), ('piece', True, T['build'] + 0.74), ('come', False, T['build'] + 0.86), ('together.', False, T['build'] + 0.98)], 105, size=76, t_out=T['agents'] - 0.1, line=True)
     else: F2.sc_build(cv, t)
     lay = layer(); d = ImageDraw.Draw(lay); R = rects('app_full.json')
     for i in range(7):                                                  # a ring of light as each block lands

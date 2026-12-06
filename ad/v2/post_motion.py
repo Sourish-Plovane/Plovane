@@ -32,7 +32,7 @@ def motion(t):
         u = t - bt
         if 0 <= u < 0.6:
             k = np.exp(-u / 0.14); z += 0.03 * k
-            dx += 9 * k * np.sin(u * 71); dy += 7 * k * np.sin(u * 53 + 1)
+            pass                                                      # no shake
     if t < 13.6: z = 1.0 + 0.6 * (z - 1.0)                            # calmer in the dark opener
     return z, dx, dy
 

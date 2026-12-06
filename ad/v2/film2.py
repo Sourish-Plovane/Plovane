@@ -138,13 +138,14 @@ def blit(cv, c, a, x, y, alpha=1.0):
     cv[ya:yb, xa:xb] = cv[ya:yb, xa:xb] * (1 - aa) + c[ya - y:yb - y, xa - x:xb - x] * aa
 
 
-def words(cv, t, items, cy, size=110, t_out=None, weight='SemiBold', stagger=0.12, align='center', x=None, gap=0.26):
+def words(cv, t, items, cy, size=110, t_out=None, weight='SemiBold', stagger=0.12, align='center', x=None, gap=0.26, line=False):
     """A line of words, each rising in from a soft blur. items: [(text, accent?), ...] or str."""
     if isinstance(items, str): items = [(w, False) for w in items.split(' ')]
     t_in = items[0][2] if len(items[0]) > 2 else None
     imgs = [word_img(w[0], size, weight, INK, w[1]) for w in items]
     sp = U(size) * gap; total = sum(i[4] for i in imgs) + sp * (len(imgs) - 1)
     xx = (RW - total) / 2 if align == 'center' else U(x)
+    Y = U(cy) - U(size) * 0.36                                          # line=True: one shared text origin (baseline), no rise
     for i, (w, (c, a, ox, oy, tw, th)) in enumerate(zip(items, imgs)):
         ti = w[2] if len(w) > 2 else 0
         k = out_quint(seg(t, ti, ti + 0.7)); o = 1 - smooth(seg(t, t_out - 0.35, t_out)) if t_out else 1.0
@@ -152,7 +153,7 @@ def words(cv, t, items, cy, size=110, t_out=None, weight='SemiBold', stagger=0.1
         if al > 0.003:
             bl = (1 - k) * U(14) + (1 - o) * U(10)
             aa = cv2.GaussianBlur(a, (0, 0), bl) if bl > 0.6 else a
-            blit(cv, c, aa, xx - ox, U(cy) - th / 2 - oy + (1 - k) * U(30), al)
+            blit(cv, c, aa, xx - ox, (Y - oy if line else U(cy) - th / 2 - oy + (1 - k) * U(30)), al)
         xx += tw + sp
 
 
