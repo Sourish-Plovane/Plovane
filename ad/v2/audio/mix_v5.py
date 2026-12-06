@@ -48,7 +48,11 @@ for kind, a, b, a5, L, p, k in V.TL:
 
 if os.environ.get('NEWTRACK'):                                       # a finished track, placed whole (no edits): its last big hit on the logo
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.environ['NEWTRACK'], '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
-    tr = np.frombuffer(raw, np.float32).reshape(-1, 2); off = int(float(os.environ.get('OFFSET', '0')) * SR)
+    tr = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    if os.environ.get('CUT'):                                         # take whole bars out of the track (equal-power crossfade)
+        c0, c1 = (int(float(v) * SR) for v in os.environ['CUT'].split(',')); xf = int(0.25 * SR); u = np.linspace(0, 1, xf)[:, None]
+        tr = np.concatenate([tr[:c0], tr[c0:c0 + xf] * np.cos(u * np.pi / 2) + tr[c1:c1 + xf] * np.sin(u * np.pi / 2), tr[c1 + xf:]])
+    off = int(float(os.environ.get('OFFSET', '0')) * SR)
     if off < 0: tr = tr[-off:]; off = 0
     mus5 = np.zeros((N5, 2), np.float32); n_ = min(len(tr), N5 - off); mus5[off:off + n_] = tr[:n_]
     mus5[off:off + int(2 * SR)] *= np.linspace(0, 1, int(2 * SR))[:, None]
@@ -57,7 +61,7 @@ if os.environ.get('NEWTRACK'):                                       # a finishe
     tt_ = np.arange(N5) / SR; env = np.ones(N5, np.float32)
     def bump(a, b, g, ramp=0.3):
         k_ = np.clip(np.minimum((tt_ - a) / ramp, (b - tt_) / ramp), 0, 1); env[:] *= 1 + (g - 1) * k_
-    for hit in (V.G0, 103.84, 123.64, 141.46):
+    for hit in (V.G0, 103.84 - V.DC_CUT, 123.64 - V.DC_CUT, 141.46 - V.DC_CUT):
         bump(hit - 0.7, hit, 0.35, 0.25); bump(hit, hit + 5.0, 1.25, 0.15)
     for r in V.TL:
         if r[0] in ('dc', 'map'): bump(r[3], r[3] + r[4], 0.75, 0.6)
@@ -94,14 +98,16 @@ B0 = V.G0
 put(g['swell'](1.6), B0 - 1.6, 0.15); put(g['lowboom'](), B0, 0.3); put(g['softhit'](1.4), B0, 0.18); put(g['bloom'](3.5), B0, 0.12)
 put(g['chime'](note(0, 1), 3.0, 0.6), B0 + 0.03, 0.08)
 # the data center: fans and hum, the failure, the cause, the fix
-dc = next(r for r in V.TL if r[0] == 'dc'); d0, dL = dc[3], dc[4]
-t_ = T_(dL); hum = (np.sin(2 * np.pi * 50 * t_) * 0.3 + np.sin(2 * np.pi * 100 * t_) * 0.15 + g['lpf'](g['noise'](dL), 900) * 0.8).astype(np.float32)
-env = np.minimum(1, np.minimum(t_ / 0.4, (dL - t_) / 0.6)); put(hum * env, d0, 0.12)
-put(g['sweep'](1200, 300, 0.6, 0.4), d0 - 0.25, 0.14)
-put(g['pulse'](note(0, -1), 0.6), d0 + 2.2, 0.22, 0.3); put(g['pulse'](note(0, -1) * 1.05, 0.6), d0 + 2.9, 0.2, 0.4)
-put(g['error2'](), d0 + 3.6, 0.13, 0.4)
-put(g['softhit'](1.0), d0 + 4.6, 0.2); put(g['hum'](note(2, 0), 1.4), d0 + 4.6, 0.12)
-put(g['ding'](note(4, 1), note(7, 1)), d0 + 7.2, 0.2); put(g['chime'](note(0, 2), 1.6), d0 + 7.25, 0.08)
+dc = next((r for r in V.TL if r[0] == 'dc'), None)
+if dc:
+  d0, dL = dc[3], dc[4]
+  t_ = T_(dL); hum = (np.sin(2 * np.pi * 50 * t_) * 0.3 + np.sin(2 * np.pi * 100 * t_) * 0.15 + g['lpf'](g['noise'](dL), 900) * 0.8).astype(np.float32)
+  env = np.minimum(1, np.minimum(t_ / 0.4, (dL - t_) / 0.6)); put(hum * env, d0, 0.12)
+  put(g['sweep'](1200, 300, 0.6, 0.4), d0 - 0.25, 0.14)
+  put(g['pulse'](note(0, -1), 0.6), d0 + 2.2, 0.22, 0.3); put(g['pulse'](note(0, -1) * 1.05, 0.6), d0 + 2.9, 0.2, 0.4)
+  put(g['error2'](), d0 + 3.6, 0.13, 0.4)
+  put(g['softhit'](1.0), d0 + 4.6, 0.2); put(g['hum'](note(2, 0), 1.4), d0 + 4.6, 0.12)
+  put(g['ding'](note(4, 1), note(7, 1)), d0 + 7.2, 0.2); put(g['chime'](note(0, 2), 1.6), d0 + 7.25, 0.08)
 # the startups: a swell into the drop, the hit, screens lighting up on the sixteenths
 pj = next(r for r in V.TL if r[0] == 'pj'); p0 = pj[3]; drop5 = p0 + (73.22 - V.P_DC)
 put(g['swell'](2.0), drop5 - 2.0, 0.2); put(g['softhit'](), drop5, 0.36); put(g['bloom'](3.0), drop5, 0.14)
