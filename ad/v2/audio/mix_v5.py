@@ -43,6 +43,8 @@ for kind, a, b, a5, L, p, k in V.TL:
     elif kind == 'dc':
         x = place(p - 4 * V.B, p, a5); place(p - V.B, p, x)                  # the breakdown again, four bars and one more
     elif kind == 'map': place(a - k * V.B2, a, a5)                    # the four bars before the share part, again
+    elif kind == 'su':
+        x = place(V.P_DC - 4 * V.B, V.P_DC, a5); x = place(V.P_DC - V.B, V.P_DC, x); place(a, b, x)
     else: place(a, b, a5)
 # the first 0.05 s of the music entry fade is inside section 0: fine
 
@@ -109,7 +111,7 @@ if dc:
   put(g['softhit'](1.0), d0 + 4.6, 0.2); put(g['hum'](note(2, 0), 1.4), d0 + 4.6, 0.12)
   put(g['ding'](note(4, 1), note(7, 1)), d0 + 7.2, 0.2); put(g['chime'](note(0, 2), 1.6), d0 + 7.25, 0.08)
 # the startups: a swell into the drop, the hit, screens lighting up on the sixteenths
-pj = next(r for r in V.TL if r[0] == 'pj'); p0 = pj[3]; drop5 = p0 + (73.22 - V.P_DC)
+pj = next(r for r in V.TL if r[0] in ('pj', 'su')); p0 = pj[3]; drop5 = p0 + 14.9   # the music opens up in the third room
 put(g['swell'](2.0), drop5 - 2.0, 0.2); put(g['softhit'](), drop5, 0.36); put(g['bloom'](3.0), drop5, 0.14)
 bar2 = 1.95076 / 0.98523; q2 = bar2 / 4 / 2
 tt = p0 + 1.2

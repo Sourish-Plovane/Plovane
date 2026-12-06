@@ -17,6 +17,7 @@ if NOWORDS:
     F.ROOM_BAND = F.ROOM_BAND * 0                                     # and no white band behind them
 from mapscene import map_frame
 from brtscene import brt_frame
+from suscene import su_frame
 from film3 import smooth, seg, FPS, RW, RH, SS
 
 R1 = 31 * 1.95076 / (F.film_of(F.shL(F.T['wall']) + F.OPEN) - (F.LOGO_HIT + F.OPEN))
@@ -33,7 +34,7 @@ SHARE = 85.10                                                        # v4: the s
 # (kind, v4 start, v4 end, extra bars)   kind v4: the v4 film, eased; dc: inserted; pj: replaces v4 [a, b)
 SECTIONS = [('v4', 0.0, 16.0, 0), ('v4', 16.0, 22.0, 1), ('v4', 22.0, 26.8, 0), ('brt', 26.8, 31.8, 2), ('v4', 31.8, 36.2, 2),
             ('v4', 36.2, 44.2, 2), ('v4', 44.2, 51.9, 1), ('v4', 51.9, 59.5, 2), ('v4', 59.5, P_DC, 2),
-            ('pj', P_DC, SHARE, 0), ('map', SHARE, SHARE, 4), ('v4', AG4, SHARE, 0), ('v4', SHARE, F.DUR_V4, 0)]
+            ('su', P_DC, SHARE, 5), ('map', SHARE, SHARE, 4), ('v4', AG4, SHARE, 0), ('v4', SHARE, F.DUR_V4, 0)]
 B2 = 1.95076 / 0.98523                                               # one bar of the r2 part (the map sits there)
 TL = []; at = 0.0                                                    # (kind, a, b, v5 start, v5 length, music insert point, bars)
 for kind, a, b, k in SECTIONS:
@@ -41,7 +42,7 @@ for kind, a, b, k in SECTIONS:
     p = bar(round(((a + b) / 2 - G0) / B)) if kind in ('v4', 'brt') and k else (P_DC if kind == 'dc' else None)
     TL.append((kind, a, b, at, L, p, k)); at += L
 DUR5 = at
-DC_CUT = 5 * B                                                      # the data center scene was cut: later fixed times move up by this
+DC_CUT = 0.0                                                        # the startup scene took the data center's time: nothing moved
 
 def v4_to_v5(t4):
     """A v4 time inside a kept section -> v5 time (None if that part was replaced)."""
@@ -115,8 +116,10 @@ def frame5_(T):
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map': return map_frame(u, L)
             if kind == 'brt': return brt_frame(u, L)
-            if u < 0.45:                                                 # the data center is gone: dissolve straight into the startups
-                k = smooth(u / 0.45); return v4_frame(P_DC - 1e-3) * (1 - k) + pj_frame(u, L) * k
+            if kind == 'su':
+                if u < 0.45:                                             # dissolve straight into the startup rooms
+                    k = smooth(u / 0.45); return v4_frame(P_DC - 1e-3) * (1 - k) + su_frame(u, L) * k
+                return su_frame(u, L)
             return pj_frame(u, L)
     return v4_frame(F.DUR_V4 - 1e-3)
 
