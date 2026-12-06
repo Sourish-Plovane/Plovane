@@ -28,10 +28,17 @@ for t0, takes in PLAN:
     parts = []
     for tk in takes:
         x = SRC[tk[0]][0]
-        if True:                                                          # whole line as read: nothing trimmed inside it
-            nxt = [q[1][0][1] for q in PLAN if q[1][0][1] > tk[1]]; b_ = (min(nxt) - 0.04) if nxt else len(x) / SR
-            c = x[int(max(0.0, tk[1] - 0.06) * SR):int(b_ * SR)].copy(); f = int(0.02 * SR); c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
-            c /= max(1e-6, np.sqrt(np.mean(c ** 2))) / 0.08; parts += [c, np.zeros(int(0.15 * SR), np.float32)]; continue
+        if True:                                                          # whole line as read, cut at the quietest point between lines
+            x = SRC[tk[0]][0]; Wd = SRC[tk[0]][1]; starts = sorted(q[1][0][1] for q in PLAN)
+            def cut(t_next):
+                prev = [w for w in Wd if w[0] < t_next - 0.05]; lo = (prev[-1][1] if prev else 0.0) - 0.05; hi = t_next + 0.15
+                if hi <= lo + 0.03: return t_next - 0.1
+                a_, b_ = int(lo * SR), int(hi * SR); h_ = int(0.02 * SR)
+                en = [np.sum(x[i:i + h_] ** 2) for i in range(a_, max(a_ + 1, b_ - h_), h_ // 2)]
+                return (a_ + int(np.argmin(en)) * (h_ // 2) + h_ // 2) / SR
+            i0 = starts.index(tk[1]); a_t = 0.0 if i0 == 0 else cut(tk[1]); b_t = cut(starts[i0 + 1]) if i0 + 1 < len(starts) else len(x) / SR
+            c = x[int(a_t * SR):int(b_t * SR)].copy(); f = int(0.015 * SR); c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
+            c /= max(1e-6, np.sqrt(np.mean(c ** 2))) / 0.08; parts += [c, np.zeros(int(0.1 * SR), np.float32)]; continue
         ws = span(*tk); runs = [[max(0.0, ws[0][0] - 0.1), ws[0][1]]]
         for w0, w1, _ in ws[1:]:                                          # long pauses inside a take shrink to 0.22 s
             if w0 - runs[-1][1] > 0.32: runs.append([w0 - 0.08, w1])
@@ -63,5 +70,6 @@ out /= max(1.0, np.abs(out).max() / 0.98)
 tmp = os.path.join(HERE, '_vo_raw.wav')
 with wave.open(tmp, 'wb') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(out, -1, 1) * 32767).astype('<i2').tobytes())
+np.save(os.path.join(HERE, '_vo_stem.npy'), vo)
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-af', 'loudnorm=I=-14:TP=-1.0', '-ar', str(SR), os.path.join(HERE, 'mix_vo.wav')], check=True)
 os.remove(tmp); print('wrote mix_vo.wav')

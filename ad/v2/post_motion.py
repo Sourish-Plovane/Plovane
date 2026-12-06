@@ -27,11 +27,11 @@ def motion(t):
     a5 = max(s for s in starts if s <= t + 1e-6); L = next(r[4] for r in V.TL if abs(r[3] - a5) < 1e-6)
     z += 0.025 * ((t - a5) / L)                                       # slow push-in through the section
     for bt, s in beats:
-        if 0 <= t - bt < 0.35: z += 0.014 * s * np.exp(-(t - bt) / 0.09)
+        pass                                                          # no beat pulses
     for bt in BIG:
         u = t - bt
         if 0 <= u < 0.6:
-            k = np.exp(-u / 0.14); z += 0.03 * k
+            k = 0.0                                                   # no hit punches
             pass                                                      # no shake
     if t < 13.6: z = 1.0 + 0.6 * (z - 1.0)                            # calmer in the dark opener
     return z, dx, dy
