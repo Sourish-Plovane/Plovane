@@ -8,6 +8,12 @@ from functools import lru_cache
 from multiprocessing import Pool
 import numpy as np, cv2
 import film3 as F
+NOWORDS = bool(os.environ.get('NOWORDS'))                            # the voice says it: no headline words on screen
+if NOWORDS:
+    for _m in (F, F.F2):
+        for _n in ('words', 'slam', 'type_fill', 'words_on_dark'):
+            if hasattr(_m, _n): setattr(_m, _n, lambda *a, **k: None)
+    F.ROOM_BAND = F.ROOM_BAND * 0                                     # and no white band behind them
 from mapscene import map_frame
 from brtscene import brt_frame
 from film3 import smooth, seg, FPS, RW, RH, SS
@@ -70,7 +76,7 @@ def pj_frame(u, L):
     k = 1 + min(PJ_N - 1, int(round(u / L * (PJ_N - 1)))); cv = shot(PJ_DIR, k).copy()
     drop = 73.22 - P_DC                                              # the big drop, in section time
     a_ = smooth(seg(u, drop - 0.1, drop + 0.25)) * (1 - smooth(seg(u, L - 0.3, L)))
-    if a_ > 0:                                                       # a frosted band so the words read over the busy wall
+    if a_ > 0 and not NOWORDS:                                       # a frosted band so the words read over the busy wall
         y0, y1 = int(40 * SS), int(250 * SS); band = cv[y0:y1]
         fr = cv2.GaussianBlur(band, (0, 0), 18 * SS) * 0.18 + 0.82 * np.array([0.98, 0.98, 0.99], np.float32)
         ramp = np.minimum(1, np.minimum(np.arange(y1 - y0), np.arange(y1 - y0)[::-1]) / (30 * SS))[:, None, None]
