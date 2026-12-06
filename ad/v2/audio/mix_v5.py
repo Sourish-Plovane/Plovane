@@ -79,6 +79,10 @@ ts = 9.0; dt = 0.16
 while ts < 10.6: put(g['tick'](2400 + 900 * (ts - 9) / 1.6, 0.03), ts, 0.07, 0.4); ts += dt; dt = max(0.035, dt * 0.86)
 put(g['softhit'](1.2), 10.5, 0.22); put(g['lowboom'](), 11.6, 0.34)
 put(g['swell'](1.2), ent - 1.0, 0.16); put(g['chime'](note(0, 1), 2.0, 0.6), 12.85, 0.1)
+# Plovane boots: a big warm hit
+B0 = V.G0
+put(g['swell'](1.6), B0 - 1.6, 0.22); put(g['lowboom'](), B0, 0.55); put(g['softhit'](1.4), B0, 0.35); put(g['bloom'](3.5), B0, 0.28)
+put(g['chime'](note(0, 1), 3.0, 0.6), B0 + 0.03, 0.2); put(g['chime'](note(2, 1), 3.0, 0.6), B0 + 0.05, 0.14); put(g['chime'](note(4, 2), 3.0, 0.6), B0 + 0.07, 0.1)
 # the data center: fans and hum, the failure, the cause, the fix
 dc = next(r for r in V.TL if r[0] == 'dc'); d0, dL = dc[3], dc[4]
 t_ = T_(dL); hum = (np.sin(2 * np.pi * 50 * t_) * 0.3 + np.sin(2 * np.pi * 100 * t_) * 0.15 + g['lpf'](g['noise'](dL), 900) * 0.8).astype(np.float32)

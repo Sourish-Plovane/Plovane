@@ -90,8 +90,22 @@ def frame5(T):
             return pj_frame(u, L)
     return v4_frame(F.DUR_V4 - 1e-3)
 
+def glory(cv, T):
+    """Plovane boots (13.9 s): a warm burst of light from the screen that settles into a soft bloom over the room."""
+    k = smooth(seg(T, 13.75, 13.95)) * (1 - smooth(seg(T, 14.0, 15.6))) ** 1.5; b = smooth(seg(T, 13.8, 14.2)) * (1 - smooth(seg(T, 15.4, 16.6)))
+    if k <= 0 and b <= 0: return cv
+    h, w = cv.shape[:2]; cy = h * (0.32 + 0.13 * smooth(seg(T, 13.9, 15.0)))
+    yy, xx = np.ogrid[:h, :w]; r = np.sqrt(((xx - w / 2) / w) ** 2 + ((yy - cy) / w) ** 2)
+    glow = np.exp(-r ** 2 / (2 * (0.10 + 0.25 * smooth(seg(T, 13.85, 14.8))) ** 2))[..., None] * np.array([1.0, 0.93, 0.80], np.float32)
+    hi = np.maximum(cv - 0.62, 0); sm = cv2.resize(hi, (w // 8, h // 8), interpolation=cv2.INTER_AREA)
+    bloom = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 12), (w, h), interpolation=cv2.INTER_LINEAR)
+    lum = cv2.resize(cv2.GaussianBlur(cv2.resize(cv.mean(2), (w // 8, h // 8)), (0, 0), 6), (w, h))[..., None]
+    dark = np.clip((0.75 - lum) / 0.5, 0, 1) ** 1.5                     # light spills into the room, the screen stays readable
+    out = cv + (glow * (2.4 * k) + bloom * (1.6 * b) + cv * 0.9 * b) * dark
+    return 1 - (1 - np.clip(out, 0, 4)) / (1 + 0 * out) if False else np.clip(out / (1 + 0.25 * k * out), 0, 1)
+
 def frame_at(T, idx=0):
-    img_ = frame5(T)
+    img_ = glory(frame5(T), T)
     out = cv2.resize(img_, (1920, 1080), interpolation=cv2.INTER_AREA) if SS != 1 else img_
     g = np.random.default_rng(idx + 1).normal(0, 0.006, (1080, 1920, 1)).astype(np.float32)
     return (np.clip(out + g, 0, 1) * 255 + 0.5).astype(np.uint8)
