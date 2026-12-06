@@ -178,8 +178,8 @@ for dy in (-1.1, 0.0, 1.1):
         box('cleg', (0.04, 0.04, 0.44), (cx_, 25.2 + dy, 0.22), tabm)
 slat = noisy('slat', (0.42, 0.3, 0.2), (0.52, 0.38, 0.26), 4.0, 0.45)
 for k in range(22): box('slat', (0.04, 0.05, 2.8), (HW_ - 0.03, 27.4 + k * 0.14, 1.5), slat)     # oak slats on the right wall
-for k in range(10): box('slat', (0.05, 0.04, 2.8), (-3.9 + k * 0.14, SCY - 0.03, 1.5), slat)    # and either side of the screen
-for k in range(10): box('slat', (0.05, 0.04, 2.8), (2.64 + k * 0.14, SCY - 0.03, 1.5), slat)
+for k in range(10): box('slat', (0.05, 0.04, 2.8), (-4.2 + k * 0.13, SCY - 0.03, 1.5), slat)    # and either side of the screen
+for k in range(10): box('slat', (0.05, 0.04, 2.8), (3.03 + k * 0.13, SCY - 0.03, 1.5), slat)
 box('credenza', (3.6, 0.45, 0.32), (0, SCY - 0.3, 0.16), principled('cred', (0.12, 0.12, 0.13), 0.5), 0.01)
 
 # ================================================================================================= camera
