@@ -1,6 +1,6 @@
 # Plovane film v6: detailed voiceover script
 
-Length 2:15. Speak calmly, about 2.3 words a second. Start each line on its time; the gaps are deliberate, so let the music carry them.
+Length 2:25. Speak calmly, about 2.3 words a second. Start each line on its time; the gaps are deliberate, so let the music carry them.
 The voice explains what the screen shows; it doesn't read the on-screen words out. Numbers marked * are illustrative.
 
 ---
@@ -25,11 +25,11 @@ The voice explains what the screen shows; it doesn't read the on-screen words ou
 ## 4. Build (0:24–0:29). The laptop in the sunlit room, then the app fills the screen
 > **0:24** Then you just describe what you want, and watch every piece come together.
 
-## 5. Built, reviewed, tested (0:29–0:37). The agents at work
-**On screen:** the work splits across agents. One builds, one reviews, one tests. Each change turns green before it lands.
-> **0:29** Plovane splits the work across agents.
-> **0:32** One writes the code, another reviews it, a third tests it.
-> **0:35** Nothing lands until it passes.
+## 5. Built, reviewed, tested (0:29–0:37). Three cards: builder, reviewer, test-writer
+**On screen:** the code types into the first card. The reviewer flags one line ("Refunds of 0 should be rejected"), it's fixed and approved. Five tests turn green, then "Merged."
+> **0:29** Plovane splits the work across agents. One writes the code.
+> **0:32** Another reviews it, and catches what the first one missed.
+> **0:35** A third tests it. Nothing lands until it passes.
 
 ## 6. Protect (0:37–0:44). Connections, and an exposed key caught
 **On screen:** every API and service the app talks to is drawn as a line. A secret key in the code turns red and is moved to the vault.
@@ -76,13 +76,19 @@ The voice explains what the screen shows; it doesn't read the on-screen words ou
 > **1:59** you can still zoom from the whole company down to one service, one file, one test.
 > **2:02** Nothing gets lost.
 
-## 14. Share (2:04–2:11). The world map with team cards
-**On screen:** each part of the map goes to the team that owns it: Product, Mobile and identity, Data and ML, Platform.
-> **2:04** Share each part with the people who own it,
-> **2:07** so everyone on your team understands what was built.
+## 14. And when it grows (2:04–2:14). Dozens of agents, hundreds of folders
+**On screen:** the project board grows: 24 agents working at once, then 418 folders and 3,912 files*, all still easy to find. Then it splits into parts.
+> **2:04** And when your project grows, with dozens of agents working at once,
+> **2:08** hundreds of folders, thousands of files,
+> **2:11** it's still easy to find your way.
 
-## 15. Logo (2:11–2:15)
-> **2:11** Plovane. Know what your AI built.
+## 15. Share (2:14–2:21). The world map with team cards
+**On screen:** each part of the map goes to the team that owns it: Product, Mobile and identity, Data and ML, Platform.
+> **2:14** Share each part with the people who own it,
+> **2:17** so everyone on your team understands what was built.
+
+## 16. Logo (2:21–2:25)
+> **2:21** Plovane. Know what your AI built.
 
 ---
 
@@ -91,4 +97,4 @@ The voice explains what the screen shows; it doesn't read the on-screen words ou
 - 1:31 "Even at scale, it finds what broke."
 - 1:49 "Whatever you imagine, you can build it now."
 - 1:59 "Hundreds of services. Still clear."
-- 2:11 "Plovane. Know what your AI built."
+- 2:21 "Plovane. Know what your AI built."
