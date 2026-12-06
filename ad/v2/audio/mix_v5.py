@@ -49,6 +49,7 @@ for kind, a, b, a5, L, p, k in V.TL:
 if os.environ.get('NEWTRACK'):                                       # a finished track, placed whole (no edits): its last big hit on the logo
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.environ['NEWTRACK'], '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
     tr = np.frombuffer(raw, np.float32).reshape(-1, 2); off = int(float(os.environ.get('OFFSET', '0')) * SR)
+    if off < 0: tr = tr[-off:]; off = 0
     mus5 = np.zeros((N5, 2), np.float32); n_ = min(len(tr), N5 - off); mus5[off:off + n_] = tr[:n_]
     mus5[off:off + int(2 * SR)] *= np.linspace(0, 1, int(2 * SR))[:, None]
     mus5 *= 0.5 / max(1e-6, np.percentile(np.abs(mus5), 99.5))
