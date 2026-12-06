@@ -53,6 +53,15 @@ if os.environ.get('NEWTRACK'):                                       # a finishe
     mus5 = np.zeros((N5, 2), np.float32); n_ = min(len(tr), N5 - off); mus5[off:off + n_] = tr[:n_]
     mus5[off:off + int(2 * SR)] *= np.linspace(0, 1, int(2 * SR))[:, None]
     mus5 *= 0.5 / max(1e-6, np.percentile(np.abs(mus5), 99.5))
+    # dynamics: suck the music out just before each big hit, lift it after, sit lower under the calm parts
+    tt_ = np.arange(N5) / SR; env = np.ones(N5, np.float32)
+    def bump(a, b, g, ramp=0.3):
+        k_ = np.clip(np.minimum((tt_ - a) / ramp, (b - tt_) / ramp), 0, 1); env[:] *= 1 + (g - 1) * k_
+    for hit in (V.G0, 103.84, 123.64, 141.46):
+        bump(hit - 0.7, hit, 0.35, 0.25); bump(hit, hit + 5.0, 1.25, 0.15)
+    for r in V.TL:
+        if r[0] in ('dc', 'map'): bump(r[3], r[3] + r[4], 0.75, 0.6)
+    mus5 *= env[:, None]
 elif os.environ.get('NEWMUSIC'):                                       # the composed score (compose_v6.py) instead of the edited track
     nm = np.load(os.path.join(HERE, 'music_v6.npy'))[:N5]; mus5 = np.pad(nm, ((0, N5 - len(nm)), (0, 0))) * 0.8
 # ---------------------------------------------------------------- new sounds
