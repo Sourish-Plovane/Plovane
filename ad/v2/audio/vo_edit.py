@@ -35,7 +35,7 @@ vo = np.zeros(len(mix), np.float32); end = 0.0
 for t0, takes in PLAN:
     parts = []
     for tk in takes:
-        x = SRC[tk[0]][0]; ws = span(*tk); runs = [[ws[0][0] - 0.1, ws[0][1]]]
+        x = SRC[tk[0]][0]; ws = span(*tk); runs = [[max(0.0, ws[0][0] - 0.1), ws[0][1]]]
         for w0, w1, _ in ws[1:]:                                          # long pauses inside a take shrink to 0.22 s
             if w0 - runs[-1][1] > 0.32: runs.append([w0 - 0.08, w1])
             else: runs[-1][1] = w1
