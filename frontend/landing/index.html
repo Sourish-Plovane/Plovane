@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#ffffff">
     <meta name="description" content="Plovane helps people building with AI understand code, reuse verified code, and keep projects organized.">
-    <title>See what a code change touches | Plovane</title>
+    <title>Plovane</title>
     <link rel="stylesheet" href="./landing.css">
     <script src="landing.js" defer></script>
   </head>
@@ -14,7 +14,6 @@
       <a class="brand" href="#top" aria-label="Plovane home"><img src="../1770049027667.jpeg" alt="" width="36" height="36"> <span>Plovane</span></a>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav"><span class="sr-only">Toggle navigation</span><span></span><span></span></button>
       <nav class="main-nav" id="main-nav" aria-label="Main navigation">
-        <a href="#how-it-works">How it works</a>
         <a href="contact.html">Contact</a>
         <a href="../whiteboard/index.html">Sign in</a>
         <a class="nav-cta" href="beta-access.html">Request beta access</a>
@@ -25,13 +24,10 @@
       <section class="hero section-wrap">
         <div class="hero-copy">
           <p class="eyebrow">For AI-assisted software projects</p>
-          <h1>See what a change even does before you make it.</h1>
-          <p class="hero-description">Plovane maps project files, connections, and test health on a whiteboard. Review plain-English steps, verified code matches, and proposed diffs before applying changes.</p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#how-it-works">See how it works</a>
-          </div>
-          <p class="beta-note">Private beta. Access is limited while we work with early testers.</p>
-        </div>
+          <h1>See what a change does before you make it.</h1>
+          <p class="hero-description">
+            Plovane maps project files, connections, and test health on a whiteboard. Review plain-English steps, verified code matches, and proposed diffs before applying changes.
+          </p>
       </section>
 
       <section class="showcase section-wrap" aria-labelledby="sample-title">
@@ -52,7 +48,7 @@
           <article class="sample sample-steps">
             <div class="mini-head"><span>Plain-English steps</span><span>routes.py</span></div>
             <div class="step-lines"><p><b>1</b> Accept a charge request.</p><p><b>2</b> Validate the payment details.</p><p><b>3</b> Send the request to billing.</p></div>
-            <div class="diff"><span>Compile preview</span><code><i>+ @app.post("/charge")</i><br><i>+ def charge(request):</i><br>+&nbsp;&nbsp;&nbsp;&nbsp;return billing.process(request)</code></div>
+            <div class="diff"><span>Preview of changes</span><code><i>+ @app.post("/charge")</i><br><i>+ def charge(request):</i><br>+&nbsp;&nbsp;&nbsp;&nbsp;return billing.process(request)</code></div>
           </article>
           <article class="sample sample-library">
             <div class="mini-head"><span>Verified Library</span><span>Python</span></div>
@@ -81,7 +77,7 @@
     <footer class="site-footer">
       <div class="footer-main section-wrap">
         <div class="footer-brand-col"><a class="brand" href="#top">Plovane</a><p>Understand code, reuse verified work, and keep projects organized.</p><small>© <span id="year"></span> Plovane. Operated by Sourish Mishra in Minnesota. LLC in formation.</small></div>
-        <div class="footer-links"><h2>Explore</h2><a href="#how-it-works">How it works</a><a href="contact.html">Contact</a><a href="../whiteboard/index.html">Sign in to the local app</a></div>
+        <div class="footer-links"><a href="contact.html">Contact</a><a href="../whiteboard/index.html">Sign in to the local app</a></div>
         <div class="footer-links"><h2>Legal</h2><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="refunds.html">Refunds</a></div>
         <div class="footer-links"><h2>Contact</h2><a href="mailto:info@plovane.com">info@plovane.com</a><p>Questions, compliments, or concerns are welcome.</p></div>
       </div>
