@@ -68,6 +68,8 @@ if os.environ.get('NEWTRACK'):                                       # a finishe
     for r in V.TL:
         if r[0] in ('dc', 'map'): bump(r[3], r[3] + r[4], 0.75, 0.6)
     mus5 *= env[:, None]
+    ga_ = np.clip((tt_ - (V.G0 - 1.6)) / 1.6, 0, 1) ** 2                 # the dark opener keeps its eerie bed: the track comes in on the Plovane hit
+    mus5 *= ga_[:, None]
 elif os.environ.get('NEWMUSIC'):                                       # the composed score (compose_v6.py) instead of the edited track
     nm = np.load(os.path.join(HERE, 'music_v6.npy'))[:N5]; mus5 = np.pad(nm, ((0, N5 - len(nm)), (0, 0))) * 0.8
 # ---------------------------------------------------------------- new sounds

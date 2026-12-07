@@ -103,15 +103,15 @@ def pj_frame(u, L):
     F.words(cv, u, [('Build', False, drop + 5.0), ('it.', True, drop + 5.2)], 140, size=110, t_out=L - 0.3)
     return cv
 
+LAP_R, LAP_XF, API_XF = 22.62, 0.8, 0.7                           # the room is fully in at v4 22.62
 @lru_cache(4)
 def _lap_table(L2):
     """the laptop scene's clock: brisk through the first second (the hand-off from the permissions card), then an even, slow
     push; the speed changes smoothly (no kink), and the whole v4 span 22.0 .. 26.8 fills L2 seconds"""
-    v = np.linspace(0, L2, 4001); r = 1.0 / (1 + np.exp((v - 1.1) / 0.28))       # 1 -> 0, smoothly, around v = 1.1
-    rate = 0.32 + (1 / 1.3 - 0.32) * r
-    ve = L2 - 4.2; rate = rate / (1 + np.exp((v - ve) / 0.35))                  # the push lands, then eases into a hold on the app
+    v = np.linspace(0, L2, 4001); rate = 1.0 / (1 + np.exp(-(v - 0.35) / 0.12))   # an even push: eases in, then steady
+    ve = L2 - 6.6; rate = rate / (1 + np.exp((v - ve) / 0.4))                   # the push lands, then eases into a hold on the app
     x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
-    return v, 22.0 + x / x[-1] * (4.8 - 1e-3)
+    return v, LAP_R + x / x[-1] * (26.8 - 1e-3 - LAP_R)
 def lap_map(v, L2):
     vv, xx = _lap_table(round(L2, 6)); return float(np.interp(v, vv, xx))
 
@@ -125,7 +125,13 @@ def frame5_(T):
             u = T - a5
             if kind == 'v4' and a == 22.0 or kind == 'brt':            # the laptop scene runs on over the old agents part, slower
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                v = T - l0[3]; return v4_frame(lap_map(v, L2))
+                v = T - l0[3]; room = v4_frame(lap_map(v, L2))
+                if v < LAP_XF:                                           # a plain dissolve from the permissions card into the room
+                    k = smooth(v / LAP_XF); return v4_frame(22.0) * (1 - k) + room * k
+                return room
+            if kind == 'v4' and a == 31.8 and u < API_XF:                # straight from the laptop's app into the API map, no white frame
+                l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
+                k = smooth(u / API_XF); return v4_frame(lap_map(L2, L2)) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map': return map_frame(u, L)
