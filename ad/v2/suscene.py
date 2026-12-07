@@ -26,10 +26,23 @@ def wall(u):
     im = cv2.cvtColor(im, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
 
+HOLO0, HOLO1 = 300, 310                                              # the camera flies through Fleetline's hologram here: fade it out
+def _clean_through(k, im):
+    """frame k with the hologram faded out: the clean frame HOLO1, aligned to k's camera (ORB homography), blended in"""
+    cl = cv2.cvtColor(cv2.imread(os.path.join(SU_DIR, f'f_{HOLO1:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    g = lambda x: cv2.cvtColor((cv2.resize(x, (960, 540)) * 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
+    o = cv2.ORB_create(5000); k1, d1 = o.detectAndCompute(g(cl), None); k2, d2 = o.detectAndCompute(g(im), None)
+    m = sorted(cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2), key=lambda q: q.distance)[:800]
+    H, _ = cv2.findHomography(np.float32([k1[q.queryIdx].pt for q in m]), np.float32([k2[q.trainIdx].pt for q in m]), cv2.RANSAC, 3.0)
+    sx = im.shape[1] / 960; S_ = np.diag([sx, sx, 1.0]); H = S_ @ H @ np.linalg.inv(S_)
+    wcl = cv2.warpPerspective(cl, H, (im.shape[1], im.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    w = smooth((k - HOLO0) / (HOLO1 - HOLO0)); return im * (1 - w) + wcl * w
+
 def blender(u):
     k = 1 + min(SU_N - 1, int(round(u * 30))); p = os.path.join(SU_DIR, f'f_{k:04d}.png')
     if not os.path.exists(p): return None
     im = cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    if HOLO0 < k < HOLO1: im = _clean_through(k, im)
     return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
 
 def su_frame(u, L):

@@ -795,7 +795,7 @@ def sc_end(cv, t):
     arr = np.asarray(lg).astype(np.float32) / 255
     blit(cv, arr[..., :3], arr[..., 3], U(960) - lw / 2, U(400) - arr.shape[0] / 2, a)
     slam(cv, t, [('Plovane', False, END_HIT + 0.1)], 600, size=120, frm=1.3)
-    words(cv, t, [('Know', False, END_HIT + 1.3), ('what', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('AI', False, END_HIT + 1.66), ('built.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
+    words(cv, t, [('Let’s', False, END_HIT + 1.3), ('make', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('dream', True, END_HIT + 1.66), ('real.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
 
 
 # ================================================================ 2b. the diagram Atlas builds, in layers, with live signals (inserted at 25.0, LD long)
@@ -1182,7 +1182,7 @@ def sc_reuse(cv, u):
             yy = T0_ + 140 + 78 * i
             if col == PURPLE:
                 pulse = math.exp(-max(0, u - t0 - 0.1) * 4) * lk
-                d.rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=mixw(PURPLE, 0.1 + 0.12 * pulse / max(lk, 1e-3)) + (A(lk),), outline=PURPLE + (A(lk),), width=int(U(2)))
+                sub = Image.new('RGBA', lay.size, (0, 0, 0, 0)); ImageDraw.Draw(sub).rounded_rectangle((U(L0_ + 26), U(yy - 30), U(R0_ - 26), U(yy + 30)), int(U(14)), fill=mixw(PURPLE, 0.1 + 0.12 * pulse / max(lk, 1e-3)) + (A(lk),), outline=PURPLE + (A(lk),), width=int(U(2))); lay.alpha_composite(sub)
             d.text((U(L0_ + 44), U(yy)), txt, font=MONO(U(24)), fill=col + (A(lk),), anchor='lm')
         library_panel(cv, d, L0_ + 26, T0_ + 330, R0_ - 26, smooth(seg(u, 1.6, 1.9)) * (1 - smooth(seg(u, 3.45, 3.7))) * a1, 1.6, u)
         bk = seg(u, 4.2, 4.6) * a1                                      # writing the rest
@@ -1519,8 +1519,12 @@ def dark_open(t):
 # ================================================================ the Plovane library (in the reuse scene): open source from Hugging Face and GitHub
 LOGOS = {n: Image.open(os.path.join(HERE, 'assets', n)).convert('RGBA') for n in ('logo_hf.png', 'logo_github.png')}
 
-def library_panel(cv, d, x0, y0, x1, a, u0, u):
+def library_panel(cv, d0, x0, y0, x1, a, u0, u):
     if a <= 0: return
+    base = d0._image; sub = Image.new('RGBA', base.size, (0, 0, 0, 0)); d = ImageDraw.Draw(sub)   # its own layer, blended over the card
+    _library_panel(d, x0, y0, x1, a, u0, u); base.alpha_composite(sub)
+
+def _library_panel(d, x0, y0, x1, a, u0, u):
     A = lambda v: int(255 * clamp(v))
     d.rounded_rectangle((U(x0), U(y0), U(x1), U(y0 + 230)), int(U(18)), fill=mixw(PURPLE, 0.05) + (A(a),), outline=mixw(PURPLE, 0.35) + (A(a),), width=int(U(2)))
     d.text((U(x0 + 24), U(y0 + 34)), 'Searching the Plovane library', font=ft(U(21), 'SemiBold'), fill=INK + (A(a),), anchor='lm')
@@ -1559,7 +1563,7 @@ def _branches(x, y, ang, ln, depth, g, out, seed=1):
     p = clamp(g); ex, ey = x + math.cos(ang) * ln * p, y - math.sin(ang) * ln * p
     out['seg'].append((x, y, ex, ey, depth))
     if p < 1: return
-    if depth <= 3: out['leaf'].append((ex, ey, seed))
+    if depth <= 3: out['leaf'].append((ex, ey, seed, clamp((g - 1) * 2.5)))   # a leaf grows in once its branch is done
     rs = (seed * 9301 + 49297) % 233280
     for j, da in enumerate((0.42 + 0.1 * (rs % 3), -0.38 - 0.1 * (rs % 2))):
         _branches(ex, ey, ang + da, ln * 0.74, depth - 1, (g - 1) * 1.6, out, seed * 2 + j)
@@ -1577,20 +1581,23 @@ def sc_garden(cv, u):
     _branches(GX, GY - 20, math.pi / 2 + sway, 210, 6, g, tree)
     for x0, y0, x1, y1, dep in tree['seg']:
         d.line((U(x0), U(y0), U(x1), U(y1)), fill=(96, 70, 48, 255), width=max(1, int(U(4 + 3.2 * dep))))
-    for i, (lx, ly, sd) in enumerate(tree['leaf']):
-        h_ = (sd * 7919) % 97 / 97; k = smooth(seg(u, gb(6.2) + 0.9 * h_, gb(6.2) + 0.9 * h_ + 0.35))
+    for i, (lx, ly, sd, gm) in enumerate(tree['leaf']):
+        h_ = (sd * 7919) % 97 / 97; k = smooth(seg(u, gb(6.2) + 0.9 * h_, gb(6.2) + 0.9 * h_ + 0.35)) * smooth(gm)
         if k <= 0: continue
         for j in range(3):
             col = [(118, 196, 120), (96, 178, 110), (146, 208, 128), (84, 160, 98)][(sd + j) % 4]
             ox, oy = 22 * math.cos(sd + j * 2.1), 16 * math.sin(sd * 1.7 + j * 2.1); r = (30 - 5 * j) * k
             d.ellipse((U(lx + ox - r), U(ly + oy - r * 0.85), U(lx + ox + r), U(ly + oy + r * 0.85)), fill=col + (255,))
     # some leaves are named: the code saved to the library (spread out so the labels never touch)
-    named = []
-    for lf in sorted(tree['leaf'], key=lambda q: (q[2] * 7919) % 97):
+    full = {'seg': [], 'leaf': []}; _branches(GX, GY - 20, math.pi / 2 + sway, 210, 6, 99, full)   # pick the named leaves on the grown tree,
+    named = []                                                          # so the labels never jump from leaf to leaf as it grows
+    for lf in sorted(full['leaf'], key=lambda q: (q[2] * 7919) % 97):
         if all(abs(lf[0] - n[0]) > 190 or abs(lf[1] - n[1]) > 44 for n in named): named.append(lf)
-    named = named[:9]
-    for i, (lx, ly, sd) in enumerate(named):
-        k = smooth(seg(u, gb(8) + 0.12 * i, gb(8) + 0.12 * i + 0.3))
+    named = named[:9]; now = {q[2]: q for q in tree['leaf']}
+    for i, (lx, ly, sd, _) in enumerate(named):
+        if sd not in now: continue
+        lx, ly = now[sd][0], now[sd][1]
+        k = smooth(seg(u, gb(8) + 0.12 * i, gb(8) + 0.12 * i + 0.3)) * smooth(now[sd][3])
         if k <= 0: continue
         name = LEAVES[i % len(LEAVES)]; f = MONO(U(16)); tw = d.textlength(name, font=f) / SS
         d.rounded_rectangle((U(lx - tw / 2 - 12), U(ly - 16), U(lx + tw / 2 + 12), U(ly + 16)), int(U(16)), fill=(255, 255, 255, A(k)), outline=(80, 160, 100, A(k)), width=int(U(2)))

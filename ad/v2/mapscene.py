@@ -55,7 +55,7 @@ def cam(u):
     c = c0 + (c1 - c0) * min(1, max(0, w1)); c = c + (c2 - c1) * min(1, max(0, w2))
     return c, s
 
-def map_frame(u, L):
+def map_frame(u, L, white=True):
     c, s = cam(u); k = SS * s
     im = Image.new('RGB', (RW, RH), (250, 250, 252)); dr = ImageDraw.Draw(im, 'RGBA')
     def xy(p): return ((p[0] - c[0]) * k + RW / 2, (p[1] - c[1]) * k + RH / 2)
@@ -105,7 +105,7 @@ def map_frame(u, L):
             dr.text((x0 + w - 330 * f, yy + 8 * f), tst, font=FT(20 * f, 'SemiBold'), fill=(40, 150, 90, al))
             dr.text((x0 + w - 26 * f, yy + 8 * f), own, font=FT(18 * f), fill=(120, 125, 140, al), anchor='ra')
     cv = np.asarray(im).astype(np.float32) / 255
-    w_ = 1 - smooth(seg(u, 0, 0.35)); cv = cv * (1 - w_) + w_
+    w_ = (1 - smooth(seg(u, 0, 0.35))) if white else 0.0; cv = cv * (1 - w_) + w_
     F.words(cv, u, [('Hundreds', False, 0.4), ('of', False, 0.55), ('services.', True, 0.7)], 980, size=72, t_out=3.4)
     F.words(cv, u, [('Still', False, 5.9), ('clear.', True, 6.05)], 980, size=84, t_out=L - 0.25)
     return cv

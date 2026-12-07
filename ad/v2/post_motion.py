@@ -25,7 +25,7 @@ print(len(beats), 'beats')
 def motion(t):
     z = 1.0; dx = dy = 0.0
     a5 = max(s for s in starts if s <= t + 1e-6); L = next(r[4] for r in V.TL if abs(r[3] - a5) < 1e-6)
-    z += 0.025 * ((t - a5) / L)                                       # slow push-in through the section
+    # no per-section push: it restarted at every section and made the picture jump
     for bt, s in beats:
         pass                                                          # no beat pulses
     for bt in BIG:
@@ -38,7 +38,7 @@ def motion(t):
 
 cap = cv2.VideoCapture(src); W, H = 1920, 1080
 ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-                       '-i', mus, '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-crf', '21', '-preset', 'medium', '-pix_fmt', 'yuv420p',
+                       '-i', mus, '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-crf', '16', '-preset', 'slow', '-pix_fmt', 'yuv420p',
                        '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
 i = 0
 while True:

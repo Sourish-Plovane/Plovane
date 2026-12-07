@@ -103,7 +103,8 @@ def pj_frame(u, L):
     F.words(cv, u, [('Build', False, drop + 5.0), ('it.', True, drop + 5.2)], 140, size=110, t_out=L - 0.3)
     return cv
 
-LAP_R, LAP_XF, API_XF = 22.62, 0.8, 0.7                           # the room is fully in at v4 22.62
+LAP_R, LAP_XF, API_XF = 22.62, 0.8, 0.7
+MAP_XF, AG4_IN = 0.6, 76.0                                          # the app is fully in at v4 76.0
 @lru_cache(4)
 def _lap_table(L2):
     """the laptop scene's clock: brisk through the first second (the hand-off from the permissions card), then an even, slow
@@ -134,7 +135,17 @@ def frame5_(T):
                 k = smooth(u / API_XF); return v4_frame(lap_map(L2, L2)) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
-            if kind == 'map': return map_frame(u, L)
+            if kind == 'map':
+                if u < MAP_XF:                                           # straight from the plain-English line into the map, no white frame
+                    s0 = next(r for r in TL if r[0] == 'su'); k = smooth(u / MAP_XF)
+                    return su_frame(s0[4] - 1e-3, s0[4]) * (1 - k) + map_frame(u, L, white=False) * k
+                return map_frame(u, L)
+            if kind == 'v4' and abs(a - AG4) < 1e-6:                     # from the map straight into the growing app (skip the old whip)
+                v = AG4_IN + u / L * (b - AG4_IN)
+                if u < MAP_XF:
+                    m0 = next(r for r in TL if r[0] == 'map'); k = smooth(u / MAP_XF)
+                    return map_frame(m0[4] - 1e-3, m0[4]) * (1 - k) + v4_frame(v) * k
+                return v4_frame(v)
             if kind == 'brt': return brt_frame(u, L)
             if kind == 'su':
                 if u < 0.45:                                             # dissolve straight into the startup rooms
