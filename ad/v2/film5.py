@@ -110,7 +110,7 @@ def _lap_table(L2):
     """the laptop scene's clock: brisk through the first second (the hand-off from the permissions card), then an even, slow
     push; the speed changes smoothly (no kink), and the whole v4 span 22.0 .. 26.8 fills L2 seconds"""
     v = np.linspace(0, L2, 4001); rate = 1.0 / (1 + np.exp(-(v - 0.35) / 0.12))   # an even push: eases in, then steady
-    ve = L2 - 6.6; rate = rate / (1 + np.exp((v - ve) / 0.4))                   # the push lands, then eases into a hold on the app
+    ve = L2 - 0.9; rate = rate / (1 + np.exp((v - ve) / 0.3))                   # one even push the whole way, landing just before the API map
     x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
     return v, LAP_R + x / x[-1] * (26.8 - 1e-3 - LAP_R)
 LAP_Z, LAP_C = 0.09, (0.52, 0.60)                                    # during the hold: a slow push towards the blocks
@@ -137,13 +137,13 @@ def frame5_(T):
             u = T - a5
             if kind == 'v4' and a == 22.0 or kind == 'brt':            # the laptop scene runs on over the old agents part, slower
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                v = T - l0[3]; room = lap_push(v4_frame(lap_map(v, L2)), v, L2)
+                v = T - l0[3]; room = v4_frame(lap_map(v, L2))
                 if v < LAP_XF:                                           # a plain dissolve from the permissions card into the room
                     k = smooth(v / LAP_XF); return v4_frame(22.0) * (1 - k) + room * k
                 return room
             if kind == 'v4' and a == 31.8 and u < API_XF:                # straight from the laptop's app into the API map, no white frame
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                k = smooth(u / API_XF); return lap_push(v4_frame(lap_map(L2, L2)), L2 + u, L2) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
+                k = smooth(u / API_XF); return v4_frame(lap_map(L2, L2)) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
             if kind == 'v4' and abs(a - AG4) < 1e-6:                     # from the map straight into the growing app (skip the old whip)
                 v = AG4_IN + u / L * (b - AG4_IN)
                 if u < MAP_XF:
