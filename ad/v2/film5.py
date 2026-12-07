@@ -51,7 +51,7 @@ def v4_to_v5(t4):
     return None
 
 GAP = (31.8, 31.95)                                                  # v4: agents fade out before the API scene fades in; dissolve across
-XF = [(35.85, 36.45), (51.9, 52.36)]                                 # v4: an empty fade and a blurred whip pan -> plain crossfades
+XF = [(35.85, 36.45), (51.9, 52.36), (59.57, 60.14)]                                 # v4: an empty fade and a blurred whip pan -> plain crossfades
 def v4_frame(t4):
     for a_, b_ in XF:
         if a_ <= t4 < b_:

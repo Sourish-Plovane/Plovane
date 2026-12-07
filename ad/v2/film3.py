@@ -726,7 +726,7 @@ def tree_panel(cv, t, k):
     lay = layer(); d = ImageDraw.Draw(lay); glass_box(d, U(x0), U(y0), U(x1), U(y1), U(24), fill=(255, 255, 255, 248), outline=(226, 228, 238, 255))
     d.text((U(x0 + 28), U(y0 + 40)), 'Files', font=fd(U(26)), fill=INK + (255,), anchor='lm')
     d.text((U(x1 - 28), U(y0 + 40)), f'{int(418 * smooth(seg(t, 36.6, 39.2)))} folders', font=ft(U(18)), fill=GREY + (255,), anchor='rm')
-    off = 300 * inout_cubic(seg(t, T['tree'] + 0.3, T['split'] - 0.6)); rh = 30; top = y0 + 80
+    off = 40 * inout_cubic(seg(t, T['tree'] + 0.3, T['split'] - 0.6)); rh = 30; top = y0 + 80   # a calm, readable scroll
     i0 = int(off); f = ft(U(18), 'Regular'); fb = ft(U(18), 'Medium')
     for i in range(i0, min(len(TREE), i0 + 30)):
         y = top + (i - off) * rh
@@ -736,7 +736,7 @@ def tree_panel(cv, t, k):
         else: d.rounded_rectangle((U(x + 3), U(y + 4), U(x + 15), U(y + 22)), int(U(2)), outline=(170, 175, 190, 255), width=max(1, int(U(1.5))))
         d.text((U(x + 28), U(y + 13)), nm, font=fb if isdir else f, fill=(INK if isdir else (90, 96, 112)) + (255,), anchor='lm')
     a = np.asarray(lay).astype(np.float32) / 255
-    spd = 300 * 1.5 / (T['split'] - 0.9 - T['tree']) * math.sin(math.pi * seg(t, T['tree'] + 0.3, T['split'] - 0.6)) ** 2
+    spd = 40 * 1.5 / (T['split'] - 0.9 - T['tree']) * math.sin(math.pi * seg(t, T['tree'] + 0.3, T['split'] - 0.6)) ** 2
     bl = int(U(rh) * spd / FPS * 0.3)
     if bl > 2:                                                          # blur the rows only (keep the panel edge crisp)
         Y0, Y1, X0, X1 = int(U(top)), int(U(y1 - 30)), max(0, int(U(x0))), min(RW, int(U(x1)))
@@ -1140,9 +1140,10 @@ def sc_mcp(cv, u):
             rk = out_back(seg(u, 2.9 + 0.3 * i, 3.3 + 0.3 * i), 1.3) * out
             if rk <= 0: continue
             yy = Y0 + 140 + 88 * i + 14 * (1 - min(1, rk)); a2 = clamp(rk)
-            d.rounded_rectangle((U(X0 + 32), U(yy - 34), U(X1 - 32), U(yy + 34)), int(U(16)), fill=(248, 248, 252, int(255 * a2)), outline=(232, 232, 242, int(255 * a2)), width=int(U(2)))
-            d.text((U(X0 + 56), U(yy)), what, font=MONO(U(24)), fill=INK + (int(255 * a2),), anchor='lm')
-            chip(d, X1 - 52, yy, rule, col, a2, anchor='r', solid=(col == RED))
+            sub = Image.new('RGBA', lay.size, (0, 0, 0, 0)); ds = ImageDraw.Draw(sub)      # its own layer, blended over the card while it fades in
+            ds.rounded_rectangle((U(X0 + 32), U(yy - 34), U(X1 - 32), U(yy + 34)), int(U(16)), fill=(248, 248, 252, int(255 * a2)), outline=(232, 232, 242, int(255 * a2)), width=int(U(2)))
+            ds.text((U(X0 + 56), U(yy)), what, font=MONO(U(24)), fill=INK + (int(255 * a2),), anchor='lm')
+            chip(ds, X1 - 52, yy, rule, col, a2, anchor='r', solid=(col == RED)); lay.alpha_composite(sub)
         fk = smooth(seg(u, 4.3, 4.7)) * out
         d.text((U((X0 + X1) / 2), U(Y1 - 46)), 'Every action logged  ·  undo anytime', font=ft(U(21)), fill=GREY + (int(255 * fk),), anchor='mm')
     comp(cv, lay)

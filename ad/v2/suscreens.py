@@ -263,8 +263,9 @@ def wall3(u):
             k = sm(sg(u, 14.45 + 0.18 * i, 14.85 + 0.18 * i)) * ra; cx_ = bx[0] + cw * (i + 0.5)
             d.text((cx_, bx[1] + 46), n_, font=FD(44), fill=mix(WHITE, GREEN if i != 1 else INK, k), anchor='mm')
             d.text((cx_, bx[1] + 90), t_, font=FT(18), fill=mix(WHITE, MUTE, k), anchor='mm')
-    if one > 0.05 and u < ZM0 + 0.3 and u > 16.6:
-        d.text((W / 2, H - 52), 'All your projects · one map', font=FT(22, 'SemiBold'), fill=mix(BG, MUTE, one * fade_out), anchor='mm')
+    ca_ = sm(sg(u, 16.9, 17.3)) * (1 - sm(sg(u, ZM0 - 0.1, ZM0 + 0.3)))    # after the results strip has gone, so they never overlap
+    if one > 0.05 and ca_ > 0:
+        d.text((W / 2, H - 52), 'All your projects · one map', font=FT(22, 'SemiBold'), fill=mix(BG, MUTE, one * fade_out * ca_), anchor='mm')
     if reg > 0 and u < ONE0 + 0.6:                                          # overlay lines: the card's fields to the services they call
         card_signup(im, d, min(u, ONE0), reg * sm(sg(u, REG0 - 0.6, REG0)))
         if u >= REG0 and reg > 0.5:
