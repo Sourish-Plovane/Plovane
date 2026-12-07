@@ -133,6 +133,12 @@ def frame5_(T):
             if kind == 'v4' and a == 31.8 and u < API_XF:                # straight from the laptop's app into the API map, no white frame
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
                 k = smooth(u / API_XF); return v4_frame(lap_map(L2, L2)) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
+            if kind == 'v4' and abs(a - AG4) < 1e-6:                     # from the map straight into the growing app (skip the old whip)
+                v = AG4_IN + u / L * (b - AG4_IN)
+                if u < MAP_XF:
+                    m0 = next(r for r in TL if r[0] == 'map'); k = smooth(u / MAP_XF)
+                    return map_frame(m0[4] - 1e-3, m0[4]) * (1 - k) + v4_frame(v) * k
+                return v4_frame(v)
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map':
@@ -140,12 +146,6 @@ def frame5_(T):
                     s0 = next(r for r in TL if r[0] == 'su'); k = smooth(u / MAP_XF)
                     return su_frame(s0[4] - 1e-3, s0[4]) * (1 - k) + map_frame(u, L, white=False) * k
                 return map_frame(u, L)
-            if kind == 'v4' and abs(a - AG4) < 1e-6:                     # from the map straight into the growing app (skip the old whip)
-                v = AG4_IN + u / L * (b - AG4_IN)
-                if u < MAP_XF:
-                    m0 = next(r for r in TL if r[0] == 'map'); k = smooth(u / MAP_XF)
-                    return map_frame(m0[4] - 1e-3, m0[4]) * (1 - k) + v4_frame(v) * k
-                return v4_frame(v)
             if kind == 'brt': return brt_frame(u, L)
             if kind == 'su':
                 if u < 0.45:                                             # dissolve straight into the startup rooms
