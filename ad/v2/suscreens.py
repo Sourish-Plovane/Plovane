@@ -184,9 +184,9 @@ CODE = ['def log_in(user, password):', '    if not verify(password, user.hash):'
         '    return start_session(user)']
 
 def code_scene(im, d, u):
-    a = sm(sg(u, ZM0 + 0.45, ZM0 + 0.95))
+    a = sm(sg(u, ZM0 + 0.65, ZM0 + 1.1))
     if a <= 0: return
-    sc_in = lerp(0.9, 1.0, ease_out(sg(u, ZM0 + 0.45, ZM1 + 0.2)))
+    sc_in = lerp(0.9, 1.0, ease_out(sg(u, ZM0 + 0.65, ZM1 + 0.3)))
     z = sm(sg(u, ZM1 + 0.1, EN0 - 0.2))                                      # zoom onto lines 4-5
     e = sm(sg(u, EN0, EN0 + 0.7))                                           # code -> English
     s = lerp(1.0, 1.75, z) * sc_in; cx, cy = W / 2, H / 2; fy = lerp(0, 3.5 * 52 - 4 * 52 + 26, z)

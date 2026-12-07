@@ -59,11 +59,22 @@ def v4_frame(t4):
     if GAP[0] <= t4 < GAP[1]:
         k = smooth(seg(t4, *GAP)); return (1 - k) + v4_frame_raw(GAP[1]) * k              # in from the white the build scene ends on
     return v4_frame_raw(t4)
-CUT_IN, SETTLED = 13.0, 14.75                                       # Plovane just shows up: skip the logo build and rings
+CUT_IN, SETTLED, SHARP = 13.0, 14.75, 15.05                          # Plovane just shows up: skip the logo build and rings
+PUSH, OUT0 = 0.6, 15.5                                               # a push-in toward the monitor; then a clean fade to white
+def _zoom(img, z, cx=0.505, cy=0.5):
+    h, w = img.shape[:2]; M = np.float32([[z, 0, (1 - z) * cx * w], [0, z, (1 - z) * cy * h]])
+    return cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 def v4_frame_raw(t4):
     if F.HAVE_BL and CUT_IN <= t4 < F.V4_N:
-        t_ = SETTLED + (t4 - CUT_IN) / (F.V4_N - CUT_IN) * (F.V4_N - SETTLED); k = smooth(seg(t4, CUT_IN, CUT_IN + 0.12))
-        return F.opener_bl(t_) if k >= 1 else F.opener_bl(CUT_IN) * (1 - k) + F.opener_bl(t_) * k
+        t_ = SETTLED + (min(t4, OUT0) - CUT_IN) / (OUT0 - CUT_IN) * (SHARP - SETTLED)          # the logo stays sharp
+        b = F.opener_bl(t_)
+        if t4 < CUT_IN + PUSH:                                       # push into the dark room's monitor, dissolve into the logo
+            e = smooth(seg(t4, CUT_IN, CUT_IN + PUSH)); a = _zoom(F.opener_bl(CUT_IN), 1 + 0.89 * e)
+            k = smooth(seg(t4, CUT_IN + 0.36, CUT_IN + PUSH)); return a * (1 - k) + b * k
+        if t4 >= OUT0:                                               # drift forward and fade into the white of the app
+            e = smooth(seg(t4, OUT0, F.V4_N)); b = _zoom(b, 1 + 0.06 * e)
+            return b * (1 - e) + F.frame_at_v3(t4 - F.V4_SHIFT) * e
+        return b
     return (F.opener_bl(t4) if F.HAVE_BL else F.opener_v4(t4)) if t4 < F.V4_N else F.frame_at_v3(t4 - F.V4_SHIFT)
 
 @lru_cache(4)
@@ -101,6 +112,16 @@ def pj_frame(u, L):
     F.words(cv, u, [('Build', False, drop + 5.0), ('it.', True, drop + 5.2)], 140, size=110, t_out=L - 0.3)
     return cv
 
+@lru_cache(4)
+def _lap_table(L2):
+    """the laptop scene's clock: brisk through the first second (the hand-off from the permissions card), then an even, slow
+    push; the speed changes smoothly (no kink), and the whole v4 span 22.0 .. 26.8 fills L2 seconds"""
+    v = np.linspace(0, L2, 2001); r = 1.0 / (1 + np.exp((v - 1.1) / 0.28))       # 1 -> 0, smoothly, around v = 1.1
+    rate = 0.32 + (1 / 1.3 - 0.32) * r; x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
+    return v, 22.0 + x / x[-1] * (4.8 - 1e-3)
+def lap_map(v, L2):
+    vv, xx = _lap_table(round(L2, 6)); return float(np.interp(v, vv, xx))
+
 def frame5(T):
     if NOWORDS: set_words(T < V_OPEN_END or T >= DUR5 - 4.0)          # words only where needed: the opening problem and the closing line
     return frame5_(T)
@@ -111,7 +132,7 @@ def frame5_(T):
             u = T - a5
             if kind == 'v4' and a == 22.0 or kind == 'brt':            # the laptop scene runs on over the old agents part, slower
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                v = T - l0[3]; return v4_frame(22.0 + v / 1.3 if v < 1.3 else 23.0 + (v - 1.3) / (L2 - 1.3) * 3.8 - 1e-3)
+                v = T - l0[3]; return v4_frame(lap_map(v, L2))
             if kind == 'v4': return v4_frame(a + u / L * (b - a))
             if kind == 'dc': return dc_frame(u, L)
             if kind == 'map': return map_frame(u, L)

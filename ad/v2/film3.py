@@ -239,6 +239,24 @@ def room_frame(k):
     return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
 
 
+_DIS = None
+def room_frame_f(kf):
+    """the room shot at a fractional frame: both neighbours warped halfway along the optical flow and blended (no judder when slowed)"""
+    global _DIS
+    k0 = int(math.floor(kf)); f = kf - k0; k0 = max(1, min(150, k0)); k1 = min(150, k0 + 1)
+    if f < 0.02 or k1 == k0: return room_frame(k0)
+    if f > 0.98: return room_frame(k1)
+    a, b = room_frame(k0), room_frame(k1)
+    if _DIS is None: _DIS = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    sw, sh = 960, 540; g = lambda im: cv2.cvtColor((cv2.resize(im, (sw, sh), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
+    ga, gb = g(a), g(b); fab = _DIS.calc(ga, gb, None); fba = _DIS.calc(gb, ga, None)
+    sx = RW / sw; up = lambda fl: cv2.resize(fl, (RW, RH), interpolation=cv2.INTER_LINEAR) * sx
+    fab, fba = up(fab), up(fba); yy, xx = np.mgrid[0:RH, 0:RW].astype(np.float32)
+    wa = cv2.remap(a, xx - fab[..., 0] * f, yy - fab[..., 1] * f, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    wb = cv2.remap(b, xx - fba[..., 0] * (1 - f), yy - fba[..., 1] * (1 - f), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return wa * (1 - f) + wb * f
+
+
 def sc_build(cv, t):
     if HAVE_ROOM and ROOM0 - 0.1 <= t < ROOM1:                         # the photoreal room (GPU): wide, then pushing into the screen
         a = smooth(seg(t, ROOM0 - 0.1, ROOM0 + 0.25)) * (1 - smooth(seg(t, ROOM1 - 0.6, ROOM1)))
@@ -246,8 +264,8 @@ def sc_build(cv, t):
             w0 = F2.words; F2.words = lambda *a, **k: None
             try: F2.sc_build(cv, t)
             finally: F2.words = w0
-        k = 1 + int(round(clamp((t - ROOM0) / (ROOM1 - 0.6 - ROOM0)) * 149))   # the push ends as the dissolve starts, then holds
-        rf = room_frame(k)
+        kf = 1 + clamp((t - ROOM0) / (ROOM1 - 0.6 - ROOM0)) * 149        # the push ends as the dissolve starts, then holds
+        rf = room_frame_f(kf)                                           # in between the rendered frames: optical-flow interpolation
         q = smooth(seg(t, ROOM1 - 1.8, ROOM1 - 0.6))                    # glide the laptop's screen onto where the flat app sits
         if q > 0:
             Wt = lerp(1220, 1320, inout_cubic(seg(min(t, ROOM1 - 0.6), T['build'], T['agents'] + 4)))
