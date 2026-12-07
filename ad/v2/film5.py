@@ -65,16 +65,7 @@ def _zoom(img, z, cx=0.505, cy=0.5):
     h, w = img.shape[:2]; M = np.float32([[z, 0, (1 - z) * cx * w], [0, z, (1 - z) * cy * h]])
     return cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 def v4_frame_raw(t4):
-    if F.HAVE_BL and CUT_IN <= t4 < F.V4_N:
-        t_ = SETTLED + (min(t4, OUT0) - CUT_IN) / (OUT0 - CUT_IN) * (SHARP - SETTLED)          # the logo stays sharp
-        b = F.opener_bl(t_)
-        if t4 < CUT_IN + PUSH:                                       # push into the dark room's monitor, dissolve into the logo
-            e = smooth(seg(t4, CUT_IN, CUT_IN + PUSH)); a = _zoom(F.opener_bl(CUT_IN), 1 + 0.89 * e)
-            k = smooth(seg(t4, CUT_IN + 0.36, CUT_IN + PUSH)); return a * (1 - k) + b * k
-        if t4 >= OUT0:                                               # drift forward and fade into the white of the app
-            e = smooth(seg(t4, OUT0, F.V4_N)); b = _zoom(b, 1 + 0.06 * e)
-            return b * (1 - e) + F.frame_at_v3(t4 - F.V4_SHIFT) * e
-        return b
+    # the opener plays as rendered: one continuous dolly into the monitor (its screen cleaned up in film3.clean_screen)
     return (F.opener_bl(t4) if F.HAVE_BL else F.opener_v4(t4)) if t4 < F.V4_N else F.frame_at_v3(t4 - F.V4_SHIFT)
 
 @lru_cache(4)

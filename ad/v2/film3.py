@@ -899,9 +899,9 @@ def _layer_img(i, u, a=1.0, plate=True, ua=None, hi=0.0):
     return np.asarray(im).astype(np.float32) / 255
 
 
-SPOT = [None, ('API requests', 'Every call, live: green when it works, red when it fails'),
-        ('Agent tasks', 'What each agent is doing, and how far along it is'),
-        ('Tests', 'What is tested, what passes, what fails'),
+SPOT = [None, ('Endpoints', 'Every call, live: green when it works, red when it fails'),
+        ('Agent access', 'What each agent can touch, and what it is doing'),
+        ('Test health', 'What is tested, what passes, what fails'),
         ('Security', 'Attacks and weak spots, flagged as they happen')]
 def spot(u, i):
     st = H0 + 0.02 + (H1 - H0) / 4 * (i - 1); ln = (H1 - H0) / 4
@@ -1798,9 +1798,80 @@ def screen_tex(t):
 BL_DIR = os.path.join(os.path.dirname(HERE), '..', 'shots', 'desk_open')     # the Blender opener (GPU), one PNG per frame
 HAVE_BL = os.path.exists(os.path.join(BL_DIR, f'f_{int(V4_N * FPS):04d}.png'))
 
+SCR_K0, SCR_K1, SCR_SRC = 392, 482, 461                                # the dolly into the monitor: frames whose screen gets the clean card
+@lru_cache(1)
+def _screen_track():
+    """the lit screen's rectangle in every frame of the dolly (smoothed, so it can't jitter), and the clean card from a settled frame"""
+    ks = np.arange(SCR_K0 + 1, SCR_SRC + 1); R = []
+    for k in ks:
+        g = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2GRAY)
+        n, _, st, _ = cv2.connectedComponentsWithStats((g > 150).astype(np.uint8)); i = 1 + np.argmax(st[1:, 4])
+        x, y, w, h = st[i][:4]; R.append([x, y, x + w, y + h])
+    R = np.float64(R); fit = {}
+    for j in range(4): fit[j] = np.polyfit(ks, R[:, j], 5)
+    ks2 = np.arange(450, 473); R2 = []                                    # the last frames, where the screen outgrows the frame: extrapolate
+    for k in ks2:
+        g = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2GRAY)
+        n, _, st, _ = cv2.connectedComponentsWithStats((g > 150).astype(np.uint8)); i = 1 + np.argmax(st[1:, 4])
+        x, y, w, h = st[i][:4]; R2.append([x, y, x + w, y + h])
+    R2 = np.float64(R2); fit2 = {j: np.polyfit(ks2, R2[:, j], 2) for j in range(4)}
+    src = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{SCR_SRC:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    x0, y0, x1, y1 = [int(round(np.polyval(fit[j], SCR_SRC))) for j in range(4)]; card = src[y0:y1, x0:x1].copy()
+    u8 = (card * 255).astype(np.uint8); base = cv2.medianBlur(cv2.medianBlur(u8, 31), 31).astype(np.float32) / 255   # the card without its marks
+    card, base = _retitle(card, base)
+    return (fit, fit2), card, base
+
+def _retitle(card, base):
+    """the card says what the voice says: Introducing Plovane. (same type, colours and place as the rendered Meet Plovane.)"""
+    from PIL import Image, ImageDraw
+    d = np.abs(card - base).sum(2) > 0.25; band = d[560:740]; ys, xs = np.where(band); y0, y1 = 560 + ys.min(), 560 + ys.max()
+    ink = np.median(card[y0:y1 + 1, xs.min():xs.min() + 200][d[y0:y1 + 1, xs.min():xs.min() + 200]], 0)
+    pr = card[y0:y1 + 1, xs.max() - 360:xs.max()]; pm = d[y0:y1 + 1, xs.max() - 360:xs.max()]
+    pur0, pur1 = np.median(pr[:, :120][pm[:, :120]], 0), np.median(pr[:, -120:][pm[:, -120:]], 0)
+    out = card.copy(); ya, yb = y0 - 16, y1 + 18                          # clear the old title: the smooth screen above and below, blended
+    top_, bot_ = cv2.GaussianBlur(card[ya - 6:ya], (0, 0), 3).mean(0), cv2.GaussianBlur(card[yb:yb + 6], (0, 0), 3).mean(0)
+    w_ = np.linspace(0, 1, yb - ya)[:, None, None]; fill = top_[None] * (1 - w_) + bot_[None] * w_
+    e_ = np.minimum(np.arange(yb - ya), np.arange(yb - ya)[::-1])[:, None, None]; e_ = np.clip(e_ / 7.0, 0, 1)
+    out[ya:yb] = card[ya:yb] * (1 - e_) + fill * e_
+    def clear(img, a0, b0):
+        t_, b_ = cv2.GaussianBlur(img[a0 - 6:a0], (0, 0), 3).mean(0), cv2.GaussianBlur(img[b0:b0 + 6], (0, 0), 3).mean(0)
+        w2 = np.linspace(0, 1, b0 - a0)[:, None, None]; e2 = np.clip(np.minimum(np.arange(b0 - a0), np.arange(b0 - a0)[::-1])[:, None, None] / 7.0, 0, 1)
+        img = img.copy(); img[a0:b0] = img[a0:b0] * (1 - e2) + (t_[None] * (1 - w2) + b_[None] * w2) * e2; return img
+    ly = 250 + np.where(d[250:560, 600:1250].any(1))[0]; plain = clear(out, ly.min() - 16, ly.max() + 18)    # the screen with nothing on it
+    capH = y1 - y0 + 1; f = F2.FD(capH / 0.727 * 0.98); a, b = 'Introducing ', 'Plovane.'
+    wa, wb = f.getlength(a), f.getlength(b); W = card.shape[1]; x0 = (W - wa - wb) / 2
+    asc = f.getbbox('M')[1]; top = y0 - asc
+    def mask(txt):
+        im = Image.new('L', (W, card.shape[0]), 0); ImageDraw.Draw(im).text((0, top), txt, font=f, fill=255); return np.float32(im) / 255
+    ma, mb = mask(a), mask(b)
+    ma = np.roll(ma, int(round(x0)), 1); mb = np.roll(mb, int(round(x0 + wa)), 1)
+    gx = np.clip((np.arange(W) - (x0 + wa)) / max(1, wb), 0, 1)[None, :, None]
+    pur = pur0[None, None] * (1 - gx) + pur1[None, None] * gx
+    out = out * (1 - ma[..., None]) + ink * ma[..., None]
+    out = out * (1 - mb[..., None]) + pur * mb[..., None]
+    return out, plain
+
+def clean_screen(im, k, t):
+    """the monitor powers on to a plain screen and Meet Plovane. fades up on it: no particles, no rings, nothing flashy"""
+    (fit, fit2), card, base = _screen_track()
+    x0, y0, x1, y1 = [float(np.polyval(fit2[j] if k > 456 else fit[j], k)) for j in range(4)]
+    H, W = im.shape[:2]; X0, Y0, X1, Y1 = max(0, int(x0) - 2), max(0, int(y0) - 2), min(W, int(np.ceil(x1)) + 2), min(H, int(np.ceil(y1)) + 2)
+    sx, sy = (x1 - x0) / card.shape[1], (y1 - y0) / card.shape[0]
+    M = np.float32([[sx, 0, x0 - X0], [0, sy, y0 - Y0]]); sz = (X1 - X0, Y1 - Y0)
+    a_ = smooth(seg(t, 13.35, 14.05)) * (1 - smooth(seg(t, 15.55, 15.9)))   # the marks fade up once the screen is on, and clear for the app
+    c = base + (card - base) * a_
+    wc = cv2.warpAffine(c, M, sz, flags=cv2.INTER_AREA if sx < 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    m = cv2.warpAffine(np.ones(card.shape[:2], np.float32), M, sz, flags=cv2.INTER_LINEAR); m = cv2.GaussianBlur(m, (0, 0), 0.8)[..., None]
+    reg = im[Y0:Y1, X0:X1]; inside = m[..., 0] > 0.9
+    gain = np.median(reg[inside], 0) / np.maximum(np.median(wc[inside], 0), 1e-3) if inside.any() else 1.0   # the screen's own brightness as it powers on
+    gain = np.clip(gain, 0, 1.2) if a_ < 1 else gain * 0 + 1.0 * np.clip(gain, 0, 1.2)
+    out = im.copy(); out[Y0:Y1, X0:X1] = reg * (1 - m) + np.clip(wc * gain, 0, 1) * m
+    return out
+
 def opener_bl(t):
     k = min(int(V4_N * FPS), 1 + int(round(t * FPS)))
     im = cv2.cvtColor(cv2.imread(os.path.join(BL_DIR, f'f_{k:04d}.png')), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    if SCR_K0 <= k < SCR_K1: im = clean_screen(im, k, t)
     cv = cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
     old = F2.INK; F2.INK = (245, 245, 250)
     try: words(cv, t, [('1,042,880', False, 11.95), ('tokens.', False, 12.05), ('Still', False, 12.2), ('broken.', False, 12.3)], 950, size=64, t_out=13.1)
