@@ -31,8 +31,8 @@ OW = {'ingest': (-760, 120), 'tiler': (-470, 60), 'cloud-mask': (-560, 300), 'de
 OW_E = [('ingest', 'tiler'), ('ingest', 'archive'), ('tiler', 'cloud-mask'), ('cloud-mask', 'detector'), ('detector', 'alerts'), ('tiler', 'detector')]
 FL = {'fleet-state': (-700, 820), 'route-planner': (-420, 700), 'vision': (-200, 880), 'chargers': (-760, 1050), 'task-queue': (-430, 1000), 'safety': (-160, 1080)}
 FL_E = [('fleet-state', 'route-planner'), ('route-planner', 'vision'), ('fleet-state', 'chargers'), ('fleet-state', 'task-queue'), ('task-queue', 'route-planner'), ('vision', 'safety')]
-CLUSTERS = [('Northbank', 'banking · sign-up & accounts', NB, NB_E, VIO, (1260, 175)), ('Orbitwatch', 'satellite imagery', OW, OW_E, BLUE, (-470, -30)),
-            ('Fleetline', 'warehouse robots', FL, FL_E, (226, 120, 40), (-460, 600))]
+CLUSTERS = [('New bank', 'banking · sign-up & accounts', NB, NB_E, VIO, (1260, 175)), ('Space startup', 'satellite imagery', OW, OW_E, BLUE, (-470, -30)),
+            ('Robotics team', 'warehouse robots', FL, FL_E, (226, 120, 40), (-460, 600))]
 MODES = ['Product', 'Security', 'Engineering', 'QA']; MCOL = [VIO, GREEN, BLUE, TEAL]
 TEAM = ['Design team', 'Security team', 'Backend team', 'QA team']
 BADGE = {
@@ -107,8 +107,8 @@ def card_signup(im, d, u, a):
     if a <= 0: return
     dx = -60 * (1 - a); x0, y0, x1, y1 = 130 + dx, 150, 700 + dx, 930
     shadow(im, (x0, y0, x1, y1), 28, a=int(34 * a)); rr(d, (x0, y0, x1, y1), 28, fill=WHITE, outline=LINE, width=2)
-    d.rounded_rectangle([x0 + 40, y0 + 40, x0 + 84, y0 + 84], radius=12, fill=(18, 40, 90)); d.text((x0 + 62, y0 + 62), 'N', font=FD(26), fill=WHITE, anchor='mm')
-    d.text((x0 + 100, y0 + 62), 'Northbank', font=FD(26), fill=INK, anchor='lm')
+    d.rounded_rectangle([x0 + 40, y0 + 40, x0 + 84, y0 + 84], radius=12, fill=(18, 40, 90)); d.text((x0 + 62, y0 + 62), 'B', font=FD(26), fill=WHITE, anchor='mm')
+    d.text((x0 + 100, y0 + 62), 'New bank', font=FD(26), fill=INK, anchor='lm')
     step = 0 if u < 13.1 else 1 if u < 13.7 else 2 if u < 14.3 else 3
     titles = ['Create your account', 'Add a passkey', 'Check your phone', 'You’re in']
     subs = ['Open an account in two minutes.', 'Sign in with your face or fingerprint.', 'We sent a 6-digit code to •••• 4417.', 'Your account is ready.']
@@ -194,7 +194,7 @@ def code_scene(im, d, u):
     x0, y0 = cx - 620 * s, cy - (300 + fy) * s; x1, y1 = cx + 620 * s, y0 + 600 * s
     shadow(base, (x0, y0, x1, y1), 24 * s, a=30); rr(bd, (x0, y0, x1, y1), 24 * s, fill=WHITE, outline=LINE, width=2)
     bd.text((x0 + 40 * s, y0 + 46 * s), 'auth/login.py', font=MONO(22 * s), fill=MUTE, anchor='lm')
-    bd.text((x1 - 40 * s, y0 + 46 * s), 'auth-api · Northbank', font=FT(20 * s, 'SemiBold'), fill=VIO, anchor='rm')
+    bd.text((x1 - 40 * s, y0 + 46 * s), 'auth-api · new bank', font=FT(20 * s, 'SemiBold'), fill=VIO, anchor='rm')
     bd.line([(x0, y0 + 86 * s), (x1, y0 + 86 * s)], fill=LINE, width=2)
     for i, ln in enumerate(CODE):
         ly = y0 + (130 + i * 52) * s; hl = i in (3, 4)
@@ -218,13 +218,13 @@ def code_scene(im, d, u):
 def wall3(u):
     im = Image.new('RGB', (W, H), BG); d = ImageDraw.Draw(im)
     if u < REG0 - 0.6:                                                      # idle: Northbank's home, quiet
-        d.text((W / 2, H / 2 - 20), 'Northbank', font=FD(96), fill=INK, anchor='mm'); d.text((W / 2, H / 2 + 60), 'Banking that answers back.', font=FT(30), fill=MUTE, anchor='mm')
+        d.text((W / 2, H / 2 - 20), 'New bank', font=FD(96), fill=INK, anchor='mm'); d.text((W / 2, H / 2 + 60), 'Banking that answers back.', font=FT(30), fill=MUTE, anchor='mm')
         return im
     s, o = view(u); P = lambda p: np.array(p, float) * s + o
     mi, mk = mode_at(u); modes_on = u >= ONE1 - 0.2
     reg = 1 - sm(sg(u, ONE0, ONE0 + 0.6)); one = sm(sg(u, ONE0, ONE1)); fade_out = 1 - sm(sg(u, ZM0 + 0.2, ZM0 + 0.6))
     for name, sub, nodes, edges, col, lab in CLUSTERS:
-        hero = name == 'Northbank'; ca = 1.0 if hero else one * (1 - sm(sg(u, 16.3, 16.9)))
+        hero = name == 'New bank'; ca = 1.0 if hero else one * (1 - sm(sg(u, 16.3, 16.9)))
         if ca <= 0.01: continue
         ca *= fade_out
         mcol = MCOL[mi] if modes_on else col
@@ -280,8 +280,8 @@ def wall3(u):
     return im
 
 # ------------------------------------------------------------------------------------------------- holograms (additive: black = nothing)
-HOLO = {'holo1': ('orbitwatch', 'satellite imagery · 214 orbits', ['ingest', 'tiler', 'cloud-mask', 'detector', 'alerts', 'archive', 'api', 'dashboard'], (90, 170, 255)),
-        'holo2': ('fleetline', 'warehouse robots · 64 on shift', ['fleet-state', 'route-planner', 'vision', 'chargers', 'task-queue', 'safety', 'telemetry', 'ops-ui'], (255, 170, 80))}
+HOLO = {'holo1': ('space startup', 'satellite imagery · 214 orbits', ['ingest', 'tiler', 'cloud-mask', 'detector', 'alerts', 'archive', 'api', 'dashboard'], (90, 170, 255)),
+        'holo2': ('robotics team', 'warehouse robots · 64 on shift', ['fleet-state', 'route-planner', 'vision', 'chargers', 'task-queue', 'safety', 'telemetry', 'ops-ui'], (255, 170, 80))}
 HPOS = [(150, 250), (370, 180), (330, 400), (560, 300), (690, 170), (140, 500), (520, 520), (680, 450)]
 RESULTS = {'holo1': (0.8, [('2 days', 2, ' days', 'for a new engineer to understand the code', 'was 3 weeks'), ('4 min', 4, ' min', 'to trace a bug to its exact line', 'was half a day'),
                            ('31 h', 31, ' h', 'saved per engineer, every month', 'less time reading, more shipping')]),

@@ -795,7 +795,7 @@ def sc_end(cv, t):
     arr = np.asarray(lg).astype(np.float32) / 255
     blit(cv, arr[..., :3], arr[..., 3], U(960) - lw / 2, U(400) - arr.shape[0] / 2, a)
     slam(cv, t, [('Plovane', False, END_HIT + 0.1)], 600, size=120, frm=1.3)
-    words(cv, t, [('Let’s', False, END_HIT + 1.3), ('make', False, END_HIT + 1.42), ('your', False, END_HIT + 1.54), ('dream', True, END_HIT + 1.66), ('real.', True, END_HIT + 1.78)], 730, size=54, weight='Medium')
+    words(cv, t, [('Let’s', False, END_HIT + 0.55), ('make', False, END_HIT + 0.8), ('your', False, END_HIT + 0.98), ('dream', True, END_HIT + 1.18), ('real.', True, END_HIT + 1.48)], 730, size=54, weight='Medium')
 
 
 # ================================================================ 2b. the diagram Atlas builds, in layers, with live signals (inserted at 25.0, LD long)

@@ -45,7 +45,23 @@ def blender(u):
     if HOLO0 < k < HOLO1: im = _clean_through(k, im)
     return cv2.resize(im, (RW, RH), interpolation=cv2.INTER_CUBIC) if (im.shape[1], im.shape[0]) != (RW, RH) else im
 
+@lru_cache(1)
+def _note():
+    """a small, quiet note: the startups and their numbers are examples"""
+    from PIL import Image, ImageDraw
+    import film2 as F2
+    im = Image.new('RGBA', (RW, RH), (0, 0, 0, 0)); d = ImageDraw.Draw(im); sc = RW / 1920
+    f = F2.FT(16 * sc, 'Medium'); t = 'Illustrative examples'; tw = d.textlength(t, font=f); x1, y1 = RW - 36 * sc, RH - 30 * sc
+    d.rounded_rectangle((x1 - tw - 28 * sc, y1 - 30 * sc, x1, y1), radius=int(15 * sc), fill=(20, 22, 30, 110))
+    d.text((x1 - 14 * sc, y1 - 15 * sc), t, font=f, fill=(255, 255, 255, 235), anchor='rm')
+    a = np.asarray(im).astype(np.float32) / 255; return a[..., :3], a[..., 3:]
+
 def su_frame(u, L):
+    im = _su_frame(u, L); col, al = _note(); k = smooth(seg(u, 0.6, 1.2)) * (1 - smooth(seg(u, L - 0.8, L - 0.3)))
+    if k <= 0: return im
+    return im * (1 - al * k) + col * al * k
+
+def _su_frame(u, L):
     if u >= HAND: return wall(u)
     b = blender(u)
     if b is None: return wall(u)                                     # look-dev without the Blender frames
