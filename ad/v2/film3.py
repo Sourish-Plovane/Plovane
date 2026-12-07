@@ -249,7 +249,21 @@ def room_frame_f(kf):
     a, b = room_frame(k0), room_frame(k1)
     if _DIS is None: _DIS = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
     sw, sh = 960, 540; g = lambda im: cv2.cvtColor((cv2.resize(im, (sw, sh), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
-    ga, gb = g(a), g(b); fab = _DIS.calc(ga, gb, None); fba = _DIS.calc(gb, ga, None)
+    ga, gb = g(a), g(b)
+    def hflow(p, q):                                                        # camera move p -> q as a homography (ORB + RANSAC), plus the
+        o = cv2.ORB_create(4000); k1, d1 = o.detectAndCompute(p, None); k2, d2 = o.detectAndCompute(q, None)   # small leftover flow
+        H = np.eye(3)
+        if d1 is not None and d2 is not None:
+            m = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2)
+            if len(m) > 30:
+                H_, _ = cv2.findHomography(np.float32([k1[x.queryIdx].pt for x in m]), np.float32([k2[x.trainIdx].pt for x in m]), cv2.RANSAC, 2.0)
+                if H_ is not None: H = H_
+        yy_, xx_ = np.mgrid[0:sh, 0:sw].astype(np.float32); P = np.stack([xx_, yy_, np.ones_like(xx_)], -1) @ H.T
+        fh = np.stack([P[..., 0] / P[..., 2] - xx_, P[..., 1] / P[..., 2] - yy_], -1).astype(np.float32)
+        qw = cv2.remap(q, xx_ + fh[..., 0], yy_ + fh[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        r = cv2.GaussianBlur(_DIS.calc(p, qw, None), (0, 0), 14)            # smoothed: the repeating keys can't be matched to neighbours
+        return fh + r
+    fab, fba = hflow(ga, gb), hflow(gb, ga)
     sx = RW / sw; up = lambda fl: cv2.resize(fl, (RW, RH), interpolation=cv2.INTER_LINEAR) * sx
     fab, fba = up(fab), up(fba); yy, xx = np.mgrid[0:RH, 0:RW].astype(np.float32)
     wa = cv2.remap(a, xx - fab[..., 0] * f, yy - fab[..., 1] * f, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)

@@ -116,8 +116,10 @@ def pj_frame(u, L):
 def _lap_table(L2):
     """the laptop scene's clock: brisk through the first second (the hand-off from the permissions card), then an even, slow
     push; the speed changes smoothly (no kink), and the whole v4 span 22.0 .. 26.8 fills L2 seconds"""
-    v = np.linspace(0, L2, 2001); r = 1.0 / (1 + np.exp((v - 1.1) / 0.28))       # 1 -> 0, smoothly, around v = 1.1
-    rate = 0.32 + (1 / 1.3 - 0.32) * r; x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
+    v = np.linspace(0, L2, 4001); r = 1.0 / (1 + np.exp((v - 1.1) / 0.28))       # 1 -> 0, smoothly, around v = 1.1
+    rate = 0.32 + (1 / 1.3 - 0.32) * r
+    ve = L2 - 4.2; rate = rate / (1 + np.exp((v - ve) / 0.35))                  # the push lands, then eases into a hold on the app
+    x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
     return v, 22.0 + x / x[-1] * (4.8 - 1e-3)
 def lap_map(v, L2):
     vv, xx = _lap_table(round(L2, 6)); return float(np.interp(v, vv, xx))
