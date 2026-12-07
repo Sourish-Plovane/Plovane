@@ -113,6 +113,17 @@ def _lap_table(L2):
     ve = L2 - 6.6; rate = rate / (1 + np.exp((v - ve) / 0.4))                   # the push lands, then eases into a hold on the app
     x = np.concatenate([[0], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(v))])
     return v, LAP_R + x / x[-1] * (26.8 - 1e-3 - LAP_R)
+LAP_Z, LAP_C = 0.09, (0.52, 0.60)                                    # during the hold: a slow push towards the blocks
+@lru_cache(4)
+def _push_table(L2):
+    v = np.linspace(0, L2 + 1.0, 4001); ve = L2 - 6.6; r = 1.0 / (1 + np.exp(-(v - ve) / 0.4))   # picks up as the camera move lands
+    x = np.concatenate([[0], np.cumsum((r[1:] + r[:-1]) / 2 * np.diff(v))]); return v, x / np.interp(L2, v, x)
+def lap_push(im, v, L2):
+    vv, xx = _push_table(round(L2, 6)); z = 1 + LAP_Z * float(np.interp(v, vv, xx))
+    if z <= 1.0005: return im
+    h, w = im.shape[:2]; cx, cy = LAP_C[0] * w, LAP_C[1] * h
+    M = np.float32([[z, 0, cx * (1 - z)], [0, z, cy * (1 - z)]])
+    return cv2.warpAffine(im, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 def lap_map(v, L2):
     vv, xx = _lap_table(round(L2, 6)); return float(np.interp(v, vv, xx))
 
@@ -126,13 +137,13 @@ def frame5_(T):
             u = T - a5
             if kind == 'v4' and a == 22.0 or kind == 'brt':            # the laptop scene runs on over the old agents part, slower
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                v = T - l0[3]; room = v4_frame(lap_map(v, L2))
+                v = T - l0[3]; room = lap_push(v4_frame(lap_map(v, L2)), v, L2)
                 if v < LAP_XF:                                           # a plain dissolve from the permissions card into the room
                     k = smooth(v / LAP_XF); return v4_frame(22.0) * (1 - k) + room * k
                 return room
             if kind == 'v4' and a == 31.8 and u < API_XF:                # straight from the laptop's app into the API map, no white frame
                 l0 = next(r for r in TL if r[0] == 'v4' and r[1] == 22.0); L2 = l0[4] + next(r[4] for r in TL if r[0] == 'brt')
-                k = smooth(u / API_XF); return v4_frame(lap_map(L2, L2)) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
+                k = smooth(u / API_XF); return lap_push(v4_frame(lap_map(L2, L2)), L2 + u, L2) * (1 - k) + v4_frame_raw(max(GAP[1], a + u / L * (b - a))) * k
             if kind == 'v4' and abs(a - AG4) < 1e-6:                     # from the map straight into the growing app (skip the old whip)
                 v = AG4_IN + u / L * (b - AG4_IN)
                 if u < MAP_XF:
