@@ -13,6 +13,7 @@ def grid(h, w):
     return _G
 def mid(a, b, al, fab=None, fba=None):
     """frame at fraction al between a and b (uint8 BGR)"""
+    al = float(al)
     if al <= 1e-4: return a
     if al >= 1 - 1e-4: return b
     fab = flow(a, b) if fab is None else fab; fba = flow(b, a) if fba is None else fba
