@@ -26,12 +26,9 @@ Date: 2026-12-08
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-@supports (font-variation-settings: normal) {
-  :root { font-family: InterVariable, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
-}
 body {
   margin: 0;
-  font-family: Inter, InterVariable, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   font-feature-settings: "cv11", "ss01";
   color: var(--ink);
   background: var(--bg);
