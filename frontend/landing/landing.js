@@ -60,10 +60,10 @@ const openFilm = () => {
   modal.hidden = false;
   document.body.style.overflow = 'hidden';
   modal.querySelector('.modal-close').focus();
-  modalVideo.play().catch(() => {});
+  modalVideo.src = 'https://www.youtube-nocookie.com/embed/Zhfpa0qG1E8?rel=0&autoplay=1';
 };
 const closeFilm = () => {
-  modalVideo.pause();
+  modalVideo.src = 'about:blank';
   modal.hidden = true;
   document.body.style.overflow = '';
   if (lastFocus) lastFocus.focus();

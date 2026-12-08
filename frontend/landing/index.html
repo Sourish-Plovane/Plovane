@@ -2,7 +2,7 @@
 <!--
 Input: Visitor scrolling, clicks and the beta application form
 Output: The Plovane landing page and a beta application
-Processing: Shows the product story with film stills, plays the film, and sends the application
+Processing: Shows the product story with film stills, plays the YouTube teaser, and sends the application
 Changed by: Claude Code
 Date: 2026-12-08
 -->
@@ -183,9 +183,7 @@ Date: 2026-12-08
         <h2 class="reveal">See it in two minutes.</h2>
       </div>
       <div class="film-frame reveal">
-        <video id="film-video" title="Plovane: Product Teaser" controls preload="none" poster="img/desk.jpg" playsinline>
-          <source src="media/plovane-teaser.mp4" type="video/mp4">
-        </video>
+        <iframe id="film-video" src="https://www.youtube-nocookie.com/embed/Zhfpa0qG1E8?rel=0" title="Plovane: Product Teaser" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       </div>
     </section>
 
@@ -280,7 +278,7 @@ Date: 2026-12-08
 
   <div class="modal" id="modal" hidden>
     <button class="modal-close" aria-label="Close teaser">✕</button>
-    <video id="modal-video" controls playsinline preload="none"><source src="media/plovane-teaser.mp4" type="video/mp4"></video>
+    <iframe id="modal-video" title="Plovane: Product Teaser" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
   </div>
 
   <script src="landing.js"></script>
