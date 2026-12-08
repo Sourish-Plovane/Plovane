@@ -34,6 +34,20 @@ const io = new IntersectionObserver((entries) => {
 }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
 document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
+// Opener: plays once when it comes into view and holds on the last frame
+const opener = document.getElementById('opener');
+const replay = document.getElementById('opener-replay');
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  opener.poster = 'img/opener-end.jpg';
+} else {
+  const openerIo = new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting) { opener.play().catch(() => {}); openerIo.disconnect(); }
+  }, { threshold: 0.6 });
+  openerIo.observe(opener);
+}
+opener.addEventListener('ended', () => { replay.hidden = false; });
+replay.addEventListener('click', () => { replay.hidden = true; opener.currentTime = 0; opener.play().catch(() => {}); });
+
 // Film modal
 const modal = document.getElementById('modal');
 const modalVideo = document.getElementById('modal-video');

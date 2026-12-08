@@ -51,14 +51,18 @@ Date: 2026-12-08
           <button class="btn-link" data-play>Watch the film <span class="play-dot" aria-hidden="true">▶</span></button>
         </div>
       </div>
-      <div class="hero-media reveal">
-        <video class="hero-video" src="media/hero.mp4" poster="img/desk.jpg" autoplay muted loop playsinline aria-label="A desk at night with code on the monitor"></video>
-        <button class="hero-play" data-play aria-label="Play the Plovane film"><span>▶</span></button>
-      </div>
+      <figure class="hero-product">
+        <img src="img/product.jpg" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" fetchpriority="high">
+      </figure>
     </section>
 
-    <!-- Problem -->
+    <!-- Problem: the moment every AI coder knows -->
     <section class="statement">
+      <p class="eyebrow reveal">Sound familiar?</p>
+      <div class="opener reveal">
+        <video id="opener" src="media/opener.mp4" poster="img/desk.jpg" muted playsinline preload="metadata" aria-label="Late at night, an AI assistant reports: Done! Refunds are in. 14 files changed. Over a million tokens used."></video>
+        <button class="opener-replay" id="opener-replay" hidden>Replay</button>
+      </div>
       <p class="big-quote reveal">“Done! Refunds are in. <em>14 files changed.</em>”</p>
       <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Most of the time you find out later, in production.</p>
     </section>
@@ -75,17 +79,17 @@ Date: 2026-12-08
     <!-- See it -->
     <section class="showcase" id="see">
       <div class="section-head">
-        <p class="eyebrow reveal">The whiteboard</p>
-        <h2 class="reveal">Your whole system.<br>Live.</h2>
-        <p class="reveal">Every call turns green when it works and red when it fails. Click any box to open the code behind it.</p>
+        <p class="eyebrow reveal">Layers</p>
+        <h2 class="reveal">Every layer.<br>One map.</h2>
+        <p class="reveal">Endpoints, agents, tests and security sit on the same map. Turn a layer on and see your system the way each team does.</p>
       </div>
       <figure class="showcase-media reveal">
-        <img src="img/board.jpg" alt="Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, with live call status" loading="lazy">
+        <img src="img/layers.jpg" alt="The project map split into stacked layers: endpoints, agents, tests and security" loading="lazy">
       </figure>
       <div class="stats reveal">
-        <div><strong>200</strong><span>POST /charge, passing</span></div>
-        <div><strong>500</strong><span>POST /refunds, caught</span></div>
-        <div><strong>1 click</strong><span>to the exact lines</span></div>
+        <div><strong>Endpoints</strong><span>green when it works, red when it fails</span></div>
+        <div><strong>Tests</strong><span>what is tested, what is not</span></div>
+        <div><strong>Security</strong><span>weak spots, flagged as they happen</span></div>
       </div>
     </section>
 
@@ -126,10 +130,10 @@ Date: 2026-12-08
         </article>
         <article class="tile reveal">
           <div class="tile-copy">
-            <h3>Every layer, one view.</h3>
-            <p>Endpoints, agents, tests and security, stacked on the same map.</p>
+            <h3>Click a box. See the code.</h3>
+            <p>Every box opens the files behind it, with live call status.</p>
           </div>
-          <img src="img/stack.jpg" alt="Stacked layers of the project map: endpoints, tests, security" loading="lazy">
+          <img src="img/board.jpg" alt="Close-up of the whiteboard with live call status between services" loading="lazy">
         </article>
         <article class="tile tile-wide reveal">
           <div class="tile-copy">
