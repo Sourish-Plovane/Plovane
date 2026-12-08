@@ -12,6 +12,7 @@ from multiprocessing import Pool
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+import blenddraw  # see-through shapes blend instead of punching grey holes (must come before drawing)
 import film2 as F2
 from film2 import (U, RW, RH, SS, FPS, INK, GREY, PURPLE, LAV, RED, GREEN, FD, FT, MONO, LOGO, APP_W, APP_H, clamp, seg, lerp,
                    smooth, out_cubic, out_quint, out_expo, inout_cubic, inout_quint, out_back, img, rects, rounded_mask, background,
@@ -1228,6 +1229,7 @@ def sc_reuse(cv, u):
         d.text((U(X0 + 40) + d.textlength('refunds/', font=fd(U(26), 'Medium')), U(Y0 + 55)), 'client.py', font=fd(U(28), 'SemiBold'), fill=INK + (A(fk),), anchor='lm')
         chip(d, X1 - 40, Y0 + 55, 'Reusability model', PURPLE, fk * smooth(seg(u, 1.4, 1.7)), anchor='r')
         H, G, py = 104, 12, Y0 + 100
+        d_card, rows = d, Image.new('RGBA', lay.size, (0, 0, 0, 0)); d = ImageDraw.Draw(rows)   # rows on their own layer: fading in never greys the card
         for j, (title, lib, score) in enumerate(REUSE_PARTS):
             rk = out_quint(seg(u, 1.1 + 0.08 * j, 1.5 + 0.08 * j)) * fk
             hit = lib is not None; land = out_cubic(seg(u, 2.75 + 0.45 * (j > 0), 3.3 + 0.45 * (j > 0))) if hit else 0
@@ -1245,11 +1247,14 @@ def sc_reuse(cv, u):
                 d.text((U(X0 + 66), U(py + 74)), 'no match in the library', font=ft(U(20)), fill=GREY + (A(rk * (1 - wr)),), anchor='lm')
                 if wr > 0: chip(d, X1 - 60, py + 36, 'Your agent writes it', PURPLE, rk * wr, anchor='r')
             py += H + G
+        lay.alpha_composite(rows); d = d_card
         sp = seg(u, 1.6, 2.65)                                          # the model scans the file
         if 0 < sp < 1:
             yy = lerp(Y0 + 100, Y1 - 30, inout_cubic(sp)); sa = math.sin(math.pi * sp) * fk
-            for q in range(12): d.rectangle((U(X0 + 30), U(yy - q * 3), U(X1 - 30), U(yy - q * 3 + 3)), fill=PURPLE + (int(80 * sa * (1 - q / 12)),))
-            d.rectangle((U(X0 + 30), U(yy - 1.5), U(X1 - 30), U(yy + 1.5)), fill=PURPLE + (A(sa),))
+            sub = Image.new('RGBA', lay.size, (0, 0, 0, 0)); ds = ImageDraw.Draw(sub)    # its own layer, blended over the rows (never replacing them)
+            for q in range(36): ds.rectangle((U(X0 + 30), U(yy - q - 1), U(X1 - 30), U(yy - q)), fill=PURPLE + (int(46 * sa * (1 - q / 36) ** 2),))
+            ds.rectangle((U(X0 + 30), U(yy - 1), U(X1 - 30), U(yy + 1)), fill=PURPLE + (int(170 * sa),))
+            lay.alpha_composite(sub)
         sk = 0
         if sk > 0: d.text((U((X0 + X1) / 2), U(Y1 - 30)), '2 of 4 parts reused  ·  8,800 tokens saved', font=ft(U(23), 'SemiBold'), fill=(14, 120, 80, A(sk)), anchor='mm')
     comp(cv, lay)
