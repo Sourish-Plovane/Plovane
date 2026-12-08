@@ -37,13 +37,19 @@ document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 // Opener: plays once at the top of the page and holds on the 14-files message
 const opener = document.getElementById('opener');
 const replay = document.getElementById('opener-replay');
+const ask = document.getElementById('opener-ask');
 if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
   opener.poster = 'img/opener-end.jpg';
+  ask.classList.add('on');
 } else {
   opener.play().catch(() => { replay.hidden = false; replay.textContent = 'Play'; });
 }
-opener.addEventListener('ended', () => { replay.textContent = 'Replay'; replay.hidden = false; });
-replay.addEventListener('click', () => { replay.hidden = true; opener.currentTime = 0; opener.play().catch(() => {}); });
+// Ask the question as the clip settles on the 14-files message
+opener.addEventListener('timeupdate', () => {
+  if (opener.duration && opener.currentTime > opener.duration - 0.9) ask.classList.add('on');
+});
+opener.addEventListener('ended', () => { ask.classList.add('on'); replay.textContent = 'Replay'; replay.hidden = false; });
+replay.addEventListener('click', () => { replay.hidden = true; ask.classList.remove('on'); opener.currentTime = 0; opener.play().catch(() => {}); });
 
 // Film modal
 const modal = document.getElementById('modal');
