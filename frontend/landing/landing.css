@@ -318,6 +318,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .footer-links a { color: var(--ink-3); }
 .footer-links a:hover { color: var(--ink); }
 
+/* ---------- Legal pages ---------- */
+.legal { max-width: 720px; margin: 0 auto; padding: 140px 22px 110px; color: var(--ink-2); font-size: 17px; line-height: 1.65; }
+.legal h1 { font-size: clamp(40px, 6vw, 64px); font-weight: 700; color: var(--ink); letter-spacing: -0.035em; line-height: 1.05; margin-bottom: 18px; }
+.legal h2 { font-size: 22px; font-weight: 650; color: var(--ink); margin: 44px 0 10px; }
+.legal p { margin: 0 0 14px; }
+.legal a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
 /* ---------- Modal ---------- */
 .modal {
   position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.88);
