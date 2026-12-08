@@ -8,15 +8,15 @@
     <title>Plovane</title>
     <link rel="stylesheet" href="./landing.css">
     <script src="landing.js" defer></script>
+    <script src="beta-access.js" defer></script>
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="#top" aria-label="Plovane home"><img src="../1770049027667.jpeg" alt="" width="36" height="36"> <span>Plovane</span></a>
+      <a class="brand" href="#top" aria-label="Plovane home"><img src="../1770049027667.jpeg" alt="" width="48" height="48"> <span>Plovane</span></a>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav"><span class="sr-only">Toggle navigation</span><span></span><span></span></button>
       <nav class="main-nav" id="main-nav" aria-label="Main navigation">
         <a href="contact.html">Contact</a>
         <a href="../whiteboard/index.html">View the whiteboard</a>
-        <a class="nav-cta" href="beta-access.html">Request beta access</a>
       </nav>
     </header>
 
@@ -33,6 +33,16 @@
 
       <section class="showcase section-wrap" aria-labelledby="sample-title">
         <h2 class="sr-only" id="sample-title">Sample product screens</h2>
+        <figure class="board-tour">
+          <div class="board-tour-copy">
+            <h2>Inside the whiteboard</h2>
+            <p>This screen was captured from the running Plovane whiteboard with a sample Payments API project.</p>
+          </div>
+          <div class="board-tour-viewport">
+            <img src="./assets/whiteboard-tour.png" alt="Plovane whiteboard showing a Payments API project, source and test folders, a file card, and the prompt panel." width="1440" height="900">
+          </div>
+          <figcaption>Sample screen from the actual Plovane whiteboard.</figcaption>
+        </figure>
         <div class="collage">
           <article class="sample sample-board">
             <div class="mini-head"><span>Project map</span><span>Services / Folders / Files</span></div>
@@ -52,26 +62,25 @@
             <div class="diff"><span>Preview of changes</span><code><i>+ @app.post("/charge")</i><br><i>+ def charge(request):</i><br>+&nbsp;&nbsp;&nbsp;&nbsp;return billing.process(request)</code></div>
           </article>
           <article class="sample sample-library">
-            <div class="mini-head"><span>Verified Library</span><span>Python</span></div>
-            <div class="library-item"><span class="checkmark" aria-hidden="true">✓</span><div><b>retry_with_backoff</b><small>Reusable function · Python</small></div></div>
-            <div class="library-status"><span>Verified</span><span>Sandbox Passed</span><span>Inserted by reference</span></div>
+            <div class="mini-head"><span>Verified Library</span><span>Find, inspect, reuse</span></div>
+            <p class="card-intro">Start with code that has passed its tests.</p>
+            <div class="library-detail">
+              <div><span class="detail-index">01</span><div><b>Find a match</b><small>Search by task and see relevant library entries.</small></div></div>
+              <div><span class="detail-index">02</span><div><b>Inspect its source</b><small>Review the code, source, and licence before using it.</small></div></div>
+              <div><span class="detail-index">03</span><div><b>Insert the exact code</b><small>Plovane adds source and licence notes to the project.</small></div></div>
+            </div>
           </article>
           <article class="sample sample-saved">
-            <div class="mini-head"><span>Save and verify</span><span>Contribution</span></div>
-            <div class="saved-code"><span>def normalize_email(value):</span><br><span>&nbsp;&nbsp;return value.strip().lower()</span></div>
-            <div class="saved-result"><span class="health" aria-hidden="true"></span><b>Sandbox check passed</b><small>Added to Verified Library with contributor credit</small></div>
+            <div class="mini-head"><span>Save and verify</span><span>Before library admission</span></div>
+            <p class="card-intro">A reusable block must clear each check before it can join the library.</p>
+            <div class="verify-checks">
+              <div><span class="checkmark" aria-hidden="true">1</span><span><b>Standalone</b><small>Check for nearby helper dependencies.</small></span></div>
+              <div><span class="checkmark" aria-hidden="true">2</span><span><b>Not a duplicate</b><small>Compare its functions with library entries.</small></span></div>
+              <div><span class="checkmark" aria-hidden="true">3</span><span><b>Affected tests pass</b><small>Python tests run in a temporary project copy.</small></span></div>
+            </div>
+            <div class="saved-result"><b>Then queued for verification</b><small>A passing save is not in the library yet. No matching tests means it cannot pass.</small></div>
           </article>
         </div>
-        <figure class="board-tour">
-          <div class="board-tour-copy">
-            <h2>Inside the whiteboard</h2>
-            <p>This screen was captured from the running Plovane whiteboard with a sample Payments API project.</p>
-          </div>
-          <div class="board-tour-viewport">
-            <img src="./assets/whiteboard-tour.png" alt="Plovane whiteboard showing a Payments API project, source and test folders, a file card, and the prompt panel." width="1440" height="900">
-          </div>
-          <figcaption>Sample screen from the actual Plovane whiteboard.</figcaption>
-        </figure>
       </section>
 
       <section class="how section-wrap" id="how-it-works">
@@ -83,6 +92,23 @@
         </div>
         <p class="scope-note">The Verified Library starts with team code and a verified PyTorch library. Current language focus is Python, PyTorch, and JavaScript. Planned languages include HTML, CSS, C++, and CUDA C++.</p>
       </section>
+
+      <section class="beta-section legal-page section-wrap" id="request-beta-access" aria-labelledby="beta-title">
+        <h2 id="beta-title">Request beta access</h2>
+        <p>Plovane is currently working with early testers. This request opens your email app to contact us. It does not create an account or guarantee access.</p>
+        <form class="beta-form" id="beta-form">
+          <fieldset>
+            <legend>Age check</legend>
+            <label><input type="radio" name="age" value="under13" required> I am under 13</label>
+            <label><input type="radio" name="age" value="13plus" required> I am 13 or older</label>
+            <p class="form-message" id="age-message" role="status" aria-live="polite"></p>
+          </fieldset>
+          <label class="consent"><input id="consent" type="checkbox" required> I agree to the <a href="terms.html">Terms</a> and have read the <a href="privacy.html">Privacy notice</a>.</label>
+          <button class="button button-primary" type="submit">Continue to email</button>
+          <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
+        </form>
+        <p>Email <a href="mailto:info@plovane.com">info@plovane.com</a> with questions. Do not include passwords or API keys.</p>
+      </section>
     </main>
 
     <footer class="site-footer">
@@ -90,12 +116,12 @@
         <div class="footer-brand-col"><a class="brand" href="#top">Plovane</a><p>Understand code, reuse verified work, and keep projects organized.</p>
           <small>© 
             <span id="year"></span> 
-            Plovane. Operated by Sourish Mishra in Minnesota. LLC in formation.
+            Plovane. Operated by Sourish Mishra in Minnesota, US.
           </small>
         </div>
         <div class="footer-links">
           <a href="contact.html">Contact</a>
-          <a href="../whiteboard/index.html">View the local app</a>
+          <a href="../whiteboard/index.html">View the whiteboard</a>
         </div>
         <div class="footer-links">
           <h2>Legal</h2>
