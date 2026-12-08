@@ -152,3 +152,11 @@ form.addEventListener('submit', async (e) => {
 });
 
 document.getElementById('year').textContent = new Date().getFullYear();
+
+// Links like plovane.com/beta land on #beta; jump again once images have settled the layout
+if (location.hash) {
+  addEventListener('load', () => {
+    const t = document.querySelector(location.hash);
+    if (t) t.scrollIntoView({ behavior: 'instant', block: 'start' });
+  });
+}

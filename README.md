@@ -1,5 +1,9 @@
 # Plovane
 
+**Website:** https://plovane.com
+
+**Beta application:** https://plovane.com/beta (use this link everywhere: YouTube, posts, emails)
+
 Plovane recommends verified, reusable code. You describe what you need, or
 point it at a file, and it finds a tested helper from the library. The design,
 and every contract between components, is in `Plovane_Handbook.md`.
@@ -39,7 +43,7 @@ Plovane has five parts. You only need the ones you use:
 | Desktop app | A window around the whiteboard; starts the server for you | — |
 | Recommendation API | Searches the verified library | http://127.0.0.1:8600 |
 | MCP server | Lets Claude Code or Claude Desktop use Plovane | runs inside Claude |
-| Landing page | The product website | http://127.0.0.1:5500/landing/ |
+| Landing page | The product website | https://plovane.com (local: http://127.0.0.1:5500/landing/) |
 
 ### 1. Install the tools (once)
 
@@ -160,6 +164,10 @@ python -m http.server 5500
 ```
 
 Then open http://127.0.0.1:5500/landing/. On Windows, `python` works once the environment is active.
+
+The live site is https://plovane.com, served from `frontend/landing/`. The beta
+application is at https://plovane.com/beta, which opens the form on the page
+(`frontend/landing/beta/index.html` redirects to `/#beta`).
 
 ### 5. Run the tests
 
