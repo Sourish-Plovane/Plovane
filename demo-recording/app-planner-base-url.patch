@@ -1,0 +1,21 @@
+diff --git a/ml/serving/llm.py b/ml/serving/llm.py
+index ec600e9..18406a3 100644
+--- a/ml/serving/llm.py
++++ b/ml/serving/llm.py
+@@ -79,10 +79,14 @@ def ask(
+             messages = ([{"role": "system", "content": system}] if system else []) + [
+                 {"role": "user", "content": prompt}]
+             limit = "max_completion_tokens" if provider == "openai" else "max_tokens"
+-            raw = _post(CHAT_COMPLETIONS[provider], {"authorization": f"Bearer {key}"},
++            base = os.environ.get(f"PLOVANE_{provider.upper()}_BASE_URL")
++            url = f"{base.rstrip('/')}/chat/completions" if base else CHAT_COMPLETIONS[provider]
++            raw = _post(url, {"authorization": f"Bearer {key}"},
+                         {"model": model, limit: max_tokens, "messages": messages})
+             text = raw["choices"][0]["message"].get("content") or ""
+-            usage = raw.get("usage", {})
++            u = raw.get("usage", {})
++            usage = {**u, "input_tokens": int(u.get("prompt_tokens") or 0),
++                     "output_tokens": int(u.get("completion_tokens") or 0)}
+     except urllib.error.HTTPError as exc:
+         # The body names the problem (bad model, quota) and never holds the key.
+         detail = exc.read().decode(errors="replace")[:500]

@@ -1,0 +1,19 @@
+<!doctype html><html><head><link rel=stylesheet href=base.css><style>
+body{width:1440px;height:900px;background:#0f0d1a;color:#fff;display:flex;overflow:hidden}
+.side{width:250px;padding:34px 26px;background:#151225}.side b{font-size:22px}.side p{margin-top:22px;color:#a39fc0;font-weight:600}.side .on{color:#fff}
+.main{flex:1;padding:34px 44px;background:radial-gradient(1000px 600px at 30% -10%,#5b2bd6 0%,rgba(91,43,214,0) 60%),radial-gradient(800px 500px at 100% 20%,#e0367a 0%,rgba(224,54,122,0) 55%)}
+.hd{display:flex;gap:34px;align-items:flex-end}.cover{width:260px;height:260px;border-radius:24px;background:conic-gradient(from 200deg,#ff6a88,#ffb36b,#6a5cff,#2fd3c6,#ff6a88);box-shadow:0 30px 60px rgba(0,0,0,.5)}
+.hd small{font-weight:700;letter-spacing:.1em;font-size:12px;color:#d9d4ff}.hd h1{font-size:72px;letter-spacing:-.04em;margin:8px 0}.hd p{color:#c9c4e6}
+.play{display:flex;gap:16px;margin:34px 0 20px;align-items:center}.pb{width:64px;height:64px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center}.pb i{border-left:20px solid #0f0d1a;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px}
+.tr{display:flex;align-items:center;padding:13px 16px;border-radius:12px;gap:18px;color:#d5d1ec}.tr.on{background:rgba(255,255,255,.08);color:#fff}.tr .n{width:20px;color:#8f8aad}.tr .a{width:44px;height:44px;border-radius:8px}.tr .ti{flex:1;font-weight:600}
+.bar{position:absolute;left:0;right:0;bottom:0;height:90px;background:#1b1730;display:flex;align-items:center;padding:0 30px;gap:24px}
+.wave{flex:1;display:flex;gap:3px;align-items:center;height:50px}.wave span{flex:1;background:#7d6cff;border-radius:2px}
+</style></head><body><div class=side><b>Echo</b><p class=on>Home</p><p>Discover</p><p>Library</p><p>Radio</p><p style="margin-top:40px">Late night drive</p><p>Focus flow</p><p>Sunday morning</p></div>
+<div class=main><div class=hd><div class=cover></div><div><small>PLAYLIST</small><h1>Neon Hours</h1><p>Synth, city lights and slow motion · 42 songs, 2 h 38 min</p></div></div>
+<div class=play><div class=pb><i></i></div><span style="color:#c9c4e6;font-size:28px">♡ ⋯</span></div>
+<div class="tr on"><span class=n>1</span><span class=a style="background:linear-gradient(135deg,#ff6a88,#6a5cff)"></span><span class=ti>Glass Avenue<br><small style="color:#a8a3c8;font-weight:500">Lumen Park</small></span><span>3:41</span></div>
+<div class=tr><span class=n>2</span><span class=a style="background:linear-gradient(135deg,#2fd3c6,#3b5bff)"></span><span class=ti>Afterglow<br><small style="color:#a8a3c8;font-weight:500">Nova Coast</small></span><span>4:02</span></div>
+<div class=tr><span class=n>3</span><span class=a style="background:linear-gradient(135deg,#ffb36b,#e0367a)"></span><span class=ti>Midnight Runner<br><small style="color:#a8a3c8;font-weight:500">The Paper Moons</small></span><span>3:18</span></div>
+<div class=tr><span class=n>4</span><span class=a style="background:linear-gradient(135deg,#9b8cff,#2a1f7a)"></span><span class=ti>Slow Lights<br><small style="color:#a8a3c8;font-weight:500">Kite & Wire</small></span><span>5:10</span></div></div>
+<div class=bar><span class=a style="width:54px;height:54px;border-radius:10px;background:linear-gradient(135deg,#ff6a88,#6a5cff)"></span><b style="width:180px">Glass Avenue</b><div class=wave id=w></div><span style="color:#a8a3c8">1:12 / 3:41</span></div>
+<script>let w=document.getElementById('w');for(let i=0;i<120;i++){let s=document.createElement('span');s.style.height=(12+Math.abs(Math.sin(i*.37)*30+Math.sin(i*1.3)*10))+'px';if(i>40)s.style.background='#4a4466';w.appendChild(s)}</script></body></html>
