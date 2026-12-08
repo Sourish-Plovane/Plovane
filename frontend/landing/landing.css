@@ -251,6 +251,8 @@ p { margin: 0; }
 .beta-logo { margin: 0 auto 26px; filter: drop-shadow(0 10px 20px rgba(201, 162, 74, 0.35)); }
 .beta-head h2 { font-size: clamp(40px, 6vw, 72px); font-weight: 700; line-height: 1.04; }
 .beta-head p { margin-top: 18px; font-size: clamp(17px, 1.6vw, 21px); color: var(--ink-2); }
+.beta-head a { color: var(--accent); }
+.apply[hidden] { display: none; }
 
 .apply, .thanks {
   max-width: 760px; margin: 0 auto; background: rgba(255, 255, 255, 0.85);
