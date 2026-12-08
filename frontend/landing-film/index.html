@@ -1,0 +1,288 @@
+<!doctype html>
+<!--
+Input: Visitor scrolling, clicks and the beta application form
+Output: The Plovane landing page and a beta application
+Processing: Shows the product story with film stills, plays the film, and sends the application
+Changed by: Claude Code
+Date: 2026-12-08
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plovane — Code with AI, confidently.</title>
+  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Light lavender and peach Apple-style product page with film stills, a whiteboard showcase, feature tiles and a beta application form.">
+  <meta name="description" content="Plovane shows you everything your AI builds. Every file, every call, every change, on one map. Apply for the private beta.">
+  <meta property="og:title" content="Plovane — Code with AI, confidently.">
+  <meta property="og:description" content="See everything your AI builds. Apply for the private beta.">
+  <meta property="og:image" content="img/board.jpg">
+  <meta name="theme-color" content="#f7f5fb">
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="landing.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <nav class="nav-links" id="nav-links" aria-label="Main">
+        <a href="#see">Overview</a>
+        <a href="#features">Features</a>
+        <a href="#teams">Teams</a>
+        <a href="#film">Film</a>
+      </nav>
+      <a class="nav-cta" href="#beta">Apply for beta</a>
+      <button class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links"><span></span><span></span></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow reveal">Private beta · Now accepting applications</p>
+        <h1 class="reveal">Code with AI,<br><span class="accent">confidently.</span></h1>
+        <p class="lede reveal">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
+        <div class="cta-row reveal">
+          <a class="btn btn-primary" href="#beta">Apply for the beta</a>
+          <button class="btn-link" data-play>Watch the film <span class="play-dot" aria-hidden="true">▶</span></button>
+        </div>
+      </div>
+      <div class="opener hero-opener">
+        <video id="opener" src="media/opener.mp4" poster="img/desk.jpg" muted playsinline preload="auto" aria-label="Late at night, an AI assistant reports: Done! Refunds are in. 14 files changed. Over a million tokens used."></video>
+        <p class="opener-ask" id="opener-ask" aria-hidden="true">Sound<br>familiar?</p>
+        <button class="opener-replay" id="opener-replay" hidden>Replay</button>
+      </div>
+    </section>
+
+    <!-- Problem: the moment every AI coder knows -->
+    <section class="statement">
+      <p class="big-quote reveal">“Done! Refunds are in. <em>14 files changed.</em>”</p>
+      <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Most of the time you find out later, in production.</p>
+    </section>
+
+    <section class="product" aria-labelledby="product-h">
+      <div class="section-head">
+        <p class="eyebrow reveal">Plovane</p>
+        <h2 id="product-h" class="reveal">See exactly what changed.</h2>
+        <p class="reveal">Every service, every call, every failing test, on one live whiteboard.</p>
+      </div>
+      <figure class="hero-product reveal">
+        <img src="img/product.jpg" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" loading="lazy">
+      </figure>
+    </section>
+
+    <section class="split" aria-labelledby="calm-h">
+      <figure class="split-media reveal"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" loading="lazy"></figure>
+      <div class="split-copy reveal">
+        <h2 id="calm-h">Works with the agents<br>you already use.</h2>
+        <p>Plug Plovane into your coding agent in one command. As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
+        <p class="fine">Works with Claude Code, Cursor and any MCP client.</p>
+      </div>
+    </section>
+
+    <!-- See it -->
+    <section class="showcase" id="see">
+      <div class="section-head">
+        <p class="eyebrow reveal">Layers</p>
+        <h2 class="reveal">Every layer.<br>One map.</h2>
+        <p class="reveal">Endpoints, agents, tests and security sit on the same map. Turn a layer on and see your system the way each team does.</p>
+      </div>
+      <figure class="showcase-media reveal">
+        <img src="img/layers.jpg" alt="The project map split into stacked layers: endpoints, agents, tests and security" loading="lazy">
+      </figure>
+      <div class="stats reveal">
+        <div><strong>Endpoints</strong><span>green when it works, red when it fails</span></div>
+        <div><strong>Tests</strong><span>what is tested, what is not</span></div>
+        <div><strong>Security</strong><span>weak spots, flagged as they happen</span></div>
+      </div>
+    </section>
+
+    <!-- Feature bento -->
+    <section class="features" id="features">
+      <div class="section-head">
+        <p class="eyebrow reveal">Why Plovane</p>
+        <h2 class="reveal">Less guessing.<br>More shipping.</h2>
+      </div>
+      <div class="bento">
+        <article class="tile tile-wide reveal">
+          <div class="tile-copy">
+            <h3>Reuse what already works.</h3>
+            <p>Before your agent writes new code, Plovane checks verified building blocks from your library, GitHub and Hugging Face.</p>
+          </div>
+          <img src="img/agents.jpg" alt="An agent writing refunds/client.py with two steps reused from the verified library" loading="lazy">
+        </article>
+        <article class="tile reveal">
+          <div class="tile-copy">
+            <h3>Spend fewer tokens.</h3>
+            <p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p>
+          </div>
+          <img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" loading="lazy">
+        </article>
+        <article class="tile reveal">
+          <div class="tile-copy">
+            <h3>A library that grows.</h3>
+            <p>Save what worked once. Every project starts further ahead.</p>
+          </div>
+          <img src="img/tree.jpg" alt="A tree whose leaves are reusable code blocks" loading="lazy">
+        </article>
+        <article class="tile reveal">
+          <div class="tile-copy">
+            <h3>Read code in plain English.</h3>
+            <p>Each file explained step by step, with the risky line flagged.</p>
+          </div>
+          <img src="img/steps.jpg" alt="client.py explained in four plain-English steps, one flagged as failing" loading="lazy">
+        </article>
+        <article class="tile reveal">
+          <div class="tile-copy">
+            <h3>Click a box. See the code.</h3>
+            <p>Every box opens the files behind it, with live call status.</p>
+          </div>
+          <img src="img/board.jpg" alt="Close-up of the whiteboard with live call status between services" loading="lazy">
+        </article>
+        <article class="tile tile-wide reveal">
+          <div class="tile-copy">
+            <h3>Weak spots, flagged as they happen.</h3>
+            <p>A security layer marks attacks and fragile code the moment it appears, not after an incident.</p>
+          </div>
+          <img src="img/security.jpg" alt="Security layer highlighted in orange over the project map" loading="lazy">
+        </article>
+      </div>
+    </section>
+
+    <!-- Dark: templates -->
+    <section class="dark" aria-labelledby="tpl-h">
+      <div class="section-head">
+        <p class="eyebrow reveal">Templates</p>
+        <h2 id="tpl-h" class="reveal">Start from a proven blueprint.</h2>
+        <p class="reveal">Apply a whole architecture with one command. Your agent fills it in, one verified piece at a time.</p>
+      </div>
+      <figure class="dark-media reveal"><img src="img/dark.jpg" alt="Template library applying a payments platform blueprint to the whiteboard" loading="lazy"></figure>
+      <code class="cmd reveal">› /template apply payments-platform</code>
+    </section>
+
+    <!-- Teams -->
+    <section class="teams" id="teams">
+      <div class="section-head">
+        <p class="eyebrow reveal">For teams</p>
+        <h2 class="reveal">One map.<br>Every team.</h2>
+        <p class="reveal">Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
+      </div>
+      <div class="duo">
+        <figure class="reveal"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" loading="lazy"><figcaption>Every view, one project.</figcaption></figure>
+        <figure class="reveal"><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" loading="lazy"><figcaption>Work together, anywhere.</figcaption></figure>
+      </div>
+    </section>
+
+    <!-- Film -->
+    <section class="film" id="film">
+      <div class="section-head">
+        <h2 class="reveal">See it in two minutes.</h2>
+      </div>
+      <div class="film-frame reveal">
+        <video id="film-video" controls preload="none" poster="img/desk.jpg" playsinline>
+          <source src="media/film.mp4" type="video/mp4">
+        </video>
+      </div>
+    </section>
+
+    <!-- Beta application -->
+    <section class="beta" id="beta">
+      <div class="beta-head">
+        <img class="beta-logo reveal" src="img/logo.png" alt="" width="72" height="72">
+        <h2 class="reveal">Apply for the beta.</h2>
+        <p class="reveal">We're letting in a small group of builders each week. Tell us what you've made. We read every application.</p>
+      </div>
+
+      <form class="apply reveal" id="apply" data-endpoint="" novalidate>
+        <fieldset>
+          <legend>About you</legend>
+          <div class="row">
+            <label class="field"><span>Full name</span><input name="name" autocomplete="name" required maxlength="100"></label>
+            <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="200"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>Where you work</span><input name="company" autocomplete="organization" required maxlength="120" placeholder="Company, school, or “independent”"></label>
+            <label class="field"><span>Role</span>
+              <select name="role" required>
+                <option value="" disabled selected>Choose one</option>
+                <option>Software engineer</option><option>Founder</option><option>Engineering lead / CTO</option>
+                <option>Product manager</option><option>Designer</option><option>Data / ML</option>
+                <option>Student</option><option>Other</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label class="field"><span>Team size</span>
+              <select name="team_size" required>
+                <option value="" disabled selected>Choose one</option>
+                <option>Just me</option><option>2–10</option><option>11–50</option><option>51–200</option><option>200+</option>
+              </select>
+            </label>
+            <label class="field"><span>Country</span><input name="country" autocomplete="country-name" maxlength="80"></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>What you build</legend>
+          <label class="field"><span>Projects you've built</span>
+            <textarea name="projects" rows="4" required maxlength="2000" placeholder="A few lines on what you've shipped, what it does, and your part in it."></textarea>
+          </label>
+          <label class="field"><span>Links <em>optional</em></span><input name="links" type="text" maxlength="300" placeholder="GitHub, portfolio, or a live product"></label>
+          <div class="field">
+            <span id="tools-label">AI coding tools you use</span>
+            <div class="chips" role="group" aria-labelledby="tools-label">
+              <label><input type="checkbox" name="tools" value="Claude Code"><span>Claude Code</span></label>
+              <label><input type="checkbox" name="tools" value="Cursor"><span>Cursor</span></label>
+              <label><input type="checkbox" name="tools" value="GitHub Copilot"><span>GitHub Copilot</span></label>
+              <label><input type="checkbox" name="tools" value="Codex"><span>Codex</span></label>
+              <label><input type="checkbox" name="tools" value="Windsurf"><span>Windsurf</span></label>
+              <label><input type="checkbox" name="tools" value="Other"><span>Other</span></label>
+              <label><input type="checkbox" name="tools" value="None yet"><span>None yet</span></label>
+            </div>
+          </div>
+          <label class="field"><span>What would you build with Plovane?</span>
+            <textarea name="plans" rows="3" maxlength="1500" placeholder="The project you'd bring into the beta first."></textarea>
+          </label>
+          <label class="field"><span>How did you hear about us?</span>
+            <select name="source">
+              <option value="" selected>Choose one</option>
+              <option>YouTube</option><option>X / Twitter</option><option>LinkedIn</option><option>A friend or colleague</option>
+              <option>Hacker News</option><option>Search</option><option>Other</option>
+            </select>
+          </label>
+        </fieldset>
+
+        <label class="consent"><input type="checkbox" name="consent" required><span>I'm happy for Plovane to email me about the beta. No spam, unsubscribe anytime.</span></label>
+        <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+        <button class="btn btn-primary btn-wide" type="submit">Submit application</button>
+      </form>
+
+      <div class="thanks" id="thanks" hidden tabindex="-1">
+        <div class="check" aria-hidden="true">✓</div>
+        <h3>Application received.</h3>
+        <p>Thank you, <span id="thanks-name">builder</span>. We'll be in touch by email soon.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <p>Startups, people and numbers shown are illustrative examples.</p>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+
+  <div class="modal" id="modal" hidden>
+    <button class="modal-close" aria-label="Close film">✕</button>
+    <video id="modal-video" controls playsinline preload="none"><source src="media/film.mp4" type="video/mp4"></video>
+  </div>
+
+  <script src="landing.js"></script>
+</body>
+</html>
