@@ -117,7 +117,6 @@ p { margin: 0; }
 .cta-row { display: flex; gap: 28px; justify-content: center; align-items: center; margin-top: 36px; flex-wrap: wrap; }
 .hero-product {
   max-width: 1180px; margin: 64px auto 0; padding: 0;
-  animation: rise 1.4s var(--ease) 0.15s both;
 }
 .hero-product img {
   width: 100%; height: auto; border-radius: 1.6% / 2.8%;
@@ -127,8 +126,11 @@ p { margin: 0; }
 
 /* ---------- Statement ---------- */
 .statement { max-width: 1120px; margin: 0 auto; padding: 150px 22px 100px; text-align: center; }
+.hero-opener { max-width: var(--wrap); margin: 64px auto 0; animation: rise 1.4s var(--ease) 0.15s both; }
+.product { padding: 0 22px 150px; }
+.product .hero-product { margin-top: 0; }
 .opener {
-  position: relative; margin: 8px auto 64px; border-radius: var(--radius); overflow: hidden;
+  position: relative; border-radius: var(--radius); overflow: hidden;
   background: #0d0a07; aspect-ratio: 16 / 9;
   box-shadow: 0 40px 80px -40px rgba(30, 20, 10, 0.55);
 }
@@ -327,7 +329,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   html { scroll-behavior: auto; }
   .js .reveal { opacity: 1; transform: none; transition: none; }
   .tile, .btn { transition: none; }
-  .hero-product { animation: none; }
+  .hero-opener { animation: none; }
 }
 
 /* ---------- Responsive ---------- */
@@ -349,7 +351,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .nav-toggle { display: block; margin-left: 0; order: 3; }
   .nav-cta { margin-left: auto; }
   .hero { padding-top: 110px; }
-  .hero-product { margin-top: 48px; }
+  .hero-opener { margin-top: 48px; }
   .opener { border-radius: 18px; }
   .bento, .duo { grid-template-columns: 1fr; }
   .tile-wide { grid-column: auto; }

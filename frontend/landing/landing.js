@@ -34,18 +34,15 @@ const io = new IntersectionObserver((entries) => {
 }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
 document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
-// Opener: plays once when it comes into view and holds on the last frame
+// Opener: plays once at the top of the page and holds on the 14-files message
 const opener = document.getElementById('opener');
 const replay = document.getElementById('opener-replay');
 if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
   opener.poster = 'img/opener-end.jpg';
 } else {
-  const openerIo = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting) { opener.play().catch(() => {}); openerIo.disconnect(); }
-  }, { threshold: 0.6 });
-  openerIo.observe(opener);
+  opener.play().catch(() => { replay.hidden = false; replay.textContent = 'Play'; });
 }
-opener.addEventListener('ended', () => { replay.hidden = false; });
+opener.addEventListener('ended', () => { replay.textContent = 'Replay'; replay.hidden = false; });
 replay.addEventListener('click', () => { replay.hidden = true; opener.currentTime = 0; opener.play().catch(() => {}); });
 
 // Film modal

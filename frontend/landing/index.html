@@ -51,27 +51,35 @@ Date: 2026-12-08
           <button class="btn-link" data-play>Watch the film <span class="play-dot" aria-hidden="true">▶</span></button>
         </div>
       </div>
-      <figure class="hero-product">
-        <img src="img/product.jpg" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" fetchpriority="high">
-      </figure>
+      <div class="opener hero-opener">
+        <video id="opener" src="media/opener.mp4" poster="img/desk.jpg" muted playsinline preload="auto" aria-label="Late at night, an AI assistant reports: Done! Refunds are in. 14 files changed. Over a million tokens used."></video>
+        <button class="opener-replay" id="opener-replay" hidden>Replay</button>
+      </div>
     </section>
 
     <!-- Problem: the moment every AI coder knows -->
     <section class="statement">
       <p class="eyebrow reveal">Sound familiar?</p>
-      <div class="opener reveal">
-        <video id="opener" src="media/opener.mp4" poster="img/desk.jpg" muted playsinline preload="metadata" aria-label="Late at night, an AI assistant reports: Done! Refunds are in. 14 files changed. Over a million tokens used."></video>
-        <button class="opener-replay" id="opener-replay" hidden>Replay</button>
-      </div>
       <p class="big-quote reveal">“Done! Refunds are in. <em>14 files changed.</em>”</p>
       <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Most of the time you find out later, in production.</p>
+    </section>
+
+    <section class="product" aria-labelledby="product-h">
+      <div class="section-head">
+        <p class="eyebrow reveal">Plovane</p>
+        <h2 id="product-h" class="reveal">See exactly what changed.</h2>
+        <p class="reveal">Every service, every call, every failing test, on one live whiteboard.</p>
+      </div>
+      <figure class="hero-product reveal">
+        <img src="img/product.jpg" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" loading="lazy">
+      </figure>
     </section>
 
     <section class="split" aria-labelledby="calm-h">
       <figure class="split-media reveal"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" loading="lazy"></figure>
       <div class="split-copy reveal">
-        <h2 id="calm-h">Know what changed.<br>Before it ships.</h2>
-        <p>Plovane connects to the coding agents you already use. As they write, it draws your project as it really is: services, routes, databases, and the paths between them.</p>
+        <h2 id="calm-h">Works with the agents<br>you already use.</h2>
+        <p>Plug Plovane into your coding agent in one command. As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
         <p class="fine">Works with Claude Code, Cursor and any MCP client.</p>
       </div>
     </section>
