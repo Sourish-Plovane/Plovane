@@ -1,0 +1,11 @@
+// Deploys the landing page (frontend/landing) to Cloudflare as static files.
+// Cloudflare runs `npx wrangler deploy` on every push to main.
+{
+  "name": "plovane",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./frontend/landing",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
