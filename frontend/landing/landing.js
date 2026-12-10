@@ -1,11 +1,11 @@
 /*
 Input: Scrolling, menu and play clicks, and the beta application form
 Output: Revealed sections, the film player, and a sent application
-Processing: Fades sections in, opens the film, checks the form, then posts it to the
-  endpoint in the form's data-endpoint (e.g. a Formspree or own API URL). With no endpoint
-  set, the application is kept in this browser so the page still works as a demo.
+Processing: Fades sections in, opens the film, checks the form, then inserts it as a row
+  in the Supabase table beta_applications using the public key in supabase-config.js.
+  While that file is empty the form stays hidden ("The beta opens soon.").
 Changed by: Claude Code
-Date: 2026-12-08
+Date: 2026-12-10
 */
 
 document.documentElement.classList.add('js');
@@ -77,8 +77,17 @@ document.addEventListener('keydown', (e) => {
   setMenu(false);
 });
 
-// Beta application
+// Beta application: rows go to Supabase (supabase-config.js, supabase/beta_applications.sql)
+const SUPABASE = window.PLOVANE_SUPABASE || {};
 const form = document.getElementById('apply');
+if (SUPABASE.url && SUPABASE.key) {
+  // Applications are open: show the form and the open-call heading
+  ['beta-title', 'beta-intro'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && el.dataset.open) el.textContent = el.dataset.open;
+  });
+  form.hidden = false;
+}
 const errorBox = document.getElementById('form-error');
 const thanks = document.getElementById('thanks');
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -116,30 +125,38 @@ form.addEventListener('submit', async (e) => {
   }
   const data = new FormData(form);
   if (data.get('website')) return;            // a bot filled the hidden field
-  const payload = Object.fromEntries([...data.keys()].filter((k) => k !== 'website').map((k) => {
-    const all = data.getAll(k);
-    return [k, k === 'tools' ? all : all[0]];
-  }));
-  payload.submitted_at = new Date().toISOString();
+  const text = (k) => (data.get(k) || '').toString().trim() || null;
+  const row = {
+    name: text('name'),
+    email: text('email'),
+    company: text('company'),
+    role: text('role'),
+    team_size: text('team_size'),
+    country: text('country'),
+    projects: text('projects'),
+    links: text('links'),
+    tools: data.getAll('tools'),
+    plans: text('plans'),
+    source: text('source'),
+    consent: data.get('consent') === 'on',
+  };
 
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   button.textContent = 'Sending…';
   try {
-    const endpoint = form.dataset.endpoint;
-    if (endpoint) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-    } else {
-      const saved = JSON.parse(localStorage.getItem('plovane_beta') || '[]');
-      saved.push(payload);
-      localStorage.setItem('plovane_beta', JSON.stringify(saved));
-    }
-    document.getElementById('thanks-name').textContent = String(payload.name).split(' ')[0];
+    const res = await fetch(`${SUPABASE.url.replace(/\/$/, '')}/rest/v1/beta_applications`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE.key,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify(row),
+    });
+    // 409: this email already applied. Show the same thank-you either way.
+    if (!res.ok && res.status !== 409) throw new Error(String(res.status));
+    document.getElementById('thanks-name').textContent = String(row.name).split(' ')[0];
     form.hidden = true;
     thanks.hidden = false;
     thanks.focus();

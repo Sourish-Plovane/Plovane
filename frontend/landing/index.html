@@ -191,12 +191,11 @@ Date: 2026-12-08
     <section class="beta" id="beta">
       <div class="beta-head">
         <img class="beta-logo reveal" src="img/logo.png" alt="" width="72" height="72">
-        <h2 class="reveal">The beta opens soon.</h2>
-        <p class="reveal">We'll let in a small group of builders each week. Applications open here shortly. Questions until then: <a href="mailto:info@plovane.com">info@plovane.com</a>.</p>
-        <!-- Form hidden until applications open: remove "hidden" from the form below and restore the heading "Apply for the beta." -->
+        <h2 class="reveal" id="beta-title" data-open="Apply for the beta.">The beta opens soon.</h2>
+        <p class="reveal" id="beta-intro" data-open="We're letting in a small group of builders each week. Tell us what you've made. We read every application.">We'll let in a small group of builders each week. Applications open here shortly. Questions until then: <a href="mailto:info@plovane.com">info@plovane.com</a>.</p>
       </div>
 
-      <form class="apply reveal" id="apply" data-endpoint="" novalidate hidden>
+      <form class="apply reveal" id="apply" novalidate hidden>
         <fieldset>
           <legend>About you</legend>
           <div class="row">
@@ -289,6 +288,7 @@ Date: 2026-12-08
     <iframe id="modal-video" title="Plovane: Product Teaser" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
   </div>
 
+  <script src="supabase-config.js"></script>
   <script src="landing.js"></script>
 </body>
 </html>
