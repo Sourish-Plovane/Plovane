@@ -6,6 +6,6 @@
 // While either value is empty, the page keeps the form hidden and shows
 // "The beta opens soon."
 window.PLOVANE_SUPABASE = {
-  url: '', // Project URL, e.g. https://abcdefghijkl.supabase.co
-  key: '', // Publishable key (sb_publishable_...) or the legacy anon key
+  url: 'https://vwerqiuzqtggyxglvfxk.supabase.co', // Project URL, e.g. https://abcdefghijkl.supabase.co
+  key: 'sb_publishable_t43RmwCE0q6SmKiAfwvTkA_ILo1K81O', // Publishable key (sb_publishable_...) or the legacy anon key
 };

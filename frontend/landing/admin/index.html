@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+Input: An allow-listed admin signing in, and the beta_applications table
+Output: A private dashboard of beta applications with status actions and CSV export
+Processing: Signs in with Supabase Auth (email + password), checks is_admin, then
+  reads and updates beta_applications. Row level security enforces access server-side.
+Changed by: Claude Code
+Date: 2026-12-10
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Beta applications — Plovane admin</title>
+  <link rel="icon" type="image/png" href="../img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <!-- Sign in -->
+  <main class="login" id="login">
+    <form class="card" id="login-form" autocomplete="on">
+      <img class="logo" src="../img/logo.png" alt="" width="40" height="40">
+      <h1>Plovane admin</h1>
+      <p class="sub">Sign in to review beta applications.</p>
+      <label class="field"><span>Email</span>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+      </label>
+      <label class="field"><span>Password</span>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" id="login-error" role="alert" hidden></p>
+      <button class="btn" type="submit" id="login-btn">Sign in</button>
+      <p class="foot">Access is limited to allow-listed emails.</p>
+    </form>
+  </main>
+
+  <!-- Dashboard -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand"><img src="../img/logo.png" alt="" width="24" height="24"><span>Plovane admin</span></div>
+      <div class="who">
+        <span id="who" class="who-email"></span>
+        <button class="ghost" id="signout" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="stats" id="stats" aria-label="Summary"></section>
+
+      <section class="toolbar" aria-label="Filters">
+        <input id="search" type="search" placeholder="Search name, email, company, project…" aria-label="Search applications">
+        <select id="status-filter" aria-label="Filter by status">
+          <option value="all">All statuses</option>
+          <option value="new">New</option>
+          <option value="invited">Invited</option>
+          <option value="declined">Declined</option>
+        </select>
+        <button class="ghost" id="export" type="button">Export CSV</button>
+        <button class="ghost" id="refresh" type="button">Refresh</button>
+      </section>
+
+      <p class="error" id="dash-error" role="alert" hidden></p>
+
+      <section class="table-wrap">
+        <table id="table">
+          <thead>
+            <tr>
+              <th>Received</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Company</th>
+              <th>Role</th>
+              <th>Team</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty" hidden>No applications match.</p>
+      </section>
+    </main>
+  </div>
+
+  <!-- Details -->
+  <dialog class="detail" id="detail">
+    <div class="detail-head">
+      <h2 id="detail-name">Application</h2>
+      <button class="ghost" id="detail-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../supabase-config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

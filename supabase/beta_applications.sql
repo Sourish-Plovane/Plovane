@@ -49,6 +49,10 @@ grant insert (name, email, company, role, team_size, country,
               projects, links, tools, plans, source, consent)
     on public.beta_applications to anon;
 
+-- The backend and dashboard read/update applications with the service_role
+-- key. It bypasses RLS but still needs the table privileges granted.
+grant all on public.beta_applications to service_role;
+
 drop policy if exists "Website can submit applications" on public.beta_applications;
 create policy "Website can submit applications"
     on public.beta_applications
