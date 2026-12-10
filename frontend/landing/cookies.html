@@ -1,0 +1,66 @@
+<!--
+Input: None (static page)
+Output: The Plovane Cookies page, in the landing page's style
+Processing: Text from Aarav's legal pages (aarav branch); header, footer and styles shared with index.html
+Changed by: Claude
+Date: 2026-12-08
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cookies | Plovane</title>
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="landing.css">
+</head>
+<body class="page-legal">
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="index.html" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="index.html#see">Overview</a>
+        <a href="index.html#features">Features</a>
+        <a href="index.html#teams">Teams</a>
+        <a href="index.html#film">Teaser</a>
+      </nav>
+      <a class="nav-cta" href="index.html#beta">Apply for beta</a>
+    </div>
+  </header>
+
+  <main class="legal">
+<p class="eyebrow">Legal</p>
+  <h1>Cookies and browser storage</h1>
+  <p>Last updated: November 26, 2026</p>
+  <p>Plovane is operated by Sourish Mishra in Minnesota. The LLC is in formation. The legal entity name will be updated after registration is complete. Questions: <a href="mailto:info@plovane.com">info@plovane.com</a>.</p>
+
+<h2>Public site</h2>
+<p>The landing page code does not set analytics or advertising cookies. Your browser and hosting provider may process standard request data. The public repository cannot confirm production hosting logs or infrastructure settings.</p>
+
+<h2>Necessary storage</h2>
+<p>Some app functions may require strictly necessary storage for operation or security. The public marketing page does not require an account to read.</p>
+
+<h2>Local and session storage</h2>
+<p>The whiteboard app uses browser localStorage for theme mode, accent, layout and other interface preferences, workspace name, provider choice, and some project UI state such as prompt history. These values remain in that browser profile until cleared. The CLI uses sessionStorage for command history, which is scoped to the browser tab session. These browser storage APIs are not cookies, but they can still hold data on your device.</p>
+
+<h2>Manage storage</h2><p>Use your browser settings to clear cookies and site data. Clearing localStorage or sessionStorage may reset preferences or remove locally stored interface history. See the <a href="privacy.html">Privacy notice</a>.</p>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal">
+        <a href="terms.html">Terms</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="cookies.html">Cookies</a>
+        <a href="refunds.html">Refunds</a>
+        <a href="contact.html">Contact</a>
+      </nav>
+      <p>Startups, people and numbers shown are illustrative examples.</p>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+</body>
+</html>

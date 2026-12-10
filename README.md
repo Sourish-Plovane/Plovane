@@ -4,6 +4,8 @@
 
 **Beta application:** https://plovane.com/beta (use this link everywhere: YouTube, posts, emails)
 
+The website is `frontend/landing/`; every push to `main` deploys it to plovane.com (Cloudflare, see `wrangler.jsonc`). Beta applications are stored in Supabase (`supabase/beta_applications.sql`).
+
 Plovane recommends verified, reusable code. You describe what you need, or
 point it at a file, and it finds a tested helper from the library. The design,
 and every contract between components, is in `Plovane_Handbook.md`.

@@ -2,7 +2,7 @@
 <!--
 Input: Visitor scrolling, clicks and the beta application form
 Output: The Plovane landing page and a beta application
-Processing: Shows the product story with film stills, plays the film, and sends the application
+Processing: Shows the product story with film stills, plays the YouTube teaser, and sends the application
 Changed by: Claude Code
 Date: 2026-12-08
 -->
@@ -183,9 +183,7 @@ Date: 2026-12-08
         <h2 class="reveal">See it in two minutes.</h2>
       </div>
       <div class="film-frame reveal">
-        <video id="film-video" title="Plovane: Product Teaser" controls preload="none" poster="img/desk.jpg" playsinline>
-          <source src="media/plovane-teaser.mp4" type="video/mp4">
-        </video>
+        <iframe id="film-video" src="https://www.youtube-nocookie.com/embed/Zhfpa0qG1E8?rel=0" title="Plovane: Product Teaser" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       </div>
     </section>
 
@@ -193,11 +191,11 @@ Date: 2026-12-08
     <section class="beta" id="beta">
       <div class="beta-head">
         <img class="beta-logo reveal" src="img/logo.png" alt="" width="72" height="72">
-        <h2 class="reveal">Apply for the beta.</h2>
-        <p class="reveal">We're letting in a small group of builders each week. Tell us what you've made. We read every application.</p>
+        <h2 class="reveal" id="beta-title" data-open="Apply for the beta.">The beta opens soon.</h2>
+        <p class="reveal" id="beta-intro" data-open="We're letting in a small group of builders each week. Tell us what you've made. We read every application.">We'll let in a small group of builders each week. Applications open here shortly. Questions until then: <a href="mailto:info@plovane.com">info@plovane.com</a>.</p>
       </div>
 
-      <form class="apply reveal" id="apply" data-endpoint="" novalidate>
+      <form class="apply reveal" id="apply" novalidate hidden>
         <fieldset>
           <legend>About you</legend>
           <div class="row">
@@ -256,7 +254,7 @@ Date: 2026-12-08
           </label>
         </fieldset>
 
-        <label class="consent"><input type="checkbox" name="consent" required><span>I'm happy for Plovane to email me about the beta. No spam, unsubscribe anytime.</span></label>
+        <label class="consent"><input type="checkbox" name="consent" required><span>I'm 13 or older, and I agree to the <a href="terms.html">Terms</a> and have read the <a href="privacy.html">Privacy notice</a>.</span></label>
         <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
         <p class="form-error" id="form-error" role="alert" hidden></p>
         <button class="btn btn-primary btn-wide" type="submit">Submit application</button>
@@ -273,6 +271,13 @@ Date: 2026-12-08
   <footer class="footer">
     <div class="footer-inner">
       <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal">
+        <a href="terms.html">Terms</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="cookies.html">Cookies</a>
+        <a href="refunds.html">Refunds</a>
+        <a href="contact.html">Contact</a>
+      </nav>
       <p>Startups, people and numbers shown are illustrative examples.</p>
       <p>© <span id="year">2026</span> Plovane</p>
     </div>
@@ -280,9 +285,10 @@ Date: 2026-12-08
 
   <div class="modal" id="modal" hidden>
     <button class="modal-close" aria-label="Close teaser">✕</button>
-    <video id="modal-video" controls playsinline preload="none"><source src="media/plovane-teaser.mp4" type="video/mp4"></video>
+    <iframe id="modal-video" title="Plovane: Product Teaser" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
   </div>
 
+  <script src="supabase-config.js"></script>
   <script src="landing.js"></script>
 </body>
 </html>

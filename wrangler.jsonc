@@ -1,0 +1,17 @@
+// Deploys the landing page (frontend/landing) to Cloudflare as static files.
+// Cloudflare runs `npx wrangler deploy` on every push to main.
+{
+  "name": "plovane",
+  "compatibility_date": "2026-12-01",
+  // plovane.com and www.plovane.com point at this site. Cloudflare adds the DNS
+  // records itself on deploy; the email records (MX, mail, DKIM, SPF) are not touched.
+  "routes": [
+    { "pattern": "plovane.com", "custom_domain": true },
+    { "pattern": "www.plovane.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./frontend/landing",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
