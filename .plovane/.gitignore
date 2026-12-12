@@ -8,3 +8,9 @@ server.json
 agent_tokens.json
 lock
 *.tmp
+board.json
+boards/
+translations.json
+security.log
+frontend.json
+frontend.log

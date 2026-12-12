@@ -1,6 +1,6 @@
 """Draw the whiteboard from the code: Plovane's AI reads what is written and sketches the diagram, with arrows.
 
-``/diagram`` (MCP ``plovane_view`` action ``diagram_draw``) gathers the code as background context, with no AI
+``/diagram`` gathers the code as background context, with no AI
 and no network: every code file's path, a free one-line summary, the project files it imports, the API routes it
 serves, the routes it calls and the outside services it talks to. One AI call turns that into ``/sketch`` lines:
 the parts of the project a person would recognise (services, databases, queues, outside APIs) and an arrow for
@@ -162,7 +162,7 @@ def read_reply(text: str) -> tuple[str, list[str]]:
 # Processing: Read the code, ask Plovane's AI for the diagram, and sketch it on this whiteboard (one retry if a line is refused). Marks the whiteboard as drawn from the code, so it is redrawn as the code changes.
 # Changed by: Claude Code
 # Date: 2026-12-11
-@operation("diagram.draw", command="/diagram", tool="plovane_diagram", group="plovane_view")
+@operation("diagram.draw", command="/diagram")
 def draw(ctx: Context, focus: str | None = None, provider: str | None = None) -> dict[str, Any]:
     """Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step)."""
     ctx.require(None, "read")
@@ -204,7 +204,7 @@ def draw(ctx: Context, focus: str | None = None, provider: str | None = None) ->
 # Processing: The code as background context (what each file is, imports, serves, calls and reaches), for AI agents.
 # Changed by: Claude Code
 # Date: 2026-12-11
-@operation("code.context", command="/context", tool="plovane_context", group="plovane_view", mutates=False)
+@operation("code.context", command="/context", mutates=False)
 def context(ctx: Context) -> dict[str, Any]:
     """The code as background context: each file's summary, imports, routes served and called, outside services."""
     ctx.require(None, "read")

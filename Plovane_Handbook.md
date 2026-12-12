@@ -1780,7 +1780,7 @@ An **overlay** is information switched on top of the board. Overlays are compute
 | Errors in logs | badge | Errors found in the project's log files |
 | API requests | arrows | One numbered arrow per request route, caller to handler, with requests seen and pass or fail |
 
-**Custom overlays from AI agents.** Agents may define custom overlays with `/overlay define` (MCP `plovane_overlay` action `define`) once they can read the whole project. `/overlay suggest` lets Plovane's AI design some for the project. Custom overlays defined on the main whiteboard show on every whiteboard. On the `arrows` channel, a custom overlay may also set `to` (where arrows end) and `via` (which arrows count).
+**Custom overlays from Plovane's AI.** Plovane's AI may define custom overlays with `/overlay define` once it can read the whole project. `/overlay suggest` lets Plovane's AI design some for the project. Custom overlays defined on the main whiteboard show on every whiteboard. On the `arrows` channel, a custom overlay may also set `to` (where arrows end) and `via` (which arrows count).
 
 **Groups.** An overlay sits inside a group by naming it as its `parent`. Switching a group switches everything inside it, and a group with only some children on shows a "mixed" state.
 
@@ -1813,7 +1813,7 @@ Each person and each agent has their own **view**: a role plus the overlays they
 
 Two ways to use them:
 - **Desktop app:** the **◫ Overlays** button in the top bar (or the Overlays tab in the side bar) has a role picker and the overlay tree with on, off and mixed switches.
-- **Commands:** `/overlay list`, `/overlay on|off <id>`, `/role list` and `/role use <id>`. Agents get the same commands through the `plovane_overlay` MCP tool.
+- **Commands:** `/overlay list`, `/overlay on|off <id>`, `/role list` and `/role use <id>`. Plovane's AI uses the same commands; outside AI tools have no whiteboard tools.
 
 **Overlays and purpose-built whiteboards.** `/board make structure|api|security|frontend` builds a separate whiteboard for one purpose. Overlays stack on any whiteboard, including those. Both stay: a purpose-built board is a separate drawing, while an overlay is extra information on whichever board you're looking at.
 

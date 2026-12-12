@@ -123,28 +123,19 @@ def test_bad_rules_are_refused_with_a_reason(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check AI agents may define and drop their own overlays (with read access), but not someone else's.
+# Processing: Overlays change what the person sees, so only the person and Plovane's whiteboard AI define or drop them; an agent is refused even with access.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_agents_define_their_own_overlays(tmp_path):
+# Date: 2026-12-12
+def test_agents_cannot_define_overlays(tmp_path):
     ws = app_project(tmp_path)
     rule = {"label": "Clients", "match": {"node_type": "file", "path": "web/*"}}
     ok(ws, "/agent add claude")
+    ok(ws, "/agent grant claude . --mode read-write", confirm=True)
     assert fails(ws, f"/overlay define clients --data '{json.dumps(rule)}'", actor="claude") == "FORBIDDEN"
-    ok(ws, "/agent grant claude . --mode read", confirm=True)
-    define(ws, "clients", rule, actor="claude")
-    spec = ws.board.overlays["clients"]
-    assert spec["created_by"] == "ai" and spec["author"] == "claude"
-    assert "clients" in state(ws)["active"]  # shown to the person watching, too
-    ok(ws, "/agent add other")
-    ok(ws, "/agent grant other . --mode read", confirm=True)
-    assert fails(ws, "/overlay drop clients", actor="other") == "FORBIDDEN"
-    assert fails(ws, "/overlay drop test_health", actor="claude") == "FORBIDDEN"
-    ok(ws, "/overlay drop clients", actor="claude")
-    assert "clients" not in ws.board.overlays
-    ok(ws, "/undo")
+    define(ws, "clients", rule)
     assert "clients" in ws.board.overlays
-
+    assert fails(ws, "/overlay drop clients", actor="claude") == "FORBIDDEN"
+    ok(ws, "/role use cyber", actor="claude")  # its own view is still its own to switch
 
 # Input: tmp_path
 # Output: None

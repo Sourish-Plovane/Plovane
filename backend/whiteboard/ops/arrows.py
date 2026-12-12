@@ -77,7 +77,7 @@ def arrow_record(arrow: Arrow) -> dict[str, Any]:
 # Processing: Draw a typed arrow and write the code it stands for.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("connect", command="/connect", tool="plovane_connect", group="plovane_connect")
+@operation("connect", command="/connect")
 def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoint: str | None = None,
             request: Any = None, curve: Any = None, color: Any = None, label: Any = None, width: Any = None,
             dash: Any = None) -> dict[str, Any]:
@@ -118,7 +118,7 @@ def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoin
 # Processing: Remove an arrow and the code it wrote.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("disconnect", command="/disconnect", tool="plovane_disconnect", group="plovane_connect",
+@operation("disconnect", command="/disconnect",
            confirm=True)
 def disconnect(ctx: Context, source: str, target: str, type: str | None = None) -> dict[str, Any]:
     """Removes a connection."""
@@ -138,7 +138,7 @@ def disconnect(ctx: Context, source: str, target: str, type: str | None = None) 
 # Processing: Everything a block connects to, both ways.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("connections", command="/connections", tool="plovane_connections", group="plovane_connect",
+@operation("connections", command="/connections",
            mutates=False)
 def connections(ctx: Context, block: str) -> dict[str, Any]:
     """Lists everything a block connects to."""
@@ -156,7 +156,7 @@ def connections(ctx: Context, block: str) -> dict[str, Any]:
 # Processing: The path a request takes: callers, endpoint, and everything downstream.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("trace", command="/trace", tool="plovane_trace", group="plovane_connect", mutates=False)
+@operation("trace", command="/trace", mutates=False)
 def trace(ctx: Context, request: str) -> dict[str, Any]:
     """Highlights the full path a request takes."""
     wanted = request.strip()
@@ -193,7 +193,7 @@ def trace(ctx: Context, request: str) -> dict[str, Any]:
 # Processing: What a block depends on (or what depends on it), drawn and in code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("deps", command="/deps", tool="plovane_deps", group="plovane_connect", mutates=False)
+@operation("deps", command="/deps", mutates=False)
 def deps(ctx: Context, block: str, reverse: Any = False, depth: Any = None) -> dict[str, Any]:
     """Shows what a block depends on, or what depends on it."""
     target = ctx.board.block(block)
@@ -227,7 +227,7 @@ def deps(ctx: Context, block: str, reverse: Any = False, depth: Any = None) -> d
 # Processing: Restyle an existing arrow.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("arrow.style", command="/arrow style", tool="plovane_arrow_style", group="plovane_connect")
+@operation("arrow.style", command="/arrow style")
 def arrow_style(ctx: Context, source: str, target: str, type: str | None = None, width: Any = None,
                 dash: Any = None, head: Any = None, color: Any = None, label: Any = None, curve: Any = None,
                 curvature: Any = None) -> dict[str, Any]:
@@ -247,7 +247,7 @@ def arrow_style(ctx: Context, source: str, target: str, type: str | None = None,
 # Processing: Change how an arrow bends.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("arrow.route", command="/arrow route", tool="plovane_arrow_route", group="plovane_connect")
+@operation("arrow.route", command="/arrow route")
 def arrow_route(ctx: Context, source: str, target: str, curve: Any = None, curvature: Any = None,
                 type: str | None = None) -> dict[str, Any]:
     """Changes how an arrow bends."""

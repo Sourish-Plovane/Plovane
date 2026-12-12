@@ -59,7 +59,7 @@ def state(ctx: Context, oid: str, on: list[str]) -> str:
 # Processing: Every overlay with its parent, channel and on/off/mixed state, and the actor's role.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("overlay.list", command="/overlay list", tool="plovane_overlay_list", group="plovane_overlay",
+@operation("overlay.list", command="/overlay list",
            mutates=False)
 def list_overlays(ctx: Context) -> dict[str, Any]:
     """Lists the overlays, which are on, and the current role."""
@@ -107,7 +107,7 @@ def switch(ctx: Context, overlay: str, turn_on: bool) -> dict[str, Any]:
 # Processing: Switch an overlay or group on.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("overlay.on", command="/overlay on", tool="plovane_overlay_on", group="plovane_overlay")
+@operation("overlay.on", command="/overlay on")
 def overlay_on(ctx: Context, overlay: str) -> dict[str, Any]:
     """Switches an overlay (or every overlay in a group) on in your view."""
     return switch(ctx, overlay, True)
@@ -118,7 +118,7 @@ def overlay_on(ctx: Context, overlay: str) -> dict[str, Any]:
 # Processing: Switch an overlay or group off.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("overlay.off", command="/overlay off", tool="plovane_overlay_off", group="plovane_overlay")
+@operation("overlay.off", command="/overlay off")
 def overlay_off(ctx: Context, overlay: str) -> dict[str, Any]:
     """Switches an overlay (or every overlay in a group) off in your view."""
     return switch(ctx, overlay, False)
@@ -129,7 +129,7 @@ def overlay_off(ctx: Context, overlay: str) -> dict[str, Any]:
 # Processing: Every role with its overlays and starting zoom level, and the actor's current role.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("role.list", command="/role list", tool="plovane_role_list", group="plovane_overlay", mutates=False)
+@operation("role.list", command="/role list", mutates=False)
 def list_roles(ctx: Context) -> dict[str, Any]:
     """Lists the roles and which one you are using."""
     return {"current": view_of(ctx.board, ctx.actor)["base_role"],
@@ -142,7 +142,7 @@ def list_roles(ctx: Context) -> dict[str, Any]:
 # Processing: Use a role: its overlays replace the actor's own additions and removals.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("role.use", command="/role use", tool="plovane_role_use", group="plovane_overlay")
+@operation("role.use", command="/role use")
 def use_role(ctx: Context, role: str) -> dict[str, Any]:
     """Uses a role (developer, cyber, reviewer, ...): shows that role's overlays."""
     rid = str(role).strip()
@@ -174,7 +174,7 @@ def json_object(value: Any, name: str) -> dict[str, Any]:
 # Processing: Define or replace one overlay exactly, after checking its shape (handbook section 21.4).
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("overlay.put", command="/overlay put", tool="plovane_overlay_put", group="plovane_overlay", agents=False)
+@operation("overlay.put", command="/overlay put", agents=False)
 def overlay_put(ctx: Context, overlay: str, data: Any) -> dict[str, Any]:
     """Defines or replaces one overlay (used by .plo files); people only."""
     oid = str(overlay).strip()
@@ -204,7 +204,7 @@ def overlay_put(ctx: Context, overlay: str, data: Any) -> dict[str, Any]:
 # Processing: Remove one overlay and anything inside it; roles and views stop naming them.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("overlay.remove", command="/overlay remove", tool="plovane_overlay_remove", group="plovane_overlay",
+@operation("overlay.remove", command="/overlay remove",
            agents=False)
 def overlay_remove(ctx: Context, overlay: str) -> dict[str, Any]:
     """Removes an overlay (and the overlays inside a group); people only."""
@@ -231,7 +231,7 @@ def overlay_remove(ctx: Context, overlay: str) -> dict[str, Any]:
 # Processing: Define or replace one role exactly.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("role.put", command="/role put", tool="plovane_role_put", group="plovane_overlay", agents=False)
+@operation("role.put", command="/role put", agents=False)
 def role_put(ctx: Context, role: str, data: Any) -> dict[str, Any]:
     """Defines or replaces one role (used by .plo files); people only."""
     rid = str(role).strip()
@@ -255,7 +255,7 @@ def role_put(ctx: Context, role: str, data: Any) -> dict[str, Any]:
 # Processing: Remove one role; views that used it fall back to the first role.
 # Changed by: Claude Code
 # Date: 2026-11-22
-@operation("role.remove", command="/role remove", tool="plovane_role_remove", group="plovane_overlay", agents=False)
+@operation("role.remove", command="/role remove", agents=False)
 def role_remove(ctx: Context, role: str) -> dict[str, Any]:
     """Removes a role; people only."""
     rid = str(role).strip()
@@ -281,7 +281,7 @@ MAX_CUSTOM = 30
 # Processing: Define (or replace) a custom overlay from a rule, check it, and switch it on for the person and the author so it shows straight away. Rules are data, so AI agents may do this too.
 # Changed by: Claude Code
 # Date: 2026-12-10
-@operation("overlay.define", command="/overlay define", tool="plovane_overlay_define", group="plovane_overlay")
+@operation("overlay.define", command="/overlay define")
 def overlay_define(ctx: Context, overlay: str, data: Any, show: Any = True) -> dict[str, Any]:
     """Defines a custom overlay from a rule (match, define_tags); AI agents may use it to fit overlays to the project."""
     oid = str(overlay).strip().lower()
@@ -327,7 +327,7 @@ def overlay_define(ctx: Context, overlay: str, data: Any, show: Any = True) -> d
 # Processing: Remove a custom overlay: an agent only its own, a person any custom one.
 # Changed by: Claude Code
 # Date: 2026-12-10
-@operation("overlay.drop", command="/overlay drop", tool="plovane_overlay_drop", group="plovane_overlay")
+@operation("overlay.drop", command="/overlay drop")
 def overlay_drop(ctx: Context, overlay: str) -> dict[str, Any]:
     """Removes a custom overlay (an agent may drop only the ones it defined)."""
     oid = known(ctx, overlay)
@@ -400,7 +400,7 @@ def project_brief(ctx: Context) -> str:
 # Processing: Ask Plovane's AI to design overlays for this project, then define the ones whose rules check out.
 # Changed by: Claude Code
 # Date: 2026-12-10
-@operation("overlay.suggest", command="/overlay suggest", tool="plovane_overlay_suggest", group="plovane_overlay")
+@operation("overlay.suggest", command="/overlay suggest")
 def overlay_suggest(ctx: Context, focus: str | None = None, count: Any = 3, provider: str | None = None) -> dict[str, Any]:
     """Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them."""
     want = max(1, min(integer(count, "count") if count is not None else 3, 5))
@@ -439,7 +439,7 @@ def overlay_suggest(ctx: Context, focus: str | None = None, count: Any = 3, prov
 # Processing: The arrows every arrows-channel overlay that is on draws, for agents and tests.
 # Changed by: Claude Code
 # Date: 2026-12-10
-@operation("overlay.arrows", command="/overlay arrows", tool="plovane_overlay_arrows", group="plovane_overlay",
+@operation("overlay.arrows", command="/overlay arrows",
            mutates=False)
 def overlay_arrows(ctx: Context) -> dict[str, Any]:
     """Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones)."""

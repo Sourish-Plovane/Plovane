@@ -318,7 +318,7 @@ def frontend_board(ctx: Context, url: str | None) -> Board:
 # Processing: Write a whiteboard built for one job and open it as its own tab.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("board.make", command="/board make", tool="plovane_board_make", group="plovane_view")
+@operation("board.make", command="/board make")
 def make(ctx: Context, kind: str, path: str | None = None, url: str | None = None,
          refresh: Any = False) -> dict[str, Any]:
     """Builds a whiteboard for one job (structure, api, security or frontend) as its own .plo tab."""
@@ -354,7 +354,7 @@ def make(ctx: Context, kind: str, path: str | None = None, url: str | None = Non
 # Processing: The app's pages and links found in the project, and the dev server's address if it runs.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("frontend.pages", command="/pages", tool="plovane_pages", group="plovane_view", mutates=False)
+@operation("frontend.pages", command="/pages", mutates=False)
 def pages(ctx: Context) -> dict[str, Any]:
     """Lists the app's pages, the file behind each, and the links between them."""
     found = find_pages(ctx.root)
@@ -380,7 +380,7 @@ def free_port() -> int:
 # Processing: Start or stop the app's dev server so the frontend whiteboard can show live pages.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("frontend.run", command="/frontend", tool="plovane_frontend", group="plovane_view", mutates=False)
+@operation("frontend.run", command="/frontend", mutates=False)
 def run_frontend(ctx: Context, action: str = "start", script: str | None = None,
                  url: str | None = None) -> dict[str, Any]:
     """Starts or stops the app's dev server (npm run dev, or a static server for HTML pages)."""

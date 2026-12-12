@@ -1,14 +1,15 @@
 # Whiteboard backend
 
-The backend for the Plovane whiteboard. People and AI agents edit a project
-by running the same slash commands. Each visual change also changes the
+The backend for the Plovane whiteboard. The person and Plovane's own AI edit a
+project by running the same slash commands. Outside AI tools (Claude Code,
+Cursor) have no whiteboard tools: they write code, and Plovane redraws the
+whiteboard from it. Each visual change also changes the
 project itself: folders, files, imports, route handlers and client calls.
 Every change can be undone and is logged.
 
-## Sketch: short lines for AI agents
+## Sketch: short lines for Plovane's AI
 
-An AI should draw with `/sketch` (MCP: `plovane_sketch(script)`), not with the
-detailed commands below. One plain line per change, or several separated by `;`:
+Plovane's AI draws with `/sketch`, not with the detailed commands below. One plain line per change, or several separated by `;`:
 
 ```
 service orders, payments
@@ -28,8 +29,7 @@ no files and generates no endpoints, so nothing shows up on other layers. Names
 are matched to existing blocks, so repeating a line changes nothing, and linking
 a name that doesn't exist is refused with the closest match. The services layer
 is laid out in columns after every change. All lines apply together, as one undo
-step. Start the MCP server with `PLOVANE_MCP_TOOLS=sketch` to give an agent only
-`plovane_sketch` and `plovane_undo`.
+step.
 
 ## Layout
 
@@ -52,7 +52,6 @@ whiteboard/
 ├── overlay_rules.py the rule engine for custom overlays (match, tags, reaches) written by an AI or a person
 ├── explorer.py      the File explorer whiteboard kept in step with disk, and one-click Claude Code connection
 ├── llm_agent.py     drives the whiteboard with Claude, DeepSeek or OpenAI over the API (tool-use loop)
-├── mcp_tools.py     grouped MCP tools for AI agents (registered by backend/mcp_server/); forward to the running server
 └── ops/             one module per command category
     ├── layers.py      layers and zoom
     ├── project.py     real folders and files, /project import, /file save
@@ -86,7 +85,7 @@ plovane wb "/block add service payments"   # run one command; it shows up live i
 plovane serve --headless           # server only, no window (CI, SSH)
 ```
 
-`plovane open`, `wb`, `mcp` and `agent` start the desktop app first when
+`plovane open`, `wb` and `agent` start the desktop app first when
 nothing is running for the folder, the way `docker` starts Docker Desktop.
 Without Electron they fall back to a headless server and the browser.
 
@@ -211,10 +210,9 @@ The blocks inside a file come from one of three places:
 | How | Who writes them | Needs |
 |---|---|---|
 | `/blocks generate <file or folder> --provider claude\|deepseek` | that AI reads the file and groups the code by what it does, nesting deeper for complex parts (`--depth`, default 3) | an API key (`plovane connect deepseek`) |
-| `plovane_compile` with action `blocks_generate` and `blocks` (MCP) | the connected AI (for example Claude Code on a subscription) writes the tree itself and passes it in | no key; the AI is already running |
 | `/blocks view <file> --detail 2` (the ƒ Functions button) | the parser: one block per function, its statements inside | nothing |
 
-The tree an AI passes or returns looks like this:
+The tree the AI returns looks like this:
 
 ```json
 [{"name": "Charge a card", "summary": "Checks the amount and charges it.", "lines": [5, 11],
@@ -236,47 +234,46 @@ AI blocks keep their old ones until `/blocks generate` runs again.
 When the whiteboard opens on a board with no files, it runs `/project import`
 once, so the real folders and files are there from the start.
 
-## AI agents
+## Plovane's AI
 
-Agents use the same operations through MCP, grouped into 15 tools by noun
-(`plovane_block` with `action: "add"`, and so on) plus `plovane_command`,
-which takes the slash command text. Grouping keeps the tool list small enough
-not to crowd an agent's context.
+Only Plovane changes the whiteboard: the person, and Plovane's own AI (Claude,
+DeepSeek or OpenAI with your key). Outside AI tools such as Claude Code or
+Cursor are not given whiteboard tools. They write code, the File explorer
+watcher notices it, and Plovane's AI redraws the diagram from it. (They can
+still use Plovane's code library over MCP: `backend/mcp_server/`.)
 
-An agent should start with `/board` (`plovane_view` with action `board_read`).
-It returns every block, arrow, endpoint and status the agent may see, in one
-call. `--layer N` narrows it to one layer and `--block ID` to one block's
-contents.
+**Who draws.** Agents write code and never draw. Drawing commands are refused for any agent, with a message
+that says why; the list is `DRAWING_OPS` in `engine.py` (`/sketch`, `/block add`, `/connect`, `/place`,
+`/layout`, `/style`, `/overlay define`, `/board make` and so on).
 
-Agents are held to their grants:
+The whiteboard is drawn by the person and by the whiteboard AI. The whiteboard AI is a hosted LLM (Claude,
+DeepSeek or OpenAI, with your key) that reads the code. Plovane has no language model of its own: its
+`weights/` are the library's search models.
+
+When an agent saves code, the File explorer watcher notices it, and the whiteboard AI redraws the main board
+from the code (`/diagram`, at most every 30 s). This only happens if the board is empty or was drawn that way.
+
+Agents may still switch their own view (`/role use`, `/overlay on|off`); that changes only what the agent sees.
+
+Plovane's agents run as named agents and are held to their grants:
 - `/agent grant NAME PATH --mode read|read-write` gives access by path, and the most specific grant wins.
 - `/agent region` gives access to the blocks inside a canvas rectangle.
 
-Only a person can add agents or change access: those commands are left out
-of MCP and refused when an agent sends them. **Agents are added in the
-Plovane CLI**: `plovane agent add NAME [--access read-write]` in a terminal,
-or `/agent add NAME` in the whiteboard's CLI panel. The whiteboard's buttons
-open the CLI panel for it, and `POST agent/run` refuses an agent that was not
-added first.
+Only a person can add agents or change access; those commands are refused when
+an agent sends them. Agents are added with `plovane agent add NAME
+[--access read-write]` or `/agent add NAME` in the whiteboard's CLI panel, and
+`POST agent/run` refuses an agent that was not added first.
 
 ### Connecting an AI
 
 | Way | For | How |
 |---|---|---|
-| MCP | Claude Code, Claude Desktop, Cursor | `claude mcp add plovane -- plovane mcp --dir /path/to/project --agent claude` |
 | API run | Claude, DeepSeek, OpenAI (or any compatible endpoint) | `plovane agent run "add a payments service" --provider deepseek`, or ✦ AI agent in the whiteboard |
 | HTTP | your own scripts and agents | an agent token, sent as `Authorization: Bearer plv_…` |
 
 Each of these acts as a named **agent**, never as the person, and every
 change it makes shows up live in the open whiteboard.
 
-- **MCP.** `plovane mcp` opens the whiteboard if needed, gets a token for the
-  agent, and serves the MCP tools over stdio. Each tool call is forwarded to
-  the server with that token (`PLOVANE_URL`, `PLOVANE_AGENT_TOKEN`). Add
-  `--access read-write` to grant the agent the whole project on connect;
-  otherwise grant access in the Agents tab. Without a running server
-  (`--no-launch`), the tools edit the project in-process as `PLOVANE_AGENT`
-  (default `claude`). An agent nobody added can do nothing.
 - **API runs.** `llm_agent.py` gives the model three tools: `run_command`,
   `get_board` and `list_commands`. It loops until the model answers in text.
   `anthropic` uses Messages API tool use; `deepseek` and `openai` use
@@ -303,10 +300,39 @@ Endpoints, all under `/api/v1/whiteboard/`:
 | `GET agent/runs`, `GET agent/runs/<id>` | anyone | run status, steps and result |
 | `POST agent/runs/<id>/stop` | person | stop after the current step |
 
+### The chat (every agent in one place)
+
+The bottom panel holds one chat (`frontend/whiteboard/agent-chat.js`) with:
+
+- **All**, which shows every conversation in one feed.
+- **Whiteboard**, Plovane's own AI (`POST prompt/run`). It only changes the drawing, and it draws from your project's code:
+  - It sees each file, what it imports, serves and calls, and what is already on the board.
+  - It draws only what is there. If you ask for something the code doesn't have yet, it draws nothing and says to ask an agent.
+  - Every plan gets a dry run first. A plan that would create, change or delete a file or folder is refused.
+  - Agents write the code. Before writing a helper, they check Plovane's library with `/rank` and `/insert`.
+- One tab per agent you open.
+- A roster of every agent beside the tabs, showing what each runs on and whether it is busy.
+
+| Type | Goes to |
+|---|---|
+| `/deepseek-2 add retries to payments` (or `@deepseek-2 …`) | that agent |
+| `/whiteboard draw the checkout flow` | the whiteboard AI, which changes only the drawing (what you see on the board); agents write code |
+| `/deepseek-2` on its own | opens that agent's tab |
+| plain text | the open tab's agent; in All, the whiteboard AI |
+| any other `/command` | runs as a command |
+
+A real command wins over an agent with the same name; `@name` still reaches the agent.
+
+- **Duplicate an agent:** `/agent clone NAME [--count N] [--access false]` adds copies named `NAME-2`, `NAME-3` and so on. Copies keep the same provider, model, instructions and approvers. Access is copied too, after the person confirms; with `--access false` the copies start with none.
+- **Right-click an agent** (its bubble on the canvas, its card in the Agents tab, or its row in the roster) for these actions: Open chat in new tab, Message in All, Duplicate agent, Permissions and New chat.
+- **Move the chat** by dragging its grip (⠿): drop it on the left or right edge to dock it beside the whiteboard, or at the bottom to put it back. The ◧ Side / ⬓ Bottom button does the same. Drag its edge to resize it. The browser remembers its place and size.
+
+Each agent's chat runs on that agent's own provider and model (`/agent configure NAME --provider deepseek --model …`). If those aren't set, it falls back to `PLOVANE_LLM_PROVIDER`, and then to the first key found.
+
 ## File explorer and the empty main whiteboard
 
-The main whiteboard (`whiteboard.plo`) starts empty. It shows what you and your
-AI agent build, drawn as the agent works (see the MCP server's instructions).
+The main whiteboard (`whiteboard.plo`) starts empty. It shows what you build,
+drawn by Plovane's AI from the code as it is written.
 The project's folders and files are on their own tab, **File explorer**
 (`whiteboards/files.plo`, `explorer.py`). The server fills it from disk on first
 open (`POST explorer`), then a watcher imports added files and marks deleted ones
@@ -314,11 +340,8 @@ every 2 seconds. Under File explorer, a bar of overlays switches vulnerabilities
 leaked secrets, missing login checks, errors in logs, untested code, API requests
 and any custom overlay on or off.
 
-On the empty main whiteboard a start card connects an AI in one click.
-**Connect Claude Code** runs `claude mcp add -s local plovane -- plovane mcp
---dir <project> --agent claude --access read-write` in the project folder
-(`POST connect/claude-code`). It also offers the config for Claude Desktop or
-Cursor, and Plovane's own AI.
+On the empty main whiteboard a start card offers Plovane's AI: tell it what to
+build, or have it draw the diagram from the code that is already there.
 
 ## Overlays
 
@@ -354,8 +377,8 @@ safely and showing it costs no tokens. `overlay_rules.py` runs them.
   any premade overlay, such as `leaked_secrets` or `test_health`.
 - On the `arrows` channel, `match` picks where arrows start, `to` where they end
   and `via` which arrows count.
-- Agents may define overlays (MCP: `plovane_overlay` action `define`) once they
-  can read the whole project. A new overlay is switched on for the person straight
+- Plovane's AI may define overlays (`/overlay define`, or `/overlay suggest`
+  to design some) once it can read the whole project. A new overlay is switched on for the person straight
   away. Custom overlays on the main whiteboard show on every other whiteboard too.
 - `/overlay define` checks a rule strictly and says what to fix. A `.plo` file with
   a broken rule still opens, and the panel shows why that overlay can't run.
@@ -436,9 +459,8 @@ computer. A whiteboard that arrives with `git pull` shows up under the arrow
 straight away.
 
 From a terminal: `plovane wb "/block add service pay" --board designs/payments.plo`
-runs a command on that whiteboard, and `plovane mcp --board designs/payments.plo`
-(or `PLOVANE_BOARD`) points an agent at it. Without `--board`, both use the
-main whiteboard.
+runs a command on that whiteboard. Without `--board` it uses the main
+whiteboard.
 
 What a file may run is limited to the put commands (`/block put`,
 `/arrow put`, `/endpoint put`, `/agent put`, `/layer put`, `/template put`)
@@ -464,8 +486,8 @@ running project, so every whiteboard tab shows the same picture
   and its folder glows faintly.
 - **Orchestration.** `/agent working src/payments "add refunds"` puts a banner
   over the folder: who, what, and how many of its files the agent has touched
-  so far. `/agent done` clears it. Agents call these over MCP
-  (`plovane_agent`). A person can set one for an agent with `--agent claude`.
+  so far. `/agent done` clears it. A person can set one for an agent with
+  `--agent claude`.
 - **API status.** Report each request the app handles and its arrow turns
   green while requests pass, red once one fails:
   - `/traffic POST /charge 500` from the command line or an agent;
@@ -611,7 +633,7 @@ and undoing all of it restored every file.
 ## Limits
 
 - `/block edit`, `/compile blocks-to-code`, `/blocks generate --provider` and `/explain` with AI need an LLM
-  key (MCP agents can pass their own outline to `/blocks generate` instead): `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` with
+  key: `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` with
   `PLOVANE_LLM_PROVIDER=openai` / `deepseek`.
   Without a key, the edit is kept and `/explain` gives a structural summary.
   Compiling English back to code hasn't been tried with a real LLM yet.
@@ -637,153 +659,154 @@ and undoing all of it restored every file.
 Generated by `python -m backend.whiteboard.commands --markdown`. "Confirms" means the
 command answers `needs_confirmation` first.
 
-| Command | Operation | MCP tool | Confirms | What it does | Example |
-|---|---|---|---|---|---|
-| `/sketch` | `sketch` | `plovane_sketch` |  | Draws with short lines (service orders | a -> b "label" | remove a); all apply or none do. | `/sketch service orders; database postgres; orders -> postgres "reads"` |
-| `/layer define` | `layer.define` | `plovane_layer` |  | Creates a layer with its zoom range and the block types it shows. | `/layer define 1 --zoom 10-20 --show services` |
-| `/layer edit` | `layer.edit` | `plovane_layer` |  | Changes a layer's zoom range or contents. | `/layer edit 2 --zoom 20-40` |
-| `/layer list` | `layer.list` | `plovane_layer` |  | Shows all layers with their ranges and contents. | `/layer list` |
-| `/layer rename` | `layer.rename` | `plovane_layer` |  | Gives a layer a readable name. | `/layer rename 1 "Services"` |
-| `/layer remove` | `layer.remove` | `plovane_layer` | yes | Deletes a layer; its blocks move to the nearest layer. | `/layer remove 4` |
-| `/zoom into` | `view.zoom_into` | `plovane_view` |  | Zooms into a specific block. | `/zoom into payments-service` |
-| `/zoom out` | `view.zoom_out` | `plovane_view` |  | Moves up one layer. | `/zoom out` |
-| `/zoom` | `view.zoom` | `plovane_view` |  | Jumps to a zoom level or a layer. | `/zoom 15  or  /zoom layer 2` |
-| `/overlay list` | `overlay.list` | `plovane_overlay` |  | Lists the overlays, which are on, and the current role. | `/overlay list` |
-| `/overlay on` | `overlay.on` | `plovane_overlay` |  | Switches an overlay (or every overlay in a group) on in your view. | `/overlay on cyber_security` |
-| `/overlay off` | `overlay.off` | `plovane_overlay` |  | Switches an overlay (or every overlay in a group) off in your view. | `/overlay off test_health` |
-| `/role list` | `role.list` | `plovane_overlay` |  | Lists the roles and which one you are using. | `/role list` |
-| `/role use` | `role.use` | `plovane_overlay` |  | Uses a role (developer, cyber, reviewer, ...): shows that role's overlays. | `/role use cyber` |
-| `/overlay put` | `overlay.put` | `plovane_overlay` |  | Defines or replaces one overlay (used by .plo files); people only. | `/overlay put db_writes --data '{"label": "DB writes", "source": "custom", ...}'` |
-| `/overlay remove` | `overlay.remove` | `plovane_overlay` |  | Removes an overlay (and the overlays inside a group); people only. | `/overlay remove db_writes` |
-| `/overlay define` | `overlay.define` | `plovane_overlay` |  | Defines a custom overlay from a rule (match, define_tags); AI agents may use it to fit overlays to the project. | `/overlay define admin_routes --data '{"label": "Admin routes", "match": {"node_type": "endpoint", "path": "/admin*"}}'` |
-| `/overlay drop` | `overlay.drop` | `plovane_overlay` |  | Removes a custom overlay (an agent may drop only the ones it defined). | `/overlay drop admin_routes` |
-| `/overlay suggest` | `overlay.suggest` | `plovane_overlay` |  | Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them. | `/overlay suggest payments and money handling` |
-| `/overlay arrows` | `overlay.arrows` | `plovane_overlay` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
-| `/diagram` | `diagram.draw` | `plovane_view` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
-| `/context` | `code.context` | `plovane_view` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
-| `/role put` | `role.put` | `plovane_overlay` |  | Defines or replaces one role (used by .plo files); people only. | `/role put qa --data '{"label": "QA", "overlays": ["test_health"], "default_level": 2}'` |
-| `/role remove` | `role.remove` | `plovane_overlay` |  | Removes a role; people only. | `/role remove qa` |
-| `/folder create` | `folder.create` | `plovane_project` |  | Creates a real folder in the project and its block on the whiteboard. | `/folder create src/payments --right-of src/auth` |
-| `/file create` | `file.create` | `plovane_project` |  | Creates a real file, optionally from a starter template. | `/file create src/payments/charge.py --template python-module` |
-| `/file save` | `file.save` | `plovane_project` |  | Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version). | `/file save src/app.py --content "..."` |
-| `/folder delete` | `folder.delete` | `plovane_project` | yes | Deletes a folder after showing what depends on it. | `/folder delete src/old-cache` |
-| `/file save` | `file.save` | `plovane_project` |  | Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version). | `/file save src/app.py --content "..." --base 1a2b3c` |
-| `/files` | `file.list` | `plovane_project` |  | Lists the project's files (skipping .git, node_modules and virtual environments). | `/files  or  /files src` |
-| `/project import` | `project.import` | `plovane_project` |  | Maps existing folders, files and imports onto blocks; Git stays the source of truth. | `/project import` |
-| `/block add` | `block.add` | `plovane_block` |  | Adds a block to a layer. | `/block add service "auth" --layer 1` |
-| `/block move` | `block.move` | `plovane_block` |  | Moves a block on the canvas or into a group; moving a file block moves the real file. | `/block move auth --into backend` |
-| `/block group` | `block.group` | `plovane_block` |  | Groups blocks into a folder or server. | `/block group auth,users --as "identity"` |
-| `/block split` | `block.split` | `plovane_block` |  | Splits a block into smaller blocks. | `/block split payments --by file` |
-| `/block merge` | `block.merge` | `plovane_block` | yes | Combines blocks into one. | `/block merge invoice,billing` |
-| `/block rename` | `block.rename` | `plovane_block` |  | Renames a block. | `/block rename svc1 "checkout"` |
-| `/block delete` | `block.delete` | `plovane_block` | yes | Removes a block and its code after showing dependents. | `/block delete old-cache` |
-| `/block info` | `block.info` | `plovane_block` |  | Shows a block's code, connections, and source. | `/block info checkout` |
-| `/blocks view` | `file.blocks` | `plovane_compile` |  | Shows a code file as plain-English step blocks at the chosen detail level. | `/blocks view src/orders.py --detail 2` |
-| `/blocks generate` | `blocks.generate` | `plovane_compile` |  | Explains a file as zoomable blocks: pass summary (what the whole file does, read first when zooming in) and blocks=[{name, summary, lines: [start, end], children: [...]}] you wrote, or provider=claude or deepseek to have that AI write them. | `/blocks generate src/payments/billing.py --provider deepseek --depth 3` |
-| `/blocks` | `file.blocks` | `plovane_compile` |  | Shows a code file as plain-English step blocks at the chosen detail level. | `/blocks src/orders.py` |
-| `/block edit` | `block.edit_text` | `plovane_compile` |  | Rewrites an English block; the AI regenerates the code underneath as a reviewable diff. | `/block edit step-3 "Charge the card, retry twice on failure"` |
-| `/block replace` | `block.replace` | `plovane_compile` |  | Replaces a block with a verified palette block. | `/block replace step-3 --with retry_request --times 3` |
-| `/compile apply` | `compile.apply` | `plovane_compile` | yes | Applies a previewed compile after tests pass. | `/compile apply c_102` |
-| `/compile` | `compile` | `plovane_compile` | sometimes | Compiles changed blocks to code (or code to blocks), shows a diff, and runs affected tests. | `/compile blocks-to-code src/orders.py --preview` |
-| `/place` | `place` | `plovane_place` |  | Places a block at exact coordinates, or relative to another block. | `/place auth --at 200,120  or  /place billing --right-of auth --gap 80` |
-| `/place relative` | `place` | `plovane_place` |  | Places a block at exact coordinates, or relative to another block. | `/place relative billing --right-of auth --gap 80` |
-| `/align` | `align` | `plovane_place` |  | Aligns blocks along an edge or center. | `/align auth,users,billing --top` |
-| `/distribute` | `distribute` | `plovane_place` |  | Spaces blocks evenly. | `/distribute auth,users,billing --horizontal --gap 60` |
-| `/grid` | `grid` | `plovane_place` |  | Sets grid size and snapping. | `/grid 20 --snap on` |
-| `/coords` | `coords` | `plovane_place` |  | Shows a block's position and size. | `/coords auth` |
-| `/size` | `size` | `plovane_place` |  | Sets a block's width and height, or fits it to its contents. | `/size auth 240x120  or  /size auth --fit` |
-| `/style` | `style` | `plovane_style` |  | Sets visual properties on a block, or applies a saved preset. | `/style auth --preset service` |
-| `/style --preset` | `style` | `plovane_style` |  | Sets visual properties on a block, or applies a saved preset. | `/style --preset auth service` |
-| `/preset define` | `preset.define` | `plovane_style` |  | Saves a named style for reuse. | `/preset define service --fill #E8F0FE --border #1A73E8 --radius 12 --icon server` |
-| `/theme` | `theme` | `plovane_style` |  | Changes all colors at once. | `/theme dark` |
-| `/connect` | `connect` | `plovane_connect` |  | Draws a typed arrow; creates or links real code. Unbuilt endpoints show as dashed "planned". | `/connect checkout -> payments --type api --endpoint "POST /charge"` |
-| `/disconnect` | `disconnect` | `plovane_connect` | yes | Removes a connection. | `/disconnect checkout -> payments` |
-| `/connections` | `connections` | `plovane_connect` |  | Lists everything a block connects to. | `/connections payments` |
-| `/trace` | `trace` | `plovane_connect` |  | Highlights the full path a request takes. | `/trace "POST /checkout"` |
-| `/deps` | `deps` | `plovane_connect` |  | Shows what a block depends on, or what depends on it. | `/deps payments --reverse` |
-| `/arrow style` | `arrow.style` | `plovane_connect` |  | Restyles an existing arrow. | `/arrow style checkout->payments --width 2 --dash 4` |
-| `/arrow route` | `arrow.route` | `plovane_connect` |  | Changes how an arrow bends. | `/arrow route checkout->payments --curve orthogonal` |
-| `/endpoint add` | `endpoint.add` | `plovane_endpoint` |  | Adds an endpoint block to a service and creates the real route handler. | `/endpoint add payments POST /charge --request ChargeRequest --response Receipt` |
-| `/endpoint link` | `endpoint.link` | `plovane_endpoint` |  | Connects a block to an endpoint with an API arrow and generates the client call code. | `/endpoint link checkout -> payments:POST /charge` |
-| `/endpoint unlink` | `endpoint.unlink` | `plovane_endpoint` | yes | Removes an API connection and its client call code. | `/endpoint unlink checkout -> payments:POST /charge` |
-| `/endpoint list` | `endpoint.list` | `plovane_endpoint` |  | Lists a service's endpoints and who calls each one. | `/endpoint list payments` |
-| `/endpoint info` | `endpoint.info` | `plovane_endpoint` |  | Shows an endpoint's method, path, schemas, handler code, and callers. | `/endpoint info payments:POST /charge` |
-| `/endpoint edit` | `endpoint.edit` | `plovane_endpoint` | yes | Changes an endpoint's path, method, or schemas and flags callers that break. | `/endpoint edit payments:POST /charge --path /charges` |
-| `/endpoint delete` | `endpoint.delete` | `plovane_endpoint` | yes | Deletes an endpoint after showing every block that calls it. | `/endpoint delete payments:GET /legacy` |
-| `/endpoint test` | `endpoint.test` | `plovane_endpoint` |  | Sends a test request in the sandbox and shows the response on the arrow. | `/endpoint test payments:POST /charge --body sample` |
-| `/endpoint mock` | `endpoint.mock` | `plovane_endpoint` |  | Creates a mock response so callers can be built before the endpoint exists. | `/endpoint mock payments:POST /charge --response sample` |
-| `/endpoint check` | `endpoint.check` | `plovane_endpoint` |  | Checks every API arrow: caller request matches endpoint schema; mismatches turn red. | `/endpoint check all` |
-| `/endpoint scan` | `endpoint.scan` | `plovane_endpoint` |  | Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI). | `/endpoint scan` |
-| `/outside scan` | `outside.scan` | `plovane_endpoint` |  | Finds the outside APIs the code calls; adds external blocks and arrows (no AI). | `/outside scan` |
-| `/logs scan` | `logs.scan` | `plovane_code` |  | Finds the files a log file blames for errors and badges them with how many times. | `/logs scan server.log` |
-| `/logs show` | `logs.show` | `plovane_code` |  | Returns the last recorded log scan (used by the 'Errors in logs' overlay). | `/logs show` |
-| `/endpoint import` | `endpoint.import` | `plovane_endpoint` |  | Creates endpoint blocks from an OpenAPI spec. | `/endpoint import openapi.yaml` |
-| `/endpoint export` | `endpoint.export` | `plovane_endpoint` |  | Exports a service's endpoints as an OpenAPI spec. | `/endpoint export payments` |
-| `/api external add` | `external.add` | `plovane_endpoint` |  | Adds a third-party API (such as a payment provider) as an external block with its endpoints. | `/api external add stripe --spec stripe-openapi.yaml` |
-| `/template create` | `template.create` | `plovane_template` |  | Saves the current layer or selection as a reusable layout template with placeholders. | `/template create "rest-api-service" --from layer 1` |
-| `/template apply` | `template.apply` | `plovane_template` |  | Places a template's blocks, positions, styles, and connections in one step. | `/template apply rest-api-service --layer 1 --at 0,0 --name orders` |
-| `/template list` | `template.list` | `plovane_template` |  | Shows available templates. | `/template list --layer services` |
-| `/template preview` | `template.preview` | `plovane_template` |  | Shows what a template would place without placing it. | `/template preview rest-api-service` |
-| `/template edit` | `template.edit` | `plovane_template` |  | Changes a template's blocks or slots. | `/template edit rest-api-service --add-slot cache` |
-| `/template fill` | `template.fill` | `plovane_template` |  | Fills a template's empty slots with verified library entries. | `/template fill orders --from-library` |
-| `/batch` | `batch` | `plovane_batch` | sometimes | Runs many operations as one; all succeed or none do. | `/batch  (one operation per line)` |
-| `/agent add` | `agent.add` | `plovane_agent` |  | Places an agent on the whiteboard. | `/agent add "test-writer"` |
-| `/agent grant` | `agent.grant` | `plovane_agent` | yes | Gives an agent access to a path or region. | `/agent grant test-writer tests/ --mode read-write` |
-| `/agent revoke` | `agent.revoke` | `plovane_agent` | yes | Removes an agent's access. | `/agent revoke test-writer payments/` |
-| `/agent region` | `agent.region` | `plovane_agent` | yes | Grants access by canvas coordinates. | `/agent region reviewer --area 100,200,400,500 --mode read` |
-| `/agent configure` | `agent.configure` | `plovane_agent` |  | Sets how an agent connects, its instructions and who may approve its access. | `/agent configure helper --connection api --provider deepseek --instructions "Only edit tests/"` |
-| `/agent show` | `agent.show` | `plovane_agent` |  | Highlights what an agent can see and change. | `/agent show test-writer` |
-| `/agent log` | `agent.log` | `plovane_agent` |  | Shows everything an agent has done. | `/agent log test-writer --last 20` |
-| `/rank` | `library.rank` | `plovane_library` |  | Searches the verified library for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
-| `/insert` | `library.insert` | `plovane_library` |  | Inserts a library entry as a block, copying the exact tested code. | `/insert hf_0412 --into data/` |
-| `/palette` | `library.palette` | `plovane_library` |  | Opens a palette of verified blocks for a category. | `/palette ui-components` |
-| `/library show` | `library.show` | `plovane_library` |  | Shows one verified function's code, licence and source. | `/library show ramda_ramda:curryN` |
-| `/library` | `library.browse` | `plovane_library` |  | Lists every verified function in the library, filtered by words in its name or description, language and category. | `/library chunk --language python` |
-| `/suggest` | `library.suggest` | `plovane_library` |  | Runs the reusability model on a block or file. | `/suggest checkout` |
-| `/save` | `library.save` | `plovane_library` |  | Saves a block to the library after naming, tests, and verification. | `/save normalize_batch --private` |
-| `/cite` | `library.cite` | `plovane_library` |  | Shows which library entries a block uses. | `/cite checkout` |
-| `/open` | `code.open` | `plovane_code` |  | Opens a block's code in the editor. | `/open checkout.ts` |
-| `/diff` | `code.diff` | `plovane_code` |  | Shows what changed in a block. | `/diff payments --since yesterday` |
-| `/explain` | `code.explain` | `plovane_code` |  | Explains a block in plain English. | `/explain charge.ts` |
-| `/trace run` | `trace.run` | `plovane_code` |  | Runs a test file with coverage and records what ran; the panel colours those lines green. | `/trace run tests/test_charge.py` |
-| `/trace show` | `trace.read` | `plovane_code` |  | Returns the last recorded trace, used by the whiteboard panel. | `/trace show` |
-| `/scan` | `health.scan` | `plovane_code` |  | Places a security detection block over an area and scans it. | `/scan payments/` |
-| `/alerts` | `health.alerts` | `plovane_code` |  | Lists active alerts on the diagram. | `/alerts --severity high` |
-| `/health` | `health.check` | `plovane_code` |  | Marks blocks with failing tests or broken connections. | `/health` |
-| `/monitor` | `health.monitor` | `plovane_code` |  | Runs the project and shows live values on blocks and arrows. | `/monitor start checkout` |
-| `/undo` | `history.undo` | `plovane_history` |  | Undoes the last change. | `/undo` |
-| `/redo` | `history.redo` | `plovane_history` |  | Redoes the last undone change. | `/redo` |
-| `/snapshot` | `history.snapshot` | `plovane_history` |  | Saves the current whiteboard state. | `/snapshot "before refactor"` |
-| `/history` | `history.show` | `plovane_history` |  | Shows changes over time. | `/history payments` |
-| `/git status` | `git.status` | `plovane_history` |  | Shows changed blocks compared to GitHub. | `/git status` |
-| `/git sync` | `git.sync` | `plovane_history` | yes | Pulls or pushes changes. | `/git sync --push` |
-| `/find` | `view.find` | `plovane_view` |  | Finds and highlights a block. | `/find "stripe"` |
-| `/focus` | `view.focus` | `plovane_view` |  | Dims everything except a block and its connections. | `/focus payments` |
-| `/layout` | `view.layout` | `plovane_view` |  | Rearranges the canvas automatically. | `/layout left-to-right` |
-| `/filter` | `view.filter` | `plovane_view` |  | Shows only certain block or arrow types. | `/filter --arrows api` |
-| `/boards` | `board.list` | `plovane_history` |  | Lists the project's whiteboards (.plo files). | `/boards` |
-| `/board new` | `board.new` | `plovane_history` |  | Creates a new whiteboard (.plo file) to open in its own tab. | `/board new designs/payments` |
-| `/board save` | `board.save` | `plovane_history` |  | Saves the whiteboard to its .plo file, or a copy to another one. | `/board save  or  /board save designs/copy` |
-| `/board load` | `board.load` | `plovane_history` | yes | Replaces the whiteboard with a saved .plo file of commands. | `/board load  or  /board load designs/copy.plo` |
-| `/block put` | `block.put` | `plovane_block` |  | Restores one block exactly (whiteboard files); does not create files. | `/block put auth --kind service --name auth --layer 1 --at 100,80 --size 200x100` |
-| `/arrow put` | `arrow.put` | `plovane_connect` |  | Restores one arrow exactly (whiteboard files); does not write code. | `/arrow put checkout -> auth --type api` |
-| `/endpoint put` | `endpoint.put` | `plovane_endpoint` |  | Restores one endpoint exactly (whiteboard files); does not write handlers. | `/endpoint put 'auth:POST /login' --status built` |
-| `/agent put` | `agent.put` | `plovane_agent` |  | Restores one agent and its access (whiteboard files). | `/agent put claude --block agent-claude --grants '[{"path":"src","mode":"read"}]'` |
-| `/template put` | `template.put` | `plovane_template` |  | Restores one custom template exactly (whiteboard files). | `/template put api --blocks '[{"kind":"service","name":"api"}]' --arrows '[]'` |
-| `/layer put` | `layer.put` | `plovane_layer` |  | Restores one layer exactly (whiteboard files). | `/layer put 6 --name "Tests" --zoom 100-110 --show note` |
-| `/board` | `board.read` | `plovane_view` |  | Reads the whiteboard: blocks, arrows, endpoints and status, for an AI to get the picture first. | `/board  or  /board --layer 3  or  /board --block payments` |
-| `/agent working` | `agent.working` | `plovane_agent` |  | Shows that an agent is working on a file, or orchestrating every file in a folder. | `/agent working src/payments "add refunds"` |
-| `/agent done` | `agent.done` | `plovane_agent` |  | Clears an agent's working marks and orchestration banners. | `/agent done src/payments` |
-| `/agent activity` | `agent.activity` | `plovane_agent` |  | Lists what agents are working on right now and every folder being orchestrated. | `/agent activity` |
-| `/traffic` | `traffic.record` | `plovane_endpoint` |  | Reports a request the app handled: its arrow turns green or red and attacks are flagged. | `/traffic POST /charge 500` |
-| `/api status` | `api.status` | `plovane_endpoint` |  | Shows which endpoints pass and which fail, from the requests reported so far. | `/api status` |
-| `/api explain` | `api.explain` | `plovane_endpoint` |  | Explains in plain English why an endpoint's last request failed (asks the AI only now). | `/api explain 'payments:POST /charge' --provider claude` |
-| `/security scan` | `security.scan` | `plovane_code` |  | Looks through the code for weak spots: SQL built from text, eval, shell calls, secrets, raw HTML. | `/security scan src` |
-| `/security` | `security.events` | `plovane_code` |  | Lists attacks seen in requests and weak spots found in the code. | `/security` |
-| `/summary set` | `code.summary_set` | `plovane_code` |  | Stores your own one-line summary for a file (an agent that read it pays no extra tokens). | `/summary set src/pay.py "Charges a card and retries twice"` |
-| `/summary` | `code.summary` | `plovane_code` |  | Gives each file a one-line summary shown on its tile; free by default, one AI call with --provider. | `/summary src  or  /summary --provider claude` |
-| `/project describe` | `project.describe` | `plovane_project` |  | Sets the one line saying what the whole project is, shown at the top of the whiteboard. | `/project describe "A shop backend: orders, payments and emails"` |
-| `/translate` | `code.translate` | `plovane_code` |  | Translates a file line by line into plain English; rules are free, the AI only words the rest. | `/translate src/pay.py --start 1 --end 40` |
-| `/board make` | `board.make` | `plovane_view` |  | Builds a whiteboard for one job (structure, api, security or frontend) as its own .plo tab. | `/board make api  or  /board make frontend --refresh` |
-| `/pages` | `frontend.pages` | `plovane_view` |  | Lists the app's pages, the file behind each, and the links between them. | `/pages` |
-| `/frontend` | `frontend.run` | `plovane_view` |  | Starts or stops the app's dev server (npm run dev, or a static server for HTML pages). | `/frontend start  or  /frontend stop` |
+| Command | Operation | Confirms | What it does | Example |
+|---|---|---|---|---|
+| `/sketch` | `sketch` |  | Draws with short lines (service orders | a -> b "label" | remove a); all apply or none do. | `/sketch service orders; database postgres; orders -> postgres "reads"` |
+| `/layer define` | `layer.define` |  | Creates a layer with its zoom range and the block types it shows. | `/layer define 1 --zoom 10-20 --show services` |
+| `/layer edit` | `layer.edit` |  | Changes a layer's zoom range or contents. | `/layer edit 2 --zoom 20-40` |
+| `/layer list` | `layer.list` |  | Shows all layers with their ranges and contents. | `/layer list` |
+| `/layer rename` | `layer.rename` |  | Gives a layer a readable name. | `/layer rename 1 "Services"` |
+| `/layer remove` | `layer.remove` | yes | Deletes a layer; its blocks move to the nearest layer. | `/layer remove 4` |
+| `/zoom into` | `view.zoom_into` |  | Zooms into a specific block. | `/zoom into payments-service` |
+| `/zoom out` | `view.zoom_out` |  | Moves up one layer. | `/zoom out` |
+| `/zoom` | `view.zoom` |  | Jumps to a zoom level or a layer. | `/zoom 15  or  /zoom layer 2` |
+| `/overlay list` | `overlay.list` |  | Lists the overlays, which are on, and the current role. | `/overlay list` |
+| `/overlay on` | `overlay.on` |  | Switches an overlay (or every overlay in a group) on in your view. | `/overlay on cyber_security` |
+| `/overlay off` | `overlay.off` |  | Switches an overlay (or every overlay in a group) off in your view. | `/overlay off test_health` |
+| `/role list` | `role.list` |  | Lists the roles and which one you are using. | `/role list` |
+| `/role use` | `role.use` |  | Uses a role (developer, cyber, reviewer, ...): shows that role's overlays. | `/role use cyber` |
+| `/overlay put` | `overlay.put` |  | Defines or replaces one overlay (used by .plo files); people only. | `/overlay put db_writes --data '{"label": "DB writes", "source": "custom", ...}'` |
+| `/overlay remove` | `overlay.remove` |  | Removes an overlay (and the overlays inside a group); people only. | `/overlay remove db_writes` |
+| `/overlay define` | `overlay.define` |  | Defines a custom overlay from a rule (match, define_tags); AI agents may use it to fit overlays to the project. | `/overlay define admin_routes --data '{"label": "Admin routes", "match": {"node_type": "endpoint", "path": "/admin*"}}'` |
+| `/overlay drop` | `overlay.drop` |  | Removes a custom overlay (an agent may drop only the ones it defined). | `/overlay drop admin_routes` |
+| `/overlay suggest` | `overlay.suggest` |  | Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them. | `/overlay suggest payments and money handling` |
+| `/overlay arrows` | `overlay.arrows` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
+| `/diagram` | `diagram.draw` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
+| `/context` | `code.context` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
+| `/role put` | `role.put` |  | Defines or replaces one role (used by .plo files); people only. | `/role put qa --data '{"label": "QA", "overlays": ["test_health"], "default_level": 2}'` |
+| `/role remove` | `role.remove` |  | Removes a role; people only. | `/role remove qa` |
+| `/folder create` | `folder.create` |  | Creates a real folder in the project and its block on the whiteboard. | `/folder create src/payments --right-of src/auth` |
+| `/file create` | `file.create` |  | Creates a real file, optionally from a starter template. | `/file create src/payments/charge.py --template python-module` |
+| `/file save` | `file.save` |  | Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version). | `/file save src/app.py --content "..."` |
+| `/folder delete` | `folder.delete` | yes | Deletes a folder after showing what depends on it. | `/folder delete src/old-cache` |
+| `/file save` | `file.save` |  | Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version). | `/file save src/app.py --content "..." --base 1a2b3c` |
+| `/files` | `file.list` |  | Lists the project's files (skipping .git, node_modules and virtual environments). | `/files  or  /files src` |
+| `/project import` | `project.import` |  | Maps existing folders, files and imports onto blocks; Git stays the source of truth. | `/project import` |
+| `/block add` | `block.add` |  | Adds a block to a layer. | `/block add service "auth" --layer 1` |
+| `/block move` | `block.move` |  | Moves a block on the canvas or into a group; moving a file block moves the real file. | `/block move auth --into backend` |
+| `/block group` | `block.group` |  | Groups blocks into a folder or server. | `/block group auth,users --as "identity"` |
+| `/block split` | `block.split` |  | Splits a block into smaller blocks. | `/block split payments --by file` |
+| `/block merge` | `block.merge` | yes | Combines blocks into one. | `/block merge invoice,billing` |
+| `/block rename` | `block.rename` |  | Renames a block. | `/block rename svc1 "checkout"` |
+| `/block delete` | `block.delete` | yes | Removes a block and its code after showing dependents. | `/block delete old-cache` |
+| `/block info` | `block.info` |  | Shows a block's code, connections, and source. | `/block info checkout` |
+| `/blocks view` | `file.blocks` |  | Shows a code file as plain-English step blocks at the chosen detail level. | `/blocks view src/orders.py --detail 2` |
+| `/blocks generate` | `blocks.generate` |  | Explains a file as zoomable blocks: pass summary (what the whole file does, read first when zooming in) and blocks=[{name, summary, lines: [start, end], children: [...]}] you wrote, or provider=claude or deepseek to have that AI write them. | `/blocks generate src/payments/billing.py --provider deepseek --depth 3` |
+| `/blocks` | `file.blocks` |  | Shows a code file as plain-English step blocks at the chosen detail level. | `/blocks src/orders.py` |
+| `/block edit` | `block.edit_text` |  | Rewrites an English block; the AI regenerates the code underneath as a reviewable diff. | `/block edit step-3 "Charge the card, retry twice on failure"` |
+| `/block replace` | `block.replace` |  | Replaces a block with a verified palette block. | `/block replace step-3 --with retry_request --times 3` |
+| `/compile apply` | `compile.apply` | yes | Applies a previewed compile after tests pass. | `/compile apply c_102` |
+| `/compile` | `compile` | sometimes | Compiles changed blocks to code (or code to blocks), shows a diff, and runs affected tests. | `/compile blocks-to-code src/orders.py --preview` |
+| `/place` | `place` |  | Places a block at exact coordinates, or relative to another block. | `/place auth --at 200,120  or  /place billing --right-of auth --gap 80` |
+| `/place relative` | `place` |  | Places a block at exact coordinates, or relative to another block. | `/place relative billing --right-of auth --gap 80` |
+| `/align` | `align` |  | Aligns blocks along an edge or center. | `/align auth,users,billing --top` |
+| `/distribute` | `distribute` |  | Spaces blocks evenly. | `/distribute auth,users,billing --horizontal --gap 60` |
+| `/grid` | `grid` |  | Sets grid size and snapping. | `/grid 20 --snap on` |
+| `/coords` | `coords` |  | Shows a block's position and size. | `/coords auth` |
+| `/size` | `size` |  | Sets a block's width and height, or fits it to its contents. | `/size auth 240x120  or  /size auth --fit` |
+| `/style` | `style` |  | Sets visual properties on a block, or applies a saved preset. | `/style auth --preset service` |
+| `/style --preset` | `style` |  | Sets visual properties on a block, or applies a saved preset. | `/style --preset auth service` |
+| `/preset define` | `preset.define` |  | Saves a named style for reuse. | `/preset define service --fill #E8F0FE --border #1A73E8 --radius 12 --icon server` |
+| `/theme` | `theme` |  | Changes all colors at once. | `/theme dark` |
+| `/connect` | `connect` |  | Draws a typed arrow; creates or links real code. Unbuilt endpoints show as dashed "planned". | `/connect checkout -> payments --type api --endpoint "POST /charge"` |
+| `/disconnect` | `disconnect` | yes | Removes a connection. | `/disconnect checkout -> payments` |
+| `/connections` | `connections` |  | Lists everything a block connects to. | `/connections payments` |
+| `/trace` | `trace` |  | Highlights the full path a request takes. | `/trace "POST /checkout"` |
+| `/deps` | `deps` |  | Shows what a block depends on, or what depends on it. | `/deps payments --reverse` |
+| `/arrow style` | `arrow.style` |  | Restyles an existing arrow. | `/arrow style checkout->payments --width 2 --dash 4` |
+| `/arrow route` | `arrow.route` |  | Changes how an arrow bends. | `/arrow route checkout->payments --curve orthogonal` |
+| `/endpoint add` | `endpoint.add` |  | Adds an endpoint block to a service and creates the real route handler. | `/endpoint add payments POST /charge --request ChargeRequest --response Receipt` |
+| `/endpoint link` | `endpoint.link` |  | Connects a block to an endpoint with an API arrow and generates the client call code. | `/endpoint link checkout -> payments:POST /charge` |
+| `/endpoint unlink` | `endpoint.unlink` | yes | Removes an API connection and its client call code. | `/endpoint unlink checkout -> payments:POST /charge` |
+| `/endpoint list` | `endpoint.list` |  | Lists a service's endpoints and who calls each one. | `/endpoint list payments` |
+| `/endpoint info` | `endpoint.info` |  | Shows an endpoint's method, path, schemas, handler code, and callers. | `/endpoint info payments:POST /charge` |
+| `/endpoint edit` | `endpoint.edit` | yes | Changes an endpoint's path, method, or schemas and flags callers that break. | `/endpoint edit payments:POST /charge --path /charges` |
+| `/endpoint delete` | `endpoint.delete` | yes | Deletes an endpoint after showing every block that calls it. | `/endpoint delete payments:GET /legacy` |
+| `/endpoint test` | `endpoint.test` |  | Sends a test request in the sandbox and shows the response on the arrow. | `/endpoint test payments:POST /charge --body sample` |
+| `/endpoint mock` | `endpoint.mock` |  | Creates a mock response so callers can be built before the endpoint exists. | `/endpoint mock payments:POST /charge --response sample` |
+| `/endpoint check` | `endpoint.check` |  | Checks every API arrow: caller request matches endpoint schema; mismatches turn red. | `/endpoint check all` |
+| `/endpoint scan` | `endpoint.scan` |  | Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI). | `/endpoint scan` |
+| `/outside scan` | `outside.scan` |  | Finds the outside APIs the code calls; adds external blocks and arrows (no AI). | `/outside scan` |
+| `/logs scan` | `logs.scan` |  | Finds the files a log file blames for errors and badges them with how many times. | `/logs scan server.log` |
+| `/logs show` | `logs.show` |  | Returns the last recorded log scan (used by the 'Errors in logs' overlay). | `/logs show` |
+| `/endpoint import` | `endpoint.import` |  | Creates endpoint blocks from an OpenAPI spec. | `/endpoint import openapi.yaml` |
+| `/endpoint export` | `endpoint.export` |  | Exports a service's endpoints as an OpenAPI spec. | `/endpoint export payments` |
+| `/api external add` | `external.add` |  | Adds a third-party API (such as a payment provider) as an external block with its endpoints. | `/api external add stripe --spec stripe-openapi.yaml` |
+| `/template create` | `template.create` |  | Saves the current layer or selection as a reusable layout template with placeholders. | `/template create "rest-api-service" --from layer 1` |
+| `/template apply` | `template.apply` |  | Places a template's blocks, positions, styles, and connections in one step. | `/template apply rest-api-service --layer 1 --at 0,0 --name orders` |
+| `/template list` | `template.list` |  | Shows available templates. | `/template list --layer services` |
+| `/template preview` | `template.preview` |  | Shows what a template would place without placing it. | `/template preview rest-api-service` |
+| `/template edit` | `template.edit` |  | Changes a template's blocks or slots. | `/template edit rest-api-service --add-slot cache` |
+| `/template fill` | `template.fill` |  | Fills a template's empty slots with verified library entries. | `/template fill orders --from-library` |
+| `/batch` | `batch` | sometimes | Runs many operations as one; all succeed or none do. | `/batch  (one operation per line)` |
+| `/agent add` | `agent.add` |  | Places an agent on the whiteboard. | `/agent add "test-writer"` |
+| `/agent grant` | `agent.grant` | yes | Gives an agent access to a path or region. | `/agent grant test-writer tests/ --mode read-write` |
+| `/agent revoke` | `agent.revoke` | yes | Removes an agent's access. | `/agent revoke test-writer payments/` |
+| `/agent region` | `agent.region` | yes | Grants access by canvas coordinates. | `/agent region reviewer --area 100,200,400,500 --mode read` |
+| `/agent clone` | `agent.clone` | sometimes | Adds copies of an agent: same AI, model, instructions and (asking first) the same access. | `/agent clone deepseek --count 2` |
+| `/agent configure` | `agent.configure` |  | Sets how an agent connects, its instructions and who may approve its access. | `/agent configure helper --connection api --provider deepseek --instructions "Only edit tests/"` |
+| `/agent show` | `agent.show` |  | Highlights what an agent can see and change. | `/agent show test-writer` |
+| `/agent log` | `agent.log` |  | Shows everything an agent has done. | `/agent log test-writer --last 20` |
+| `/rank` | `library.rank` |  | Searches the verified library for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
+| `/insert` | `library.insert` |  | Inserts a library entry as a block, copying the exact tested code. | `/insert hf_0412 --into data/` |
+| `/palette` | `library.palette` |  | Opens a palette of verified blocks for a category. | `/palette ui-components` |
+| `/library show` | `library.show` |  | Shows one verified function's code, licence and source. | `/library show ramda_ramda:curryN` |
+| `/library` | `library.browse` |  | Lists every verified function in the library, filtered by words in its name or description, language and category. | `/library chunk --language python` |
+| `/suggest` | `library.suggest` |  | Runs the reusability model on a block or file. | `/suggest checkout` |
+| `/save` | `library.save` |  | Saves a block to the library after naming, tests, and verification. | `/save normalize_batch --private` |
+| `/cite` | `library.cite` |  | Shows which library entries a block uses. | `/cite checkout` |
+| `/open` | `code.open` |  | Opens a block's code in the editor. | `/open checkout.ts` |
+| `/diff` | `code.diff` |  | Shows what changed in a block. | `/diff payments --since yesterday` |
+| `/explain` | `code.explain` |  | Explains a block in plain English. | `/explain charge.ts` |
+| `/trace run` | `trace.run` |  | Runs a test file with coverage and records what ran; the panel colours those lines green. | `/trace run tests/test_charge.py` |
+| `/trace show` | `trace.read` |  | Returns the last recorded trace, used by the whiteboard panel. | `/trace show` |
+| `/scan` | `health.scan` |  | Places a security detection block over an area and scans it. | `/scan payments/` |
+| `/alerts` | `health.alerts` |  | Lists active alerts on the diagram. | `/alerts --severity high` |
+| `/health` | `health.check` |  | Marks blocks with failing tests or broken connections. | `/health` |
+| `/monitor` | `health.monitor` |  | Runs the project and shows live values on blocks and arrows. | `/monitor start checkout` |
+| `/undo` | `history.undo` |  | Undoes the last change. | `/undo` |
+| `/redo` | `history.redo` |  | Redoes the last undone change. | `/redo` |
+| `/snapshot` | `history.snapshot` |  | Saves the current whiteboard state. | `/snapshot "before refactor"` |
+| `/history` | `history.show` |  | Shows changes over time. | `/history payments` |
+| `/git status` | `git.status` |  | Shows changed blocks compared to GitHub. | `/git status` |
+| `/git sync` | `git.sync` | yes | Pulls or pushes changes. | `/git sync --push` |
+| `/find` | `view.find` |  | Finds and highlights a block. | `/find "stripe"` |
+| `/focus` | `view.focus` |  | Dims everything except a block and its connections. | `/focus payments` |
+| `/layout` | `view.layout` |  | Rearranges the canvas automatically. | `/layout left-to-right` |
+| `/filter` | `view.filter` |  | Shows only certain block or arrow types. | `/filter --arrows api` |
+| `/boards` | `board.list` |  | Lists the project's whiteboards (.plo files). | `/boards` |
+| `/board new` | `board.new` |  | Creates a new whiteboard (.plo file) to open in its own tab. | `/board new designs/payments` |
+| `/board save` | `board.save` |  | Saves the whiteboard to its .plo file, or a copy to another one. | `/board save  or  /board save designs/copy` |
+| `/board load` | `board.load` | yes | Replaces the whiteboard with a saved .plo file of commands. | `/board load  or  /board load designs/copy.plo` |
+| `/block put` | `block.put` |  | Restores one block exactly (whiteboard files); does not create files. | `/block put auth --kind service --name auth --layer 1 --at 100,80 --size 200x100` |
+| `/arrow put` | `arrow.put` |  | Restores one arrow exactly (whiteboard files); does not write code. | `/arrow put checkout -> auth --type api` |
+| `/endpoint put` | `endpoint.put` |  | Restores one endpoint exactly (whiteboard files); does not write handlers. | `/endpoint put 'auth:POST /login' --status built` |
+| `/agent put` | `agent.put` |  | Restores one agent and its access (whiteboard files). | `/agent put claude --block agent-claude --grants '[{"path":"src","mode":"read"}]'` |
+| `/template put` | `template.put` |  | Restores one custom template exactly (whiteboard files). | `/template put api --blocks '[{"kind":"service","name":"api"}]' --arrows '[]'` |
+| `/layer put` | `layer.put` |  | Restores one layer exactly (whiteboard files). | `/layer put 6 --name "Tests" --zoom 100-110 --show note` |
+| `/board` | `board.read` |  | Reads the whiteboard: blocks, arrows, endpoints and status, for an AI to get the picture first. | `/board  or  /board --layer 3  or  /board --block payments` |
+| `/agent working` | `agent.working` |  | Shows that an agent is working on a file, or orchestrating every file in a folder. | `/agent working src/payments "add refunds"` |
+| `/agent done` | `agent.done` |  | Clears an agent's working marks and orchestration banners. | `/agent done src/payments` |
+| `/agent activity` | `agent.activity` |  | Lists what agents are working on right now and every folder being orchestrated. | `/agent activity` |
+| `/traffic` | `traffic.record` |  | Reports a request the app handled: its arrow turns green or red and attacks are flagged. | `/traffic POST /charge 500` |
+| `/api status` | `api.status` |  | Shows which endpoints pass and which fail, from the requests reported so far. | `/api status` |
+| `/api explain` | `api.explain` |  | Explains in plain English why an endpoint's last request failed (asks the AI only now). | `/api explain 'payments:POST /charge' --provider claude` |
+| `/security scan` | `security.scan` |  | Looks through the code for weak spots: SQL built from text, eval, shell calls, secrets, raw HTML. | `/security scan src` |
+| `/security` | `security.events` |  | Lists attacks seen in requests and weak spots found in the code. | `/security` |
+| `/summary set` | `code.summary_set` |  | Stores your own one-line summary for a file (an agent that read it pays no extra tokens). | `/summary set src/pay.py "Charges a card and retries twice"` |
+| `/summary` | `code.summary` |  | Gives each file a one-line summary shown on its tile; free by default, one AI call with --provider. | `/summary src  or  /summary --provider claude` |
+| `/project describe` | `project.describe` |  | Sets the one line saying what the whole project is, shown at the top of the whiteboard. | `/project describe "A shop backend: orders, payments and emails"` |
+| `/translate` | `code.translate` |  | Translates a file line by line into plain English; rules are free, the AI only words the rest. | `/translate src/pay.py --start 1 --end 40` |
+| `/board make` | `board.make` |  | Builds a whiteboard for one job (structure, api, security or frontend) as its own .plo tab. | `/board make api  or  /board make frontend --refresh` |
+| `/pages` | `frontend.pages` |  | Lists the app's pages, the file behind each, and the links between them. | `/pages` |
+| `/frontend` | `frontend.run` |  | Starts or stops the app's dev server (npm run dev, or a static server for HTML pages). | `/frontend start  or  /frontend stop` |

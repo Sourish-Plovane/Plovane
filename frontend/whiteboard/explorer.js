@@ -1,12 +1,13 @@
 /*
-Input: The whiteboard API (window.PlovaneWhiteboard), the board reply's overlay state, and the connect API
-Output: The overlay bar under File explorer, the "connect your AI" start card on an empty whiteboard, and the
-  numbered arrows drawn by arrow overlays (API requests and the custom ones an AI defines)
-Processing: Switches overlays with /overlay on|off, asks Plovane's AI for new ones with /overlay suggest, connects
-  Claude Code in one click, and draws arrow overlays over the board: one arrow per pair of blocks with the number of
-  requests on it, split into numbered arrows (one per API request) once you zoom in far enough or click it
+Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's overlay state
+Output: The overlay bar under File explorer, the start card on an empty whiteboard (Plovane's AI), and the
+  numbered arrows drawn by arrow overlays (API requests and the custom ones Plovane's AI defines)
+Processing: Switches overlays with /overlay on|off, asks Plovane's AI for new ones with /overlay suggest, offers
+  Plovane's AI on an empty whiteboard, and draws arrow overlays over the board: one arrow per pair of blocks with the
+  number of requests on it, split into numbered arrows (one per API request) once you zoom in far enough or click it.
+  Outside AI tools get no whiteboard controls: only Plovane changes the whiteboard.
 Changed by: Claude Code
-Date: 2026-12-10
+Date: 2026-12-12
 */
 
 (() => {
@@ -28,7 +29,7 @@ Date: 2026-12-10
     ['agent_access', 'Agent access']]
   const SHORT = Object.fromEntries(FIRST)
 
-  const st = { expanded: new Set(), connect: null, connecting: false, drawing: false, message: null, drawQueued: false, suggesting: false }
+  const st = { expanded: new Set(), drawing: false, drawQueued: false, suggesting: false }
   const overlayState = () => wb.board?.overlays
   const boardBlocks = () => wb.board?.board?.blocks || {}
   const colorOf = spec => COLORS[spec?.style?.color] || (/^#[0-9a-f]{6}$/i.test(spec?.style?.color || '') ? spec.style.color : COLORS.blue)
@@ -122,54 +123,28 @@ Date: 2026-12-10
   start.setAttribute('aria-label', 'Start building')
   viewport.append(start)
 
-  async function loadConnect() {
-    try { st.connect = (await wb.request('connect')) } catch (_) { st.connect = null }
-    renderStart()
-  }
-
   /**
    * Input: none
    * Output: none
-   * Processing: Show the start card while the main whiteboard has nothing on it: connect an AI, tell it what to build,
-   *   and watch it appear. It hides itself as soon as the first block is drawn.
+   * Processing: Show the start card while the main whiteboard has nothing on it: ask Plovane's AI to build or to draw
+   *   the existing code. It hides itself as soon as the first block is drawn.
    * Changed by: Claude Code
-   * Date: 2026-12-10
+   * Date: 2026-12-12
    */
   function renderStart() {
     const empty = wb.plo === MAIN && wb.board && !wb.focus && !Object.values(boardBlocks()).some(b => b.kind !== 'agent')
-    const wasHidden = start.hidden
     start.hidden = !empty
     viewport.classList.toggle('ex-empty', !!empty)
     if (!empty) return
-    if (wasHidden && !st.connect) { loadConnect(); }
-    const c = st.connect || {}, agents = c.connected_agents || []
-    const status = agents.length
-      ? `<span class="ex-ok">● Connected: ${agents.map(esc).join(', ')}</span>`
-      : '<span class="ex-wait">○ No AI connected yet</span>'
-    const claudeButton = c.claude_code_installed === false
-      ? `<button class="ex-btn" data-ex-copy="${esc(c.claude_code || '')}">Copy the Claude Code command</button>`
-      : `<button class="ex-btn primary" data-ex-connect ${st.connecting ? 'disabled' : ''}>${st.connecting ? 'Connecting…' : 'Connect Claude Code'}</button>`
-    const config = c.desktop_config ? JSON.stringify(c.desktop_config, null, 2) : ''
     start.innerHTML = `<div class="ex-card">
-      <header><img class="logo-light" src="/whiteboard/logo.jpeg" alt="" onerror="this.remove()"><img class="logo-dark" src="/whiteboard/logo.png" alt="" onerror="this.remove()"><div><h2>Start building</h2><p>This whiteboard is empty. Connect your AI agent and ask it to build something: Plovane draws each service, file and API call here as it works.</p></div></header>
+      <header><img class="logo-light" src="/whiteboard/logo.jpeg" alt="" onerror="this.remove()"><img class="logo-dark" src="/whiteboard/logo.png" alt="" onerror="this.remove()"><div><h2>Start building</h2><p>This whiteboard is empty. Plovane's AI draws each service, file and API call here, with arrows for every call.</p></div></header>
       <ol>
-        <li><b>Connect your AI</b>${status}
-          <div class="ex-row">${claudeButton}<button class="ex-btn" data-ex-copy="${esc(config)}" title="Paste into Claude Desktop's or Cursor's MCP settings">Copy config for Claude Desktop or Cursor</button><button class="ex-btn" data-action="ai-run" title="Plovane's own AI, with your Claude, DeepSeek or OpenAI key">✦ Use Plovane's AI</button></div>
-          ${st.message ? `<div class="ex-msg ${st.message.ok ? 'ok' : 'bad'}">${esc(st.message.text)}${st.message.manual ? `<pre>${esc(st.message.manual)}</pre><button class="ex-link" data-ex-copy="${esc(st.message.manual)}">Copy command</button>` : ''}</div>` : ''}</li>
-        <li><b>Tell it what to build</b><span>In Claude Code, or in the box below. As code is written, Plovane's AI reads it and draws the diagram here, with arrows for every call.</span>
-          <div class="ex-row"><button class="ex-btn" data-ex-draw ${st.drawing ? 'disabled' : ''} title="Plovane's AI reads your code and draws the parts of the project and the calls between them">${st.drawing ? 'Reading your code…' : '✦ Draw from my code'}</button><button class="ex-btn" data-ex-copy="${esc(c.first_prompt || '')}">Copy a starter instruction</button></div></li>
-        <li><b>Watch it appear here</b><span>Your existing files are in <button class="ex-link" data-ex-files>▤ File explorer</button>, with overlays for vulnerabilities, leaked secrets and more.</span></li>
+        <li><b>Tell Plovane's AI what to build</b><span>It uses your Claude, DeepSeek or OpenAI key.</span>
+          <div class="ex-row"><button class="ex-btn primary" data-action="ai-run">✦ Ask Plovane's AI</button></div></li>
+        <li><b>Already have code?</b><span>Plovane's AI reads it and draws the diagram. It is redrawn as the code changes, including code written in Claude Code or Cursor.</span>
+          <div class="ex-row"><button class="ex-btn" data-ex-draw ${st.drawing ? 'disabled' : ''} title="Plovane's AI reads your code and draws the parts of the project and the calls between them">${st.drawing ? 'Reading your code…' : '✦ Draw from my code'}</button></div></li>
+        <li><b>Your files</b><span>They are in <button class="ex-link" data-ex-files>▤ File explorer</button>, with overlays for vulnerabilities, leaked secrets and more.</span></li>
       </ol></div>`
-  }
-
-  async function connectClaude() {
-    st.connecting = true; st.message = null; renderStart()
-    try {
-      const r = await wb.request('connect/claude-code', { method: 'POST' })
-      st.message = { ok: r.connected, text: r.message, manual: r.connected ? null : r.manual }
-    } catch (e) { st.message = { ok: false, text: e.message } }
-    st.connecting = false
-    await loadConnect()
   }
 
   async function drawFromCode() {
@@ -180,11 +155,6 @@ Date: 2026-12-10
       wb.toast(r.summary ? `${r.summary} (⌘Z undoes it)` : 'Drawn from your code.')
     } catch (e) { wb.toast(e.message, true) }
     st.drawing = false; renderStart()
-  }
-
-  async function copy(text) {
-    if (!text) return wb.toast('Nothing to copy yet; try again in a moment.', true)
-    try { await navigator.clipboard.writeText(text); wb.toast('Copied.') } catch (_) { window.prompt('Copy this:', text) }
   }
 
   // ------------------------------------------------------------ Arrow overlays -----
@@ -309,23 +279,19 @@ Date: 2026-12-10
   // ------------------------------------------------------------------ Events -----
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-ex-overlay],[data-ex-suggest],[data-ex-connect],[data-ex-draw],[data-ex-copy],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go]')
+    const t = e.target.closest('[data-ex-overlay],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go]')
     if (!t) return
     const d = t.dataset
     e.stopPropagation()
     if (d.exOverlay) return toggle(d.exOverlay)
     if (d.exSuggest !== undefined) return suggest()
-    if (d.exConnect !== undefined) return connectClaude()
     if (d.exDraw !== undefined) return drawFromCode()
-    if (d.exCopy !== undefined) return copy(d.exCopy)
     if (d.exFiles !== undefined) return wb.switchBoard?.(FILES)
     if (d.exExpand) { st.expanded.has(d.exExpand) ? st.expanded.delete(d.exExpand) : st.expanded.add(d.exExpand); return drawArrows() }
     if (d.exEndpoint) return window.PlovaneOpen?.openEndpoint ? window.PlovaneOpen.openEndpoint(d.exEndpoint) : null
     if (d.exGo) return window.PlovaneOpen?.open ? window.PlovaneOpen.open(d.exGo) : wb.flyTo(d.exGo)
   }, true)
 
-  // A connected agent shows up without a reload: check again while the start card is up.
-  setInterval(() => { if (!start.hidden && !st.connecting) loadConnect() }, 5000)
   queueDraw()
   window.PlovaneExplorer = { redraw: queueDraw, FILES }
 })()

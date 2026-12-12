@@ -225,7 +225,7 @@ def ai_summaries(ctx: Context, files: dict[str, str], about: str, want_about: bo
 # Processing: Give file blocks a one-line summary (and the project a line), only where missing or out of date; with a provider, free parser lines are upgraded by the AI.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("code.summary", command="/summary", tool="plovane_summary", group="plovane_code")
+@operation("code.summary", command="/summary")
 def summary(ctx: Context, target: str = "", provider: str | None = None, refresh: Any = False) -> dict[str, Any]:
     """Gives each file a one-line summary shown on its tile; free by default, one AI call with --provider."""
     path = project_path(ctx, target or "")
@@ -284,7 +284,7 @@ def summary(ctx: Context, target: str = "", provider: str | None = None, refresh
 # Processing: Store a summary someone wrote (a person, or an agent that has read the file), no AI call.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("code.summary_set", command="/summary set", tool="plovane_summary_set", group="plovane_code")
+@operation("code.summary_set", command="/summary set")
 def summary_set(ctx: Context, target: str, text: str) -> dict[str, Any]:
     """Stores your own one-line summary for a file (an agent that read it pays no extra tokens)."""
     path = project_path(ctx, target)
@@ -306,7 +306,7 @@ def summary_set(ctx: Context, target: str, text: str) -> dict[str, Any]:
 # Processing: Set the one line saying what the whole project is, shown above every whiteboard.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("project.describe", command="/project describe", tool="plovane_project_describe", group="plovane_project")
+@operation("project.describe", command="/project describe")
 def describe(ctx: Context, text: str = "") -> dict[str, Any]:
     """Sets the one line saying what the whole project is, shown at the top of the whiteboard."""
     ctx.require(None, "read")
@@ -481,7 +481,7 @@ def save_translations(ctx: Context, cache: dict[str, str]) -> None:
 # Processing: Put a plain-English sentence beside each line: rules first, the cache next, an AI last.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("code.translate", command="/translate", tool="plovane_translate", group="plovane_code", mutates=False)
+@operation("code.translate", command="/translate", mutates=False)
 def translate(ctx: Context, file: str, start: Any = None, end: Any = None,
               provider: str | None = None) -> dict[str, Any]:
     """Translates a file line by line into plain English; rules are free, the AI only words the rest."""

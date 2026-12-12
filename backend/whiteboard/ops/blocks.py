@@ -209,7 +209,7 @@ def repath(ctx: Context, block: Block, old_prefix: str, new_prefix: str) -> None
 # Processing: Add a block; folder and file blocks create the real folder or file.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.add", command="/block add", tool="plovane_block_add", group="plovane_block")
+@operation("block.add", command="/block add")
 def add(ctx: Context, kind: str, name: str, layer: Any = None, path: str | None = None, at: Any = None,
         anchor: str | None = None, right_of: str | None = None, left_of: str | None = None,
         below: str | None = None, above: str | None = None, inside: str | None = None,
@@ -242,7 +242,7 @@ def add(ctx: Context, kind: str, name: str, layer: Any = None, path: str | None 
 # Processing: Move a block on the canvas or into a container; file blocks move the file.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.move", command="/block move", tool="plovane_block_move", group="plovane_block")
+@operation("block.move", command="/block move")
 def move(ctx: Context, block: str, into: str | None = None, at: Any = None, anchor: str | None = None,
          right_of: str | None = None, left_of: str | None = None, below: str | None = None,
          above: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -277,7 +277,7 @@ def move(ctx: Context, block: str, into: str | None = None, at: Any = None, anch
 # Processing: Put blocks inside a new group, server or real folder.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.group", command="/block group", tool="plovane_block_group", group="plovane_block")
+@operation("block.group", command="/block group")
 def group(ctx: Context, blocks: Any, name: str, kind: str = "group", path: str | None = None) -> dict[str, Any]:
     """Groups blocks into a folder or server."""
     members = resolve_all(ctx, blocks, minimum=1)
@@ -308,7 +308,7 @@ def group(ctx: Context, blocks: Any, name: str, kind: str = "group", path: str |
 # Processing: Show a block's contents as child blocks: its functions or its files.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.split", command="/block split", tool="plovane_block_split", group="plovane_block")
+@operation("block.split", command="/block split")
 def split(ctx: Context, block: str, by: str = "function") -> dict[str, Any]:
     """Splits a block into smaller blocks."""
     target = ctx.board.block(block)
@@ -340,7 +340,7 @@ def split(ctx: Context, block: str, by: str = "function") -> dict[str, Any]:
 # Processing: Combine blocks into the first one, merging files when they are files.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.merge", command="/block merge", tool="plovane_block_merge", group="plovane_block",
+@operation("block.merge", command="/block merge",
            confirm=True)
 def merge(ctx: Context, blocks: Any) -> dict[str, Any]:
     """Combines blocks into one."""
@@ -388,7 +388,7 @@ def merge(ctx: Context, blocks: Any) -> dict[str, Any]:
 # Processing: Rename a block; files, folders and functions are renamed in code too.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.rename", command="/block rename", tool="plovane_block_rename", group="plovane_block")
+@operation("block.rename", command="/block rename")
 def rename(ctx: Context, block: str, name: str) -> dict[str, Any]:
     """Renames a block."""
     target = ctx.board.block(block)
@@ -425,7 +425,7 @@ def rename(ctx: Context, block: str, name: str) -> dict[str, Any]:
 # Processing: Delete a block and its code after listing its dependents.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.delete", command="/block delete", tool="plovane_block_delete", group="plovane_block",
+@operation("block.delete", command="/block delete",
            confirm=True)
 def delete(ctx: Context, block: str) -> dict[str, Any]:
     """Removes a block and its code after showing dependents."""
@@ -472,7 +472,7 @@ def delete(ctx: Context, block: str) -> dict[str, Any]:
 # Processing: A block's code, connections and source.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.info", command="/block info", tool="plovane_block_info", group="plovane_block", mutates=False)
+@operation("block.info", command="/block info", mutates=False)
 def info(ctx: Context, block: str) -> dict[str, Any]:
     """Shows a block's code, connections, and source."""
     target = ctx.board.block(block)

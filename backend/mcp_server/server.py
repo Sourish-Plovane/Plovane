@@ -24,38 +24,17 @@ from ml.serving import llm
 from ml.serving.engine import get_engine, reload_engine
 
 INSTRUCTIONS = """\
-Plovane is a zoomable whiteboard of the user's project. People zoom from folders into a file,
-then into blocks explaining what each part of the code does, then into the code itself. Many
-of them are not programmers.
+Plovane's code library: verified, licence-checked helper functions and templates taken from
+GitHub, GitLab, Hugging Face, PyPI and npm, each cited (source link at a pinned commit,
+copyright holder, licence).
 
-When asked to explain code, or to make blocks for a file, call plovane_compile with action
-"blocks_generate" and args {"target": "<file>", "summary": ..., "blocks": [...]}:
-1. summary first: one or two plain sentences on what the whole file does and why it exists.
-   It is the first thing shown when someone zooms into the file.
-2. Then blocks, top to bottom: each part named by what it does in 2 to 6 plain words (not the
-   function name), a one-sentence summary of what it does, and "lines": [start, end] from the
-   real file. Split a long part that does several things into children inside its lines.
-Read the file first so the line numbers are right. Use plovane_sketch for drawing services and
-arrows, and plovane_undo to take back a change.
+Before writing a small, general-purpose function (retrying a call, validating input, parsing,
+formatting, slugs, ids, dates), search the library with search_helpers, passing the project's
+language and its installed packages as dependencies. When a result's package is already
+installed, import it from the package instead of copying the code. When you copy a result,
+keep its attribution comment (get_helper returns it as attribution_header) and its licence.
 
-Keep the whiteboard in step while you build. The person watches it update live; the main
-whiteboard starts empty and shows what is built, while the File explorer tab follows the files
-on disk by itself. Plovane also reads the code as background context: plovane_view action
-"context" returns it (each file's summary, imports, routes served and called, outside services),
-and action "diagram_draw" lets Plovane's AI redraw the whole diagram from the code, with arrows.
-Once drawn that way, the diagram is redrawn by itself as the code changes.
-1. Before writing code, sketch the plan with plovane_sketch: the services, databases, queues and
-   outside APIs, and arrows for the calls between them, e.g.
-   "service web, api; database postgres; web -> api \"POST /orders\"; api -> postgres".
-2. As you build, sketch every new part and call as soon as it exists, and remove what you drop.
-   Repeating a line changes nothing, so sketch freely. Before a big change, say what you are
-   working on with plovane_agent action "working" (a file or folder and a short task).
-3. When the project has something worth watching that the built-in overlays don't show, define
-   an overlay for it: plovane_overlay action "define" with {"overlay": "<id>", "data": {"label",
-   "channel": "badge"|"border"|"fill"|"arrows", "define_tags": {"<tag>": {"engine": "regex",
-   "language": "any", "pattern": "..."}}, "match": {"node_type", "path", "has_tag", "reaches",
-   "not_reaches"}}}. Overlays are rules, not code, and cost nothing to show. Action "suggest"
-   asks Plovane's own AI to design some, and "arrows" lists the numbered API request arrows."""
+This server does not edit the whiteboard: Plovane updates it on its own as the code changes."""
 
 mcp = MCPServer("plovane", instructions=INSTRUCTIONS)
 
@@ -315,13 +294,6 @@ def ask_llm(
     in the server's environment. model defaults to claude-sonnet-5-5, gpt-5 or
     deepseek-chat (deepseek-reasoner for step-by-step reasoning)."""
     return llm.ask(prompt, provider=provider, model=model, system=system, max_tokens=max_tokens)
-
-
-from backend.whiteboard.mcp_tools import register as register_whiteboard  # noqa: E402
-
-WHITEBOARD_TOOLS = register_whiteboard(mcp)
-"""The whiteboard's grouped tools (backend/whiteboard/mcp_tools.py). They edit the
-project in PLOVANE_PROJECT, or the folder the server starts in."""
 
 
 # Input: none

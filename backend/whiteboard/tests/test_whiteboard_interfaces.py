@@ -11,7 +11,6 @@ import pytest
 pytest.importorskip("flask")
 pytest.importorskip("mcp")
 
-from backend.whiteboard import mcp_tools
 from backend.whiteboard.server import create_app
 from whiteboard_helpers import project
 
@@ -68,51 +67,9 @@ def test_http_errors_use_the_envelope_and_status(client):
 # Date: 2026-10-22
 def test_http_lists_every_command_for_the_frontend(client):
     listing = client.get("/api/v1/whiteboard/commands").get_json()["data"]["commands"]
-    assert len(listing) == 148
+    assert len(listing) == 149
     grant = next(c for c in listing if c["command"] == "/agent grant")
     assert grant["confirms"] and grant["people_only"]
-
-
-# Input: none
-# Output: None
-# Processing: Check that mcp groups hide people only commands.
-# Changed by: Sourish
-# Date: 2026-10-22
-def test_mcp_groups_hide_people_only_commands():
-    groups = mcp_tools.groups()
-    assert len(groups) == 16
-    assert set(groups["plovane_agent"]) == {"show", "log", "working", "done", "activity"}  # never add/grant/revoke
-    assert groups["plovane_overlay"]["on"] == "overlay.on" and groups["plovane_overlay"]["role_use"] == "role.use"
-    assert groups["plovane_block"]["add"] == "block.add"
-    assert groups["plovane_style"]["preset_define"] == "preset.define"
-
-
-# Input: tmp_path, monkeypatch
-# Output: None
-# Processing: Check that mcp tools run operations as the "claude" agent, within its grants.
-# Changed by: Claude Code
-# Date: 2026-11-09
-def test_mcp_tools_run_operations(tmp_path, monkeypatch):
-    from backend.mcp_server.server import mcp
-
-    ws = project(tmp_path)
-    mcp_tools.set_workspace(ws)
-    monkeypatch.delenv("PLOVANE_AGENT", raising=False)
-    monkeypatch.delenv("PLOVANE_URL", raising=False)
-    try:
-        denied = asyncio.run(mcp.call_tool("plovane_project", {"action": "file_create", "args": {"path": "y.py"}}))
-        assert "unknown agent" in json.dumps(str(denied)) and not (tmp_path / "y.py").exists()
-        ws.execute("agent.add", {"name": "claude"})
-        ws.execute("agent.grant", {"agent": "claude", "path": ".", "mode": "read-write"}, confirm=True)
-        result = asyncio.run(mcp.call_tool("plovane_project", {"action": "file_create", "args": {"path": "x.py"}}))
-        assert (tmp_path / "x.py").exists()
-        text = asyncio.run(mcp.call_tool("plovane_command", {"command": "/agent grant me . --mode read"}))
-        assert "FORBIDDEN" in json.dumps(str(text))
-        wrong = asyncio.run(mcp.call_tool("plovane_block", {"action": "fly"}))
-        assert "UNKNOWN_ACTION" in json.dumps(str(wrong))
-    finally:
-        mcp_tools.set_workspace(None)
-    assert result is not None
 
 
 # Input: none

@@ -203,7 +203,8 @@ class Agent:
     grants: list[dict[str, str]] = field(default_factory=list)
     regions: list[dict[str, Any]] = field(default_factory=list)
     connection: str = ""
-    """How the AI reaches the board: "mcp" (it holds a token) or "api" (Plovane calls it with a key)."""
+    """"api" when Plovane's AI runs it with your key; empty when not set up. (Boards saved when
+    agents could connect over MCP may still say "mcp"; it is read as not set up.)"""
     provider: str = ""
     """For "api": anthropic, deepseek or openai."""
     model: str = ""
@@ -259,8 +260,8 @@ class Board:
     # Input: data (dict[str, Any])
     # Output: Board
     # Processing: Rebuild a board from its JSON data.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Changed by: Claude Code
+    # Date: 2026-12-12
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Board:
         from backend.whiteboard.overlays import ADDED_LATER, default_overlays, default_roles
@@ -277,7 +278,9 @@ class Board:
             endpoints={k: Endpoint(**v) for k, v in data.get("endpoints", {}).items()},
             presets=dict(data.get("presets", {})),
             templates={k: Template(**v) for k, v in data.get("templates", {}).items()},
-            agents={k: Agent(**v) for k, v in data.get("agents", {}).items()},
+            # An agent saved as connecting over MCP (no longer offered) loads as not set up.
+            agents={k: Agent(**{**v, "connection": "" if v.get("connection") == "mcp" else v.get("connection", "")})
+                    for k, v in data.get("agents", {}).items()},
             overlays=overlays,
             roles=dict(data["roles"]) if "roles" in data else default_roles(),
             views=dict(data.get("views", {})),

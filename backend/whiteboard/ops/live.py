@@ -241,7 +241,7 @@ def folder_files(root: Path, folder: str, limit: int = 2000) -> list[str]:
 # Processing: Say an agent is working on a file, or orchestrating a whole folder.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("agent.working", command="/agent working", tool="plovane_agent_working", group="plovane_agent",
+@operation("agent.working", command="/agent working",
            mutates=False)
 def working(ctx: Context, target: str = "", task: str = "", files: Any = None,
             agent: str | None = None) -> dict[str, Any]:
@@ -273,7 +273,7 @@ def working(ctx: Context, target: str = "", task: str = "", files: Any = None,
 # Processing: Clear an agent's working marks and orchestrations, everywhere or under one path.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("agent.done", command="/agent done", tool="plovane_agent_done", group="plovane_agent", mutates=False)
+@operation("agent.done", command="/agent done", mutates=False)
 def done(ctx: Context, target: str | None = None, agent: str | None = None) -> dict[str, Any]:
     """Clears an agent's working marks and orchestration banners."""
     name = who(ctx, agent)
@@ -296,7 +296,7 @@ def done(ctx: Context, target: str | None = None, agent: str | None = None) -> d
 # Processing: The live state: files being worked on, orchestrations, API status and security.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("agent.activity", command="/agent activity", tool="plovane_agent_activity", group="plovane_agent",
+@operation("agent.activity", command="/agent activity",
            mutates=False)
 def activity(ctx: Context) -> dict[str, Any]:
     """Lists what agents are working on right now and every folder being orchestrated."""
@@ -420,7 +420,7 @@ def log_event(ws: Any, event: dict[str, Any]) -> None:
 # Processing: Report requests the app handled, so arrows show pass or fail and attacks are caught.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("traffic.record", command="/traffic", tool="plovane_traffic", group="plovane_endpoint", mutates=False)
+@operation("traffic.record", command="/traffic", mutates=False)
 def traffic(ctx: Context, method: str | None = None, path: str | None = None, status: Any = None,
             ms: Any = None, ip: str | None = None, body: Any = None, error: str | None = None,
             requests: Any = None) -> dict[str, Any]:
@@ -449,7 +449,7 @@ def traffic(ctx: Context, method: str | None = None, path: str | None = None, st
 # Processing: Every endpoint's live status, and requests to routes not on the whiteboard.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("api.status", command="/api status", tool="plovane_api_status", group="plovane_endpoint", mutates=False)
+@operation("api.status", command="/api status", mutates=False)
 def api_status(ctx: Context) -> dict[str, Any]:
     """Shows which endpoints pass and which fail, from the requests reported so far."""
     view = snapshot(ctx.ws)
@@ -466,7 +466,7 @@ def api_status(ctx: Context) -> dict[str, Any]:
 # Processing: Ask an AI why an endpoint's last request failed, using its handler code and the request. Without an AI key, Plovane's own reading of the status and error is given instead.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("api.explain", command="/api explain", tool="plovane_api_explain", group="plovane_endpoint",
+@operation("api.explain", command="/api explain",
            mutates=False)
 def api_explain(ctx: Context, endpoint: str, provider: str | None = None) -> dict[str, Any]:
     """Explains in plain English why an endpoint's last request failed (asks the AI only now)."""
@@ -549,7 +549,7 @@ def rule_explanation(endpoint: Any, failure: dict[str, Any]) -> str:
 # Processing: The attacks seen in reported requests, newest last, and the weak spots found in code.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("security.events", command="/security", tool="plovane_security", group="plovane_code", mutates=False)
+@operation("security.events", command="/security", mutates=False)
 def security(ctx: Context, clear: Any = False) -> dict[str, Any]:
     """Lists attacks seen in requests and weak spots found in the code."""
     live = live_of(ctx.ws)
@@ -566,7 +566,7 @@ def security(ctx: Context, clear: Any = False) -> dict[str, Any]:
 # Processing: Look through the project's code for weak spots, line by line, with rules (no AI, no tokens).
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("security.scan", command="/security scan", tool="plovane_security_scan", group="plovane_code",
+@operation("security.scan", command="/security scan",
            mutates=False)
 def security_scan(ctx: Context, target: str | None = None) -> dict[str, Any]:
     """Looks through the code for weak spots: SQL built from text, eval, shell calls, secrets, raw HTML."""

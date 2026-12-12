@@ -55,7 +55,7 @@ def code_of(ctx: Context, target: str) -> tuple[str, str, Block | None]:
 # Processing: Search the verified library and return ranked slim cards.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.rank", command="/rank", tool="plovane_recommend", group="plovane_library", mutates=False)
+@operation("library.rank", command="/rank", mutates=False)
 def rank(ctx: Context, query: str, k: Any = 5, language: str | None = None,
          category: str | None = None) -> dict[str, Any]:
     """Searches the verified library for a task and returns ranked slim cards."""
@@ -76,7 +76,7 @@ def rank(ctx: Context, query: str, k: Any = 5, language: str | None = None,
 # Processing: Copy a library entry's exact code into the project as a block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.insert", command="/insert", tool="plovane_insert", group="plovane_library")
+@operation("library.insert", command="/insert")
 def insert(ctx: Context, entry: str, into: str) -> dict[str, Any]:
     """Inserts a library entry as a block, copying the exact tested code."""
     found = ctx.library().get(entry)
@@ -120,7 +120,7 @@ def insert(ctx: Context, entry: str, into: str) -> dict[str, Any]:
 # Processing: The verified entries in a category, as a palette.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.palette", command="/palette", tool="plovane_palette", group="plovane_library", mutates=False)
+@operation("library.palette", command="/palette", mutates=False)
 def palette(ctx: Context, category: str | None = None, language: str | None = None, limit: Any = 50) -> dict[str, Any]:
     """Opens a palette of verified blocks for a category."""
     engine = ctx.library()
@@ -165,7 +165,7 @@ def local_imports(entry: Any) -> list[str]:
 # Processing: Every verified function (optionally filtered by words, language and category), for the library browser.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("library.browse", command="/library", tool="plovane_library_browse", group="plovane_library",
+@operation("library.browse", command="/library",
            mutates=False)
 def browse(ctx: Context, query: str | None = None, language: str | None = None,
            category: str | None = None) -> dict[str, Any]:
@@ -189,7 +189,7 @@ def browse(ctx: Context, query: str | None = None, language: str | None = None,
 # Processing: One verified function in full: its code, licence and where it came from.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("library.show", command="/library show", tool="plovane_library_show", group="plovane_library",
+@operation("library.show", command="/library show",
            mutates=False)
 def show(ctx: Context, entry: str) -> dict[str, Any]:
     """Shows one verified function's code, licence and source."""
@@ -208,7 +208,7 @@ def show(ctx: Context, entry: str) -> dict[str, Any]:
 # Processing: Run the reusability model over a block or file's functions.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.suggest", command="/suggest", tool="plovane_suggest", group="plovane_library", mutates=False)
+@operation("library.suggest", command="/suggest", mutates=False)
 def suggest(ctx: Context, target: str) -> dict[str, Any]:
     """Runs the reusability model on a block or file."""
     from ml.reuse.suggest import ReusabilitySuggester
@@ -233,7 +233,7 @@ def suggest(ctx: Context, target: str) -> dict[str, Any]:
 # Processing: Check a block (standalone, not a duplicate, tests pass) and queue it for the library.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.save", command="/save", tool="plovane_save", group="plovane_library")
+@operation("library.save", command="/save")
 def save(ctx: Context, block: str, private: Any = False, public: Any = False) -> dict[str, Any]:
     """Saves a block to the library after naming, tests, and verification."""
     from backend.whiteboard.registry import flag
@@ -278,7 +278,7 @@ def save(ctx: Context, block: str, private: Any = False, public: Any = False) ->
 # Processing: The library entries a block uses: inserted ones and matching code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("library.cite", command="/cite", tool="plovane_cite", group="plovane_library", mutates=False)
+@operation("library.cite", command="/cite", mutates=False)
 def cite(ctx: Context, block: str) -> dict[str, Any]:
     """Shows which library entries a block uses."""
     target = ctx.board.block(block)

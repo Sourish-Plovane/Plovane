@@ -185,6 +185,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("agent revoke", "agent.revoke", ("agent", "path"), example="/agent revoke test-writer payments/"),
     Command("agent region", "agent.region", ("agent",),
             example="/agent region reviewer --area 100,200,400,500 --mode read"),
+    Command("agent clone", "agent.clone", ("agent",),
+            example="/agent clone deepseek --count 2"),
     Command("agent configure", "agent.configure", ("agent",),
             example='/agent configure helper --connection api --provider deepseek --instructions "Only edit tests/"'),
     Command("agent show", "agent.show", ("agent",), example="/agent show test-writer"),
@@ -378,16 +380,16 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
 # Input: none
 # Output: str
 # Processing: The command reference as a Markdown table.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-12
 def markdown() -> str:
     import backend.whiteboard.ops  # noqa: F401  (registers operations)
 
-    rows = ["| Command | Operation | MCP tool | Confirms | What it does | Example |", "|---|---|---|---|---|---|"]
+    rows = ["| Command | Operation | Confirms | What it does | Example |", "|---|---|---|---|---|"]
     for command in COMMANDS:
         spec = OPERATIONS[command.op]
         confirm = "yes" if spec.confirm is True else ("sometimes" if callable(spec.confirm) else "")
-        rows.append(f"| `/{command.phrase}` | `{spec.name}` | `{spec.group}` | {confirm} | {spec.summary} "
+        rows.append(f"| `/{command.phrase}` | `{spec.name}` | {confirm} | {spec.summary} "
                     f"| `{command.example.replace('|', '/')}` |")
     return "\n".join(rows)
 

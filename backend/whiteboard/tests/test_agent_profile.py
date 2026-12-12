@@ -55,3 +55,27 @@ def test_profile_and_access_changes_can_be_undone(tmp_path):
     ok(ws, "/undo")
     assert ws.board.agents["helper"].instructions == ""
     assert "helper" in ws.board.agents
+
+
+# Input: tmp_path
+# Output: None
+# Processing: /agent clone copies the AI, model, instructions and access (asking first), with free numbered names.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_clone_copies_an_agent(tmp_path):
+    ws = project(tmp_path, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    ok(ws, "/agent add deepseek")
+    ok(ws, '/agent configure deepseek --connection api --provider deepseek --instructions "Tests only"')
+    ok(ws, "/agent grant deepseek tests --mode read-write", confirm=True)
+    asked = ws.command("/agent clone deepseek --count 2")
+    assert "deepseek-2" not in ws.board.agents, asked
+    result = ok(ws, "/agent clone deepseek --count 2", confirm=True)
+    assert result["copies"] == ["deepseek-2", "deepseek-3"]
+    twin = ws.board.agents["deepseek-3"]
+    assert (twin.provider, twin.instructions, twin.grants) == ("deepseek", "Tests only",
+                                                                [{"path": "tests", "mode": "read-write"}])
+    bare = ok(ws, "/agent clone deepseek-2 --access false")
+    assert bare["copies"] == ["deepseek-4"] and ws.board.agents["deepseek-4"].grants == []
+    assert fails(ws, "/agent clone deepseek --count 50") == "INVALID_ARGS"
+    assert fails(ws, "/agent clone nobody") == "NOT_FOUND"
+    assert ws.execute("agent.clone", {"agent": "deepseek"}, actor="deepseek")["error"]["code"] == "FORBIDDEN"

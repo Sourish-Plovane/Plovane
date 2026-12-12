@@ -26,8 +26,6 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     DELETE /api/v1/whiteboard/agents/<name>/token person only: revoke it
     GET  /api/v1/whiteboard/providers   Claude / DeepSeek / OpenAI: configured or not
     POST /api/v1/whiteboard/explorer    person only: open the File explorer whiteboard and keep it in step with disk
-    GET  /api/v1/whiteboard/connect     person only: how to connect Claude Code, Claude Desktop or Cursor
-    POST /api/v1/whiteboard/connect/claude-code   person only: add Plovane to Claude Code for this project
     POST /api/v1/whiteboard/providers/<name>/key  person only: save an API key
     POST /api/v1/whiteboard/agent/run   person only: let Claude or DeepSeek work on the board
     GET  /api/v1/whiteboard/agent/runs[/<id>]     run status;  POST .../<id>/stop stops one
@@ -112,59 +110,16 @@ def command_reference() -> list[dict[str, str]]:
             for c in COMMANDS]
 
 
-LIBRARY_CANDIDATES = 8
-"""Library matches handed to the AI with each prompt."""
-
-CANDIDATE_CODE = 1500
-"""Characters of each candidate's code the AI sees (the full entry is one /insert away)."""
+PROJECT_WRITES = ("files", "folders_created", "folders_removed")
+"""Change-report keys that mean a plan would touch the project's files, which the whiteboard AI may not do."""
 
 
-# Input: code (dict)
-# Output: tuple[str | None, set[str]]
-# Processing: The project's main language and the packages its files already use, from the code context.
-# Changed by: Claude Code
-# Date: 2026-12-12
-def project_profile(code: dict[str, Any]) -> tuple[str | None, set[str]]:
-    from collections import Counter
-
-    from backend.whiteboard import codegen
-
-    languages = Counter(codegen.language_of(f["path"]) for f in code.get("files", []))
-    languages.pop(None, None)
-    packages = {p.lower() for f in code.get("files", []) for p in f.get("uses", [])}
-    return (languages.most_common(1)[0][0] if languages else None), packages
-
-
-# Input: cards (list[dict]), packages (set[str])
-# Output: list[dict[str, Any]]
-# Processing: Library matches as the AI sees them: code, what it does, its citation, and whether the project already has its package.
-# Changed by: Claude Code
-# Date: 2026-12-12
-def library_candidates(cards: list[dict[str, Any]], packages: set[str]) -> list[dict[str, Any]]:
-    out = []
-    for card in cards:
-        code = card.get("code") or ""
-        item = {
-            "block_id": card["block_id"], "name": card["name"], "language": card["language"],
-            "does": card.get("comments") or card.get("description"), "license": card.get("license"),
-            "credit": card.get("credit"), "source": card.get("source_permalink") or card.get("source_url"),
-            "code": code[:CANDIDATE_CODE] + ("\n… (truncated)" if len(code) > CANDIDATE_CODE else ""),
-        }
-        package = card.get("package")
-        if package:
-            name = package.split(":", 1)[1].lower()
-            item["package"] = package
-            item["project_has_package"] = name in packages or name.split("/")[-1] in packages
-        out.append(item)
-    return out
-
-
-# Input: text (str), recommendations (list[dict])
+# Input: text (str)
 # Output: tuple[str, list[str], str]
-# Processing: Parse a planner reply into (summary, commands, problem); problem is "" when it is valid.
-# Changed by: Claude
-# Date: 2026-11-10
-def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, list[str], str]:
+# Processing: Parse a planner reply into (summary, commands, problem); problem is "" when valid, and no commands is a valid answer.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def check_plan(text: str) -> tuple[str, list[str], str]:
     from backend.whiteboard.commands import parse
     from backend.whiteboard.registry import OPERATIONS, OpError
 
@@ -176,8 +131,8 @@ def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, l
         return "", [], "the reply was not a JSON object"
     commands = plan.get("commands")
     summary = str(plan.get("summary", ""))
-    if not isinstance(commands, list) or not commands or any(not isinstance(c, str) for c in commands):
-        return summary, [], "commands must be a non-empty array of strings"
+    if not isinstance(commands, list) or any(not isinstance(c, str) for c in commands):
+        return summary, [], "commands must be an array of strings (empty when nothing on the board should change)"
     if len(commands) > 40:
         return summary, [], "the plan has more than 40 commands"
     bad = []
@@ -189,8 +144,6 @@ def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, l
             continue
         if op not in OPERATIONS:
             bad.append(f"{command!r}: unknown operation")
-        elif op == "library.insert" and args.get("entry") not in {r.get("block_id") for r in recommendations}:
-            bad.append(f"{command!r}: library inserts must use a listed library candidate")
     if bad:
         return summary, [], "invalid commands: " + "; ".join(bad[:8])
     return summary, commands, ""
@@ -580,36 +533,26 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             with lock:
                 code = target.execute("code.context", {}, actor=actor())
                 project = code["data"]["result"] if code["ok"] else {}
-                language, packages = project_profile(project)
-                ranked = target.execute("library.rank", {"query": prompt, "k": LIBRARY_CANDIDATES,
-                                                         "language": language}, actor=actor())
-                if language and (not ranked["ok"] or not ranked["data"]["result"]["recommendations"]):
-                    ranked = target.execute("library.rank", {"query": prompt, "k": LIBRARY_CANDIDATES}, actor=actor())
-            # The library is a bonus: when the model is not installed, work without it. Every match goes to the
-            # AI with its code and citation; the scores only order them, so the AI judges which (if any) fit.
-            ranking = ranked["data"]["result"] if ranked["ok"] else {}
-            recommendations = ranking.get("recommendations", [])
             context = {
                 "request": prompt.strip(),
                 "code": project,
-                "library_candidates": library_candidates(recommendations, packages),
                 # The only commands that exist. Without this list models invent ones like /tree.
                 "command_reference": command_reference(),
             }
-            system = ("You are Plovane's whiteboard assistant. \"code\" is the project's code as background context "
-                      "(each file, what it imports, serves, calls and reaches) and what is already on the whiteboard. "
-                      "Answer the request with whiteboard slash commands; they are applied straight away. "
-                      "Draw what the code really does: for services, databases, queues, outside APIs and the arrows "
-                      "between them use ONE /sketch command with short lines separated by ';' (e.g. '/sketch service "
-                      "orders; database postgres; orders -> postgres \"reads\"'), with arrows labelled by the request "
+            system = ("You are Plovane's whiteboard assistant. You change only the drawing: what the whiteboard shows. "
+                      "You never write, create or delete code, files or folders; Plovane's agents do that. "
+                      "\"code\" is what you see of the project: each file, what it imports, serves, calls and reaches, "
+                      "and what is already on the whiteboard. Draw from it: every service, database, queue, outside API "
+                      "and arrow you draw must be there in the code, and refer to existing blocks by their id. For "
+                      "those, use ONE /sketch command with short lines separated by ';' (e.g. '/sketch service orders; "
+                      "database postgres; orders -> postgres \"reads\"'), with arrows labelled by the request "
                       "('POST /orders') or what they do; never give coordinates. To redraw the whole diagram from the "
-                      "code, use /diagram. library_candidates are Plovane's closest verified matches, best first, each with "
-                      "its code, licence and credit; use one only when it really does what is asked, inserting it with "
-                      "/insert <block_id> --into <path> (the credit goes in with it). When a candidate's package is "
-                      "already in the project (project_has_package), say to import it from the package in the summary "
-                      "instead of inserting a copy. Every command must start with a command name in command_reference and follow its "
-                      "example; never invent one. Refer to existing blocks by their id. "
-                      "Return JSON only: {\"summary\": string, \"commands\": [slash-command strings]}.")
+                      "code, use /diagram. You may also change how the board looks: layout, layers, notes, overlays, "
+                      "views and focus. If the request asks for something the code does not have yet, do not draw it: "
+                      "return no commands and say in the summary that it is not in the code yet and that an agent can "
+                      "build it (the person types /AGENT-NAME and the request). Every command must start with a "
+                      "command name in command_reference and follow its example; never invent one. "
+                      "Return JSON only: {\"summary\": string, \"commands\": [slash-command strings, or none]}.")
             usage: dict[str, Any] = {}
             problem = ""
             for _ in range(2):  # one retry, told exactly what was wrong
@@ -620,9 +563,14 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 for key, value in (llm_reply.get("usage") or {}).items():
                     if isinstance(value, (int, float)):
                         usage[key] = usage.get(key, 0) + value
-                summary, commands, problem = check_plan(llm_reply["text"], recommendations)
+                summary, commands, problem = check_plan(llm_reply["text"])
+                if not problem and commands:
+                    problem = writes_project(target, commands)
                 if problem:
                     continue
+                if not commands:  # nothing to draw, e.g. the code does not have it yet: the summary says why
+                    return send({"ok": True, "data": {"status": "unchanged", "summary": summary, "commands": [],
+                                                      "tokens": usage, "provider": provider}, "error": None})
                 reply = apply_run(target, prompt.strip(), commands, usage, confirm=False)
                 if not reply["ok"] and reply["error"]["code"] not in ("FORBIDDEN", "UNAUTHENTICATED"):
                     problem = f"applying it failed: {reply['error']['message']}"
@@ -635,12 +583,35 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 elif reply["ok"]:
                     reply["data"].update(summary=summary, commands=commands, tokens=usage, provider=provider)
                 return send(reply)
+            if "project's files" in problem:
+                return send({"ok": False, "data": None, "error": {
+                    "code": "INVALID_PLAN",
+                    "message": "The whiteboard AI only changes the drawing, and that would need code written. "
+                               "Ask an agent instead: type /AGENT-NAME and what to build."}})
             return send({"ok": False, "data": None, "error": {
                 "code": "INVALID_PLAN",
                 "message": f"The AI could not turn that into whiteboard changes ({problem}). Try rephrasing, "
                            "or use a / command directly."}})
         except OpError as exc:
             return send({"ok": False, "data": None, "error": {"code": exc.code, "message": exc.message}})
+
+    # Input: target (Workspace), commands (list[str])
+    # Output: str
+    # Processing: Dry-run a plan; a problem naming the paths when it would write to the project's files, else "".
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def writes_project(target: Workspace, commands: list[str]) -> str:
+        with lock:
+            preview = target.execute("batch", {"commands": commands}, actor=actor(), dry_run=True)
+        if not preview["ok"]:
+            return ""  # applying it reports the real error
+        data = preview["data"] or {}
+        changes = data.get("changes") or (data.get("preview") or {}).get("changes") or {}
+        paths = sorted({str(p) for key in PROJECT_WRITES for p in changes.get(key, [])})
+        if not paths:
+            return ""
+        return ("these commands would change the project's files (" + ", ".join(paths[:8]) + "); the whiteboard AI "
+                "only changes the drawing, so draw what the code already has, or return no commands")
 
     # Input: target (Workspace), prompt (str), commands (list[str]), tokens (dict), confirm (bool)
     # Output: dict[str, Any]
@@ -876,32 +847,6 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return send({"ok": True, "error": None, "data": {
             "board": explorer.FILE_EXPLORER, "created": created, "files_found": result.get("files_found", 0),
             "blocks_added": len(result.get("blocks_added", [])), "routes_found": result.get("routes_found", 0)}})
-
-    # Input: none
-    # Output: tuple
-    # Processing: How to connect each AI tool to this project, and which agents are connected.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    @app.get("/api/v1/whiteboard/connect")
-    def connect_options():
-        denied = person_only()
-        if denied:
-            return denied
-        return send({"ok": True, "error": None, "data": explorer.connect_info(workspace.root)})
-
-    # Input: client (str)
-    # Output: tuple
-    # Processing: Connect an AI tool in one click; today Claude Code (claude mcp add for this project).
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    @app.post("/api/v1/whiteboard/connect/<client>")
-    def connect_client(client: str):
-        denied = person_only()
-        if denied:
-            return denied
-        if client != "claude-code":
-            return fail("INVALID_ARGS", "one-click connect is for claude-code; copy the config for other tools")
-        return send({"ok": True, "error": None, "data": explorer.connect_claude_code(workspace.root)})
 
     # Input: name (str)
     # Output: tuple

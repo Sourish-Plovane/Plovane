@@ -147,20 +147,20 @@ def test_explain_reports_every_stage(engine):
 
 # Input: engine
 # Output: None
-# Processing: Check that server registers the tools.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Check that server registers the library tools and no whiteboard tools.
+# Changed by: Claude Code
+# Date: 2026-12-12
 def test_server_registers_the_tools(engine):
-    from backend.mcp_server.server import WHITEBOARD_TOOLS, mcp
+    from backend.mcp_server.server import mcp
 
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert names == {
         "search_helpers", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
         "rerank_candidates", "check_file_against_library", "recommend_for_file", "explain_ranking",
         "batch_search", "ask_llm", "list_library_sources", "discover_library_sources", "add_to_library",
-        *WHITEBOARD_TOOLS,
     }
-    assert len(WHITEBOARD_TOOLS) == 19  # 16 groups, plovane_command, plovane_sketch, plovane_undo
+    # The whiteboard is changed only through Plovane itself: no whiteboard tools here.
+    assert not any(name.startswith("plovane_") for name in names)
 
 
 # Input: monkeypatch

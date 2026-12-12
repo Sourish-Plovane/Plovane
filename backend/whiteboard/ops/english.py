@@ -284,7 +284,7 @@ def project_path(ctx: Context, file: str) -> str:
 # Processing: Show a code file as plain-English step blocks.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("file.blocks", command="/blocks view", tool="plovane_file_blocks", group="plovane_compile")
+@operation("file.blocks", command="/blocks view")
 def view(ctx: Context, file: str, detail: Any = 2, ai: Any = False, discard: Any = False) -> dict[str, Any]:
     """Shows a code file as plain-English step blocks at the chosen detail level."""
     path = project_path(ctx, file)
@@ -343,7 +343,7 @@ def view(ctx: Context, file: str, detail: Any = 2, ai: Any = False, discard: Any
 # Processing: Rewrite a step's English and, when an LLM is available, preview the new code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.edit_text", command="/block edit", tool="plovane_block_edit_text", group="plovane_compile")
+@operation("block.edit_text", command="/block edit")
 def edit_text(ctx: Context, block: str, text: str) -> dict[str, Any]:
     """Rewrites an English block; the AI regenerates the code underneath as a reviewable diff."""
     step = ctx.board.block(block)
@@ -398,7 +398,7 @@ def record_compile(ctx: Context, target: str, proposed: dict[str, str], kind: st
 # Processing: Compile changed steps to code (as a reviewable diff), or code to steps.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("compile", command="/compile", tool="plovane_compile", group="plovane_compile",
+@operation("compile", command="/compile",
            confirm=lambda args: not flag(args.get("preview", True)))
 def compile_(ctx: Context, direction: str, target: str, preview: Any = True) -> dict[str, Any]:
     """Compiles changed blocks to code (or code to blocks), shows a diff, and runs affected tests."""
@@ -444,7 +444,7 @@ def compile_(ctx: Context, direction: str, target: str, preview: Any = True) -> 
 # Processing: Write a previewed compile to the project once its tests pass.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("compile.apply", command="/compile apply", tool="plovane_compile_apply", group="plovane_compile",
+@operation("compile.apply", command="/compile apply",
            confirm=True)
 def apply(ctx: Context, compile: str) -> dict[str, Any]:
     """Applies a previewed compile after tests pass."""
@@ -493,7 +493,7 @@ def literal(value: Any) -> str:
 # Processing: Preview replacing a step with a call to a verified library helper.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("block.replace", command="/block replace", tool="plovane_block_replace", group="plovane_compile")
+@operation("block.replace", command="/block replace")
 def replace(ctx: Context, block: str, entry: str, params: dict | None = None) -> dict[str, Any]:
     """Replaces a block with a verified palette block."""
     step = ctx.board.block(block)

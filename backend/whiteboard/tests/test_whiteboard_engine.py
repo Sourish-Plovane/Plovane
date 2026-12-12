@@ -16,16 +16,16 @@ from whiteboard_helpers import fails, ok, project
 # Input: none
 # Output: None
 # Processing: Check that every sheet command is parsed and registered.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-12
 def test_every_sheet_command_is_parsed_and_registered():
     import backend.whiteboard.ops  # noqa: F401
 
-    assert len(COMMANDS) == 148
+    assert len(COMMANDS) == 149
     assert {c.op for c in COMMANDS} == set(OPERATIONS)
-    tools = {spec.tool for spec in OPERATIONS.values()}
-    assert len(tools) == 144  # the sheet's 89 MCP tools plus the ones added since (/board, /overlay, /role, /sketch, /files, /agent configure, /library, whiteboard files, live view, readable code, purpose-built whiteboards, route scan)
-    # and /blocks generate, /overlay define|drop|suggest|arrows, /diagram and /context
+    assert len(OPERATIONS) == 145
+    # No operation is offered to outside AI tools over MCP: only Plovane changes the whiteboard.
+    assert not any(hasattr(spec, "tool") or hasattr(spec, "group") for spec in OPERATIONS.values())
 
 
 # Input: none
@@ -227,9 +227,9 @@ def test_region_grants_cover_blocks_inside_the_rectangle(tmp_path):
     ok(ws, '/block add service "outside" --at 900,900')
     ok(ws, "/agent add designer")
     ok(ws, "/agent region designer --area 0,0,500,500 --mode read-write --layer 1", confirm=True)
-    ok(ws, "/place inside --at 120,140", actor="designer")
-    assert fails(ws, "/place outside --at 10,10", actor="designer") == "FORBIDDEN"
-    assert [e["op"] for e in ok(ws, "/agent log designer")["entries"]] == ["place", "place"]
+    reach = ws.access_map()
+    assert reach["inside"]["designer"] == "read-write" and "designer" not in reach.get("outside", {})
+    assert fails(ws, "/place inside --at 120,140", actor="designer") == "FORBIDDEN"  # drawing is not an agent's job
 
 
 # Input: tmp_path

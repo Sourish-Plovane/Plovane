@@ -291,7 +291,7 @@ def lines_of(script: Any) -> list[str]:
 # Processing: Run sketch lines as one change, then tidy the layout.
 # Changed by: Claude
 # Date: 2026-11-10
-@operation("sketch", command="/sketch", tool="plovane_sketch", group="plovane_sketch")
+@operation("sketch", command="/sketch")
 def sketch(ctx: Context, script: Any) -> dict[str, Any]:
     """Draws with short lines (service orders | a -> b "label" | remove a); all apply or none do."""
     lines = lines_of(script)

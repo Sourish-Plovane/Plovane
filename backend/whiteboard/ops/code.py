@@ -51,7 +51,7 @@ def location(ctx: Context, target: str) -> tuple[str, int]:
 # Processing: A block's code location and content, optionally opened in VS Code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("code.open", command="/open", tool="plovane_open", group="plovane_code", mutates=False)
+@operation("code.open", command="/open", mutates=False)
 def open_code(ctx: Context, target: str, launch: Any = False) -> dict[str, Any]:
     """Opens a block's code in the editor."""
     path, line = location(ctx, target)
@@ -74,7 +74,7 @@ def open_code(ctx: Context, target: str, launch: Any = False) -> dict[str, Any]:
 # Processing: Git diff of a block's file, uncommitted or since a date.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("code.diff", command="/diff", tool="plovane_diff", group="plovane_code", mutates=False)
+@operation("code.diff", command="/diff", mutates=False)
 def diff(ctx: Context, block: str, since: str | None = None) -> dict[str, Any]:
     """Shows what changed in a block."""
     path, _ = location(ctx, block)
@@ -97,7 +97,7 @@ def diff(ctx: Context, block: str, since: str | None = None) -> dict[str, Any]:
 # Processing: Explain a block or file in plain English, by LLM or from its structure.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("code.explain", command="/explain", tool="plovane_explain", group="plovane_code", mutates=False)
+@operation("code.explain", command="/explain", mutates=False)
 def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
     """Explains a block in plain English."""
     path, _ = location(ctx, target)

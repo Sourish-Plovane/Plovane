@@ -317,6 +317,19 @@ def default_provider() -> str:
     return next((p for p in ("anthropic", "deepseek", "openai") if os.environ.get(KEY_NAMES[p])), "anthropic")
 
 
+DRAWING_OPS = frozenset({
+    "align", "arrow.route", "arrow.style", "block.add", "block.group", "block.merge", "block.move", "block.rename",
+    "block.split", "blocks.generate", "board.make", "connect", "diagram.draw", "disconnect", "distribute",
+    "external.add", "grid", "layer.define", "layer.edit", "layer.remove", "layer.rename", "overlay.define",
+    "overlay.drop", "overlay.suggest", "place", "preset.define", "project.describe",
+    "project.import", "size", "sketch", "style", "template.apply", "template.create", "template.edit",
+    "theme", "view.layout",
+})
+"""Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
+AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
+agent's own view (/role use, /overlay on|off) is not here: it changes only what that agent sees."""
+
+
 class Workspace:
     """One project's whiteboard: its board, history and files."""
 
@@ -574,6 +587,9 @@ class Workspace:
             raise OpError("FORBIDDEN", f"unknown agent {actor!r}; a person adds it with /agent add")
         if not spec.agents:
             raise OpError("FORBIDDEN", f"{spec.command} changes access and only a person may run it")
+        if spec.name in DRAWING_OPS:
+            raise OpError("FORBIDDEN", f"{spec.command} only changes the drawing, and agents write code: Plovane's "
+                                       "whiteboard AI redraws the board from the code you write")
 
     # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
     # Output: dict[str, Any]

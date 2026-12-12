@@ -56,8 +56,7 @@ def test_strip_fence():
 
 # Input: tmp_path
 # Output: None
-# Processing: A prompt runs straight away: the AI sees the code and the real command list, gets one retry after
-#             inventing a command, and its change is applied with no review step.
+# Processing: A prompt runs straight away: the AI sees the code and the real command list, gets one retry after inventing a command, and its change applies with no review step.
 # Changed by: Claude Code
 # Date: 2026-12-11
 def test_prompt_runs_straight_away_with_the_code_as_context(tmp_path):
@@ -70,10 +69,6 @@ def test_prompt_runs_straight_away_with_the_code_as_context(tmp_path):
     llm = ScriptedLLM(json.dumps({"summary": "x", "commands": ["/tree"]}),
                       json.dumps({"summary": "Add payments", "commands": ['/block add service "payments"']}))
     ws = project(tmp_path, {"shop/orders.py": "def place(order):\n    return order\n"}, llm=llm)
-    real = ws.execute
-    ws.execute = lambda op, args=None, **kw: (  # the library search needs the ML models; skip it here
-        {"ok": True, "data": {"result": {"recommendations": []}}, "error": None}
-        if op == "library.rank" else real(op, args, **kw))
     reply = create_app(ws).test_client().post("/api/v1/whiteboard/prompt/run", json={"prompt": "add payments"})
     data = reply.get_json()
     assert reply.status_code == 200, data
@@ -94,33 +89,54 @@ def test_check_plan_reports_all_bad_commands():
     pytest.importorskip("flask")
     from backend.whiteboard.server import check_plan
 
-    summary, commands, problem = check_plan('{"summary": "s", "commands": ["/tree", "/frobnicate x"]}', [])
+    summary, commands, problem = check_plan('{"summary": "s", "commands": ["/tree", "/frobnicate x"]}')
     assert commands == [] and "/tree" in problem and "/frobnicate" in problem
-    assert check_plan("not json", [])[2] == "the reply was not JSON"
-    assert check_plan('{"summary": "s", "commands": ["/undo"]}', [])[1:] == (["/undo"], "")
+    assert check_plan("not json")[2] == "the reply was not JSON"
+    assert check_plan('{"summary": "s", "commands": ["/undo"]}')[1:] == (["/undo"], "")
+    assert check_plan('{"summary": "Not in the code yet", "commands": []}') == ("Not in the code yet", [], "")
 
 
-# Input: none
+# Input: tmp_path
 # Output: None
-# Processing: Check that the AI gets each library match with its code, citation and whether the project has its package.
+# Processing: The whiteboard AI only changes the drawing: a plan that would write a file is refused after one retry, nothing changes, and it gets no library code.
 # Changed by: Claude Code
 # Date: 2026-12-12
-def test_library_candidates_carry_code_citation_and_package():
-    from backend.whiteboard.server import CANDIDATE_CODE, library_candidates, project_profile
+def test_whiteboard_ai_never_writes_files(tmp_path):
+    pytest.importorskip("flask")
+    import json
 
-    code = {"files": [{"path": "app.py", "uses": ["tenacity", "flask"]}, {"path": "lib/util.py"},
-                      {"path": "web/main.js", "uses": ["axios"]}]}
-    language, packages = project_profile(code)
-    assert language == "python" and packages == {"tenacity", "flask", "axios"}
-    cards = [
-        {"block_id": "jd_tenacity:retry", "name": "retry", "language": "python", "comments": "Retry a call.",
-         "license": "Apache-2.0", "credit": "tenacity/__init__.py from jd/tenacity (c) Julien Danjou, Apache-2.0",
-         "source_permalink": "https://github.com/jd/tenacity/blob/abc/tenacity/__init__.py#L1",
-         "package": "pypi:tenacity", "code": "x" * (CANDIDATE_CODE + 10)},
-        {"block_id": "o_r:slug", "name": "slug", "language": "python", "comments": "Slug.", "code": "def slug(): ..."},
-    ]
-    first, second = library_candidates(cards, packages)
-    assert first["credit"].startswith("tenacity/__init__.py from jd/tenacity")
-    assert first["package"] == "pypi:tenacity" and first["project_has_package"] is True
-    assert first["code"].endswith("(truncated)") and len(first["code"]) < CANDIDATE_CODE + 20
-    assert "package" not in second and second["code"] == "def slug(): ..."
+    from backend.whiteboard.server import create_app
+    from whiteboard_helpers import ScriptedLLM
+
+    writes = json.dumps({"summary": "x", "commands": ["/file create shop/payments.py"]})
+    llm = ScriptedLLM(writes, writes)
+    ws = project(tmp_path, {"shop/orders.py": "def place(order):\n    return order\n"}, llm=llm)
+    reply = create_app(ws).test_client().post("/api/v1/whiteboard/prompt/run", json={"prompt": "add payments"})
+    data = reply.get_json()
+    assert reply.status_code == 422 and "only changes the drawing" in data["error"]["message"]
+    assert not (tmp_path / "shop" / "payments.py").exists()
+    first, second = (json.loads(p) for p in llm.prompts)
+    assert "library_candidates" not in first and "shop/payments.py" in second["previous_reply_was_rejected"]
+    assert "only the drawing" in llm.systems[0] and "never write" in llm.systems[0]
+
+
+# Input: tmp_path
+# Output: None
+# Processing: When the code does not have what was asked, the AI draws nothing and its summary says why.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_whiteboard_ai_can_answer_without_drawing(tmp_path):
+    pytest.importorskip("flask")
+    import json
+
+    from backend.whiteboard.server import create_app
+    from whiteboard_helpers import ScriptedLLM
+
+    llm = ScriptedLLM(json.dumps({"summary": "There is no payments code yet; ask an agent to build it.",
+                                  "commands": []}))
+    ws = project(tmp_path, {"shop/orders.py": "def place(order):\n    return order\n"}, llm=llm)
+    before = set(ws.board.blocks)
+    reply = create_app(ws).test_client().post("/api/v1/whiteboard/prompt/run", json={"prompt": "draw payments"})
+    data = reply.get_json()["data"]
+    assert data["status"] == "unchanged" and data["commands"] == [] and "no payments code" in data["summary"]
+    assert set(ws.board.blocks) == before

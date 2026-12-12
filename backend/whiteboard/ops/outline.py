@@ -247,7 +247,7 @@ def outline_file(ctx: Context, path: str, provider: str | None, depth: int, give
 # Processing: Group a file's (or every file in a folder's) code into nested blocks by what it does.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("blocks.generate", command="/blocks generate", tool="plovane_blocks_generate", group="plovane_compile")
+@operation("blocks.generate", command="/blocks generate")
 def generate(ctx: Context, target: str, provider: str | None = None, depth: Any = 3, blocks: Any = None,
              keep: Any = False, summary: str | None = None) -> dict[str, Any]:
     """Explains a file as zoomable blocks: pass summary (what the whole file does, read first when zooming in) and blocks=[{name, summary, lines: [start, end], children: [...]}] you wrote, or provider=claude or deepseek to have that AI write them."""

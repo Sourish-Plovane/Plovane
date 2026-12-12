@@ -14,7 +14,8 @@ The browser sends a message, then polls for new events until the turn ends:
 
 Conversations live in memory and end when the server stops.
 
-Which model answers (checked when a turn starts):
+Which model answers (checked when a turn starts): the provider and model set on the agent
+(``/agent configure NAME --provider deepseek``, copied by ``/agent clone``), else:
 
     PLOVANE_LLM_PROVIDER   anthropic | deepseek | openai, as for the rest of the whiteboard
     (unset)                the first of ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY that is set
@@ -46,12 +47,16 @@ software project as blocks (agents, services, folders, files, functions, steps),
 them, and API endpoints. People talk to you from the whiteboard's prompt panel.
 
 You act only through your tools. read_board shows the current board and your grants. \
-run_command runs one Plovane slash command as you. To draw, always use /sketch with short lines \
-separated by ';', for example `/sketch service orders, payments; database postgres; orders -> payments \
-"POST /charge"; orders, payments -> postgres`. Sketch lines are: service|database|queue|external NAMES, \
-A -> B "label", unlink A -> B, rename A "new name", remove A. It lays the board out itself, reuses \
-blocks that already exist and refuses unknown names, so add a block before linking it. find_commands searches the command reference: use it \
-before a command you are unsure of instead of guessing its syntax.
+run_command runs one Plovane slash command as you. You write code; you never draw. Read the code with \
+`/context`, create files with `/file create PATH`, write them with `/file save PATH --content "..."`, and add API \
+routes with `/endpoint add SERVICE METHOD /path`. Commands that only change the drawing (/sketch, /block add, \
+/connect, /place, /layout, /style, /overlay define and the like) are refused for agents: Plovane's whiteboard AI \
+redraws the board from the code you write, so the person sees your work appear on its own. find_commands \
+searches the command reference: use it before a command you are unsure of instead of guessing its syntax.
+
+Before writing a helper function, search Plovane's verified library: `/rank "what it does" --k 5`. \
+If a match really does what is needed, insert it with `/insert BLOCK_ID --into PATH` (its licence credit goes in \
+with it); if the project already uses the match's package, import it from the package instead.
 
 Every command you run is checked against your grants. A FORBIDDEN result means you lack access: \
 say which path or block you need and that a person can grant it with \
@@ -78,7 +83,7 @@ TOOLS: list[dict[str, Any]] = [
                        "{ok, data, error}. One command per call; quote names that contain spaces.",
         "input_schema": {
             "type": "object",
-            "properties": {"command": {"type": "string", "description": "A slash command, e.g. /block add service \"auth\""}},
+            "properties": {"command": {"type": "string", "description": "A slash command, e.g. /file create src/auth.py"}},
             "required": ["command"],
             "additionalProperties": False,
         },
@@ -114,14 +119,17 @@ class Conversation:
         self.events: list[dict[str, Any]] = []
         self.running = False
         self.provider = ""  # set by the first turn; the message format depends on it
+        self.model = ""
 
 
-# Input: none
+# Input: chosen_for_agent (str)
 # Output: str
-# Processing: The provider for the next turn: PLOVANE_LLM_PROVIDER, else the first key that is set.
-# Changed by: Claude
-# Date: 2026-11-09
-def provider() -> str:
+# Processing: The provider for the next turn: the agent's own, else PLOVANE_LLM_PROVIDER, else the first key that is set.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def provider(chosen_for_agent: str = "") -> str:
+    if chosen_for_agent in DEFAULT_MODELS:
+        return chosen_for_agent
     chosen = os.environ.get("PLOVANE_LLM_PROVIDER", "").strip().lower()
     if chosen in DEFAULT_MODELS:
         return chosen
@@ -203,12 +211,14 @@ class AgentChat:
             self.workspace.sync()
             record = self.workspace.board.agents.get(agent)
             grants = list(record.grants) if record else []
+            own_provider, own_model = (record.provider, record.model) if record else ("", "")
         with self.guard:
             convo = self.conversations.get(agent)
             events = list(convo.events[since:]) if convo else []
-            name = (convo and convo.provider) or provider()
+            name = (convo and convo.provider) or provider(own_provider)
+            model = (convo and convo.model) or (own_model if name == provider(own_provider) else "") or model_for(name)
             return {"agent": agent, "exists": record is not None, "grants": grants,
-                    "provider": name, "model": model_for(name),
+                    "provider": name, "model": model,
                     "running": bool(convo and convo.running), "events": events,
                     "next": len(convo.events) if convo else 0}
 
@@ -220,16 +230,20 @@ class AgentChat:
     def send(self, agent: str, text: str) -> dict[str, Any]:
         with self.lock:
             self.workspace.sync()
-            if agent not in self.workspace.board.agents:
+            record = self.workspace.board.agents.get(agent)
+            if record is None:
                 raise LookupError(f"no agent {agent!r}; place one with /agent add {agent}")
+            wanted = provider(record.provider)
+            model = record.model or model_for(wanted)
         with self.guard:
             convo = self.conversations.setdefault(agent, Conversation(agent))
             if convo.running:
                 raise RuntimeError(f"{agent} is still answering the last message")
             since = len(convo.events)
-            if convo.provider and convo.provider != provider():
-                raise RuntimeError(f"this chat used {convo.provider}; start a new chat to switch to {provider()}")
-            convo.provider = provider()
+            if convo.provider and convo.provider != wanted:
+                raise RuntimeError(f"this chat used {convo.provider}; start a new chat to switch to {wanted}")
+            convo.provider = wanted
+            convo.model = model
             convo.running = True
             convo.messages.append({"role": "user", "content": text})
             self._event(convo, "user", text=text)
@@ -303,7 +317,7 @@ class AgentChat:
         for _ in range(MAX_STEPS):
             try:
                 response = client.beta.messages.create(
-                    model=model_for("anthropic"),
+                    model=convo.model or model_for("anthropic"),
                     max_tokens=16000,
                     system=system,
                     tools=TOOLS,
@@ -370,7 +384,7 @@ class AgentChat:
         for _ in range(MAX_STEPS):
             try:
                 raw = self.post(CHAT_COMPLETIONS[name], {"authorization": f"Bearer {key}"},
-                                {"model": model_for(name), limit: 8000, "tools": tools,
+                                {"model": convo.model or model_for(name), limit: 8000, "tools": tools,
                                  "messages": [system, *convo.messages]})
             except urllib.error.HTTPError as exc:
                 # The body names the problem (bad key, no balance, bad model) and never holds the key.

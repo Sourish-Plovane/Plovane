@@ -256,7 +256,7 @@ def block_of(index: dict[str, str], path: str) -> str | None:
 # Processing: Find routes and their callers in the code; add endpoints and API arrows for them.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("endpoint.scan", command="/endpoint scan", tool="plovane_endpoint_scan", group="plovane_endpoint")
+@operation("endpoint.scan", command="/endpoint scan")
 def scan(ctx: Context, under: str = "") -> dict[str, Any]:
     """Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI)."""
     base = under.strip("/")

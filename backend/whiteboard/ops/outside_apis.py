@@ -114,7 +114,7 @@ def js_urls(text: str) -> set[str]:
 # Processing: Scan the project for calls to outside APIs; add an external block per host and an arrow from the caller.
 # Changed by: Claude Code
 # Date: 2026-11-24
-@operation("outside.scan", command="/outside scan", tool="plovane_outside_scan", group="plovane_endpoint")
+@operation("outside.scan", command="/outside scan")
 def scan(ctx: Context, under: str = "") -> dict[str, Any]:
     """Finds the outside APIs the code calls; adds external blocks and arrows (no AI)."""
     base = under.strip("/")

@@ -1,9 +1,6 @@
-"""The File explorer whiteboard (kept in step with disk) and one-click AI connection."""
+"""The File explorer whiteboard, kept in step with disk."""
 
 from __future__ import annotations
-
-import json
-import subprocess
 
 import pytest
 
@@ -51,41 +48,3 @@ def test_watcher_syncs_when_files_are_added(tmp_path):
     (tmp_path / "src" / "new.py").write_text("x = 1\n")
     assert watcher.check() and calls == [1]
     assert not watcher.check()
-
-
-# Input: tmp_path
-# Output: None
-# Processing: Check one-click connect runs claude mcp add for this project, and explains when it can't.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def test_connect_claude_code(tmp_path):
-    ran = []
-
-    def runner(args, **kw):
-        ran.append((args, kw["cwd"]))
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    done = explorer.connect_claude_code(tmp_path, runner=runner)
-    assert done["connected"]
-    add = ran[-1][0]
-    assert add[:5] == ["claude", "mcp", "add", "-s", "local"] and add[5] == "plovane"
-    assert add[add.index("--dir") + 1] == str(tmp_path) and ran[-1][1] == str(tmp_path)
-    assert add[add.index("--access") + 1] == "read-write"
-
-    failed = explorer.connect_claude_code(
-        tmp_path, runner=lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "boom"))
-    assert not failed["connected"] and failed["message"] == "boom" and failed["manual"].startswith("claude mcp add")
-
-
-# Input: tmp_path
-# Output: None
-# Processing: Check the connect info names connected agents from the token table and gives copyable configs.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def test_connect_info(tmp_path):
-    tokens = tmp_path / "tokens.json"
-    tokens.write_text(json.dumps({"abc": "claude", "def": "cursor"}))
-    info = explorer.connect_info(tmp_path, tokens)
-    assert info["connected_agents"] == ["claude", "cursor"]
-    server = info["desktop_config"]["mcpServers"]["plovane"]
-    assert str(tmp_path) in server["args"] and info["claude_code"].startswith("claude mcp add plovane -- ")

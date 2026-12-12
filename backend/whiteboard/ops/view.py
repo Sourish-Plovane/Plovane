@@ -17,7 +17,7 @@ GAP = 60
 # Processing: Find and highlight blocks whose name, path or id contains text.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.find", command="/find", tool="plovane_find", group="plovane_view", mutates=False)
+@operation("view.find", command="/find", mutates=False)
 def find(ctx: Context, text: str) -> dict[str, Any]:
     """Finds and highlights a block."""
     needle = text.lower()
@@ -35,7 +35,7 @@ def find(ctx: Context, text: str) -> dict[str, Any]:
 # Processing: Dim everything except a block and its connections.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.focus", command="/focus", tool="plovane_focus", group="plovane_view", mutates=False)
+@operation("view.focus", command="/focus", mutates=False)
 def focus(ctx: Context, block: str | None = None, clear: Any = False) -> dict[str, Any]:
     """Dims everything except a block and its connections."""
     if flag(clear) or block is None:
@@ -56,7 +56,7 @@ def focus(ctx: Context, block: str | None = None, clear: Any = False) -> dict[st
 # Processing: Arrange a layer's top-level blocks in ranks along the arrows.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.layout", command="/layout", tool="plovane_layout", group="plovane_view")
+@operation("view.layout", command="/layout")
 def layout(ctx: Context, direction: str = "left-to-right", layer: Any = None) -> dict[str, Any]:
     """Rearranges the canvas automatically."""
     if direction not in ("left-to-right", "top-to-bottom"):
@@ -131,7 +131,7 @@ def arrange(ctx: Context, blocks: dict[str, Block], direction: str, start: tuple
 # Processing: Show only some block kinds or arrow types.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.filter", command="/filter", tool="plovane_filter", group="plovane_view", mutates=False)
+@operation("view.filter", command="/filter", mutates=False)
 def filter_(ctx: Context, blocks: Any = None, arrows: Any = None, clear: Any = False) -> dict[str, Any]:
     """Shows only certain block or arrow types."""
     if flag(clear):
@@ -166,7 +166,7 @@ def parent_in_path(board, block: Block) -> bool:
 # Processing: Read the board: an overview, one layer, or one block with everything inside it.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("board.read", command="/board", tool="plovane_board_read", group="plovane_view", mutates=False)
+@operation("board.read", command="/board", mutates=False)
 def read(ctx: Context, layer: Any = None, block: str | None = None, limit: Any = 200) -> dict[str, Any]:
     """Reads the whiteboard: blocks, arrows, endpoints and status, for an AI to get the picture first.
 

@@ -15,7 +15,7 @@ pytest.importorskip("flask")
 
 from werkzeug.serving import make_server
 
-from backend.whiteboard import llm_agent, mcp_tools
+from backend.whiteboard import llm_agent
 from backend.whiteboard.engine import Workspace
 from backend.whiteboard.server import create_app, parse_model_json
 from whiteboard_helpers import project
@@ -199,13 +199,13 @@ def fake_provider(provider: str):
             if first:
                 return {"content": [{"type": "text", "text": "Adding it."},
                                     {"type": "tool_use", "id": "t1", "name": "run_command",
-                                     "input": {"command": "/block add service payments"}}],
+                                     "input": {"command": "/file create src/payments.py"}}],
                         "usage": {"input_tokens": 10, "output_tokens": 5}}
             return {"content": [{"type": "text", "text": "Added a payments service."}], "usage": {}}
         if first:
             return {"choices": [{"message": {"content": "", "tool_calls": [{
                 "id": "c1", "type": "function",
-                "function": {"name": "run_command", "arguments": json.dumps({"command": "/block add service payments"})}}]}}],
+                "function": {"name": "run_command", "arguments": json.dumps({"command": "/file create src/payments.py"})}}]}}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
         return {"choices": [{"message": {"content": "Added a payments service."}}], "usage": {}}
 
@@ -228,6 +228,7 @@ def test_agent_run_builds_on_the_board(secured, monkeypatch, provider):
                           headers=bearer(PERSON))
     assert missing.status_code == 404 and "plovane agent add" in missing.get_json()["error"]["message"]
     ws.execute("agent.add", {"name": agent})  # what 'plovane agent add' does
+    ws.execute("agent.grant", {"agent": agent, "path": ".", "mode": "read-write"}, confirm=True)
     started = client.post("/api/v1/whiteboard/agent/run", json={"prompt": "add payments", "provider": provider},
                           headers=bearer(PERSON)).get_json()
     assert started["ok"], started
@@ -239,11 +240,11 @@ def test_agent_run_builds_on_the_board(secured, monkeypatch, provider):
         threading.Event().wait(0.02)
     assert status["status"] == "done", status
     assert status["result"]["summary"] == "Added a payments service."
-    assert "payments" in ws.board.blocks
-    assert ws.store.read_log(actor=agent, last=1)[-1]["op"] == "block.add"
+    assert (ws.root / "src/payments.py").exists()  # agents write code; the whiteboard AI draws it
+    assert ws.store.read_log(actor=agent, last=1)[-1]["op"] == "file.create"
     events = client.get("/api/v1/whiteboard/events/recent?after=0", headers=bearer(PERSON)).get_json()["data"]["events"]
-    change = next(e for e in events if e.get("op") == "block.add")
-    assert change["actor"] == agent and change["command"] == "/block add service payments"
+    change = next(e for e in events if e.get("op") == "file.create")
+    assert change["actor"] == agent and change["command"] == "/file create src/payments.py"
     assert any(e.get("type") == "finished" for e in events)
     tools = calls[0]["body"]["tools"]
     assert {t.get("name") or t["function"]["name"] for t in tools} == {"run_command", "get_board", "list_commands"}
@@ -265,35 +266,3 @@ def test_agent_run_needs_a_key(secured, monkeypatch, tmp_path):
     assert {p["provider"] for p in providers} == {"anthropic", "deepseek", "openai"}
     saved = client.post("/api/v1/whiteboard/providers/deepseek/key", json={"key": "sk-abcdefgh"}, headers=bearer(PERSON))
     assert saved.get_json()["ok"] and oct((tmp_path / "keys.json").stat().st_mode)[-3:] == "600"
-
-
-# Input: tmp_path, monkeypatch
-# Output: None
-# Processing: Check that MCP tools go to a running server with the agent token, so the change is announced live.
-# Changed by: Claude Code
-# Date: 2026-11-09
-def test_mcp_tools_forward_to_running_server(tmp_path, monkeypatch):
-    pytest.importorskip("mcp")
-    import asyncio
-
-    from backend.mcp_server.server import mcp
-
-    ws = project(tmp_path)
-    app = create_app(ws, person_token=PERSON)
-    server = make_server("127.0.0.1", 0, app, threaded=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        url = f"http://127.0.0.1:{server.server_port}"
-        token = app.test_client().post("/api/v1/whiteboard/agents/claude/token", json={"access": "read-write"},
-                                       headers=bearer(PERSON)).get_json()["data"]["token"]
-        monkeypatch.setenv("PLOVANE_URL", url)
-        monkeypatch.setenv("PLOVANE_AGENT_TOKEN", token)
-        mcp_tools.set_workspace(None)
-        asyncio.run(mcp.call_tool("plovane_command", {"command": "/block add service orders"}))
-        assert "orders" in ws.board.blocks
-        events = app.config["plovane_bus"].since(0)
-        change = next(e for e in events if e.get("op") == "block.add")
-        assert change["actor"] == "claude" and change["command"] == "/block add service orders"
-    finally:
-        server.shutdown()

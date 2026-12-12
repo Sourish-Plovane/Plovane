@@ -109,7 +109,7 @@ def setup(tmp_path, responses, grant: str | None = "."):
 def test_agent_runs_commands_as_itself_and_replies(tmp_path):
     ws, claude, http = setup(tmp_path, [
         ("tool_use", [text("Looking first."), tool("read_board", {}, "t1")]),
-        ("tool_use", [tool("run_command", {"command": '/block add service "payments"'}, "t2")]),
+        ("tool_use", [tool("run_command", {"command": "/file create src/payments.py"}, "t2")]),
         ("end_turn", [text("Added a payments service.")]),
     ])
     sent = http.post("/api/v1/whiteboard/agents/helper/chat", json={"message": "add payments"}).get_json()
@@ -117,9 +117,9 @@ def test_agent_runs_commands_as_itself_and_replies(tmp_path):
     data = finished(http, "helper")
     roles = [e["role"] for e in data["events"]]
     assert roles == ["user", "assistant", "tool", "assistant"]
-    assert data["events"][2]["command"] == '/block add service "payments"' and data["events"][2]["ok"]
-    assert "payments" in ws.board.blocks
-    assert ws.store.read_log(actor="helper", last=5)[-1]["op"] == "block.add"  # logged as the agent
+    assert data["events"][2]["command"] == "/file create src/payments.py" and data["events"][2]["ok"]
+    assert (tmp_path / "src/payments.py").exists()
+    assert ws.store.read_log(actor="helper", last=5)[-1]["op"] == "file.create"  # logged as the agent
     # The board summary reached Claude, and tool results went back as one user message.
     first_result = claude.requests[1]["messages"][-1]["content"][0]
     assert first_result["tool_use_id"] == "t1" and '"helper"' in first_result["content"]
@@ -218,7 +218,7 @@ def test_deepseek_runs_the_same_tools(tmp_path, monkeypatch):
         {"choices": [{"finish_reason": "tool_calls", "message": {
             "content": "", "reasoning_content": "private", "tool_calls": [
                 call("c1", "read_board", "{}"),
-                call("c2", "run_command", '{"command": "/block add service \\"payments\\""}')]}}]},
+                call("c2", "run_command", '{"command": "/file create src/payments.py"}')]}}]},
         {"choices": [{"finish_reason": "stop", "message": {"content": "Added payments."}}]},
     ]
     sent = []
@@ -237,7 +237,7 @@ def test_deepseek_runs_the_same_tools(tmp_path, monkeypatch):
     data = finished(http, "helper")
     assert [e["role"] for e in data["events"]] == ["user", "tool", "assistant"]
     assert data["provider"] == "deepseek" and data["model"] == "deepseek-chat"
-    assert "payments" in ws.board.blocks
+    assert (tmp_path / "src/payments.py").exists()
     url, headers, first = sent[0]
     assert url == "https://api.deepseek.com/chat/completions" and headers["authorization"] == "Bearer sk-test"
     assert first["messages"][0]["role"] == "system" and first["tools"][0]["function"]["name"] == "read_board"
@@ -247,3 +247,50 @@ def test_deepseek_runs_the_same_tools(tmp_path, monkeypatch):
     # Switching provider mid-chat is refused until the chat is cleared.
     monkeypatch.setenv("PLOVANE_LLM_PROVIDER", "anthropic")
     assert http.post("/api/v1/whiteboard/agents/helper/chat", json={"message": "hi"}).status_code == 409
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: An agent set to DeepSeek, and its clone, chat over DeepSeek with their own model even when Claude is the default.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_agent_uses_its_own_provider_and_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    ws = project(tmp_path)
+    ok(ws, "/agent add scout")
+    ok(ws, "/agent configure scout --connection api --provider deepseek --model deepseek-reasoner")
+    ok(ws, "/agent clone scout --access false")
+    sent = []
+
+    # Input: url (str), headers (dict), body (dict)
+    # Output: dict
+    # Processing: Record the request and answer at once.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def post(url, headers, body):
+        sent.append((url, body["model"]))
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "Hi."}}]}
+
+    http = create_app(ws, AgentChat(ws, lock=None, post=post)).test_client()
+    before = http.get("/api/v1/whiteboard/agents/scout-2/chat").get_json()["data"]
+    assert (before["provider"], before["model"]) == ("deepseek", "deepseek-reasoner")
+    http.post("/api/v1/whiteboard/agents/scout-2/chat", json={"message": "hello"})
+    assert finished(http, "scout-2")["events"][-1]["text"] == "Hi."
+    assert sent == [("https://api.deepseek.com/chat/completions", "deepseek-reasoner")]
+
+
+# Input: tmp_path
+# Output: None
+# Processing: An agent that tries to draw is refused with a reason (the whiteboard AI draws from its code), and the board is unchanged.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_agents_write_code_and_never_draw(tmp_path):
+    from backend.whiteboard.agent_chat import SYSTEM
+
+    ws, _, _ = setup(tmp_path, [])
+    for command in ('/sketch service payments', '/block add service "payments"', "/connect src -> app"):
+        reply = ws.command(command, actor="helper")
+        assert reply["error"]["code"] == "FORBIDDEN" and "whiteboard AI" in reply["error"]["message"], command
+    assert "payments" not in ws.board.blocks
+    assert ws.command('/block add service "payments"')["ok"]  # a person still draws
+    assert "never draw" in SYSTEM and "/sketch with" not in SYSTEM

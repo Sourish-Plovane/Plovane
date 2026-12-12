@@ -13,7 +13,7 @@ Handlers call three service clients:
     cli.services.supabase   Supabase gotrue + PostgREST probe
     cli.services.whiteboard find or launch the whiteboard app, call it as the person
 
-Whiteboard commands (``open``, ``wb``, ``mcp``, ``agent``) open the desktop
+Whiteboard commands (``open``, ``wb``, ``agent``) open the desktop
 app first when it is not running, the way ``docker`` starts Docker Desktop.
 In the interactive prompt, any line that is not a CLI command is sent to the
 whiteboard as a slash command, so ``/block add service payments`` just works.
@@ -312,7 +312,7 @@ def _help(args: list[str], state: dict) -> None:
         ("agent add <name> [--access read-write]", "Add an AI agent (the only place agents are added)"),
         ("agent token <name>",       "API token for an agent (for your own scripts)"),
         ("connect [claude|deepseek|openai]", "Add an API key / show which are set"),
-        ("mcp [--agent claude] [--board F.plo]", "MCP server for Claude Code / Desktop / Cursor"),
+        ("mcp", "code library over MCP for Claude Code / Desktop / Cursor (no whiteboard tools)"),
         ("serve [dir] [--headless]", "Run the whiteboard server in this terminal"),
         ("status",                   "Ping B03/B05/B06"),
         ("register <email>",         "Register with B03 /api/v1/auth/register"),
@@ -660,40 +660,11 @@ def _serve(args: list[str], state: dict) -> None:
 
 # Input: args (list[str]), state (dict)
 # Output: None
-# Processing: Serve the whiteboard tools over MCP (stdio) as one agent, forwarding to the open whiteboard.
+# Processing: Serve Plovane's code library over MCP (stdio); the whiteboard has no MCP tools, only Plovane changes it.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-12-12
 @_command("mcp")
 def _mcp(args: list[str], state: dict) -> None:
-    import os
-
-    opts, _ = _wb_args(args, "mcp", lambda p: (
-        p.add_argument("--agent", default="claude"),
-        p.add_argument("--access", choices=["read", "read-write"], default=None,
-                       help="grant this agent access to the whole project on connect"),
-        p.add_argument("--no-launch", action="store_true", help="do not open the app; edit the project in-process"),
-        p.add_argument("--board", default=None, help="whiteboard file the agent works on (default: whiteboard.plo)")))
-    project = Path(opts.dir).expanduser().resolve()
-    os.environ["PLOVANE_PROJECT"] = str(project)
-    os.environ["PLOVANE_AGENT"] = opts.agent
-    if opts.board:
-        os.environ["PLOVANE_BOARD"] = opts.board
-    if not opts.no_launch:
-        try:
-            # stdout is the MCP channel, so everything here reports on stderr.
-            info = wb_mod.ensure_running(project, headless=opts.headless, port=opts.port)
-            issued = wb_mod.PersonClient(info).agent_token(opts.agent, opts.access)
-            if not issued.get("ok"):
-                raise wb_mod.WhiteboardError((issued.get("error") or {}).get("message", "token refused"))
-            os.environ["PLOVANE_URL"] = info["url"]
-            os.environ["PLOVANE_AGENT_TOKEN"] = issued["data"]["token"]
-            grants = issued["data"].get("grants") or []
-            print(f"plovane mcp: agent {opts.agent!r} connected to {info['url']} with grants {grants}"
-                  + ("" if grants else " (none yet: grant access in the Agents panel or pass --access)"),
-                  file=sys.stderr, flush=True)
-        except Exception as exc:  # noqa: BLE001  (still serve, editing the project directly)
-            print(f"plovane mcp: whiteboard unavailable ({exc}); editing {project} in-process",
-                  file=sys.stderr, flush=True)
     from backend.mcp_server.server import main as mcp_main
 
     mcp_main()

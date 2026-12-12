@@ -258,28 +258,3 @@ def test_watcher_picks_up_a_pulled_plo(tmp_path):
             break
         time.sleep(0.05)
     assert "pay" in pay.board.blocks and events and events[-1]["board"] == "designs/payments.plo"
-
-
-# Input: tmp_path, monkeypatch
-# Output: None
-# Processing: PLOVANE_BOARD (plovane mcp --board) points an agent at another whiteboard, in-process and through the server.
-# Changed by: Claude Code
-# Date: 2026-11-15
-def test_mcp_board_setting(tmp_path, monkeypatch):
-    from backend.whiteboard import llm_agent, mcp_tools
-
-    main = project(tmp_path, FILES)
-    ok(main, "/board new designs/payments")
-    monkeypatch.setenv("PLOVANE_PROJECT", str(tmp_path))
-    monkeypatch.setenv("PLOVANE_BOARD", "designs/payments.plo")
-    mcp_tools.set_workspace(None)
-    try:
-        assert mcp_tools.workspace().board_file == "designs/payments.plo"
-    finally:
-        mcp_tools.set_workspace(None)
-    sent = {}
-    monkeypatch.setenv("PLOVANE_URL", "http://127.0.0.1:1")
-    monkeypatch.setenv("PLOVANE_AGENT_TOKEN", "plv_x")
-    monkeypatch.setattr(llm_agent, "http_json", lambda url, headers, payload, timeout: sent.update(payload) or {"ok": True})
-    mcp_tools.remote("command", {"command": "/board"})
-    assert sent == {"command": "/board", "board": "designs/payments.plo"}

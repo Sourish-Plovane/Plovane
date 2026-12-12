@@ -148,7 +148,7 @@ def drop_blocks(ctx: Context, ids: set[str]) -> dict[str, list[str]]:
 # Processing: Create a real folder and its block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("folder.create", command="/folder create", tool="plovane_folder_create", group="plovane_project")
+@operation("folder.create", command="/folder create")
 def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = None, right_of: str | None = None,
                   left_of: str | None = None, below: str | None = None, above: str | None = None,
                   inside: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -173,7 +173,7 @@ def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = 
 # Processing: Create a real file, optionally from a template, and its block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("file.create", command="/file create", tool="plovane_file_create", group="plovane_project")
+@operation("file.create", command="/file create")
 def create_file(ctx: Context, path: str, template: str | None = None, at: Any = None, anchor: str | None = None,
                 right_of: str | None = None, left_of: str | None = None, below: str | None = None,
                 above: str | None = None, inside: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -196,7 +196,7 @@ def create_file(ctx: Context, path: str, template: str | None = None, at: Any = 
 # Processing: Write new text to an existing file, refusing if it changed since it was opened, and refresh its blocks.
 # Changed by: Claude Code
 # Date: 2026-11-14
-@operation("file.save", command="/file save", tool="plovane_file_save", group="plovane_project")
+@operation("file.save", command="/file save")
 def save_file(ctx: Context, path: str, content: str, base: str | None = None) -> dict[str, Any]:
     """Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version)."""
     from backend.whiteboard.ops.blocks import symbol_blocks  # blocks imports this module
@@ -243,7 +243,7 @@ def save_file(ctx: Context, path: str, content: str, base: str | None = None) ->
 # Processing: Every file in the project, or under one folder, for opening.
 # Changed by: Claude
 # Date: 2026-11-10
-@operation("file.list", command="/files", tool="plovane_file_list", group="plovane_project", mutates=False)
+@operation("file.list", command="/files", mutates=False)
 def list_files(ctx: Context, under: str = "") -> dict[str, Any]:
     """Lists the project's files (skipping .git, node_modules and virtual environments)."""
     base = under.strip("/")
@@ -265,7 +265,7 @@ MAX_LISTED = 5000
 # Processing: Delete a folder after listing what depends on it.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("folder.delete", command="/folder delete", tool="plovane_folder_delete", group="plovane_project",
+@operation("folder.delete", command="/folder delete",
            confirm=True)
 def delete_folder(ctx: Context, path: str) -> dict[str, Any]:
     """Deletes a folder after showing what depends on it."""
@@ -354,7 +354,7 @@ def pack_tree(ctx: Context, added: list[str]) -> None:
 # Processing: Create blocks for the project's existing folders, files and imports. A first import also adds free one-line summaries and the app's API routes (/summary, /endpoint scan).
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("project.import", command="/project import", tool="plovane_project_import", group="plovane_project")
+@operation("project.import", command="/project import")
 def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str, Any]:
     """Maps existing folders, files and imports onto blocks; Git stays the source of truth."""
     from backend.whiteboard.ops.arrows import new_arrow  # arrows imports this module

@@ -51,27 +51,29 @@ SYSTEM = """You are an AI agent working on a software project through the Plovan
 The whiteboard is a live map of the project: blocks (services, databases, folders, files,
 functions) on zoom layers, joined by arrows. A person is watching it update as you work.
 
+You write code; you never draw. Plovane's whiteboard AI redraws the board from the code you
+write, so the person watching sees your work appear. Commands that only change the drawing
+(/sketch, /block add, /connect, /place, /layout, /style, /overlay define and the like) are
+refused for agents.
+
 Work only through the tools. run_command takes one Plovane slash command exactly as a person
 would type it, for example:
-  /block add service payments
+  /context
   /file create src/payments/charge.py
-  /connect payments -> orders --type api
+  /file save src/payments/charge.py --content "..."
   /endpoint add payments POST /charge
 Use list_commands to see every command with an example before guessing syntax, and get_board
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
-Draw before you build: /sketch service web, api; database postgres; web -> api lays out the
-plan in one line, and repeating a line changes nothing, so keep the drawing up to date as you go.
-/context gives the code as background context, and /diagram redraws the diagram from the code.
-When the project has something worth watching that no overlay shows (risky routes, money
-handling, slow paths), add one with /overlay define <id> --data '<json rule>' (list_commands overlay),
-or let Plovane design some with /overlay suggest <focus>.
+/context gives the code as background context. Before writing a helper, search Plovane's
+verified library with /rank "what it does" --k 5 and insert a real match with /insert BLOCK_ID
+--into PATH (its licence credit goes in with it).
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [
     {"name": "run_command",
-     "description": "Run one Plovane whiteboard slash command, e.g. '/block add service payments'. "
+     "description": "Run one Plovane slash command, e.g. '/file create src/payments.py'. "
                     "Returns the server's JSON reply.",
      "schema": {"type": "object", "properties": {
          "command": {"type": "string", "description": "The slash command, starting with /"},
