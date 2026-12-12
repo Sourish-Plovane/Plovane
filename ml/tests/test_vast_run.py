@@ -82,6 +82,16 @@ class TestOnstart:
         assert "HEAD:refs/heads/Sourish" not in script
 
 
+    def test_copies_logs_to_a_progress_branch_while_running(self, vast):
+        # A box that dies mid-run must still leave its logs somewhere.
+        script = vast.build_onstart("20261126T000000Z", max_hours=1)
+        assert "HEAD:refs/heads/gpu-progress/20261126T000000Z" in script
+        assert script.index("progress &") < script.index("timeout 3600 ")
+
+    def test_retries_the_results_push(self, vast):
+        assert "for attempt in 1 2 3" in vast.build_onstart("run1", max_hours=1)
+
+
 class TestOfferFilter:
     def test_excludes_gpus_this_image_cannot_drive(self, vast):
         # Pascal/Volta are dropped by current PyTorch; Blackwell needs a newer
@@ -89,6 +99,11 @@ class TestOfferFilter:
         cap = vast.OFFER_FILTER["compute_cap"]
         assert cap["gte"] >= 800 and cap["lt"] <= 1000
         assert "cuda12.4" in vast.IMAGE
+
+    def test_skips_hosts_that_cannot_reach_github(self, vast):
+        offers = [{"dph_total": 0.10, "geolocation": "China, CN"},
+                  {"dph_total": 0.20, "geolocation": "Poland, PL"}]
+        assert vast.choose_offer(offers, max_price=0.45)["geolocation"] == "Poland, PL"
 
     def test_asks_for_one_gpu(self, vast):
         assert vast.OFFER_FILTER["num_gpus"] == {"eq": 1}
@@ -140,9 +155,156 @@ class TestFinalWeights:
         assert "cross-encoder-20261017T000000Z" in script
         assert "assets?name=cross_encoder_final.pt" in script
         # Before the results push, so the upload's answer is pushed with it.
-        assert script.index("release_asset.json") < script.index("git push")
+        assert script.index("release_asset.json") < script.index("HEAD:refs/heads/gpu-results/")
 
     def test_the_upload_never_runs_curl_verbose(self, vast):
         script = vast.build_onstart("run1", max_hours=1)
         commands = [l for l in script.splitlines() if not l.lstrip().startswith("#")]
         assert not any(" -v " in l or l.rstrip().endswith(" -v") or "--verbose" in l for l in commands)
+
+
+# Input: none
+# Output: None
+# Processing: The serving box fetches and decrypts the adapter, serves it under the whiteboard's model name behind the key, and destroys itself when idle or when the server stops.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def test_serving_box_stops_itself_when_idle(vast):
+    script = vast.build_serve_onstart("https://example.com/a.tar.gz", idle_minutes=30, max_hours=4)
+    assert 'curl -sSL -o adapter.tar.gz.enc "https://example.com/a.tar.gz"' in script
+    assert "openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:WB_KEY" in script
+    assert "--lora-modules plovane-whiteboard=/root/adapter" in script and '--api-key "$VLLM_KEY"' in script
+    assert "timeout 14400 " in script and "-gt 1800 ]" in script and "kill -0 $SERVER" in script
+    assert script.rstrip().endswith('"https://console.vast.ai/api/v0/instances/${CONTAINER_ID}/" || true')
+    assert "VLLM_KEY=" not in script and "WB_KEY=" not in script  # keys travel in the environment, never in the script
+
+
+# Input: vast (module)
+# Output: None
+# Processing: The trained adapter leaves the training box only encrypted with WB_KEY, under the encrypted asset name; the plain copy is removed and never uploaded.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def test_adapter_is_uploaded_encrypted_only(vast):
+    script = vast.build_onstart("run1", max_hours=1, job="whiteboard")
+    assert "-pass env:WB_KEY" in script and "WB_KEY=" not in script
+    assert "--data-binary @/root/whiteboard_lora_adapter.tar.gz.enc" in script
+    assert "assets?name=whiteboard_lora_adapter.tar.gz.enc" in script
+    assert "@/root/whiteboard_lora_plain" not in script and "rm -f /root/whiteboard_lora_plain.tar.gz" in script
+
+
+# Input: vast (module), tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: The key is made once, readable only by its owner, and the same key comes back every time.
+# Changed by: Claude Code
+# Date: 2026-11-28
+def test_model_key_is_made_once_and_private(vast, tmp_path, monkeypatch):
+    monkeypatch.setattr(vast, "KEY_FILE", tmp_path / "model_key")
+    first = vast.model_key()
+    assert len(first) >= 40 and vast.model_key() == first
+    assert (tmp_path / "model_key").stat().st_mode & 0o777 == 0o600
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: The whiteboard job asks only for hosts with a fast line (it downloads a big base model); other jobs keep the usual floor.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_whiteboard_job_asks_for_a_fast_line(vast, monkeypatch):
+    asked = []
+    monkeypatch.setattr(vast, "api", lambda method, path, **_: asked.append(path) or {"offers": []})
+    vast.search_offers("whiteboard")
+    vast.search_offers("cross-encoder")
+    assert '"inet_down": {"gte": 800}' in vast.urllib.parse.unquote(asked[0])
+    assert '"inet_down": {"gte": 200}' in vast.urllib.parse.unquote(asked[1])
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: Destroying survives this machine being briefly offline: network errors are retried, and the instance is destroyed once the line is back.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_destroy_retries_while_offline(vast, monkeypatch):
+    calls = []
+
+    # Input: method (str), path (str), **_ (Any)
+    # Output: dict
+    # Processing: Fails twice as if offline, then succeeds.
+    # Changed by: Claude Code
+    # Date: 2026-11-30
+    def flaky(method, path, **_):
+        calls.append(path)
+        if len(calls) < 3:
+            raise vast.urllib.error.URLError("nodename nor servname provided")
+        return {}
+
+    monkeypatch.setattr(vast, "api", flaky)
+    monkeypatch.setattr(vast.time, "sleep", lambda s: None)
+    assert vast.destroy(7, "k") == "destroyed instance 7" and len(calls) == 3
+
+
+# Input: vast (module)
+# Output: None
+# Processing: The box gives up on a base-model download that has not finished in 40 minutes, so a slow host cannot eat the whole time cap.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_model_download_has_a_deadline():
+    script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
+    assert "download_deadline=$(( $(date +%s) + 2400 ))" in script and 'timeout "$left"' in script
+    assert "exit 3" in script and "HF_HUB_ENABLE_HF_TRANSFER=1" in script and "hf_transfer" in script
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch), capsys (pytest.CaptureFixture)
+# Output: None
+# Processing: --prefer-from sends the box the starting adapter's address and the preference mode; the key stays redacted in a dry run.
+# Changed by: Claude Code
+# Date: 2026-11-30
+def test_prefer_from_starts_preference_training(vast, monkeypatch, capsys):
+    import argparse
+
+    monkeypatch.setattr(vast, "search_offers", lambda job, **_: [offer(0.5)])
+    monkeypatch.setattr(vast, "adapter_release", lambda tag: (tag, f"https://example.test/{tag}.enc"))
+    args = argparse.Namespace(job="whiteboard", gpu=None, gpu_ram=None, max_price=1.0, max_hours=3, model=None,
+                              epochs=None, flags=None, score_release=None, prefer_from="whiteboard-lora-x",
+                              dry_run=True, yes=False)
+    assert vast.run(args) == 0
+    shown = capsys.readouterr().out
+    assert '"WB_MODE": "prefer"' in shown and "https://example.test/whiteboard-lora-x.enc" in shown
+    assert '"WB_KEY": "<redacted>"' in shown
+    script = (Path(__file__).resolve().parent.parent / "training" / "whiteboard_box_setup.sh").read_text()
+    assert 'if [ "${WB_MODE:-}" = prefer ]' in script and "prefer_whiteboard.py" in script
+
+
+# Input: vast (module), monkeypatch (pytest.MonkeyPatch), capsys (pytest.CaptureFixture)
+# Output: None
+# Processing: A rented box that sits "exited" is given up on after five checks and destroyed, instead of waiting out the time cap.
+# Changed by: Claude Code
+# Date: 2026-12-01
+def test_stopped_box_is_given_up_on(vast, monkeypatch, capsys):
+    import argparse
+
+    calls = []
+
+    # Input: method (str), path (str), **_ (Any)
+    # Output: dict
+    # Processing: vast.ai as seen by the runner: renting works, the instance then reports "exited".
+    # Changed by: Claude Code
+    # Date: 2026-12-01
+    def fake_api(method, path, **_):
+        calls.append(method)
+        if method == "PUT":
+            return {"success": True, "new_contract": 9}
+        return {"instances": {"actual_status": "exited"}} if method == "GET" else {}
+
+    monkeypatch.setattr(vast, "search_offers", lambda job, **_: [offer(0.5)])
+    monkeypatch.setattr(vast, "api", fake_api)
+    monkeypatch.setattr(vast, "secret", lambda name: "x")
+    monkeypatch.setattr(vast, "model_key", lambda: "k")
+    monkeypatch.setattr(vast, "branch_exists", lambda branch: False)
+    monkeypatch.setattr(vast, "token_can_push", lambda token: None)
+    monkeypatch.setattr(vast.time, "sleep", lambda s: None)
+    args = argparse.Namespace(job="whiteboard", gpu=None, gpu_ram=None, max_price=1.0, max_hours=3, model=None,
+                              epochs=None, flags=None, score_release=None, prefer_from=None, dry_run=False, yes=True,
+                              poll_seconds=0)
+    vast.run(args)
+    out = capsys.readouterr().out
+    assert "the instance stopped (exited)" in out and "destroyed instance 9" in out
+    assert calls.count("GET") == 5 and calls[-1] == "DELETE"

@@ -13,21 +13,25 @@ import json
 import re
 from collections import Counter
 
-from backend.whiteboard import overlay_rules
-from backend.whiteboard.engine import USER, Context
+from backend.whiteboard import overlay_match
+from backend.whiteboard.engine import BOARD_AI, USER, Context
 from backend.whiteboard.overlays import ANALYZERS, active, expand, shared_overlays, view_of
-from backend.whiteboard.registry import OpError, integer, operation
+from backend.whiteboard.registry import OpError, flag, integer, operation
 
 
 # Input: ctx (Context), overlay (str)
 # Output: str
-# Processing: An overlay id that exists, or NOT_FOUND listing the ones that do.
+# Processing: An overlay id that exists, or NOT_FOUND listing the ones that do (pointing a template name at /overlay from).
 # Changed by: Claude Code
 # Date: 2026-11-22
 def known(ctx: Context, overlay: str) -> str:
+    from backend.whiteboard.overlay_templates import TEMPLATES
+
     oid = str(overlay).strip()
     defs = all_defs(ctx)
     if oid not in defs:
+        if oid in TEMPLATES:
+            raise OpError("NOT_FOUND", f"{oid!r} is a template, not an overlay yet: make it with /overlay from {oid}")
         raise OpError("NOT_FOUND", f"no overlay {oid!r}; overlays: {sorted(defs)}")
     return oid
 
@@ -72,16 +76,30 @@ def list_overlays(ctx: Context) -> dict[str, Any]:
     return {"role": view_of(ctx.board, ctx.actor)["base_role"], "overlays": rows, "active": on}
 
 
-# Input: ctx (Context), overlay (str), turn_on (bool)
-# Output: dict[str, Any]
-# Processing: Switch an overlay (or every overlay in a group) on or off in the actor's view.
+# Input: ctx (Context), person (Any)
+# Output: str
+# Processing: Whose view a switch changes: the actor's own, or with person the person's (only the whiteboard AI and the person may).
 # Changed by: Claude Code
-# Date: 2026-11-22
-def switch(ctx: Context, overlay: str, turn_on: bool) -> dict[str, Any]:
+# Date: 2026-11-25
+def viewer(ctx: Context, person: Any) -> str:
+    if not flag(person):
+        return ctx.actor
+    if ctx.actor not in (USER, BOARD_AI):
+        raise OpError("FORBIDDEN", "only the whiteboard AI may change the person's view")
+    return USER
+
+
+# Input: ctx (Context), overlay (str), turn_on (bool), who (str | None)
+# Output: dict[str, Any]
+# Processing: Switch an overlay (or every overlay in a group) on or off in one view (the actor's unless who is given).
+# Changed by: Claude Code
+# Date: 2026-11-25
+def switch(ctx: Context, overlay: str, turn_on: bool, who: str | None = None) -> dict[str, Any]:
     oid = known(ctx, overlay)
+    who = who or ctx.actor
     shared = shared_overlays(ctx.ws, ctx.board)
     defs = {**shared, **ctx.board.overlays}
-    view = view_of(ctx.board, ctx.actor)
+    view = view_of(ctx.board, who)
     role = ctx.board.roles.get(view["base_role"] or "", {})
     from_role = set(expand(defs, list(role.get("overlays", [])) + list(shared)))  # shared ones start on
     add, remove = list(view["overlays_add"]), list(view["overlays_remove"])
@@ -97,31 +115,32 @@ def switch(ctx: Context, overlay: str, turn_on: bool) -> dict[str, Any]:
                     remove.append(target)
             else:
                 add = [a for a in add if a != target]
-    ctx.board.views[ctx.actor] = {"base_role": view["base_role"], "overlays_add": add, "overlays_remove": remove}
-    on = active(ctx.board, ctx.actor, shared)
-    return {"overlay": oid, "state": state(ctx, oid, on), "active": on}
+    ctx.board.views[who] = {**(ctx.board.views.get(who) or {}), "base_role": view["base_role"],
+                            "overlays_add": add, "overlays_remove": remove}
+    on = active(ctx.board, who, shared)
+    return {"overlay": oid, "state": state(ctx, oid, on), "active": on, "view": who}
 
 
-# Input: ctx (Context), overlay (str)
+# Input: ctx (Context), overlay (str), person (Any)
 # Output: dict[str, Any]
-# Processing: Switch an overlay or group on.
+# Processing: Switch an overlay or group on (in the person's view with person, for the whiteboard AI).
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-12-12
 @operation("overlay.on", command="/overlay on")
-def overlay_on(ctx: Context, overlay: str) -> dict[str, Any]:
-    """Switches an overlay (or every overlay in a group) on in your view."""
-    return switch(ctx, overlay, True)
+def overlay_on(ctx: Context, overlay: str, person: Any = False) -> dict[str, Any]:
+    """Switches an overlay (or every overlay in a group) on in your view; --person: in the person's (whiteboard AI)."""
+    return switch(ctx, overlay, True, viewer(ctx, person))
 
 
-# Input: ctx (Context), overlay (str)
+# Input: ctx (Context), overlay (str), person (Any)
 # Output: dict[str, Any]
-# Processing: Switch an overlay or group off.
+# Processing: Switch an overlay or group off (in the person's view with person, for the whiteboard AI).
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-12-12
 @operation("overlay.off", command="/overlay off")
-def overlay_off(ctx: Context, overlay: str) -> dict[str, Any]:
-    """Switches an overlay (or every overlay in a group) off in your view."""
-    return switch(ctx, overlay, False)
+def overlay_off(ctx: Context, overlay: str, person: Any = False) -> dict[str, Any]:
+    """Switches an overlay (or every overlay in a group) off in your view; --person: in the person's (whiteboard AI)."""
+    return switch(ctx, overlay, False, viewer(ctx, person))
 
 
 # Input: ctx (Context)
@@ -148,7 +167,8 @@ def use_role(ctx: Context, role: str) -> dict[str, Any]:
     rid = str(role).strip()
     if rid not in ctx.board.roles:
         raise OpError("NOT_FOUND", f"no role {rid!r}; roles: {sorted(ctx.board.roles)}")
-    ctx.board.views[ctx.actor] = {"base_role": rid, "overlays_add": [], "overlays_remove": []}
+    ctx.board.views[ctx.actor] = {**(ctx.board.views.get(ctx.actor) or {}), "base_role": rid,
+                                  "overlays_add": [], "overlays_remove": []}
     return {"role": rid, "active": active(ctx.board, ctx.actor),
             "default_level": ctx.board.roles[rid].get("default_level")}
 
@@ -306,8 +326,8 @@ def overlay_define(ctx: Context, overlay: str, data: Any, show: Any = True) -> d
     if spec["channel"] == "arrows" and not raw.get("appearance"):
         spec["appearance"] = {"0": "count", "1": "detail", "2": "count", "3": "detail", "4": "detail", "5": "detail"}
     try:  # strict here, so an AI hears what to fix; files opened with /overlay put only report it in the panel
-        overlay_rules.check(spec, set(ANALYZERS))
-    except overlay_rules.RuleError as exc:
+        overlay_match.check(spec, set(ANALYZERS))
+    except overlay_match.RuleError as exc:
         raise OpError("INVALID_ARGS", f"overlay {oid!r}: {exc}") from exc
     result = overlay_put(ctx, oid, spec)
     if show is True or str(show).lower() not in ("false", "0", "no"):
@@ -448,3 +468,91 @@ def overlay_arrows(ctx: Context) -> dict[str, Any]:
     state = overlay_state(ctx.ws, ctx.board, ctx.actor)
     return {oid: (state["results"].get(oid) or {}).get("arrows", []) for oid in state["active"]
             if (state["defs"].get(oid) or {}).get("channel") == "arrows"}
+
+
+# Input: ctx (Context), overlay (str), data (Any), show (Any)
+# Output: dict[str, Any]
+# Processing: Define or replace a custom overlay as if/else rules over the board and live signals, and switch it on for the person.
+# Changed by: Claude Code
+# Date: 2026-11-25
+@operation("overlay.rule", command="/overlay rule")
+def overlay_rule(ctx: Context, overlay: str, data: Any, show: Any = True) -> dict[str, Any]:
+    """Writes an overlay as if/else rules (e.g. an arrow turns red when its API call fails) and shows it to the person."""
+    from backend.whiteboard.overlay_rules import RuleError, validate
+
+    oid = "_".join(str(overlay).strip().lower().replace("-", " ").split())  # "area-api" and "Area API" mean area_api
+    if not oid.replace("_", "").isalnum() or not oid[:1].isalpha():
+        raise OpError("INVALID_ARGS", "an overlay id is lowercase letters, digits and _, starting with a letter")
+    existing = ctx.board.overlays.get(oid)
+    if existing is not None and existing.get("source") != "custom":
+        raise OpError("CONFLICT", f"{oid!r} is a {existing.get('source')} overlay; pick another id")
+    spec = json_object(data, "data")
+    label = spec.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise OpError("INVALID_ARGS", "a rule overlay needs a label")
+    try:
+        rules = validate(spec.get("rules"))
+    except RuleError as exc:
+        raise OpError("INVALID_ARGS", str(exc)) from None
+    only_arrows = all(r["on"] == "arrow" for r in rules)
+    channel = spec.get("channel") or ("arrows" if only_arrows else "badge")
+    if channel not in CHANNELS:
+        raise OpError("INVALID_ARGS", f"an overlay's channel is one of {list(CHANNELS)}")
+    appearance = spec.get("appearance") or {"1": "count", "2": "count", "3": "mark", "4": "mark", "5": "detail"}
+    if not isinstance(appearance, dict) or any(not str(k).isdigit() or v not in APPEARANCES for k, v in appearance.items()):
+        raise OpError("INVALID_ARGS", "appearance maps zoom level numbers to hidden, count, mark or detail")
+    priority = spec.get("priority", 50)
+    if not isinstance(priority, int) or not 0 <= priority <= 100:
+        raise OpError("INVALID_ARGS", "priority is a whole number from 0 to 100")
+    style = spec.get("style") if isinstance(spec.get("style"), dict) else {}
+    ctx.board.overlays[oid] = {
+        "label": label.strip()[:80], "source": "custom", "created_by": "user" if ctx.actor == USER else "ai",
+        "author": ctx.actor, "channel": channel, "priority": priority, "appearance": appearance,
+        "style": {k: str(v)[:40] for k, v in style.items() if k in ("color", "badge", "icon")}, "rules": rules}
+    shown = None
+    if flag(show) and oid not in active(ctx.board, USER):
+        shown = switch(ctx, oid, True, USER)["state"]
+    from backend.whiteboard.overlay_rules import evaluate
+
+    blocks, arrows = evaluate(ctx.ws, ctx.board, ctx.board.overlays[oid])
+    out = {"overlay": oid, "rules": len(rules), "channel": channel, "replaced": existing is not None,
+           "shown_to_person": shown == "on", "matches_now": {"blocks": len(blocks), "arrows": len(arrows)}}
+    if not blocks and not arrows:
+        out["note"] = "matches nothing on the board right now"
+    return out
+
+
+# Input: ctx (Context)
+# Output: dict[str, Any]
+# Processing: The premade overlay templates with their descriptions and blanks.
+# Changed by: Claude Code
+# Date: 2026-11-25
+@operation("overlay.templates", command="/overlay template list", mutates=False)
+def overlay_templates(ctx: Context) -> dict[str, Any]:
+    """Lists the premade overlay templates the whiteboard AI fills in for a project (blanks and defaults)."""
+    from backend.whiteboard.overlay_templates import listing
+
+    return {"templates": listing()}
+
+
+# Input: ctx (Context), template (str), id (str | None), set (Any), label (str | None), show (Any)
+# Output: dict[str, Any]
+# Processing: Fill a premade template's blanks for this project and save it as a rule overlay (shown to the person).
+# Changed by: Claude Code
+# Date: 2026-11-25
+@operation("overlay.from_template", command="/overlay from")
+def overlay_from(ctx: Context, template: str, id: str | None = None, set: Any = None,  # noqa: A002
+                 label: str | None = None, show: Any = True) -> dict[str, Any]:
+    """Makes an overlay from a premade template, with its blanks filled in for this project (--set '{...}')."""
+    from backend.whiteboard.overlay_templates import instantiate
+
+    given = json_object(set, "set") if set not in (None, "") else {}
+    try:
+        spec = instantiate(str(template).strip(), given)
+    except ValueError as exc:
+        raise OpError("INVALID_ARGS", str(exc)) from None
+    if label:
+        spec["label"] = str(label)
+    result = ctx.execute("overlay.rule", {"overlay": str(id or template), "data": spec, "show": show})
+    ctx.board.overlays[result["overlay"]]["template"] = str(template).strip()
+    return {**result, "template": str(template).strip(), "filled": given}

@@ -19,6 +19,7 @@ Providers, all plain HTTPS through urllib so no vendor SDK is needed:
     anthropic   Messages API tool use              ANTHROPIC_API_KEY
     deepseek    chat completions, function calls   DEEPSEEK_API_KEY
     openai      chat completions, function calls   OPENAI_API_KEY
+    plovane     your own trained model (draws only) ~/.config/plovane/model.json
 
 A key comes from the environment, or from ``~/.plovane/keys.json`` which
 ``plovane connect`` writes. ``PLOVANE_<PROVIDER>_BASE_URL`` points a provider
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -37,15 +39,26 @@ from pathlib import Path
 from typing import Any, Callable
 
 PROVIDERS = ("anthropic", "deepseek", "openai")
+OWN = "plovane"
+"""The project's own fine-tuned whiteboard model. It is not in PROVIDERS: it draws diagrams in one answer
+and is never picked for the agent loop (it was not trained to call tools)."""
 ALIASES = {"claude": "anthropic", "anthropic": "anthropic", "deepseek": "deepseek", "openai": "openai",
-           "gpt": "openai", "chatgpt": "openai"}
-KEY_NAMES = {"anthropic": "ANTHROPIC_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openai": "OPENAI_API_KEY"}
-DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "openai": "gpt-5"}
+           "gpt": "openai", "chatgpt": "openai", "plovane": OWN, "own": OWN, "mine": OWN}
+KEY_NAMES = {"anthropic": "ANTHROPIC_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openai": "OPENAI_API_KEY",
+             OWN: "PLOVANE_MODEL_KEY"}
+DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "openai": "gpt-5", OWN: "plovane-whiteboard"}
 BASE_URLS = {"anthropic": "https://api.anthropic.com", "deepseek": "https://api.deepseek.com",
-             "openai": "https://api.openai.com/v1"}
+             "openai": "https://api.openai.com/v1", OWN: ""}
+MODEL_PATH = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model.json"
+"""Where the running own model is: {"url", "key", "model", "instance"}, written by ``vast_run.py serve``."""
 KEYS_PATH = Path(os.path.expanduser("~")) / ".plovane" / "keys.json"
 RESULT_LIMIT = 6000
 """Characters of a tool result the model sees; the board can be large."""
+FILE_KINDS = frozenset({"file", "function", "class", "code"})
+MANY_FILES = 60
+"""Above this many file-level blocks, get_board lists them as counts per folder instead of one by one."""
+KEEP_RESULTS = 4
+"""Tool results older than this many turns are trimmed from the conversation, so every step does not resend them."""
 
 SYSTEM = """You are an AI agent working on a software project through the Plovane whiteboard.
 The whiteboard is a live map of the project: blocks (services, databases, folders, files,
@@ -95,14 +108,27 @@ class AgentError(RuntimeError):
 
 # Input: provider (str)
 # Output: str
-# Processing: The canonical provider name for an alias like "claude", or AgentError.
+# Processing: The canonical provider name for an alias like "claude" ("plovane" is the project's own model), or AgentError.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def canonical(provider: str) -> str:
     name = ALIASES.get((provider or "").strip().lower())
     if name is None:
-        raise AgentError(f"provider must be one of claude, deepseek, openai (got {provider!r})")
+        raise AgentError(f"provider must be one of claude, deepseek, openai, plovane (got {provider!r})")
     return name
+
+
+# Input: none
+# Output: dict[str, str]
+# Processing: Where the own model is being served (url, key, model), or {} when it is not running.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def own_model() -> dict[str, str]:
+    try:
+        raw = json.loads(MODEL_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    return {k: str(v) for k, v in raw.items() if v} if isinstance(raw, dict) and raw.get("url") else {}
 
 
 # Input: none
@@ -148,11 +174,13 @@ def save_key(provider: str, key: str) -> str:
 
 # Input: provider (str)
 # Output: str | None
-# Processing: The API key for a provider, from the environment or keys.json.
+# Processing: The API key for a provider, from the environment or keys.json; for the own model, from where it is served.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def api_key(provider: str) -> str | None:
     provider = canonical(provider)
+    if provider == OWN:
+        return os.environ.get(KEY_NAMES[OWN]) or own_model().get("key")
     return os.environ.get(KEY_NAMES[provider]) or saved_keys().get(provider)
 
 
@@ -160,31 +188,44 @@ def api_key(provider: str) -> str | None:
 # Output: list[dict[str, Any]]
 # Processing: Every provider with whether it has a key and the model it would use (never the key).
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def providers() -> list[dict[str, Any]]:
     return [{"provider": p, "label": {"anthropic": "Claude", "deepseek": "DeepSeek", "openai": "OpenAI"}[p],
              "configured": bool(api_key(p)), "model": model_for(p), "base_url": base_url(p)}
             for p in PROVIDERS]
 
 
+# Input: none
+# Output: dict[str, Any]
+# Processing: Whether the project's own model is running, where, and under what name (never its key).
+# Changed by: Claude Code
+# Date: 2026-11-27
+def own_status() -> dict[str, Any]:
+    served = own_model()
+    return {"provider": OWN, "label": "Plovane model (yours)", "running": bool(base_url(OWN) and api_key(OWN)),
+            "model": model_for(OWN), "base_url": base_url(OWN), "instance": served.get("instance"), "draws_only": True}
+
+
 # Input: provider (str), model (str | None)
 # Output: str
-# Processing: The model to call: explicit, then PLOVANE_<P>_MODEL, then the default.
+# Processing: The model to call: explicit, then PLOVANE_<P>_MODEL, then the served own model's name, then the default.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def model_for(provider: str, model: str | None = None) -> str:
     provider = canonical(provider)
-    return model or os.environ.get(f"PLOVANE_{provider.upper()}_MODEL") or DEFAULT_MODELS[provider]
+    own = own_model().get("model") if provider == OWN else None
+    return model or os.environ.get(f"PLOVANE_{provider.upper()}_MODEL") or own or DEFAULT_MODELS[provider]
 
 
 # Input: provider (str)
 # Output: str
-# Processing: The API base URL: PLOVANE_<P>_BASE_URL, or the provider's own.
+# Processing: The API base URL: PLOVANE_<P>_BASE_URL, the served own model's address, or the provider's own.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def base_url(provider: str) -> str:
     provider = canonical(provider)
-    return (os.environ.get(f"PLOVANE_{provider.upper()}_BASE_URL") or BASE_URLS[provider]).rstrip("/")
+    own = own_model().get("url") if provider == OWN else None
+    return (os.environ.get(f"PLOVANE_{provider.upper()}_BASE_URL") or own or BASE_URLS[provider]).rstrip("/")
 
 
 # Input: url (str), headers (dict[str, str]), body (dict[str, Any] | None), method (str), timeout (float)
@@ -293,24 +334,81 @@ class LocalClient:
 
 # Input: reply (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: The blocks and arrows of a board envelope, without styles or coordinates.
+# Processing: An outline of a board envelope for a model: every part (services, folders, outside systems...) with its short label, summary and pins; files one by one when few, else counted per folder; arrows between parts, with import arrows only counted.
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-26
 def compact_board(reply: dict[str, Any]) -> dict[str, Any]:
     if not reply.get("ok"):
         return reply
     board = (reply.get("data") or {}).get("board") or {}
-    blocks = [{k: b.get(k) for k in ("id", "kind", "name", "layer", "path", "parent", "status") if b.get(k) is not None}
-              for b in (board.get("blocks") or {}).values()]
-    arrows = [{k: a.get(k) for k in ("from", "to", "type") if a.get(k) is not None}
-              for a in (board.get("arrows") or {}).values()]
-    return {"ok": True, "blocks": blocks, "arrows": arrows,
-            "layers": {k: v.get("name") for k, v in (board.get("layers") or {}).items()}}
+    blocks = board.get("blocks") or {}
+
+    # Input: b (dict[str, Any])
+    # Output: dict[str, Any]
+    # Processing: The few fields of one block a model needs.
+    # Changed by: Claude Code
+    # Date: 2026-11-26
+    def brief(b: dict[str, Any]) -> dict[str, Any]:
+        meta = b.get("meta") or {}
+        row = {k: b.get(k) for k in ("id", "kind", "name", "path", "parent", "status") if b.get(k) not in (None, "", "built")}
+        if meta.get("short_name"):
+            row["short"] = meta["short_name"]
+        if meta.get("summary"):
+            row["summary"] = str(meta["summary"])[:90]
+        if meta.get("pinned"):
+            row["pinned"] = meta["pinned"]
+        return row
+
+    files = [b for b in blocks.values() if b.get("kind") in FILE_KINDS]
+    out: dict[str, Any] = {"ok": True, "parts": [brief(b) for b in blocks.values() if b.get("kind") not in FILE_KINDS]}
+    if len(files) <= MANY_FILES:
+        out["files"] = [brief(b) for b in files]
+    else:
+        counts: dict[str, int] = {}
+        for b in files:
+            counts[b.get("parent") or "(top)"] = counts.get(b.get("parent") or "(top)", 0) + 1
+        out["files_per_folder"] = counts
+        out["files_note"] = f"{len(files)} file blocks, counted per folder; see one with /block info <id> or /files <folder>"
+    imports = 0
+    arrows = []
+    for a in (board.get("arrows") or {}).values():
+        if a.get("type") == "import":
+            imports += 1
+            continue
+        row = {k: a.get(k) for k in ("source", "target", "type") if a.get(k) is not None}
+        if (a.get("style") or {}).get("label"):
+            row["label"] = a["style"]["label"]
+        arrows.append(row)
+    out["arrows"] = arrows
+    out["import_arrows"] = imports
+    out["layers"] = {k: v.get("name") for k, v in (board.get("layers") or {}).items()}
+    return out
+
+
+# Input: messages (list[dict[str, Any]]), provider (str), keep (int)
+# Output: None
+# Processing: Replace tool results older than the last few turns with a short marker, so each step does not resend them all.
+# Changed by: Claude Code
+# Date: 2026-11-26
+def trim_history(messages: list[dict[str, Any]], provider: str, keep: int = KEEP_RESULTS) -> None:
+    marker = "(earlier tool result trimmed; call the tool again if you need it)"
+    if provider == "anthropic":
+        turns = [m for m in messages if m["role"] == "user" and isinstance(m.get("content"), list)]
+        for message in turns[:-keep] if keep else turns:
+            for block in message["content"]:
+                if block.get("type") == "tool_result" and block.get("content") != marker:
+                    block["content"] = marker
+    else:
+        turns = [i for i, m in enumerate(messages) if m["role"] == "assistant" and m.get("tool_calls")]
+        cutoff = turns[-keep] if keep and len(turns) >= keep else (len(messages) if not keep else 0)
+        for message in messages[:cutoff]:
+            if message["role"] == "tool":
+                message["content"] = marker
 
 
 # Input: client (Any), name (str), args (dict[str, Any])
 # Output: str
-# Processing: Run one tool call against the whiteboard and return its JSON text, trimmed.
+# Processing: Run one tool call against the whiteboard and return its JSON text, trimmed; several slash commands in one run_command run in turn.
 # Changed by: Claude Code
 # Date: 2026-11-09
 def call_tool(client: Any, name: str, args: dict[str, Any]) -> str:
@@ -320,7 +418,17 @@ def call_tool(client: Any, name: str, args: dict[str, Any]) -> str:
             result: dict[str, Any] = {"ok": False, "error": {"code": "INVALID_ARGS",
                                                              "message": "command must be a slash command"}}
         else:
-            result = client.run_command(command.strip(), bool(args.get("confirm")))
+            # Models often send several commands at once ("/a ...; /b ..." or one per line): run each in turn.
+            parts = [p.strip() for p in re.split(r"(?:\n|;\s*)(?=/[a-z])", command.strip()) if p.strip()]
+            if len(parts) == 1:
+                result = client.run_command(parts[0], bool(args.get("confirm")))
+            else:
+                replies = [client.run_command(p, bool(args.get("confirm"))) for p in parts]
+                failed = [{"command": p, "error": (r.get("error") or {}).get("message")} for p, r in zip(parts, replies) if not r.get("ok")]
+                result = {"ok": not failed, "ran": len(parts), "failed": failed,
+                          "results": [r.get("data") for r in replies]}
+                if failed:
+                    result["error"] = {"code": "SOME_FAILED", "message": "; ".join(f"{f['command'][:60]}: {f['error']}" for f in failed)[:500]}
     elif name == "get_board":
         result = compact_board(client.board())
     elif name == "list_commands":
@@ -369,16 +477,20 @@ def _chat_turn(provider: str, model: str, messages: list[dict[str, Any]], key: s
     return reply
 
 
-# Input: task (str), provider (str), client (Any), model (str | None), max_steps (int), on_step (Callable | None), stop (threading.Event | None)
+# Input: task (str), provider (str), client (Any), model (str | None), max_steps (int), on_step (Callable | None), stop (threading.Event | None), instructions (str), system (str | None)
 # Output: dict[str, Any]
-# Processing: Let the model call whiteboard tools until it answers in text, reporting each step.
+# Processing: Let the model call whiteboard tools until it answers in text, reporting each step; system replaces the default prompt; the own model is refused (it only draws).
 # Changed by: Claude Code
-# Date: 2026-11-09
+# Date: 2026-11-27
 def run(task: str, *, provider: str, client: Any, model: str | None = None, max_steps: int = 30,
         on_step: Callable[[dict[str, Any]], None] | None = None,
-        stop: threading.Event | None = None, instructions: str = "") -> dict[str, Any]:
+        stop: threading.Event | None = None, instructions: str = "",
+        system: str | None = None) -> dict[str, Any]:
     provider = canonical(provider)
-    system = SYSTEM + instructions
+    if provider == OWN:
+        raise AgentError("your Plovane model draws diagrams; it was not trained to run board commands yet, "
+                         "so pick Claude, DeepSeek or OpenAI for this")
+    system = (system or SYSTEM) + instructions
     key = api_key(provider)
     if not key:
         raise AgentError(f"no API key for {provider}: set {KEY_NAMES[provider]} or run "
@@ -448,7 +560,40 @@ def run(task: str, *, provider: str, client: Any, model: str | None = None, max_
         else:
             messages.extend({"role": "tool", "tool_call_id": call_id, "content": output}
                             for call_id, output in results)
+        trim_history(messages, provider)
 
     return {"status": "max_steps", "steps": max_steps, "commands": commands, "usage": usage,
             "provider": provider, "model": model,
             "summary": f"Stopped after {max_steps} steps without finishing."}
+
+
+# Input: provider (str), model (str), system (str), prompt (str), max_tokens (int)
+# Output: tuple[str, dict[str, int]]
+# Processing: One plain chat call, no tools: the reply text and token use (any provider, an OpenAI-compatible local server via PLOVANE_<P>_BASE_URL, or the own model with greedy decoding and a repetition penalty).
+# Changed by: Claude Code
+# Date: 2026-11-27
+def complete(provider: str, model: str, system: str, prompt: str, max_tokens: int = 1500) -> tuple[str, dict[str, int]]:
+    provider = canonical(provider)
+    key = api_key(provider) or "none"
+    if provider == "anthropic":
+        reply = http_json(f"{base_url('anthropic')}/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"},
+                          {"model": model, "max_tokens": max_tokens, "system": system,
+                           "messages": [{"role": "user", "content": prompt}]})
+        if "_http_status" in reply or reply.get("type") == "error":
+            raise AgentError(f"Claude returned an error: {json.dumps(reply.get('error') or reply)[:400]}")
+        text = "".join(b.get("text", "") for b in reply.get("content") or [] if b.get("type") == "text")
+        usage = reply.get("usage") or {}
+        return text, {"input_tokens": int(usage.get("input_tokens") or 0), "output_tokens": int(usage.get("output_tokens") or 0)}
+    limit = "max_completion_tokens" if provider == "openai" else "max_tokens"
+    body: dict[str, Any] = {"model": model, limit: max_tokens,
+                            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+    if provider == OWN:  # a small model can loop on one line; vLLM takes these sampling settings
+        body.update(temperature=0, repetition_penalty=1.1, max_tokens=min(max_tokens, 700))
+        if not base_url(OWN):
+            raise AgentError("your Plovane model is not running: start it with 'python ml/training/vast_run.py serve'")
+    reply = http_json(f"{base_url(provider)}/chat/completions", {"authorization": f"Bearer {key}"}, body)
+    if "_http_status" in reply or "choices" not in reply:
+        raise AgentError(f"{provider} returned an error: {json.dumps(reply.get('error') or reply)[:400]}")
+    usage = reply.get("usage") or {}
+    return reply["choices"][0]["message"].get("content") or "", {
+        "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0)}

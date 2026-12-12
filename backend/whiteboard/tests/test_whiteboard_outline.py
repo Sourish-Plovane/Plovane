@@ -113,6 +113,8 @@ def test_whole_file_summary_comes_first_in_the_instructions():
 
     prompt = prompt_for("src/billing.py", BILLING, 3)
     assert prompt.index("what the whole file does") < prompt.index("Then group")
+    from backend.whiteboard.board_ai import SYSTEM  # the whiteboard AI writes the blocks now
+    assert "summary first" in SYSTEM
 
 
 # Input: tmp_path

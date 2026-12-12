@@ -21,7 +21,7 @@ import time
 from typing import Any
 
 from backend.whiteboard import codegen
-from backend.whiteboard.engine import Context
+from backend.whiteboard.engine import Context, default_provider
 from backend.whiteboard.registry import OpError, operation
 
 CODE = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rb", ".java", ".php")
@@ -171,6 +171,8 @@ def draw(ctx: Context, focus: str | None = None, provider: str | None = None) ->
         raise OpError("NOT_FOUND", "this project has no code yet to draw from; it is drawn once code is written")
     if focus:
         context["focus"] = str(focus).strip()
+    if own_model(provider or default_provider()):
+        return draw_with_own_model(ctx, len(context["files"]))
     usage: dict[str, Any] = {}
     problem = ""
     for _ in range(2):
@@ -197,6 +199,45 @@ def draw(ctx: Context, focus: str | None = None, provider: str | None = None) ->
         return {"summary": summary, "lines": lines, "changes": drawn.get("changes", []), "usage": usage,
                 "files_read": len(context["files"])}
     raise OpError("LLM_BAD_REPLY", f"the AI's diagram could not be drawn ({problem}); try again")
+
+
+# Input: provider (str)
+# Output: bool
+# Processing: Whether a provider name means the project's own trained whiteboard model.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def own_model(provider: str) -> bool:
+    from backend.whiteboard import llm_agent
+
+    try:
+        return llm_agent.canonical(provider) == llm_agent.OWN
+    except llm_agent.AgentError:
+        return False
+
+
+# Input: ctx (Context), files (int)
+# Output: dict[str, Any]
+# Processing: Draw with your own model in the format it was trained on (file tree and README in, /sketch lines out), and mark the board as drawn from the code.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def draw_with_own_model(ctx: Context, files: int) -> dict[str, Any]:
+    from backend.whiteboard import board_ai, llm_agent
+
+    readme_path = next((p for p in sorted(ctx.root.glob("README*")) if p.is_file()), None)
+    readme = readme_path.read_text(encoding="utf-8", errors="replace") if readme_path else ""
+    prompt = board_ai.draw_prompt(ctx.root.name, board_ai.project_tree(ctx.root), readme)
+    try:
+        text, usage = llm_agent.complete(llm_agent.OWN, llm_agent.model_for(llm_agent.OWN), board_ai.DRAW_SYSTEM, prompt)
+    except llm_agent.AgentError as exc:
+        raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
+    lines = list(dict.fromkeys(line.strip() for line in text.splitlines()
+                               if board_ai.SKETCH_LINE.match(line)))[:board_ai.MAX_DRAW_LINES]
+    if not lines:
+        raise OpError("LLM_BAD_REPLY", "your model's reply had no drawing lines; try again")
+    drawn = ctx.execute("sketch", {"script": lines})
+    ctx.board.view[DRAWN] = {"at": time.time(), "files": files, "summary": "", "by": llm_agent.OWN}
+    return {"summary": "Drawn by your Plovane model.", "lines": lines, "changes": drawn.get("changes", []),
+            "usage": usage, "files_read": files, "provider": llm_agent.OWN}
 
 
 # Input: ctx (Context)

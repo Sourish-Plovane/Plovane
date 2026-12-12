@@ -1,455 +1,462 @@
-"""The overlay rule engine: runs custom overlays written by an AI or a person.
+"""The overlay rule engine: custom overlays as if/else rules, checked on every draw with no AI.
 
-A custom overlay is data, never code, so an AI can write one safely and
-showing it costs no tokens. Handbook section 21.4 defines the shape:
+The whiteboard AI (or a person) writes an overlay once as data:
 
-    {"label": "Admin routes without a login check", "source": "custom",
-     "created_by": "ai", "author": "claude", "channel": "badge",
-     "appearance": {"1": "count", "3": "mark"},
-     "style": {"color": "orange", "badge": "open admin"},
-     "define_tags": {"admin": {"engine": "regex", "language": "any", "pattern": "/admin"}},
-     "match": {"node_type": "endpoint", "has_tag": "admin", "not_reaches": {"tag": "unauthenticated_endpoints",
-                                                                             "via": "calls"}}}
+    {"label": "Failing API calls", "channel": "arrows", "rules": [
+        {"on": "arrow", "if": {"type": "api", "live.ok": false},
+         "show": {"color": "red", "message": "last call failed ({live.status})"}},
+        {"on": "arrow", "if": {"type": "api", "live.ok": true}, "show": {"color": "green"}}]}
 
-``match`` picks blocks:
+For every block or arrow, the rules for its kind are tried in order and the
+first whose ``if`` holds decides what is shown: an if / else-if chain. A rule
+with ``"if": {}`` always holds, so it works as the final else.
 
-- ``node_type``: service, folder, file, function, class, endpoint or finding.
-- ``path``: a glob over the block's path (an endpoint's route for endpoints), e.g. ``src/api/*``.
-- ``has_tag``: the block, or anything inside it, carries the tag.
-- ``reaches`` / ``not_reaches``: following arrows of one kind (``calls``, ``imports``, ``contains``,
-  ``routes_to``), the block does or does not reach something with the tag.
+A condition maps fact names to a value (equal) or to ``{operator: value}``
+with ``= != > >= < <= in contains exists matches``. Several keys must all
+hold. ``{"all": [...]}``, ``{"any": [...]}`` and ``{"not": {...}}`` combine
+conditions. A fact a block or arrow does not have makes a comparison false.
 
-Tags come from ``define_tags`` (a ``regex`` over the code, or ``semgrep`` when it is installed) or are
-the name of any premade overlay, such as ``leaked_secrets`` or ``test_health``.
-
-An overlay on the ``arrows`` channel draws arrows instead of marking blocks: ``match`` picks where the
-arrows start, the optional ``to`` (same keys, without reaches) picks where they end, and ``via`` picks
-which arrows count. The whiteboard numbers them and fans them out as you zoom in.
+Facts come from the board and from what Plovane already measures (see
+:func:`block_facts` and :func:`arrow_facts`): what the code says (``code.*``:
+its text, calls, imports, error handling, outside API calls), who changed it
+and when (``change.*``, including edits made outside the whiteboard such as
+Claude Code's), what ran (``test.status``, ``trace.*``, ``live.*`` API
+status), which agent is working on a file, and the count every premade
+analyzer finds (``premade.code_vulnerabilities`` and so on). So whatever
+Claude writes, a person runs or an agent does shows up through rules written
+once. Facts are worked out only when a rule names them. Rules are data, never
+code, so a wrong rule can only draw the wrong thing.
 """
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
+import os
 import re
-import shutil
-import subprocess
-from collections import deque
-from pathlib import Path
+import time
+from datetime import datetime
 from typing import Any
 
-from backend.whiteboard import codegen
+from backend.whiteboard.store import STATE_DIR
 
-NODE_KINDS = {
-    "service": {"service", "server", "external", "database", "queue"},
-    "folder": {"folder", "group"},
-    "file": {"file"},
-    "function": {"function", "code", "step"},
-    "class": {"class"},
+TARGETS = ("block", "arrow")
+OPERATORS = ("=", "!=", ">", ">=", "<", "<=", "in", "contains", "exists", "matches", "regex")
+COLORS = ("red", "orange", "blue", "green", "purple", "gray")
+MAX_RULES = 20
+MAX_DEPTH = 6
+TEMPLATE = re.compile(r"\{([a-z0-9_.]+)\}")
+MAX_CODE = 300_000
+MAX_PATTERN = 200
+LOG_ROWS = 2000
+BLOCK_FACTS = ("id", "kind", "name", "path", "folder", "layer", "status", "parent", "language", "summary",
+               "code.text", "code.lines", "code.functions", "code.calls", "code.imports", "code.handles_errors",
+               "code.outside_calls", "code.todos",
+               "change.by", "change.age", "change.outside",
+               "test.status", "log.count", "log.worst_line", "trace.ran", "trace.missed", "live.agent",
+               "premade.<overlay>")
+ARROW_FACTS = ("id", "type", "status", "endpoint", "label", "source.name", "source.kind", "source.path",
+               "target.name", "target.kind", "target.path", "live.ok", "live.status", "live.fails", "live.count",
+               "live.ms")
+FACT_HELP = {
+    "code.text": "the file's source, for contains / regex",
+    "code.calls": "names the code calls, e.g. requests.post (a list: use contains)",
+    "code.imports": "modules it imports (a list: use contains)",
+    "code.handles_errors": "true when it has try/except or .catch",
+    "code.outside_calls": "how many calls to outside URLs it makes",
+    "code.todos": "TODO / FIXME count",
+    "change.by": "who last changed the file: user, an agent's name, or outside (e.g. Claude Code)",
+    "change.age": "seconds since that change",
+    "change.outside": "true when the last change came from outside the whiteboard",
+    "test.status": "failing, tested or untested",
 }
-"""Block kinds each node_type covers. endpoint and finding are worked out separately."""
-
-VIA_ARROWS = {"calls": {"calls", "api", "external", "database", "event"}, "imports": {"import"}}
-"""Arrow types each relationship follows."""
-
-RELATIONSHIPS = ("contains", "calls", "imports", "routes_to", "tests", "flags")
-TAG_ENGINES = ("regex", "semgrep", "tree_sitter")
-MATCH_KEYS = {"node_type", "path", "has_tag", "reaches", "not_reaches"}
-TO_KEYS = {"node_type", "path", "has_tag"}
-MAX_DEPTH = 8
-"""How many arrows reaches/not_reaches follows at most."""
-
-MAX_ARROWS = 200
 
 
 class RuleError(ValueError):
-    """A custom overlay that cannot run: the message says what to fix."""
+    """A rule that does not follow the format; the message says what to fix."""
 
 
-# Input: spec (dict), premade (set[str])
+# Input: cond (Any), depth (int)
 # Output: None
-# Processing: Check a custom overlay's rule before it is saved, so an AI gets a plain reason to fix it.
+# Processing: Check a condition's shape, raising RuleError with the first problem.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def check(spec: dict[str, Any], premade: set[str]) -> None:
-    tags = spec.get("define_tags") or {}
-    if not isinstance(tags, dict):
-        raise RuleError("define_tags maps a tag name to {engine, language, pattern}")
-    for name, tag in tags.items():
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(name)):
-            raise RuleError(f"tag {name!r}: a tag name is lowercase letters, digits and _")
-        if not isinstance(tag, dict) or tag.get("engine") not in TAG_ENGINES or not tag.get("pattern"):
-            raise RuleError(f"tag {name!r} needs an engine ({', '.join(TAG_ENGINES)}) and a pattern")
-        if tag["engine"] == "regex":
-            try:
-                re.compile(str(tag["pattern"]))
-            except re.error as exc:
-                raise RuleError(f"tag {name!r}: the pattern is not a valid regular expression ({exc})") from exc
-    known_tags = set(tags) | premade
-    _check_match(spec.get("match"), "match", MATCH_KEYS, known_tags)
-    if spec.get("channel") == "arrows":
-        if spec.get("to") is not None:
-            _check_match(spec["to"], "to", TO_KEYS, known_tags)
-        if spec.get("via") is not None and spec["via"] not in RELATIONSHIPS:
-            raise RuleError(f"via is one of {list(RELATIONSHIPS)}")
-    elif spec.get("to") is not None or spec.get("via") is not None:
-        raise RuleError("to and via are only for overlays on the arrows channel")
+# Date: 2026-11-25
+def check_condition(cond: Any, depth: int = 0) -> None:
+    if depth > MAX_DEPTH:
+        raise RuleError("conditions nest too deeply")
+    if not isinstance(cond, dict):
+        raise RuleError("a condition is an object, e.g. {\"type\": \"api\", \"live.fails\": {\">\": 0}}")
+    for key, value in cond.items():
+        if key in ("all", "any"):
+            if not isinstance(value, list) or not value:
+                raise RuleError(f"{key!r} takes a non-empty list of conditions")
+            for part in value:
+                check_condition(part, depth + 1)
+        elif key == "not":
+            check_condition(value, depth + 1)
+        elif not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+)*", key):
+            raise RuleError(f"{key!r} is not a fact name (lowercase words joined by dots)")
+        elif isinstance(value, dict):
+            if len(value) != 1 or next(iter(value)) not in OPERATORS:
+                raise RuleError(f"{key!r}: use one operator of {list(OPERATORS)}, e.g. {{\">\": 0}}")
+            op, operand = next(iter(value.items()))
+            if op == "in" and not isinstance(operand, list):
+                raise RuleError(f"{key!r}: 'in' takes a list")
+            if op == "matches" and not isinstance(operand, str):
+                raise RuleError(f"{key!r}: 'matches' takes a pattern like 'src/billing/*'")
+            if op == "regex":
+                if not isinstance(operand, str) or len(operand) > MAX_PATTERN:
+                    raise RuleError(f"{key!r}: 'regex' takes a pattern of at most {MAX_PATTERN} characters")
+                try:
+                    re.compile(operand)
+                except re.error as exc:
+                    raise RuleError(f"{key!r}: bad regex ({exc})") from None
 
 
-# Input: match (Any), name (str), allowed (set[str]), known_tags (set[str])
-# Output: None
-# Processing: Check one match object: known keys, a known node type, and tags that exist.
+# Input: rules (Any)
+# Output: list[dict[str, Any]]
+# Processing: Check a rule list and return it cleaned (known keys only, messages trimmed); RuleError on the first problem.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def _check_match(match: Any, name: str, allowed: set[str], known_tags: set[str]) -> None:
-    if not isinstance(match, dict) or not match:
-        raise RuleError(f"{name} is an object with at least one of {sorted(allowed)}")
-    extra = set(match) - allowed
-    if extra:
-        raise RuleError(f"{name} has unknown keys {sorted(extra)}; use {sorted(allowed)}")
-    node_type = match.get("node_type")
-    if node_type is not None and node_type not in {*NODE_KINDS, "endpoint", "finding"}:
-        raise RuleError(f"node_type is one of {sorted({*NODE_KINDS, 'endpoint', 'finding'})}")
-    if "has_tag" in match and match["has_tag"] not in known_tags:
-        raise RuleError(f"tag {match['has_tag']!r} is not defined; define it in define_tags or use a premade "
-                        f"overlay: {sorted(known_tags)}")
-    for key in ("reaches", "not_reaches"):
-        if key not in match:
-            continue
-        walk = match[key]
-        if not isinstance(walk, dict) or set(walk) != {"tag", "via"}:
-            raise RuleError(f"{key} is {{\"tag\": ..., \"via\": ...}}")
-        if walk["via"] not in RELATIONSHIPS:
-            raise RuleError(f"{key}.via is one of {list(RELATIONSHIPS)}")
-        if walk["tag"] not in known_tags:
-            raise RuleError(f"tag {walk['tag']!r} is not defined; define it in define_tags or use a premade "
-                            f"overlay: {sorted(known_tags)}")
-
-
-class TagCache:
-    """Regex tag scans per file, reused while the file and the pattern stay the same."""
-
-    # Input: none
-    # Output: None
-    # Processing: Start empty.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def __init__(self) -> None:
-        self._entries: dict[tuple[str, str], tuple[tuple[int, int], list[int]]] = {}
-
-    # Input: root (Path), rel (str), pattern (str)
-    # Output: list[int]
-    # Processing: The line numbers of a file that match a pattern, from the cache when nothing changed.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def lines(self, root: Path, rel: str, pattern: str) -> list[int]:
+# Date: 2026-11-25
+def validate(rules: Any) -> list[dict[str, Any]]:
+    if not isinstance(rules, list) or not rules:
+        raise RuleError("rules is a non-empty list")
+    if len(rules) > MAX_RULES:
+        raise RuleError(f"at most {MAX_RULES} rules in one overlay")
+    clean: list[dict[str, Any]] = []
+    for number, rule in enumerate(rules, start=1):
+        if not isinstance(rule, dict):
+            raise RuleError(f"rule {number} is not an object")
+        target = rule.get("on")
+        if target not in TARGETS:
+            raise RuleError(f"rule {number}: 'on' is one of {list(TARGETS)}")
+        cond = rule.get("if", {})
         try:
-            stat = (root / rel).stat()
-        except OSError:
-            return []
-        stamp, key = (stat.st_mtime_ns, stat.st_size), (rel, pattern)
-        cached = self._entries.get(key)
-        if cached and cached[0] == stamp:
-            return cached[1]
-        try:
-            text = (root / rel).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return []
-        rx = re.compile(pattern)
-        found = [n for n, line in enumerate(text.splitlines(), 1) if rx.search(line)]
-        self._entries[key] = (stamp, found)
-        return found
+            check_condition(cond)
+        except RuleError as exc:
+            raise RuleError(f"rule {number}: {exc}") from None
+        show = rule.get("show")
+        if not isinstance(show, dict) or not show:
+            raise RuleError(f"rule {number}: 'show' says what to draw, e.g. {{\"color\": \"red\", \"message\": \"...\"}}")
+        if show.get("color") is not None and show["color"] not in COLORS:
+            raise RuleError(f"rule {number}: color is one of {list(COLORS)}")
+        kept = {k: str(show[k])[:120] for k in ("color", "message", "badge") if show.get(k) is not None}
+        if not kept:
+            raise RuleError(f"rule {number}: 'show' needs a color, message or badge")
+        clean.append({"on": target, "if": cond, "show": kept})
+    return clean
 
 
-# Input: wanted (str), path (str)
+# Input: value (Any), op (str), operand (Any)
 # Output: bool
-# Processing: Whether a file is in a tag's language ("any" takes every code file).
+# Processing: Apply one operator; comparisons against a missing fact or of mismatched types are false.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def _language_fits(wanted: str, path: str) -> bool:
-    if not wanted or wanted == "any":
-        return True
-    have = codegen.language_of(path) or ""
-    if wanted == "pytorch":
-        wanted = "python"
-    if wanted == "cuda":
-        return path.endswith((".cu", ".cuh"))
-    return have == wanted or (wanted == "javascript" and have == "typescript")
-
-
-# Input: ws (Workspace), board (Board), name (str), tag (dict)
-# Output: tuple[dict[str, list[dict]], str | None]
-# Processing: Where one defined tag is found in the code: {block_id: [items]} and a reason when it can't run.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def find_tag(ws: Any, board: Any, name: str, tag: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
-    from backend.whiteboard.overlays import block_at_line, code_files
-
-    files = [b for b in code_files(board) if _language_fits(str(tag.get("language", "any")), b.path)]
-    hits: list[tuple[Any, int]] = []
-    if tag["engine"] == "regex":
-        cache = getattr(ws, "tag_cache", None)
-        if cache is None:
-            cache = ws.tag_cache = TagCache()
-        hits = [(block, line) for block in files for line in cache.lines(ws.root, block.path, str(tag["pattern"]))]
-    elif tag["engine"] == "semgrep":
-        if not shutil.which("semgrep"):
-            return {}, f"tag {name!r} uses semgrep, which is not installed (pip install semgrep), or use engine regex"
-        hits = _semgrep(ws.root, files, tag)
-    else:
-        return {}, f"tag {name!r} uses tree_sitter, which is not available yet; use engine regex"
-    found: dict[str, list[dict[str, Any]]] = {}
-    for block, line in hits:
-        item = {"message": name.replace("_", " "), "file": block.path, "line": line, "tag": name}
-        found.setdefault(block.id, []).append(item)
-        inner = block_at_line(board, block.path, line)
-        if inner and inner != block.id:
-            found.setdefault(inner, []).append(item)
-    return found, None
-
-
-# Input: root (Path), files (list[Block]), tag (dict)
-# Output: list[tuple[Block, int]]
-# Processing: Run one semgrep pattern over the files; nothing when semgrep fails.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def _semgrep(root: Path, files: list[Any], tag: dict[str, Any]) -> list[tuple[Any, int]]:
-    if not files:
-        return []
-    by_path = {b.path: b for b in files}
-    lang = {"pytorch": "python"}.get(str(tag.get("language")), str(tag.get("language", "python")))
+# Date: 2026-11-25
+def compare(value: Any, op: str, operand: Any) -> bool:
+    if op == "exists":
+        return (value is not None) == bool(operand)
+    if value is None:
+        return op == "!=" and operand is not None
     try:
-        out = subprocess.run(["semgrep", "--json", "--quiet", "--lang", lang, "-e", str(tag["pattern"]),
-                              *by_path], cwd=root, capture_output=True, text=True, timeout=60)
-        results = json.loads(out.stdout or "{}").get("results", [])
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
-    return [(by_path[r["path"]], int(r["start"]["line"])) for r in results if r.get("path") in by_path]
-
-
-class Graph:
-    """The board as something rules can walk: what each block contains, calls and imports."""
-
-    # Input: board (Board)
-    # Output: None
-    # Processing: Index the board's arrows, parents and endpoint handlers once per run.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def __init__(self, board: Any) -> None:
-        self.board = board
-        self.children: dict[str, list[str]] = {}
-        for block in board.blocks.values():
-            if block.parent:
-                self.children.setdefault(block.parent, []).append(block.id)
-        self.out: dict[str, dict[str, list[str]]] = {"calls": {}, "imports": {}}
-        for arrow in board.arrows.values():
-            for via, types in VIA_ARROWS.items():
-                if arrow.type in types:
-                    self.out[via].setdefault(arrow.source, []).append(arrow.target)
-        self.handlers: dict[str, str] = {}
-        for endpoint in board.endpoints.values():
-            block = handler_block(board, endpoint)
-            if block:
-                self.handlers[endpoint.id] = block.id
-                self.out["calls"].setdefault(f"ep:{endpoint.id}", []).append(block.id)
-
-    # Input: node (str), via (str)
-    # Output: list[str]
-    # Processing: The blocks one step away from a node along one relationship.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def step(self, node: str, via: str) -> list[str]:
-        if via == "contains":
-            return self.children.get(node, [])
-        if via == "routes_to":
-            return [self.handlers[node[3:]]] if node.startswith("ep:") and node[3:] in self.handlers else []
-        if via in self.out:
-            nxt = list(self.out[via].get(node, []))
-            if node.startswith("ep:") and node[3:] in self.handlers:  # an endpoint calls what its handler calls
-                nxt += self.out[via].get(self.handlers[node[3:]], [])
-            return nxt
-        return []
-
-    # Input: start (str), via (str), tagged (set[str])
-    # Output: bool
-    # Processing: Whether walking from a node along one relationship reaches a tagged block (the node itself counts).
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def reaches(self, start: str, via: str, tagged: set[str]) -> bool:
-        seen, todo = {start}, deque([(start, 0)])
-        while todo:
-            node, depth = todo.popleft()
-            real = self.handlers.get(node[3:], node) if node.startswith("ep:") else node
-            if real in tagged:
-                return True
-            if depth >= MAX_DEPTH:
-                continue
-            for nxt in self.step(node, via):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    todo.append((nxt, depth + 1))
+        if op == "=":
+            return value == operand
+        if op == "!=":
+            return value != operand
+        if op == ">":
+            return value > operand
+        if op == ">=":
+            return value >= operand
+        if op == "<":
+            return value < operand
+        if op == "<=":
+            return value <= operand
+        if op == "in":
+            return value in operand
+        if op == "contains":
+            if isinstance(value, (list, tuple, set)):
+                return any(str(operand).lower() == str(v).lower() or str(v).lower().startswith(str(operand).lower() + ".")
+                           for v in value)
+            return str(operand).lower() in str(value).lower()
+        if op == "matches":
+            return fnmatch.fnmatch(str(value), str(operand))
+        if op == "regex":
+            return re.search(operand, str(value)[:MAX_CODE]) is not None
+    except TypeError:
         return False
+    return False
 
 
-# Input: board (Board), endpoint (Endpoint)
-# Output: Block | None
-# Processing: The block that handles an endpoint (its handler may be a block id or a file path, maybe with :symbol).
+# Input: cond (dict[str, Any]), facts (dict[str, Any])
+# Output: bool
+# Processing: Whether a condition holds for one block's or arrow's facts.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def handler_block(board: Any, endpoint: Any) -> Any:
-    handler = endpoint.handler
-    if not handler:
-        return None
-    if handler in board.blocks:
-        return board.blocks[handler]
-    return board.block_for_path(str(handler).split(":", 1)[0])
+# Date: 2026-11-25
+def holds(cond: dict[str, Any], facts: dict[str, Any]) -> bool:
+    for key, value in cond.items():
+        if key == "all":
+            ok = all(holds(part, facts) for part in value)
+        elif key == "any":
+            ok = any(holds(part, facts) for part in value)
+        elif key == "not":
+            ok = not holds(value, facts)
+        elif isinstance(value, dict):
+            op, operand = next(iter(value.items()))
+            ok = compare(facts.get(key), op, operand)
+        else:
+            ok = compare(facts.get(key), "=", value)
+        if not ok:
+            return False
+    return True
 
 
-class Run:
-    """One evaluation of custom overlays against a board, sharing tag results between them."""
+# Input: text (str), facts (dict[str, Any])
+# Output: str
+# Processing: Fill {fact} placeholders in a message; an unknown fact shows as "?".
+# Changed by: Claude Code
+# Date: 2026-11-25
+def render(text: str, facts: dict[str, Any]) -> str:
+    return TEMPLATE.sub(lambda m: "?" if facts.get(m.group(1)) is None else str(facts[m.group(1)]), text)
 
-    # Input: ws (Workspace), board (Board), premade (dict[str, Callable])
+
+# Input: ws (Workspace), name (str)
+# Output: dict[str, Any]
+# Processing: A saved signal file in .plovane/ (log_errors.json, trace.json) as data, or empty.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def saved(ws: Any, name: str) -> dict[str, Any]:
+    path = ws.root / STATE_DIR / name
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+class Signals:
+    """What Plovane measured, read once per draw and looked up per block or arrow."""
+
+    # Input: ws (Workspace), board (Board), rules (list[dict])
     # Output: None
-    # Processing: Remember what is needed to work tags out lazily.
+    # Processing: Load live API state, log errors, trace coverage, agent activity and only the premade analyzers the rules name.
     # Changed by: Claude Code
-    # Date: 2026-12-10
-    def __init__(self, ws: Any, board: Any, premade: dict[str, Any]) -> None:
-        self.ws, self.board, self.premade = ws, board, premade
-        self.graph = Graph(board)
-        self._tags: dict[str, tuple[dict[str, list[dict[str, Any]]], set[str]]] = {}
-        self.problems: list[str] = []
+    # Date: 2026-11-25
+    def __init__(self, ws: Any, board: Any, rules: list[dict[str, Any]]) -> None:
+        from backend.whiteboard.ops import live
 
-    # Input: name (str), defined (dict)
-    # Output: tuple[dict[str, list[dict]], set[str]]
-    # Processing: A tag's direct results, and every block that carries it (the blocks it was found on and everything holding them), worked out once per run.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def tag(self, name: str, defined: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]], set[str]]:
-        key = f"{name}:{json.dumps(defined.get(name), sort_keys=True)}"
-        if key in self._tags:
-            return self._tags[key]
-        if name in defined:
-            direct, problem = find_tag(self.ws, self.board, name, defined[name])
-            if problem:
-                self.problems.append(problem)
-        elif name in self.premade:
-            direct = self.premade[name](self.ws, self.board)
-            if name == "test_health":  # a tag means "needs attention": failing or untested
-                direct = {b: items for b, items in direct.items() if items and items[0].get("status") != "tested"}
-        else:
-            direct = {}
-            self.problems.append(f"tag {name!r} is not defined; add it to define_tags")
-        carried: set[str] = set()
-        for block_id in direct:
-            current, guard = block_id, set()
-            while current and current in self.board.blocks and current not in guard:
-                guard.add(current)
-                carried.add(current)
-                current = self.board.blocks[current].parent
-        self._tags[key] = (direct, carried)
-        return self._tags[key]
+        state = live.snapshot(ws)
+        self.api = state.get("api") or {}
+        self.working = {p: m.get("agent") for p, m in (state.get("files") or {}).items()}
+        self.logs = saved(ws, "log_errors.json").get("files") or {}
+        self.trace = saved(ws, "trace.json").get("files") or {}
+        self.premade: dict[str, dict[str, int]] = {}
+        wanted = self.fact_names(rules)
+        names = {key.split(".", 1)[1] for key in wanted if key.startswith("premade.")}
+        if names or "test.status" in wanted:
+            from backend.whiteboard.overlays import ANALYZERS
 
-    # Input: match (dict), defined (dict)
-    # Output: list[tuple[str, dict]]
-    # Processing: The nodes a match picks: (node key, item) where the key is a block id, or "ep:<id>" for an endpoint.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def pick(self, match: dict[str, Any], defined: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-        node_type = match.get("node_type")
-        nodes: list[tuple[str, dict[str, Any]]] = []
-        if node_type == "endpoint":
-            for endpoint in sorted(self.board.endpoints.values(), key=lambda e: e.id):
-                if match.get("path") and not fnmatch.fnmatch(endpoint.path, match["path"]):
-                    continue
-                nodes.append((f"ep:{endpoint.id}", {"message": f"{endpoint.method} {endpoint.path}",
-                                                    "endpoint": endpoint.id}))
-        elif node_type == "finding":
-            if match.get("has_tag"):
-                direct, _ = self.tag(match["has_tag"], defined)
-                for block_id, items in direct.items():
-                    for item in items:
-                        nodes.append((block_id, dict(item)))
-            match = {k: v for k, v in match.items() if k != "has_tag"}
-        else:
-            kinds = NODE_KINDS.get(node_type) if node_type else None
-            for block in self.board.blocks.values():
-                if kinds and block.kind not in kinds:
-                    continue
-                if match.get("path") and not fnmatch.fnmatch(block.path or "", match["path"]):
-                    continue
-                nodes.append((block.id, {"message": block.name, **({"file": block.path} if block.path else {})}))
-        kept = []
-        for key, item in nodes:
-            real = self.graph.handlers.get(key[3:]) if key.startswith("ep:") else key
-            if "has_tag" in match and node_type != "finding":
-                _, carried = self.tag(match["has_tag"], defined)
-                if real not in carried:
-                    continue
-            if "reaches" in match:
-                _, carried = self.tag(match["reaches"]["tag"], defined)
-                if not self.graph.reaches(key, match["reaches"]["via"], carried):
-                    continue
-            if "not_reaches" in match:
-                _, carried = self.tag(match["not_reaches"]["tag"], defined)
-                if self.graph.reaches(key, match["not_reaches"]["via"], carried):
-                    continue
-            kept.append((key, item))
-        return kept
+            for name in names & set(ANALYZERS):
+                self.premade[name] = {bid: len(items) for bid, items in ANALYZERS[name](ws, board).items()}
+        self.tests: dict[str, str] = {}
+        if "test.status" in wanted:
+            self.tests = {bid: items[0].get("status") for bid, items in ANALYZERS["test_health"](ws, board).items() if items}
+        self.root = ws.root
+        self.want_code = any(key.startswith("code.") for key in wanted)
+        self.changes = last_changes(ws) if any(key.startswith("change.") for key in wanted) else {}
+        self.now = time.time()
 
-    # Input: spec (dict)
-    # Output: dict[str, list[dict]]
-    # Processing: A block-channel custom overlay: {block_id: [items]} for the blocks its match picks.
+    # Input: rules (list[dict])
+    # Output: set[str]
+    # Processing: Every fact name the rules mention, at any depth.
     # Changed by: Claude Code
-    # Date: 2026-12-10
-    def blocks(self, spec: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-        defined = spec.get("define_tags") or {}
-        badge = (spec.get("style") or {}).get("badge") or spec.get("label", "")
-        found: dict[str, list[dict[str, Any]]] = {}
-        for key, item in self.pick(spec["match"], defined):
-            item = {**item, "message": f"{badge}: {item['message']}" if badge else item["message"]}
-            if key.startswith("ep:"):
-                endpoint = self.board.endpoints[key[3:]]
-                handler = self.graph.handlers.get(endpoint.id)
-                for block_id in {endpoint.service, handler} - {None}:
-                    if block_id in self.board.blocks:
-                        found.setdefault(block_id, []).append(item)
-            elif key in self.board.blocks:
-                found.setdefault(key, []).append(item)
+    # Date: 2026-11-25
+    @staticmethod
+    def fact_names(rules: list[dict[str, Any]]) -> set[str]:
+        found: set[str] = set()
+
+        # Input: cond (Any)
+        # Output: None
+        # Processing: Collect fact names from one condition.
+        # Changed by: Claude Code
+        # Date: 2026-11-25
+        def walk(cond: Any) -> None:
+            if isinstance(cond, dict):
+                for key, value in cond.items():
+                    if key in ("all", "any"):
+                        for part in value:
+                            walk(part)
+                    elif key == "not":
+                        walk(value)
+                    else:
+                        found.add(key)
+
+        for rule in rules:
+            walk(rule.get("if", {}))
+            for text in rule.get("show", {}).values():
+                found.update(TEMPLATE.findall(str(text)))
         return found
 
-    # Input: spec (dict)
-    # Output: list[dict]
-    # Processing: An arrows-channel custom overlay: board arrows from blocks match picks to blocks to picks.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
-    def arrows(self, spec: dict[str, Any]) -> list[dict[str, Any]]:
-        defined = spec.get("define_tags") or {}
-        sources = {self.graph.handlers.get(k[3:], k) if k.startswith("ep:") else k
-                   for k, _ in self.pick(spec["match"], defined)}
-        targets = None
-        if spec.get("to"):
-            targets = {self.graph.handlers.get(k[3:], k) if k.startswith("ep:") else k
-                       for k, _ in self.pick(spec["to"], defined)}
-        types = VIA_ARROWS.get(spec.get("via") or "", None)
-        out = []
-        for arrow in sorted(self.board.arrows.values(), key=lambda a: a.id):
-            if arrow.source not in sources or (targets is not None and arrow.target not in targets):
-                continue
-            if types is not None and arrow.type not in types:
-                continue
-            out.append({"id": arrow.id, "source": arrow.source, "target": arrow.target,
-                        "label": arrow.endpoint or arrow.meta.get("label") or arrow.type})
-            if len(out) >= MAX_ARROWS:
-                break
-        return number(out)
 
-
-# Input: arrows (list[dict])
-# Output: list[dict]
-# Processing: Give each arrow a stable number (1, 2, 3...) so a zoomed-in board can label them.
+# Input: block (Block), signals (Signals)
+# Output: dict[str, Any]
+# Processing: The facts a rule can test on one block.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def number(arrows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    for n, arrow in enumerate(arrows, 1):
-        arrow["number"] = n
-    return arrows
+# Date: 2026-11-25
+def block_facts(block: Any, signals: Signals) -> dict[str, Any]:
+    path = (block.path or block.meta.get("file") or "").strip("/") or None
+    log = signals.logs.get(path or "", {})
+    trace = signals.trace.get(path or "", {})
+    lines = log.get("lines") or {}
+    facts: dict[str, Any] = {
+        "id": block.id, "kind": block.kind, "name": block.name, "path": path,
+        "folder": os.path.dirname(path) if path else None, "layer": block.layer, "status": block.status,
+        "parent": block.parent, "language": block.meta.get("language"), "summary": block.meta.get("summary"),
+        "log.count": log.get("count") if log else None,
+        "log.worst_line": int(max(lines, key=lines.get)) if lines else None,
+        "trace.ran": len(trace.get("ran") or []) if trace else None,
+        "trace.missed": len(trace.get("missed") or []) if trace else None,
+        "live.agent": signals.working.get(path or ""),
+    }
+    for name, counts in signals.premade.items():
+        facts[f"premade.{name}"] = counts.get(block.id, 0)
+    if signals.tests:
+        facts["test.status"] = signals.tests.get(block.id)
+    if signals.want_code and path and block.kind == "file":
+        facts.update(code_facts(signals.root, path))
+    change = signals.changes.get(path or "")
+    if change:
+        facts.update({"change.by": change["by"], "change.age": round(signals.now - change["at"]),
+                      "change.outside": change["by"] == "outside"})
+    return facts
+
+
+JS_CALL = re.compile(r"\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(")
+JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\s+)['"]([^'"]+)['"]""")
+JS_KEYWORDS = frozenset({"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await"})
+
+
+# Input: root (Path), path (str)
+# Output: dict[str, Any]
+# Processing: What one source file says, as rule facts: text, size, functions, calls, imports, error handling, outside calls, TODOs.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def code_facts(root: Any, path: str) -> dict[str, Any]:
+    from backend.whiteboard.ops.outside_apis import js_urls, python_urls
+
+    try:
+        text = (root / path).read_text(encoding="utf-8", errors="replace")[:MAX_CODE]
+    except OSError:
+        return {}
+    facts: dict[str, Any] = {"code.text": text, "code.lines": text.count("\n") + (1 if text and not text.endswith("\n") else 0),
+                             "code.todos": len(re.findall(r"\b(?:TODO|FIXME|XXX)\b", text))}
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return facts
+        calls, imports = set(), set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                parts, target = [], node.func
+                while isinstance(target, ast.Attribute):
+                    parts.append(target.attr)
+                    target = target.value
+                if isinstance(target, ast.Name):
+                    calls.add(".".join([target.id, *reversed(parts)]))
+            elif isinstance(node, ast.Import):
+                imports.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imports.add(node.module)
+        facts.update({"code.functions": sum(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(tree)),
+                      "code.calls": sorted(calls), "code.imports": sorted(imports),
+                      "code.handles_errors": any(isinstance(n, ast.Try) for n in ast.walk(tree)),
+                      "code.outside_calls": len(python_urls(text))})
+    else:
+        facts.update({"code.functions": len(re.findall(r"\bfunction\b|=>", text)),
+                      "code.calls": sorted({c for c in JS_CALL.findall(text) if c not in JS_KEYWORDS}),
+                      "code.imports": sorted(set(JS_IMPORT.findall(text))),
+                      "code.handles_errors": bool(re.search(r"\btry\s*\{|\.catch\s*\(", text)),
+                      "code.outside_calls": len(js_urls(text))})
+    return facts
+
+
+# Input: ws (Workspace)
+# Output: dict[str, dict[str, Any]]
+# Processing: Who last changed each file and when, from the change log; the watcher's refreshes count as changes made outside the whiteboard.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def last_changes(ws: Any) -> dict[str, dict[str, Any]]:
+    from backend.whiteboard.engine import BOARD_AI
+
+    found: dict[str, dict[str, Any]] = {}
+    for row in ws.store.read_log(last=LOG_ROWS):
+        if not row.get("ok"):
+            continue
+        try:
+            at = datetime.fromisoformat(row["at"]).timestamp()
+        except (KeyError, ValueError):
+            continue
+        if row.get("op") == "project.refresh" and row.get("actor") == BOARD_AI:
+            paths = (row.get("args") or {}).get("paths") or []
+            by = "outside"
+        else:
+            paths = (row.get("detail") or {}).get("files") or [] if isinstance(row.get("detail"), dict) else []
+            by = row.get("actor") or "user"
+        for path in paths if isinstance(paths, list) else []:
+            found[str(path)] = {"by": by, "at": at}
+    return found
+
+
+# Input: arrow (Arrow), board (Board), signals (Signals)
+# Output: dict[str, Any]
+# Processing: The facts a rule can test on one arrow, including the live state of the API route it carries.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def arrow_facts(arrow: Any, board: Any, signals: Signals) -> dict[str, Any]:
+    source, target = board.blocks.get(arrow.source), board.blocks.get(arrow.target)
+    state = signals.api.get(arrow.endpoint or "") or {}
+    facts: dict[str, Any] = {
+        "id": arrow.id, "type": arrow.type, "status": arrow.status, "endpoint": arrow.endpoint,
+        "label": arrow.meta.get("label"),
+        "live.ok": state.get("ok"), "live.status": state.get("status"),
+        "live.fails": state.get("fails"), "live.count": state.get("count"), "live.ms": state.get("ms"),
+    }
+    for side, block in (("source", source), ("target", target)):
+        facts[f"{side}.name"] = block.name if block else None
+        facts[f"{side}.kind"] = block.kind if block else None
+        facts[f"{side}.path"] = block.path if block else None
+    return facts
+
+
+# Input: ws (Workspace), board (Board), spec (dict)
+# Output: tuple[dict[str, list[dict]], dict[str, dict]]
+# Processing: Run an overlay's rules over every block and arrow: per-block items (for roll-up) and per-arrow looks.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def evaluate(ws: Any, board: Any, spec: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
+    try:
+        rules = validate(spec.get("rules"))
+    except RuleError:
+        return {}, {}
+    signals = Signals(ws, board, rules)
+    blocks: dict[str, list[dict[str, Any]]] = {}
+    arrows: dict[str, dict[str, Any]] = {}
+    block_rules = [r for r in rules if r["on"] == "block"]
+    arrow_rules = [r for r in rules if r["on"] == "arrow"]
+    if block_rules:
+        for block in board.blocks.values():
+            facts = block_facts(block, signals)
+            rule = next((r for r in block_rules if holds(r["if"], facts)), None)
+            if rule:
+                show = rule["show"]
+                blocks[block.id] = [{"message": render(show.get("message") or show.get("badge") or spec.get("label", ""), facts),
+                                     **{k: show[k] for k in ("color", "badge") if k in show}}]
+    if arrow_rules:
+        for arrow in board.arrows.values():
+            facts = arrow_facts(arrow, board, signals)
+            rule = next((r for r in arrow_rules if holds(r["if"], facts)), None)
+            if rule:
+                show = rule["show"]
+                arrows[arrow.id] = {"source": arrow.source, "target": arrow.target, "endpoint": arrow.endpoint,
+                                    "color": show.get("color"),
+                                    "message": render(show.get("message") or show.get("badge") or "", facts)}
+    return blocks, arrows

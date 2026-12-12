@@ -514,23 +514,36 @@ def _key(item: dict[str, Any], origin: str) -> tuple:
 
 # Input: ws (Workspace), board (Board), actor (str)
 # Output: dict[str, Any]
-# Processing: Everything the whiteboard needs to draw overlays for an actor: definitions, roles, view and results.
+# Processing: Everything the whiteboard needs to draw overlays for an actor: definitions, roles, view, per-block results and per-arrow looks from rule overlays.
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-11-25
 def overlay_state(ws: Any, board: Any, actor: str) -> dict[str, Any]:
-    from backend.whiteboard import overlay_rules
+    from backend.whiteboard import overlay_match
 
     shared = shared_overlays(ws, board)
     defs = {**shared, **board.overlays}
     on = active(board, actor, shared)
     results: dict[str, Any] = {}
+    arrows: dict[str, dict[str, dict[str, Any]]] = {}
     status: dict[str, str] = {}
-    rules: overlay_rules.Run | None = None
+    rules: overlay_match.Run | None = None
     for oid in on:
         spec = defs.get(oid, {})
+        if spec.get("source") == "custom" and spec.get("rules"):
+            # if/else rules (overlay_rules.py): per-block results and per-arrow looks.
+            from backend.whiteboard.overlay_rules import RuleError, evaluate
+
+            try:
+                direct, arrows[oid] = evaluate(ws, board, spec)
+            except (RuleError, KeyError, TypeError, ValueError) as exc:
+                status[oid] = f"this overlay's rules could not run: {exc}"
+                continue
+            results[oid] = roll_up(board, direct)
+            continue
         if spec.get("source") == "custom":
+            # A match over the code graph (overlay_match.py): tags, reaches, arrows.
             if rules is None:
-                rules = overlay_rules.Run(ws, board, ANALYZERS)
+                rules = overlay_match.Run(ws, board, ANALYZERS)
             before = len(rules.problems)
             try:
                 if spec.get("channel") == "arrows":
@@ -558,7 +571,7 @@ def overlay_state(ws: Any, board: Any, actor: str) -> dict[str, Any]:
         else:
             results[oid] = roll_up(board, direct, climb=name not in NO_ROLL_UP)
     return {"defs": defs, "roles": board.roles, "view": view_of(board, actor), "active": on,
-            "results": results, "unavailable": status, "shared": sorted(shared)}
+            "results": results, "arrows": arrows, "unavailable": status, "shared": sorted(shared)}
 
 
 # Input: ws (Workspace), board (Board)
@@ -567,7 +580,7 @@ def overlay_state(ws: Any, board: Any, actor: str) -> dict[str, Any]:
 # Changed by: Claude Code
 # Date: 2026-12-10
 def api_requests(ws: Any, board: Any) -> list[dict[str, Any]]:
-    from backend.whiteboard.overlay_rules import handler_block, number
+    from backend.whiteboard.overlay_match import handler_block, number
 
     try:
         from backend.whiteboard.ops.live import live_of

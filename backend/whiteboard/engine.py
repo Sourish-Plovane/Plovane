@@ -35,6 +35,8 @@ from backend.whiteboard.registry import OPERATIONS, OpError, OpSpec
 from backend.whiteboard.store import BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes, now
 
 USER = "user"
+BOARD_AI = "plovane"
+"""The whiteboard AI: the one agent that builds and changes the board. It never writes project code."""
 MODES = {"none": 0, "read": 1, "read-write": 2}
 
 
@@ -285,6 +287,45 @@ def call(spec: OpSpec, ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     return spec.handler(ctx, **clean) or {}
 
 
+MANUAL_OPS = frozenset({"block.add", "block.move", "block.rename", "size", "style", "place", "align", "distribute",
+                        "text.size", "text.color", "text.weight", "text.wrap"})
+"""A person's hand edits: the fields they change get pinned, so the whiteboard AI never undoes them."""
+
+
+# Input: before (dict[str, dict]), blocks (dict[str, Block])
+# Output: list[str]
+# Processing: Pinned blocks whose pinned fields changed or that were removed, as "id.field" (or the id) for the message.
+# Changed by: Claude Code
+# Date: 2026-11-26
+def pins_broken(before: dict[str, dict[str, Any]], blocks: dict[str, Any]) -> list[str]:
+    broken: list[str] = []
+    for block_id, old in before.items():
+        fields = (old.get("meta") or {}).get("pinned") or []
+        if not fields:
+            continue
+        new = blocks.get(block_id)
+        if new is None:
+            broken.append(block_id)
+            continue
+        broken.extend(f"{block_id}.{f}" for f in fields if old.get(f) != getattr(new, f, None))
+    return broken
+
+
+# Input: before (dict[str, dict]), blocks (dict[str, Block])
+# Output: None
+# Processing: Pin the fields a person's hand edit changed (a block they drew gets its name and place pinned).
+# Changed by: Claude Code
+# Date: 2026-11-26
+def pin_manual_edits(before: dict[str, dict[str, Any]], blocks: dict[str, Any]) -> None:
+    from backend.whiteboard.model import PIN_FIELDS
+
+    for block_id, block in blocks.items():
+        old = before.get(block_id)
+        fields = {"name", "x", "y"} if old is None else {f for f in PIN_FIELDS if old.get(f) != getattr(block, f)}
+        if fields:
+            block.meta["pinned"] = sorted(set(block.meta.get("pinned") or ()) | fields)
+
+
 # Input: root (Path), name (str)
 # Output: str
 # Processing: A whiteboard file name as a project-relative .plo path, refusing anything outside the project.
@@ -314,6 +355,10 @@ def default_provider() -> str:
     chosen = os.environ.get("PLOVANE_LLM_PROVIDER")
     if chosen:
         return chosen
+    from backend.whiteboard import llm_agent
+
+    if llm_agent.own_status()["running"]:  # your own model, while it is served: nothing goes to an outside AI
+        return llm_agent.OWN
     return next((p for p in ("anthropic", "deepseek", "openai") if os.environ.get(KEY_NAMES[p])), "anthropic")
 
 
@@ -324,6 +369,8 @@ DRAWING_OPS = frozenset({
     "overlay.drop", "overlay.suggest", "place", "preset.define", "project.describe",
     "project.import", "size", "sketch", "style", "template.apply", "template.create", "template.edit",
     "theme", "view.layout",
+    "arrow.detail", "block.pin", "block.unpin", "flow.import", "flow.make", "overlay.from_template", "overlay.rule",
+    "project.refresh", "readable.fix", "text.color", "text.shorten", "text.size", "text.weight", "text.wrap",
 })
 """Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
 AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
@@ -463,13 +510,15 @@ class Workspace:
 
     # Input: none
     # Output: dict[str, dict[str, str]]
-    # Processing: For every block, the agents that may reach it and how ("read" or "read-write"), by the grant rules.
+    # Processing: For every block, the agents that may reach it and how ("read" or "read-write"), by the grant rules; the whiteboard AI is left out.
     # Changed by: Claude Code
-    # Date: 2026-11-14
+    # Date: 2026-11-25
     def access_map(self) -> dict[str, dict[str, str]]:
         names = {level: mode for mode, level in MODES.items()}
         found: dict[str, dict[str, str]] = {}
         for agent in sorted(self.board.agents):
+            if agent == BOARD_AI:
+                continue  # the whiteboard AI reaches every block; a chip on each would only add noise
             ctx = Context(self, None, agent, dry_run=True, confirmed=False)  # access() reads the board only
             for block in self.board.blocks.values():
                 level = ctx.access(block)
@@ -551,6 +600,15 @@ class Workspace:
         from ml.serving import llm
 
         provider = provider or default_provider()
+        from backend.whiteboard import llm_agent
+
+        if llm_agent.canonical(provider) == llm_agent.OWN:
+            try:
+                text, usage = llm_agent.complete(llm_agent.OWN, llm_agent.model_for(llm_agent.OWN), system or "", prompt,
+                                                 max_tokens=4096)
+            except llm_agent.AgentError as exc:
+                raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
+            return {"text": text, "usage": usage}
         reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096)
         if "error" in reply:
             if "is not set" in reply["error"]:
@@ -587,7 +645,7 @@ class Workspace:
             raise OpError("FORBIDDEN", f"unknown agent {actor!r}; a person adds it with /agent add")
         if not spec.agents:
             raise OpError("FORBIDDEN", f"{spec.command} changes access and only a person may run it")
-        if spec.name in DRAWING_OPS:
+        if spec.name in DRAWING_OPS and actor != BOARD_AI:  # the whiteboard AI draws; it never writes code
             raise OpError("FORBIDDEN", f"{spec.command} only changes the drawing, and agents write code: Plovane's "
                                        "whiteboard AI redraws the board from the code you write")
 
@@ -663,6 +721,16 @@ class Workspace:
         ctx = Context(self, fs, actor, dry_run, confirmed)
         try:
             result = call(spec, ctx, args)
+            if actor == BOARD_AI and any(not f.endswith(".plo") for f in fs.changes()["files"]):  # whiteboard files are board work
+                raise OpError("FORBIDDEN", f"{spec.command} would change project files; the whiteboard AI "
+                                           "changes the board only, never code")
+            if actor == BOARD_AI:
+                broken = pins_broken(before["blocks"], self.board.blocks)
+                if broken:
+                    raise OpError("FORBIDDEN", f"{spec.command} would change what the person pinned ("
+                                               f"{', '.join(broken[:4])}); the whiteboard AI leaves pinned blocks as they are")
+            elif actor == USER and spec.name in MANUAL_OPS:
+                pin_manual_edits(before["blocks"], self.board.blocks)
             if not self.is_main and {k: asdict(v) for k, v in self.board.agents.items()} != before["agents"]:
                 raise OpError("FORBIDDEN", f"agents belong to the whole project; change them on {MAIN_BOARD} "
                                            "or with /agent commands outside a batch")

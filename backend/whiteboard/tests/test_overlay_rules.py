@@ -1,250 +1,288 @@
-"""Custom overlays: the rule engine, AI-defined overlays, and the numbered API request arrows."""
+"""Tests for the overlay rule engine: AI-written if/else overlays checked on every draw with no AI."""
 
 from __future__ import annotations
 
 import json
+import threading
+from pathlib import Path
 
-from backend.whiteboard import overlays
-from whiteboard_helpers import ScriptedLLM, fails, ok, project
+import pytest
 
-ADMIN_PY = '''from flask import Flask
+from backend.whiteboard import board_ai, llm_agent
+from backend.whiteboard.engine import BOARD_AI, USER
+from backend.whiteboard.ops import live
+from backend.whiteboard.overlay_rules import RuleError, holds, validate
+from backend.whiteboard.overlays import overlay_state
+from whiteboard_helpers import project
 
-app = Flask(__name__)
+SHOP = {
+    "api/__init__.py": "",
+    "api/app.py": (
+        "from flask import Flask\n\napp = Flask(__name__)\n\n\n"
+        "@app.post('/checkout')\ndef checkout():\n    return {'ok': True}\n"),
+    "web/cart.js": "export async function pay(order) {\n  return fetch('/checkout', {method: 'POST'})\n}\n",
+}
+
+FAILING = {"label": "Failing API calls", "rules": [
+    {"on": "arrow", "if": {"type": "api", "live.ok": False},
+     "show": {"color": "red", "message": "last call failed ({live.status})"}},
+    {"on": "arrow", "if": {"type": "api"}, "show": {"color": "green", "message": "working"}}]}
 
 
-@app.get("/admin/users")
-def admin_users():
-    return db.execute("SELECT * FROM users")
-
-
-@app.get("/health")
-def health():
-    return "ok"
-'''
-CLIENT_PY = "import requests\n\n\ndef users():\n    return requests.get('http://api/admin/users')\n"
-
-
-# Input: tmp_path, llm (ScriptedLLM | None)
+# Input: tmp_path (Path)
 # Output: Workspace
-# Processing: A small Flask app with an admin route that talks to the database, a client, and its endpoints.
+# Processing: A small shop project imported onto the board, with its /checkout route and the client call to it.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def app_project(tmp_path, llm=None):
-    ws = project(tmp_path, {"api/routes.py": ADMIN_PY, "web/client.py": CLIENT_PY}, llm=llm)
-    ok(ws, "/project import")
+# Date: 2026-11-25
+def shop(tmp_path: Path):
+    ws = project(tmp_path, SHOP)
+    assert ws.command("/project import", confirm=True)["ok"]
+    assert any(a.type == "api" for a in ws.board.arrows.values()), "the route scan should draw the API arrow"
     return ws
 
 
-# Input: ws (Workspace), actor (str)
-# Output: dict
-# Processing: The overlay state the board reply would carry.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def state(ws, actor: str = "user") -> dict:
-    return overlays.overlay_state(ws, ws.board, actor)
-
-
-# Input: ws (Workspace), oid (str), data (dict), actor (str)
-# Output: dict
-# Processing: Define a custom overlay with /overlay define.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def define(ws, oid: str, data: dict, actor: str = "user") -> dict:
-    return ok(ws, f"/overlay define {oid} --data '{json.dumps(data)}'", actor=actor)
-
-
-# Input: tmp_path
+# Input: none
 # Output: None
-# Processing: Check a regex tag marks the files and functions it is found in, rolled up to their folders,
-#             and the overlay switches on for the person straight away.
+# Processing: Badly formed rules are refused with a message that says what to fix.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_regex_tag_marks_blocks_and_rolls_up(tmp_path):
-    ws = app_project(tmp_path)
-    define(ws, "raw_sql", {"label": "Raw SQL", "style": {"badge": "raw sql", "color": "orange"},
-                           "define_tags": {"sql": {"engine": "regex", "language": "python", "pattern": r"SELECT \*"}},
-                           "match": {"node_type": "finding", "has_tag": "sql"}})
-    s = state(ws)
-    assert "raw_sql" in s["active"] and "raw_sql" not in s["unavailable"]
-    routes = ws.board.block_for_path("api/routes.py")
-    found = s["results"]["raw_sql"]
-    assert found[routes.id]["items"][0]["line"] == 8
-    assert found[routes.parent]["count"] == 1  # the api folder counts it too
-    assert ws.board.block_for_path("web/client.py").id not in found
-    spec = ws.board.overlays["raw_sql"]
-    assert spec["source"] == "custom" and spec["created_by"] == "user" and spec["author"] == "user"
+# Date: 2026-11-25
+def test_validate_explains_mistakes() -> None:
+    for bad, words in (([], "non-empty"), ([{"on": "node", "show": {"color": "red"}}], "'on'"),
+                       ([{"on": "arrow", "if": {"live.ok": {"~": 1}}, "show": {"color": "red"}}], "operator"),
+                       ([{"on": "arrow", "show": {"color": "pink"}}], "color"),
+                       ([{"on": "block", "if": {"Bad Key": 1}, "show": {"badge": "x"}}], "fact name")):
+        with pytest.raises(RuleError, match=words):
+            validate(bad)
+    assert validate(FAILING["rules"])[0]["show"]["color"] == "red"
 
 
-# Input: tmp_path
+# Input: none
 # Output: None
-# Processing: Check endpoint rules: a path glob, and not_reaches following the handler's calls.
+# Processing: Conditions: equality, operators, all/any/not, and missing facts counting as false.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_endpoint_match_with_path_and_reaches(tmp_path):
-    ws = app_project(tmp_path)
-    ok(ws, "/endpoint scan")
-    assert {e.path for e in ws.board.endpoints.values()} >= {"/admin/users", "/health"}
-    define(ws, "admin", {"label": "Admin routes", "match": {"node_type": "endpoint", "path": "/admin*"}})
-    define(ws, "db_without_auth", {
-        "label": "Database without login",
-        "define_tags": {"db": {"engine": "regex", "language": "any", "pattern": r"db\.execute"},
-                        "auth": {"engine": "regex", "language": "any", "pattern": "login_required"}},
-        "match": {"node_type": "endpoint", "reaches": {"tag": "db", "via": "calls"},
-                  "not_reaches": {"tag": "auth", "via": "calls"}}})
-    s = state(ws)
-    routes = ws.board.block_for_path("api/routes.py").id
-    admin_items = s["results"]["admin"][routes]["items"]
-    assert [i["endpoint"].split(":")[-1] for i in admin_items] == ["GET /admin/users"]
-    assert routes in s["results"]["db_without_auth"]  # the handler file talks to the database, with no login check
+# Date: 2026-11-25
+def test_conditions() -> None:
+    facts = {"type": "api", "live.fails": 3, "path": "src/billing/charge.py", "live.ok": None}
+    assert holds({"type": "api", "live.fails": {">": 2}}, facts)
+    assert holds({"any": [{"type": "import"}, {"path": {"matches": "src/billing/*"}}]}, facts)
+    assert holds({"not": {"live.status": {"exists": True}}}, facts)
+    assert not holds({"live.status": {">": 499}}, facts)
+    assert holds({}, facts)
 
 
-# Input: tmp_path
+# Input: tmp_path (Path)
 # Output: None
-# Processing: Check bad rules are refused with a reason an AI can act on, and nothing is saved.
+# Processing: The arrow for an API route turns red once a request to it fails, and green while it works.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_bad_rules_are_refused_with_a_reason(tmp_path):
-    ws = app_project(tmp_path)
-    for data, words in (
-        ({"label": "x", "match": {}}, "at least one"),
-        ({"label": "x", "match": {"has_tag": "nope"}}, "not defined"),
-        ({"label": "x", "match": {"node_type": "planet"}}, "node_type"),
-        ({"label": "x", "define_tags": {"t": {"engine": "regex", "language": "any", "pattern": "("}},
-          "match": {"has_tag": "t"}}, "regular expression"),
-        ({"label": "x", "match": {"node_type": "file"}, "to": {"node_type": "file"}}, "arrows channel"),
-        ({"label": "x", "match": {"node_type": "file"}, "code": "alert(1)"}, "unknown keys"),
-    ):
-        reply = ws.command(f"/overlay define bad --data '{json.dumps(data)}'")
-        assert not reply["ok"] and words in reply["error"]["message"], (data, reply["error"])
-    assert "bad" not in ws.board.overlays
-    assert fails(ws, "/overlay define test_health --data '{\"label\": \"x\", \"match\": {\"node_type\": \"file\"}}'") \
-        == "CONFLICT"
+# Date: 2026-11-25
+def test_api_arrow_turns_red_when_its_request_fails(tmp_path: Path) -> None:
+    ws = shop(tmp_path)
+    made = ws.command(f"/overlay rule failing_calls --data '{json.dumps(FAILING)}'", actor=USER)
+    assert made["ok"] and made["data"]["result"]["shown_to_person"] and made["data"]["result"]["channel"] == "arrows"
+    api_arrow = next(a for a in ws.board.arrows.values() if a.type == "api")
+
+    live.record(ws, {"method": "POST", "path": "/checkout", "status": 200})
+    looks = overlay_state(ws, ws.board, USER)["arrows"]["failing_calls"]
+    assert looks[api_arrow.id]["color"] == "green"
+
+    live.record(ws, {"method": "POST", "path": "/checkout", "status": 502})
+    looks = overlay_state(ws, ws.board, USER)["arrows"]["failing_calls"]
+    assert looks[api_arrow.id] == {"source": api_arrow.source, "target": api_arrow.target,
+                                   "endpoint": api_arrow.endpoint, "color": "red",
+                                   "message": "last call failed (502)"}
+    assert all(a.type == "api" for a in ws.board.arrows.values() if a.id in looks)  # import arrows untouched
 
 
-# Input: tmp_path
+# Input: tmp_path (Path)
 # Output: None
-# Processing: Overlays change what the person sees, so only the person and Plovane's whiteboard AI define or drop them; an agent is refused even with access.
+# Processing: Block rules can read premade analyzers and log errors, fill messages, and fall through to an else.
 # Changed by: Claude Code
-# Date: 2026-12-12
-def test_agents_cannot_define_overlays(tmp_path):
-    ws = app_project(tmp_path)
-    rule = {"label": "Clients", "match": {"node_type": "file", "path": "web/*"}}
-    ok(ws, "/agent add claude")
-    ok(ws, "/agent grant claude . --mode read-write", confirm=True)
-    assert fails(ws, f"/overlay define clients --data '{json.dumps(rule)}'", actor="claude") == "FORBIDDEN"
-    define(ws, "clients", rule)
-    assert "clients" in ws.board.overlays
-    assert fails(ws, "/overlay drop clients", actor="claude") == "FORBIDDEN"
-    ok(ws, "/role use cyber", actor="claude")  # its own view is still its own to switch
+# Date: 2026-11-25
+def test_block_rules_use_premade_counts_and_logs(tmp_path: Path) -> None:
+    ws = shop(tmp_path)
+    (tmp_path / ".plovane" / "log_errors.json").write_text(json.dumps(
+        {"files": {"api/app.py": {"count": 4, "lines": {"8": 4}}}}))
+    rules = {"label": "Hot files", "rules": [
+        {"on": "block", "if": {"kind": "file", "log.count": {">": 2}},
+         "show": {"color": "red", "message": "{log.count} errors, worst line {log.worst_line}"}},
+        {"on": "block", "if": {"kind": "file", "premade.api_endpoints": {">": 0}}, "show": {"badge": "api"}},
+        {"on": "block", "if": {"kind": "file"}, "show": {"color": "gray", "message": "quiet"}}]}
+    assert ws.command(f"/overlay rule hot_files --data '{json.dumps(rules)}'")["ok"]
+    results = overlay_state(ws, ws.board, USER)["results"]["hot_files"]
+    app = ws.board.block_for_path("api/app.py")
+    cart = ws.board.block_for_path("web/cart.js")
+    assert results[app.id]["items"][0] == {"message": "4 errors, worst line 8", "color": "red"}
+    assert results[cart.id]["items"][0]["message"] == "quiet"
+    assert results[app.parent]["count"] >= 1 and not results[app.parent]["own"]  # rolls up to the folder
 
-# Input: tmp_path
+
+# Input: tmp_path (Path)
 # Output: None
-# Processing: Check the API requests overlay draws one numbered arrow per route, with live request counts.
+# Processing: Only the person and the whiteboard AI may change the person's view; a premade overlay id cannot be overwritten.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_api_requests_overlay_numbers_arrows_with_counts(tmp_path):
-    ws = app_project(tmp_path)
-    ok(ws, "/endpoint scan")
-    ok(ws, "/block add service api")
-    endpoints = sorted(ws.board.endpoints.values(), key=lambda e: e.id)
-    for endpoint in endpoints:
-        endpoint.service = ws.board.blocks["api"].id
-    ok(ws, "/traffic GET /admin/users 200")
-    ok(ws, "/traffic GET /admin/users 500")
-    assert "api_requests" in state(ws)["active"]  # on for developers by default
-    arrows = state(ws)["results"]["api_requests"]["arrows"]
-    assert [a["number"] for a in arrows] == list(range(1, len(arrows) + 1))
-    admin = next(a for a in arrows if a["label"] == "GET /admin/users")
-    assert admin["count"] == 2 and admin["fails"] == 1 and admin["status"] == "fail"
-    assert admin["target"] == ws.board.block_for_path("api/routes.py").id
-    assert next(a for a in arrows if a["label"] == "GET /health")["status"] == "unknown"
-    assert ok(ws, "/overlay arrows")["api_requests"] == arrows
+# Date: 2026-11-25
+def test_person_view_and_premade_ids_are_protected(tmp_path: Path) -> None:
+    ws = shop(tmp_path)
+    board_ai.ensure_board_ai(ws)
+    ws.command("/agent add helper")
+    ws.command("/agent grant helper . --mode read-write", confirm=True)
+    assert ws.command("/overlay on cyber_security --person", actor="helper")["error"]["code"] == "FORBIDDEN"
+    assert ws.command("/overlay on cyber_security --person", actor=BOARD_AI)["ok"]
+    from backend.whiteboard.overlays import active
+
+    assert "leaked_secrets" in active(ws.board, USER)
+    clash = ws.command(f"/overlay rule log_errors --data '{json.dumps(FAILING)}'")
+    assert clash["error"]["code"] == "CONFLICT"
 
 
-# Input: tmp_path
+# Input: tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
 # Output: None
-# Processing: Check a custom arrows overlay picks board arrows by where they start and end.
+# Processing: The first failing API call is a new kind of signal: the watcher asks the whiteboard AI, which writes a rule overlay once.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_custom_arrows_overlay(tmp_path):
-    ws = project(tmp_path, {"app/a.py": "from app import b\n", "app/b.py": "x = 1\n", "app/__init__.py": ""})
-    ok(ws, "/project import")
-    define(ws, "imports_of_a", {"label": "What a imports", "channel": "arrows", "via": "imports",
-                                "match": {"node_type": "file", "path": "app/a.py"}})
-    arrows = state(ws)["results"]["imports_of_a"]["arrows"]
-    assert [a["number"] for a in arrows] == [1, 2]  # app/__init__.py and app/b.py
-    assert {a["source"] for a in arrows} == {ws.board.block_for_path("app/a.py").id}
-    define(ws, "a_to_b", {"label": "a to b", "channel": "arrows", "via": "imports",
-                          "match": {"node_type": "file", "path": "app/a.py"}, "to": {"path": "app/b.py"}})
-    arrows = state(ws)["results"]["a_to_b"]["arrows"]
-    assert [a["target"] for a in arrows] == [ws.board.block_for_path("app/b.py").id]
+# Date: 2026-11-25
+def test_new_signal_makes_the_ai_add_an_overlay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    tasks: list[str] = []
+
+    # Input: task (str), client (Any), **_ (Any)
+    # Output: dict
+    # Processing: Stand in for the model: write the failing-calls overlay.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    def fake_run(task, *, client, **_):
+        tasks.append(task)
+        reply = client.run_command(f"/overlay rule failing_calls --data '{json.dumps(FAILING)}'")
+        return {"status": "done", "summary": "added failing_calls", "commands": [{"ok": reply["ok"]}]}
+
+    monkeypatch.setattr(llm_agent, "run", fake_run)
+    ws = shop(tmp_path)
+    watcher = board_ai.ProjectWatcher(ws, threading.RLock(), quiet=1.0)
+    assert watcher.poll(now=1.0) is None
+    live.record(ws, {"method": "POST", "path": "/checkout", "status": 500})
+    result = watcher.poll(now=2.0)
+    assert set(result["overlays"]["new"]) == {"api_traffic", "api_failures"}
+    assert "failing" in tasks[0] and ws.board.overlays["failing_calls"]["author"] == BOARD_AI
+    assert ws.board.overlays["failing_calls"]["created_by"] == "ai"
+    live.record(ws, {"method": "POST", "path": "/checkout", "status": 500})
+    assert watcher.poll(now=3.0) is None and len(tasks) == 1  # not a new kind: no second AI call
 
 
-# Input: tmp_path
+# Input: tmp_path (Path)
 # Output: None
-# Processing: Check /overlay suggest asks Plovane's AI about this project and adds only the overlays that check out.
+# Processing: A rule overlay is written to the .plo file, comes back when the project is reopened, and matches the schema.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_suggest_adds_overlays_the_ai_designs(tmp_path):
-    reply = json.dumps({"overlays": [
-        {"id": "Admin Routes", "label": "Admin routes", "match": {"node_type": "endpoint", "path": "/admin*"}},
-        {"id": "broken", "label": "Broken", "match": {"has_tag": "missing"}},
-    ]})
-    llm = ScriptedLLM(f"Here you go:\n```json\n{reply}\n```")
-    ws = app_project(tmp_path, llm=llm)
-    result = ok(ws, "/overlay suggest admin safety")
-    assert [a["overlay"] for a in result["added"]] == ["admin_routes"]
-    assert result["skipped"][0]["overlay"] == "broken" and "not defined" in result["skipped"][0]["why"]
-    assert "api/routes.py" in llm.prompts[-1] and "admin safety" in llm.prompts[-1]
-    assert ws.board.overlays["admin_routes"]["source"] == "custom"
-
-
-# Input: tmp_path
-# Output: None
-# Processing: Check boards saved before the API requests overlay existed get it when loaded.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def test_old_boards_get_new_default_overlays(tmp_path):
-    from backend.whiteboard.model import Board
-
-    saved = overlays.default_overlays()
-    saved.pop("api_requests")
-    board = Board.from_dict({"blocks": {}, "overlays": saved})
-    assert "api_requests" in board.overlays
-
-
-# Input: tmp_path
-# Output: None
-# Processing: Check an overlay an AI defines on the main whiteboard shows on the File explorer whiteboard, works on
-#             that board's own blocks, and can be switched off there without changing the main whiteboard.
-# Changed by: Claude Code
-# Date: 2026-12-10
-def test_custom_overlays_are_shared_with_other_whiteboards(tmp_path):
+# Date: 2026-11-25
+def test_rule_overlay_travels_in_the_plo_file(tmp_path: Path) -> None:
     from backend.whiteboard.engine import Workspace
 
-    ws = project(tmp_path, {"web/client.py": CLIENT_PY})
-    ok(ws, "/board new whiteboards/files.plo")
-    files = Workspace(tmp_path, library=ws._library, llm=ws._llm, board="whiteboards/files.plo", main=ws)
-    ok(files, "/project import")
-    define(ws, "clients", {"label": "Clients", "match": {"node_type": "file", "path": "web/*"}})
-    s = overlays.overlay_state(files, files.board, "user")
-    assert "clients" in s["active"] and s["shared"] == ["clients"]
-    assert files.board.block_for_path("web/client.py").id in s["results"]["clients"]
-    ok(files, "/overlay off clients")
-    assert "clients" not in overlays.overlay_state(files, files.board, "user")["active"]
-    assert "clients" in state(ws)["active"]
-    assert "clients" not in files.board.overlays  # shared, not copied
+    ws = shop(tmp_path)
+    assert ws.command(f"/overlay rule failing_calls --data '{json.dumps(FAILING)}'")["ok"]
+    assert "/overlay put failing_calls" in (tmp_path / "whiteboard.plo").read_text()
+    again = Workspace(tmp_path)
+    assert again.board.overlays["failing_calls"]["rules"] == ws.board.overlays["failing_calls"]["rules"]
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((Path(__file__).resolve().parents[3] / "spec" / "whiteboard" / "plo-v1.schema.json").read_text())
+    validator = jsonschema.Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/overlay"})
+    assert [e.message for e in validator.iter_errors(ws.board.overlays["failing_calls"])] == []
 
 
-# Input: tmp_path
+# Input: none
 # Output: None
-# Processing: Check arrows an AI sketched with a request label show as API request arrows, counting matching traffic.
+# Processing: Every premade template fills in to valid rules; unknown templates, unknown blanks and empty required blanks are refused.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_sketched_request_arrows_count_traffic(tmp_path):
-    ws = project(tmp_path, {})
-    ok(ws, '/sketch service web, api; database postgres; web -> api "POST /orders"; api -> postgres "reads"')
-    ok(ws, "/traffic POST /orders 201")
-    ok(ws, "/traffic POST /orders?x=1 500")
-    arrows = state(ws)["results"]["api_requests"]["arrows"]
-    assert [(a["label"], a["count"], a["fails"], a["status"]) for a in arrows] == [("POST /orders", 2, 1, "fail")]
+# Date: 2026-11-25
+def test_every_template_fills_in_to_valid_rules() -> None:
+    from backend.whiteboard.overlay_templates import TEMPLATES, instantiate
+
+    needed = {"uses_library": {"module": "stripe"}, "area": {"path": "src/billing/*", "label": "Payments"}}
+    for tid in TEMPLATES:
+        spec = instantiate(tid, needed.get(tid, {}))
+        assert validate(spec["rules"]) and "{" not in spec["label"], tid
+    assert instantiate("outside_edits", {"minutes": 5})["rules"][0]["if"]["change.age"] == {"<": 300.0}
+    for template, given, words in (("nope", {}, "no template"), ("big_files", {"size": 1}, "no blank"),
+                                   ("area", {"label": "x"}, "needs 'path'"), ("big_files", {"lines": "many"}, "number")):
+        with pytest.raises(ValueError, match=words):
+            instantiate(template, given)
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Code facts: a file calling an outside API with no error handling is flagged; the README's area template marks its folder.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def test_templates_read_the_code(tmp_path: Path) -> None:
+    ws = project(tmp_path, {**SHOP, "api/payments.py": (
+        "import requests\n\n\ndef charge(amount):\n"
+        "    return requests.post('https://api.stripe.com/v1/charges', data={'amount': amount})\n"),
+        "api/safe.py": ("import requests\n\n\ndef ping():\n    try:\n"
+                        "        return requests.get('https://status.example.com/ping')\n    except Exception:\n        return None\n")})
+    assert ws.command("/project import", confirm=True)["ok"]
+    made = ws.command("/overlay from unguarded_outside_calls")
+    assert made["ok"] and ws.board.overlays["unguarded_outside_calls"]["template"] == "unguarded_outside_calls"
+    assert ws.command("/overlay from area --id web_area --set '{\"path\": \"web/*\", \"label\": \"Shop front\"}'")["ok"]
+    calls = {"label": "Calls Stripe", "rules": [
+        {"on": "block", "if": {"code.calls": {"contains": "requests.post"}, "code.text": {"regex": "api\\.stripe\\.com"}},
+         "show": {"badge": "stripe"}}]}
+    assert ws.command(f"/overlay rule calls_stripe --data '{json.dumps(calls)}'")["ok"]
+    state = overlay_state(ws, ws.board, USER)["results"]
+    payments, safe = ws.board.block_for_path("api/payments.py"), ws.board.block_for_path("api/safe.py")
+    cart = ws.board.block_for_path("web/cart.js")
+    assert payments.id in state["unguarded_outside_calls"] and safe.id not in state["unguarded_outside_calls"]
+    assert state["web_area"][cart.id]["items"][0]["message"] == "part of Shop front"
+    assert payments.id not in state["web_area"]
+    assert ws.command("/overlay from area --id api-area --set '{\"path\": \"api\", \"label\": \"Checkout\"}' --show false")["ok"]
+    api_area = overlay_state(ws, ws.board, USER)
+    assert "api_area" not in api_area["results"]  # made with --show false: not switched on
+    assert ws.command("/overlay on api_area")["ok"]
+    assert payments.id in overlay_state(ws, ws.board, USER)["results"]["api_area"]  # a bare folder covers its files
+    assert "/overlay from todo_markers" in ws.command("/overlay on todo_markers")["error"]["message"]
+    assert list(k for k, v in state["calls_stripe"].items() if v["own"]) == [payments.id]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Change facts: an edit made outside the whiteboard (picked up by the watcher) shows up through the outside_edits template; a person's edit does not.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def test_outside_edits_show_through_rules(tmp_path: Path) -> None:
+    ws = shop(tmp_path)
+    assert ws.command("/overlay from outside_edits --set '{\"minutes\": 10}'")["ok"]
+    watcher = board_ai.ProjectWatcher(ws, threading.RLock(), quiet=0.5)
+    (tmp_path / "api" / "app.py").write_text((tmp_path / "api" / "app.py").read_text() + "\n# tuned by Claude\n")
+    watcher.poll(now=1.0)
+    watcher.poll(now=2.0)
+    assert ws.command("/file save web/cart.js --content 'export const pay = () => 1\n'")["ok"]
+    results = overlay_state(ws, ws.board, USER)["results"]["outside_edits"]
+    app, cart = ws.board.block_for_path("api/app.py"), ws.board.block_for_path("web/cart.js")
+    assert results[app.id]["items"][0]["badge"] == "just changed"
+    assert cart.id not in results
+
+
+# Input: tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: Build hands the README and architecture docs to the whiteboard AI along with the templates.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def test_build_reads_the_readme_and_architecture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    seen: list[tuple[str, str]] = []
+
+    # Input: task (str), client (Any), system (str), **_ (Any)
+    # Output: dict
+    # Processing: Record what the whiteboard AI was told, and mark the README's checkout area.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    def fake_run(task, *, client, system, **_):
+        seen.append((task, system))
+        reply = client.run_command("/overlay from area --id checkout --set '{\"path\": \"api/*\", \"label\": \"Checkout\"}'")
+        return {"status": "done", "summary": "ok", "commands": [{"ok": reply["ok"]}]}
+
+    monkeypatch.setattr(llm_agent, "run", fake_run)
+    monkeypatch.setattr(llm_agent, "complete", lambda *a, **k: ('service "Checkout"', {"input_tokens": 1, "output_tokens": 1}))
+    ws = project(tmp_path, {**SHOP, "README.md": "# Shop\nThe checkout service takes card payments.\n",
+                            "docs/architecture.md": "Web front end -> checkout API -> Stripe.\n"})
+    result = board_ai.build(ws)
+    task, system = seen[0]
+    assert "checkout service takes card payments" in task and "docs/architecture.md" in task
+    assert "area (path, label, color)" in system and result["organise"]["status"] == "done"
+    assert ws.board.overlays["checkout"]["template"] == "area"

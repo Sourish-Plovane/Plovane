@@ -22,6 +22,7 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     GET  /api/v1/whiteboard/boards       every whiteboard (.plo file) in the project, for the tabs
     GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (?token= for EventSource)
     GET  /api/v1/whiteboard/events/recent  ?after=SEQ, the same events as JSON
+    GET  /api/v1/whiteboard/agents/presence       which outside agents are online right now
     POST /api/v1/whiteboard/agents/<name>/token   person only: make an agent and its API token
     DELETE /api/v1/whiteboard/agents/<name>/token person only: revoke it
     GET  /api/v1/whiteboard/providers   Claude / DeepSeek / OpenAI: configured or not
@@ -55,12 +56,13 @@ from typing import Any
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
-from backend.whiteboard import llm_agent
+from backend.whiteboard import board_ai, llm_agent
+from backend.whiteboard.ops import legibility
 from backend.whiteboard.ops.agents import instructions_for
 from backend.whiteboard.agent_chat import AgentChat
 from backend.whiteboard.auth import Auth, new_token, remove_server_file, write_server_file
 from backend.whiteboard import explorer
-from backend.whiteboard.engine import USER, Workspace, board_name
+from backend.whiteboard.engine import BOARD_AI, USER, Workspace, board_name
 from backend.whiteboard.registry import OpError
 from backend.whiteboard.store import MAIN_BOARD
 from backend.whiteboard.events import EventBus
@@ -167,6 +169,51 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     auth = Auth(workspace.store.dir, person_token) if person_token else None
     bus = EventBus()
     workspace.listeners.append(bus.publish)
+    from backend.whiteboard import tasks as task_display
+
+    # Task events reach browsers only for this project (several apps may run in one test process).
+    task_file = workspace.root / ".plovane" / task_display.FILE
+    task_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == task_file else None)
+    from backend.whiteboard.presence import ACTIVE_SECONDS, Presence, describe
+
+    presence = Presence()
+    app.config["plovane_presence"] = presence
+
+    # Input: name (str), doing (str), came (bool)
+    # Output: None
+    # Processing: Tell the pages an agent has just come online, so its bubble stops saying "Not connected".
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def announce_online(name: str, doing: str, came: bool) -> None:
+        if came:
+            bus.publish({"at": now(), "kind": "agent", "type": "online", "actor": name, "agent": name, "doing": doing})
+
+    # Input: event (dict[str, Any])
+    # Output: None
+    # Processing: Any event an agent causes (an ask it made, a run's steps) counts as it being there.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def note_event(event: dict[str, Any]) -> None:
+        name = event.get("actor")
+        if name and name != USER and event.get("type") != "online":
+            announce_online(name, "", presence.seen(name))
+
+    bus.listeners.append(note_event)
+
+    # Input: none
+    # Output: dict[str, dict[str, Any]]
+    # Processing: Presence of outside agents, plus the whiteboard AI itself while jobs are in its line.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def presence_now() -> dict[str, dict[str, Any]]:
+        from backend.whiteboard.ai_queue import queue_for
+
+        seen = presence.snapshot()
+        line = queue_for(workspace.root).waiting()
+        if line:
+            more = f", {len(line) - 1} waiting" if len(line) > 1 else ""
+            seen[BOARD_AI] = {"online": True, "busy": True, "ago": 0.0, "doing": f"working for {line[0]}{more}"}
+        return seen
     boards: dict[str, Workspace] = {MAIN_BOARD: workspace}
     """Every open whiteboard (.plo file), by name; each tab in the page shows one."""
     app.config["plovane_boards"] = boards
@@ -213,6 +260,38 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                          "an agent's comes from 'plovane agent token <name>'"}})
         g.actor = USER if kind == "person" else name
         return None
+
+    # Input: none
+    # Output: None
+    # Processing: Note an agent's request as presence; a held-open event stream only counts as seen, not busy.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.before_request
+    def note_agent():
+        g.present = None
+        if not request.path.startswith("/api/"):
+            return None
+        name = actor()
+        if not name or name == USER:
+            return None
+        doing = describe(request.method, request.path, request.get_json(silent=True) if request.is_json else None)
+        if request.path.endswith("/events"):
+            announce_online(name, "watching the board", presence.seen(name, "watching the board"))
+            return None
+        announce_online(name, doing, presence.begin(name, doing))
+        g.present = name
+        return None
+
+    # Input: error (BaseException | None)
+    # Output: None
+    # Processing: The agent's request is over; it stays online a little longer.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.teardown_request
+    def agent_done(error: BaseException | None = None) -> None:
+        name = g.pop("present", None)
+        if name:
+            presence.end(name)
 
     # Input: none
     # Output: HTML response
@@ -434,6 +513,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "file": target.board_file,  # which whiteboard (.plo) this is
                 "file_error": target.plo_error,
                 "board": current.to_dict(),
+                "readable": legibility.settings(current, actor()),  # the asker's text targets and theme neutrals
                 "block_styles": {b.id: current.resolved_style(b) for b in current.blocks.values()},
                 "absolute": {b.id: current.absolute(b) for b in current.blocks.values()},
                 "arrows": [arrow_record(a) for a in current.arrows.values()],
@@ -441,6 +521,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "live": live.snapshot(target),  # agents working, API pass/fail, attacks (ops/live.py)
                 "about": target.main.board.view.get("about", ""),  # what the whole project is
                 "overlays": overlay_state(target, current, actor()),  # overlay definitions, view and results
+                "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }
         return {"ok": True, "data": data, "error": None}
@@ -652,6 +733,20 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             pending_runs.pop(raw["run_id"], None)
         return send(reply)
 
+    # Input: op_name (str)
+    # Output: tuple | None
+    # Processing: Refuse a board change from an outside agent: only the person and the whiteboard AI change the board; agents ask.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    def ask_only(op_name: str):
+        from backend.whiteboard.registry import OPERATIONS, changes_board
+
+        spec = OPERATIONS.get(op_name)
+        if actor() in (USER, BOARD_AI) or spec is None or not changes_board(spec):
+            return None
+        return fail("FORBIDDEN", f"{spec.command} changes the board; agents ask the whiteboard AI instead "
+                                 "(plovane_ask over MCP, or POST /api/v1/whiteboard/ask {\"message\": ...})")
+
     # Input: none
     # Output: tuple
     # Processing: Run a slash command. A library operation first waits for the models outside the lock.
@@ -662,6 +757,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         raw = body()
         if not isinstance(raw.get("command"), str):
             return send({"ok": False, "data": None, "error": {"code": "INVALID_ARGS", "message": "command is required"}})
+        from backend.whiteboard.commands import parse
+        from backend.whiteboard.registry import OpError as _OpError
+
+        try:
+            denied = ask_only(parse(raw["command"])[0])
+        except _OpError:
+            denied = None  # the engine reports the parse error itself
+        if denied:
+            return denied
         target = current()
         library_ready(workspace, command=raw["command"])  # outside the lock: the board stays responsive
         with lock:
@@ -684,6 +788,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         if not isinstance(raw.get("op"), str) or not isinstance(raw.get("args", {}), dict):
             return send({"ok": False, "data": None, "error": {"code": "INVALID_ARGS",
                                                              "message": "op (string) and args (object) are required"}})
+        denied = ask_only(raw["op"])
+        if denied:
+            return denied
         target = current()
         library_ready(workspace, op=raw["op"], args=raw.get("args") or {})  # outside the lock: the board stays responsive
         with lock:
@@ -711,6 +818,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-10-22
     @app.post("/api/v1/whiteboard/undo")
     def undo():
+        denied = ask_only("history.undo")
+        if denied:
+            return denied
         target = current()
         with lock:
             return send(target.execute("history.undo", actor=actor()))
@@ -722,6 +832,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-10-22
     @app.post("/api/v1/whiteboard/redo")
     def redo():
+        denied = ask_only("history.redo")
+        if denied:
+            return denied
         target = current()
         with lock:
             return send(target.execute("history.redo", actor=actor()))
@@ -760,6 +873,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     def events_recent():
         after = request.args.get("after", default=0, type=int)
         return send({"ok": True, "data": {"seq": bus.seq, "events": bus.since(after)}, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Which outside agents are online, busy and what they last did, for the bubbles.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.get("/api/v1/whiteboard/agents/presence")
+    def agents_presence():
+        return send({"ok": True, "data": {"presence": presence_now(), "active_seconds": ACTIVE_SECONDS}, "error": None})
 
     # Input: name (str)
     # Output: tuple
@@ -823,7 +945,10 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-11-09
     @app.get("/api/v1/whiteboard/providers")
     def providers():
-        return send({"ok": True, "data": {"providers": llm_agent.providers()}, "error": None})
+        own = llm_agent.own_status()  # your trained model, when served: it only draws
+        mine = {"provider": own["provider"], "label": own["label"], "configured": own["running"],
+                "model": own["model"], "base_url": own["base_url"], "own": True, "draws_only": True}
+        return send({"ok": True, "data": {"providers": llm_agent.providers() + [mine]}, "error": None})
 
     # Input: none
     # Output: tuple
@@ -866,6 +991,63 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         except llm_agent.AgentError as exc:
             return fail("INVALID_ARGS", str(exc))
         return send({"ok": True, "data": {"provider": provider, "configured": True}, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Anyone (the person or an agent) asks the whiteboard AI for a board change; waits for its summary.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    @app.post("/api/v1/whiteboard/ask")
+    def ask_board_ai():
+        raw = body()
+        message = raw.get("message")
+        if not isinstance(message, str) or not message.strip():
+            return fail("INVALID_ARGS", "message is required")
+        requester = actor()
+        target = current()
+
+        # Input: event (dict[str, Any])
+        # Output: None
+        # Processing: Publish one of the whiteboard AI's steps live.
+        # Changed by: Claude Code
+        # Date: 2026-11-25
+        def on_step(event: dict[str, Any]) -> None:
+            bus.publish({"at": now(), "kind": "agent", "actor": BOARD_AI, "requester": requester, **event})
+
+        try:
+            result = board_ai.ask(target, message, requester=requester, lock=lock,
+                                  provider=raw.get("provider"), model=raw.get("model"), on_step=on_step)
+        except llm_agent.AgentError as exc:
+            return fail("LLM_UNAVAILABLE", str(exc))
+        return send({"ok": True, "data": result, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Person only: build the board from the project (import from the code, then the whiteboard AI organises it).
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    @app.post("/api/v1/whiteboard/build")
+    def build_board():
+        denied = person_only()
+        if denied:
+            return denied
+        raw = body()
+        target = current()
+
+        # Input: event (dict[str, Any])
+        # Output: None
+        # Processing: Publish one of the whiteboard AI's build steps live.
+        # Changed by: Claude Code
+        # Date: 2026-11-25
+        def on_step(event: dict[str, Any]) -> None:
+            bus.publish({"at": now(), "kind": "agent", "actor": BOARD_AI, "requester": "build", **event})
+
+        try:
+            result = board_ai.build(target, lock=lock, provider=raw.get("provider"), model=raw.get("model"),
+                                    on_step=on_step, organise=raw.get("organise", True) is not False)
+        except llm_agent.AgentError as exc:
+            return fail("LLM_UNAVAILABLE", str(exc))
+        return send({"ok": True, "data": result, "error": None})
 
     # Input: none
     # Output: tuple
@@ -1206,6 +1388,7 @@ def main(argv: list[str] | None = None) -> None:
     write_server_file(workspace.store.dir, args.port, workspace.root, token)
     atexit.register(remove_server_file, workspace.store.dir)
     start_watcher(workspace, lock, boards=app.config["plovane_boards"])
+    board_ai.start_project_watcher(workspace, lock, publish=app.config["plovane_bus"].publish)
     start_library_warmup()
     if args.exit_with:
         start_parent_watch(args.exit_with, workspace.store.dir)

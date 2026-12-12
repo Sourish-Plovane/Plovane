@@ -7,6 +7,104 @@ whiteboard from it. Each visual change also changes the
 project itself: folders, files, imports, route handlers and client calls.
 Every change can be undone and is logged.
 
+## The whiteboard AI owns the board
+
+Plovane's own whiteboard AI (`board_ai.py`, agent name `plovane`) builds and
+changes the board. Agents and outside AIs (Claude Code, Cursor) write code and never
+draw: when they want a change they ask in plain English, and the whiteboard AI
+decides the change, makes it with the commands below, and replies with what it
+did. It changes the board only; the engine refuses it any change to a project
+file.
+
+- HTTP: `POST /api/v1/whiteboard/ask {"message": ...}` (person or agent),
+  `POST /api/v1/whiteboard/build` (person only).
+- An outside agent's direct board change over HTTP is refused (403) with a pointer to `/ask`.
+
+Building is hybrid: `/project import` maps folders, files, import arrows,
+summaries and routes from the code for free, then the whiteboard AI organises
+it into services, outside systems and labelled arrows on a lightweight model.
+`PLOVANE_BOARD_AI_PROVIDER` and `PLOVANE_BOARD_AI_MODEL` pick it (default: the
+first provider with a key; `claude-haiku-5-5` for Claude). With no key, build
+does the import only.
+
+When code changes, whoever wrote it, the File explorer watcher (`explorer.py`) re-imports the files and the
+whiteboard AI redraws the main board from the code (see "File explorer" below). While your own model is
+being served, that redraw uses it.
+
+`board_ai.py` also has a watcher that runs `/project refresh` on the board itself. It is off by default because it
+would put file blocks on the main board; `PLOVANE_BOARD_AI_WATCH=1` turns it on.
+
+## Flowcharts from the project's own docs
+
+`/flow list README.md` numbers the Mermaid flowcharts in a file; `/flow import
+README.md --diagram 2` draws one as its own whiteboard tab under
+`whiteboards/flows/`. A map of parts keeps its services, databases, queues and
+outside systems; a process (decisions, start and end) becomes steps with each
+decision marked. Arrow labels are kept. The whiteboard AI follows a project's
+own diagrams when it builds the board (`mermaid.py`).
+
+`/flow make "POST /checkout" --depth 1` reads what the code does (Python,
+`flowgraph.py`): runs of statements become steps, `if`/`else` decisions with
+yes / no arrows, loops point back, `try`/`except` get error paths fed by the
+raises inside them, and project calls open as groups (`--depth`) whose returns
+flow back to the caller. It draws a tab and returns the flow as Mermaid text
+for a README. Calls through dependency injection, events or reflection are not
+followed; `/trace run` shows those.
+
+## Readable for people, on their own theme
+
+The browser measures every label on screen (its size, its contrast against
+what is really behind it, whether it is cut off) and reports it with
+`/readable report`. Where a block's text colour is automatic, the browser picks
+a neutral, tinted toward the person's theme colour, that keeps WCAG contrast
+(4.5:1 for AA, 7:1 for AAA) on their light or dark theme. The browser keeps
+`/theme accent` in step with the person's settings.
+
+```
+/readable set --min-size 13 --contrast AA|AAA    your targets (your view only)
+/readable check [target]                         what is too small, too faint, cut off or too long
+/readable fix [target]                           scale small text, auto colour faint text, wrap cut-off labels
+/text size|color|weight|wrap <target> <value>    target: a block, kind:<kind>, layer:<n> or all
+/text shorten <block> --to "Charges cards"       a short label; the full name stays as the tooltip
+```
+
+The whiteboard AI runs `/readable check` and `/readable fix` after it changes
+the board and writes short labels for what `fix` lists. Your own `/text` edits
+pin the block's style, so it leaves them alone.
+
+## Your hand edits are pinned
+
+When you move, rename, resize, restyle, place, align or draw a block yourself,
+the fields you changed are pinned (`meta.pinned`). The whiteboard AI is refused
+any change to a pinned field, and automatic layout (`/sketch`, `/project import`,
+or `/layout` run by the AI) leaves pinned places and sizes alone. Your own
+`/layout` still arranges everything, since you asked for it. `/pin <block>` pins a
+block outright; `/unpin <block>` lets it be arranged again.
+
+## Overlays the whiteboard AI writes
+
+The whiteboard AI decides how the board is viewed; Plovane applies that to
+whatever anyone changes or runs, with no AI. An overlay is a list of if/else
+rules (`overlay_rules.py`) saved in the `.plo` file. Rules can test what the code
+says (`code.calls`, `code.imports`, `code.handles_errors`, `code.outside_calls`,
+`code.text` with `regex`), who changed a file and when (`change.by`,
+`change.age`, `change.outside` for edits made outside the whiteboard such as
+Claude Code's), what ran (`test.status`, `trace.*`, live API `live.*`), and
+every premade analyzer's count. On a build it reads the README and
+architecture docs and fills in premade templates (`overlay_templates.py`) for
+the project, e.g. one `area` overlay per part of the product:
+
+```
+/overlay template list
+/overlay from area --id payments --set '{"path": "src/billing/*", "label": "Payments"}'
+/overlay from failing_api_calls
+/overlay rule <id> --data '{"label": ..., "rules": [{"on": "arrow", "if": {...}, "show": {...}}]}'
+```
+
+## Sketch: short lines for drawing
+
+The whiteboard AI draws with `/sketch`, not with the detailed commands below.
+One plain line per change, or several separated by `;`:
 ## Sketch: short lines for Plovane's AI
 
 Plovane's AI draws with `/sketch`, not with the detailed commands below. One plain line per change, or several separated by `;`:
@@ -39,6 +137,7 @@ whiteboard/
 ├── __init__.py
 ├── model.py         board data: layers, blocks, arrows, endpoints, presets, templates, agents
 ├── registry.py      the table of operations, plus argument helpers
+├── board_ai.py      the whiteboard AI: builds the board, takes requests from people and outside AIs
 ├── engine.py        runs operations: transactions, undo/redo, confirmation, dry-run, agent permissions
 ├── store.py         reads and writes .plovane/ and journals every file change
 ├── commands.py      parses "/block add ..." into an operation
@@ -305,7 +404,7 @@ Endpoints, all under `/api/v1/whiteboard/`:
 The bottom panel holds one chat (`frontend/whiteboard/agent-chat.js`) with:
 
 - **All**, which shows every conversation in one feed.
-- **Whiteboard**, Plovane's own AI (`POST prompt/run`). It only changes the drawing, and it draws from your project's code:
+- **Whiteboard**, Plovane's own AI (`POST prompt/run`). It runs on your own trained model (`plovane`) while that model is being served (`python ml/training/vast_run.py serve`); otherwise it uses Claude, DeepSeek or OpenAI with your key. It only changes the drawing, and it draws from your project's code:
   - It sees each file, what it imports, serves and calls, and what is already on the board.
   - It draws only what is there. If you ask for something the code doesn't have yet, it draws nothing and says to ask an agent.
   - Every plan gets a dry run first. A plan that would create, change or delete a file or folder is refused.
@@ -671,8 +770,8 @@ command answers `needs_confirmation` first.
 | `/zoom out` | `view.zoom_out` |  | Moves up one layer. | `/zoom out` |
 | `/zoom` | `view.zoom` |  | Jumps to a zoom level or a layer. | `/zoom 15  or  /zoom layer 2` |
 | `/overlay list` | `overlay.list` |  | Lists the overlays, which are on, and the current role. | `/overlay list` |
-| `/overlay on` | `overlay.on` |  | Switches an overlay (or every overlay in a group) on in your view. | `/overlay on cyber_security` |
-| `/overlay off` | `overlay.off` |  | Switches an overlay (or every overlay in a group) off in your view. | `/overlay off test_health` |
+| `/overlay on` | `overlay.on` |  | Switches an overlay (or every overlay in a group) on in your view; --person: in the person's (whiteboard AI). | `/overlay on cyber_security` |
+| `/overlay off` | `overlay.off` |  | Switches an overlay (or every overlay in a group) off in your view; --person: in the person's (whiteboard AI). | `/overlay off test_health` |
 | `/role list` | `role.list` |  | Lists the roles and which one you are using. | `/role list` |
 | `/role use` | `role.use` |  | Uses a role (developer, cyber, reviewer, ...): shows that role's overlays. | `/role use cyber` |
 | `/overlay put` | `overlay.put` |  | Defines or replaces one overlay (used by .plo files); people only. | `/overlay put db_writes --data '{"label": "DB writes", "source": "custom", ...}'` |
@@ -683,6 +782,10 @@ command answers `needs_confirmation` first.
 | `/overlay arrows` | `overlay.arrows` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
 | `/diagram` | `diagram.draw` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
 | `/context` | `code.context` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
+| `/overlay template list` | `overlay.templates` |  | Lists the premade overlay templates the whiteboard AI fills in for a project (blanks and defaults). | `/overlay template list` |
+| `/overlay from` | `overlay.from_template` |  | Makes an overlay from a premade template, with its blanks filled in for this project (--set '{...}'). | `/overlay from area --id payments --set '{"path": "src/billing/*", "label": "Payments"}'` |
+| `/overlay rule` | `overlay.rule` |  | Writes an overlay as if/else rules (e.g. an arrow turns red when its API call fails) and shows it to the person. | `/overlay rule failing_calls --data '{"label": "Failing API calls", "rules": [{"on": "arrow", "if": {"live.ok": false}, "show": {"color": "red"}}]}'` |
+| `/overlay propose` | `overlay.propose` |  | Asks a lightweight LLM to propose an overlay for the whiteboard; people only. | `/overlay propose "files hit hardest by log errors"` |
 | `/role put` | `role.put` |  | Defines or replaces one role (used by .plo files); people only. | `/role put qa --data '{"label": "QA", "overlays": ["test_health"], "default_level": 2}'` |
 | `/role remove` | `role.remove` |  | Removes a role; people only. | `/role remove qa` |
 | `/folder create` | `folder.create` |  | Creates a real folder in the project and its block on the whiteboard. | `/folder create src/payments --right-of src/auth` |
@@ -692,12 +795,15 @@ command answers `needs_confirmation` first.
 | `/file save` | `file.save` |  | Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version). | `/file save src/app.py --content "..." --base 1a2b3c` |
 | `/files` | `file.list` |  | Lists the project's files (skipping .git, node_modules and virtual environments). | `/files  or  /files src` |
 | `/project import` | `project.import` |  | Maps existing folders, files and imports onto blocks; Git stays the source of truth. | `/project import` |
+| `/project refresh` | `project.refresh` |  | Updates the board from the code after files changed outside the whiteboard (new, edited or deleted files). | `/project refresh --paths src/app.py,src/db.py` |
 | `/block add` | `block.add` |  | Adds a block to a layer. | `/block add service "auth" --layer 1` |
 | `/block move` | `block.move` |  | Moves a block on the canvas or into a group; moving a file block moves the real file. | `/block move auth --into backend` |
 | `/block group` | `block.group` |  | Groups blocks into a folder or server. | `/block group auth,users --as "identity"` |
 | `/block split` | `block.split` |  | Splits a block into smaller blocks. | `/block split payments --by file` |
 | `/block merge` | `block.merge` | yes | Combines blocks into one. | `/block merge invoice,billing` |
 | `/block rename` | `block.rename` |  | Renames a block. | `/block rename svc1 "checkout"` |
+| `/pin` | `block.pin` |  | Pins a block (name, place, size, style...) so the whiteboard AI never changes it; hand edits pin on their own. | `/pin payments  or  /pin payments --fields x,y` |
+| `/unpin` | `block.unpin` |  | Unpins a block so the whiteboard AI and automatic layout may arrange it again. | `/unpin payments` |
 | `/block delete` | `block.delete` | yes | Removes a block and its code after showing dependents. | `/block delete old-cache` |
 | `/block info` | `block.info` |  | Shows a block's code, connections, and source. | `/block info checkout` |
 | `/blocks view` | `file.blocks` |  | Shows a code file as plain-English step blocks at the chosen detail level. | `/blocks view src/orders.py --detail 2` |
@@ -717,7 +823,17 @@ command answers `needs_confirmation` first.
 | `/style` | `style` |  | Sets visual properties on a block, or applies a saved preset. | `/style auth --preset service` |
 | `/style --preset` | `style` |  | Sets visual properties on a block, or applies a saved preset. | `/style --preset auth service` |
 | `/preset define` | `preset.define` |  | Saves a named style for reuse. | `/preset define service --fill #E8F0FE --border #1A73E8 --radius 12 --icon server` |
+| `/theme accent` | `theme.accent` |  | Records your theme colour (and light or dark mode); text colours are neutralised to stay readable on it. | `/theme accent #7357E8 --mode dark` |
 | `/theme` | `theme` |  | Changes all colors at once. | `/theme dark` |
+| `/text size` | `text.size` |  | Makes a block's text bigger or smaller (a scale like 1.4), or auto; target: a block, kind:<kind>, layer:<n> or all. | `/text size payments 1.4  or  /text size kind:file auto` |
+| `/text color` | `text.color` |  | Sets a block's text colour (#RRGGBB), or auto: a neutral that stays readable on the person's theme. | `/text color payments auto  or  /text color layer:1 #1F2328` |
+| `/text weight` | `text.weight` |  | Makes a block's text normal or bold. | `/text weight kind:service bold` |
+| `/text wrap` | `text.wrap` |  | Lets a block's label wrap onto up to 1-3 lines instead of being cut off. | `/text wrap payments 2` |
+| `/text shorten` | `text.shorten` |  | Shows a shorter label on a block, written by the whiteboard AI or the person; the full name stays as the tooltip. | `/text shorten src-billing-charge-py --to "Charges cards"` |
+| `/readable check` | `readable.check` |  | Lists text that is too small, too faint, cut off or too long to read, from the person's last view of the board. | `/readable check  or  /readable check layer:3` |
+| `/readable fix` | `readable.fix` |  | Fixes hard-to-read text: bigger where too small, auto colour where too faint, wrapped where cut off; lists labels to shorten. | `/readable fix` |
+| `/readable set` | `readable.set` |  | Sets your readability targets: the smallest text size on screen and the contrast level (AA or AAA). | `/readable set --min-size 13 --contrast AAA` |
+| `/readable report` | `readable.report` |  | Records what the browser measured as hard to read (used by /readable check and fix); people only. | `/readable report --data '{"issues": []}'` |
 | `/connect` | `connect` |  | Draws a typed arrow; creates or links real code. Unbuilt endpoints show as dashed "planned". | `/connect checkout -> payments --type api --endpoint "POST /charge"` |
 | `/disconnect` | `disconnect` | yes | Removes a connection. | `/disconnect checkout -> payments` |
 | `/connections` | `connections` |  | Lists everything a block connects to. | `/connections payments` |
@@ -725,6 +841,7 @@ command answers `needs_confirmation` first.
 | `/deps` | `deps` |  | Shows what a block depends on, or what depends on it. | `/deps payments --reverse` |
 | `/arrow style` | `arrow.style` |  | Restyles an existing arrow. | `/arrow style checkout->payments --width 2 --dash 4` |
 | `/arrow route` | `arrow.route` |  | Changes how an arrow bends. | `/arrow route checkout->payments --curve orthogonal` |
+| `/arrow detail` | `arrow.detail` |  | Says where in the code an arrow happens: steps=[{"file": "src/pay.py", "function": "charge", "does": "sends the card to Stripe"}]. Shown when someone zooms into the arrow. | `/arrow detail checkout->payments --steps '[{"file": "src/pay.py", "function": "charge", "does": "sends the card to Stripe"}]'` |
 | `/endpoint add` | `endpoint.add` |  | Adds an endpoint block to a service and creates the real route handler. | `/endpoint add payments POST /charge --request ChargeRequest --response Receipt` |
 | `/endpoint link` | `endpoint.link` |  | Connects a block to an endpoint with an API arrow and generates the client call code. | `/endpoint link checkout -> payments:POST /charge` |
 | `/endpoint unlink` | `endpoint.unlink` | yes | Removes an API connection and its client call code. | `/endpoint unlink checkout -> payments:POST /charge` |
@@ -808,5 +925,12 @@ command answers `needs_confirmation` first.
 | `/project describe` | `project.describe` |  | Sets the one line saying what the whole project is, shown at the top of the whiteboard. | `/project describe "A shop backend: orders, payments and emails"` |
 | `/translate` | `code.translate` |  | Translates a file line by line into plain English; rules are free, the AI only words the rest. | `/translate src/pay.py --start 1 --end 40` |
 | `/board make` | `board.make` |  | Builds a whiteboard for one job (structure, api, security or frontend) as its own .plo tab. | `/board make api  or  /board make frontend --refresh` |
+| `/flow list` | `flow.list` |  | Lists the Mermaid flowcharts in a file (a README or docs page), numbered for /flow import. | `/flow list README.md` |
+| `/flow import` | `flow.import` |  | Draws a Mermaid flowchart from the project's docs as its own whiteboard tab. | `/flow import README.md --diagram 2` |
+| `/flow make` | `flow.make` |  | Draws what a function or API route does as a flowchart tab (decisions, loops, error paths), read from the Python code. | `/flow make "POST /checkout" --depth 1  or  /flow make charge` |
+| `/task start` | `task.start` |  | Starts a long task on the temporary display (estimate like 45m; without one, past runs of the same kind decide). | `/task start "Train whiteboard model" --estimate 45m --at ml` |
+| `/task update` | `task.update` |  | Updates a task (progress like 40%, a message, a new estimate, or --at the block it is now about). | `/task update "Train whiteboard model" --progress 40% --message "epoch 2 of 3"` |
+| `/task done` | `task.done` |  | Marks a task done (or --failed); its time teaches the estimate for the next task of that kind. | `/task done "Train whiteboard model"  or  --failed` |
+| `/task list` | `task.list` |  | Lists the tasks on the temporary display and how long each has left. | `/task list` |
 | `/pages` | `frontend.pages` |  | Lists the app's pages, the file behind each, and the links between them. | `/pages` |
 | `/frontend` | `frontend.run` |  | Starts or stops the app's dev server (npm run dev, or a static server for HTML pages). | `/frontend start  or  /frontend stop` |

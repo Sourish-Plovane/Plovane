@@ -91,17 +91,18 @@ def test_page_carries_person_token(secured):
 def test_agent_token_is_held_to_its_grants(secured, tmp_path):
     _, client, ws = secured
     (tmp_path / "src").mkdir()
-    (tmp_path / "docs").mkdir()
     issued = client.post("/api/v1/whiteboard/agents/claude/token", json={"access": "read-write", "path": "src"},
                          headers=bearer(PERSON)).get_json()
     assert issued["ok"], issued
     token = issued["data"]["token"]
     assert token.startswith("plv_") and token not in (tmp_path / ".plovane" / "agent_tokens.json").read_text()
 
-    inside = client.post("/api/v1/whiteboard/command", json={"command": "/file create src/pay.py"}, headers=bearer(token))
-    assert inside.get_json()["ok"], inside.get_json()
-    outside = client.post("/api/v1/whiteboard/command", json={"command": "/file create docs/x.md"}, headers=bearer(token))
-    assert outside.status_code == 403
+    # Outside agents read the board; every change goes through the whiteboard AI.
+    write = client.post("/api/v1/whiteboard/command", json={"command": "/file create src/pay.py"}, headers=bearer(token))
+    assert write.status_code == 403 and "whiteboard AI" in write.get_json()["error"]["message"]
+    assert client.post("/api/v1/whiteboard/undo", headers=bearer(token)).status_code == 403
+    read = client.post("/api/v1/whiteboard/command", json={"command": "/overlay list"}, headers=bearer(token))
+    assert read.get_json()["ok"], read.get_json()
     escalate = client.post("/api/v1/whiteboard/command", json={"command": "/agent grant claude . --mode read-write",
                                                                "confirm": True}, headers=bearer(token))
     assert escalate.status_code == 403
@@ -263,6 +264,6 @@ def test_agent_run_needs_a_key(secured, monkeypatch, tmp_path):
                         headers=bearer(PERSON))
     assert reply.status_code == 503 and "plovane connect deepseek" in reply.get_json()["error"]["message"]
     providers = client.get("/api/v1/whiteboard/providers", headers=bearer(PERSON)).get_json()["data"]["providers"]
-    assert {p["provider"] for p in providers} == {"anthropic", "deepseek", "openai"}
+    assert {p["provider"] for p in providers} == {"anthropic", "deepseek", "openai", "plovane"}  # plovane: your own model
     saved = client.post("/api/v1/whiteboard/providers/deepseek/key", json={"key": "sk-abcdefgh"}, headers=bearer(PERSON))
     assert saved.get_json()["ok"] and oct((tmp_path / "keys.json").stat().st_mode)[-3:] == "600"
