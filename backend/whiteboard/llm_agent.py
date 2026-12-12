@@ -61,6 +61,12 @@ Use list_commands to see every command with an example before guessing syntax, a
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
+Draw before you build: /sketch service web, api; database postgres; web -> api lays out the
+plan in one line, and repeating a line changes nothing, so keep the drawing up to date as you go.
+/context gives the code as background context, and /diagram redraws the diagram from the code.
+When the project has something worth watching that no overlay shows (risky routes, money
+handling, slow paths), add one with /overlay define <id> --data '<json rule>' (list_commands overlay),
+or let Plovane design some with /overlay suggest <focus>.
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [

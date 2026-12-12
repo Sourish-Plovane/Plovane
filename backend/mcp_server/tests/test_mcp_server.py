@@ -157,7 +157,8 @@ def test_server_registers_the_tools(engine):
     assert names == {
         "search_helpers", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
         "rerank_candidates", "check_file_against_library", "recommend_for_file", "explain_ranking",
-        "batch_search", "ask_llm", *WHITEBOARD_TOOLS,
+        "batch_search", "ask_llm", "list_library_sources", "discover_library_sources", "add_to_library",
+        *WHITEBOARD_TOOLS,
     }
     assert len(WHITEBOARD_TOOLS) == 19  # 16 groups, plovane_command, plovane_sketch, plovane_undo
 

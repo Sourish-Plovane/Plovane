@@ -58,7 +58,7 @@ Date: 2026-11-22
     let fill = null, border = null, icon = ''
     for (const id of s.active) {
       const spec = s.defs[id], r = s.results?.[id]?.[b.id]
-      if (!spec || !r || spec.channel === 'chip') continue
+      if (!spec || !r || spec.channel === 'chip' || spec.channel === 'arrows') continue  // arrows: explorer.js
       const look = spec.appearance?.[level] || 'hidden'
       if (look === 'hidden') continue
       const n = amount(r)

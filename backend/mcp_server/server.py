@@ -5,7 +5,8 @@
 Basic tools: search_helpers, find_helpers_in_file, get_helper,
 list_categories, model_status. Complex tools: rerank_candidates,
 check_file_against_library, recommend_for_file, explain_ranking,
-batch_search. Plus ask_llm, which forwards a prompt to Claude or OpenAI.
+batch_search. Library tools: list_library_sources, discover_library_sources,
+add_to_library. Plus ask_llm, which forwards a prompt to Claude or OpenAI.
 See backend/mcp_server/README.md.
 """
 
@@ -20,7 +21,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from ml.serving import llm
-from ml.serving.engine import get_engine
+from ml.serving.engine import get_engine, reload_engine
 
 INSTRUCTIONS = """\
 Plovane is a zoomable whiteboard of the user's project. People zoom from folders into a file,
@@ -35,7 +36,26 @@ When asked to explain code, or to make blocks for a file, call plovane_compile w
    function name), a one-sentence summary of what it does, and "lines": [start, end] from the
    real file. Split a long part that does several things into children inside its lines.
 Read the file first so the line numbers are right. Use plovane_sketch for drawing services and
-arrows, and plovane_undo to take back a change."""
+arrows, and plovane_undo to take back a change.
+
+Keep the whiteboard in step while you build. The person watches it update live; the main
+whiteboard starts empty and shows what is built, while the File explorer tab follows the files
+on disk by itself. Plovane also reads the code as background context: plovane_view action
+"context" returns it (each file's summary, imports, routes served and called, outside services),
+and action "diagram_draw" lets Plovane's AI redraw the whole diagram from the code, with arrows.
+Once drawn that way, the diagram is redrawn by itself as the code changes.
+1. Before writing code, sketch the plan with plovane_sketch: the services, databases, queues and
+   outside APIs, and arrows for the calls between them, e.g.
+   "service web, api; database postgres; web -> api \"POST /orders\"; api -> postgres".
+2. As you build, sketch every new part and call as soon as it exists, and remove what you drop.
+   Repeating a line changes nothing, so sketch freely. Before a big change, say what you are
+   working on with plovane_agent action "working" (a file or folder and a short task).
+3. When the project has something worth watching that the built-in overlays don't show, define
+   an overlay for it: plovane_overlay action "define" with {"overlay": "<id>", "data": {"label",
+   "channel": "badge"|"border"|"fill"|"arrows", "define_tags": {"<tag>": {"engine": "regex",
+   "language": "any", "pattern": "..."}}, "match": {"node_type", "path", "has_tag", "reaches",
+   "not_reaches"}}}. Overlays are rules, not code, and cost nothing to show. Action "suggest"
+   asks Plovane's own AI to design some, and "arrows" lists the numbered API request arrows."""
 
 mcp = MCPServer("plovane", instructions=INSTRUCTIONS)
 
@@ -217,6 +237,67 @@ def batch_search(queries: list[str], language: str | None = None, k: int = 3) ->
 
 
 # -- External models -----------------------------------------------------------
+
+
+# -- Library ---------------------------------------------------------------------
+
+
+# Input: none
+# Output: dict[str, Any]
+# Processing: MCP tool: where the library's code came from.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def list_library_sources() -> dict[str, Any]:
+    """The repositories the helper library was taken from: link, pinned commit,
+    licence and how many entries each gave."""
+    from ml.ingest.library import list_sources
+
+    rows = list_sources()
+    return {"sources": rows, "entries": sum(r["entries"] or 0 for r in rows)}
+
+
+# Input: where (str), query (str), language (str | None), kind (str), limit (int)
+# Output: dict[str, Any]
+# Processing: MCP tool: search GitHub, GitLab, Hugging Face or npm for code to add to the library.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def discover_library_sources(
+    where: str, query: str, language: str | None = None, kind: str = "spaces", limit: int = 10,
+) -> dict[str, Any]:
+    """Search for repositories of reusable code. where: "github", "gitlab",
+    "huggingface" (kind: "spaces", "models" or "datasets") or "npm". Each result
+    has a spec to pass to add_to_library and says whether its licence is
+    permissive enough to copy from. Nothing is downloaded."""
+    from ml.ingest import connectors
+
+    try:
+        found = connectors.discover(where, query, language=language, kind=kind, limit=limit)
+    except connectors.ConnectorError as exc:
+        return {"error": str(exc)}
+    return {"results": [f.as_dict() for f in found]}
+
+
+# Input: sources (list[str]), per_source (int), dry_run (bool)
+# Output: dict[str, Any]
+# Processing: MCP tool: add sources to the library with their citations, then reload it.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def add_to_library(sources: list[str], per_source: int = 150, dry_run: bool = False) -> dict[str, Any]:
+    """Add helper functions and templates from sources to Plovane's library.
+    Specs: "github:owner/repo", "gitlab:group/project", "hf:spaces/owner/name",
+    "hf:owner/model", "pypi:package", "npm:package", or a repository URL.
+    Each source is pinned to a commit and must have a permissive licence; every
+    entry is cited (permalink, copyright holder, licence). Code already in the
+    library is skipped. Use dry_run to see what would be added."""
+    from ml.ingest.library import add
+
+    report = add(sources, per_source=per_source, dry_run=dry_run)
+    if report["added"] and not dry_run:
+        reload_engine()
+    return report
 
 
 # Input: prompt (str), provider (str), model (str | None), system (str | None), max_tokens (int)

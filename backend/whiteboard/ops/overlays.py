@@ -9,9 +9,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.whiteboard.engine import Context
-from backend.whiteboard.overlays import active, expand, view_of
-from backend.whiteboard.registry import OpError, operation
+import json
+import re
+from collections import Counter
+
+from backend.whiteboard import overlay_rules
+from backend.whiteboard.engine import USER, Context
+from backend.whiteboard.overlays import ANALYZERS, active, expand, shared_overlays, view_of
+from backend.whiteboard.registry import OpError, integer, operation
 
 
 # Input: ctx (Context), overlay (str)
@@ -21,9 +26,19 @@ from backend.whiteboard.registry import OpError, operation
 # Date: 2026-11-22
 def known(ctx: Context, overlay: str) -> str:
     oid = str(overlay).strip()
-    if oid not in ctx.board.overlays:
-        raise OpError("NOT_FOUND", f"no overlay {oid!r}; overlays: {sorted(ctx.board.overlays)}")
+    defs = all_defs(ctx)
+    if oid not in defs:
+        raise OpError("NOT_FOUND", f"no overlay {oid!r}; overlays: {sorted(defs)}")
     return oid
+
+
+# Input: ctx (Context)
+# Output: dict[str, dict[str, Any]]
+# Processing: This whiteboard's overlays plus the custom ones shared from the main whiteboard.
+# Changed by: Claude Code
+# Date: 2026-12-10
+def all_defs(ctx: Context) -> dict[str, dict[str, Any]]:
+    return {**shared_overlays(ctx.ws, ctx.board), **ctx.board.overlays}
 
 
 # Input: ctx (Context), oid (str), on (list[str])
@@ -32,7 +47,7 @@ def known(ctx: Context, overlay: str) -> str:
 # Changed by: Claude Code
 # Date: 2026-11-22
 def state(ctx: Context, oid: str, on: list[str]) -> str:
-    members = expand(ctx.board.overlays, [oid])
+    members = expand(all_defs(ctx), [oid])
     if not members:
         return "off"
     lit = sum(m in on for m in members)
@@ -48,10 +63,12 @@ def state(ctx: Context, oid: str, on: list[str]) -> str:
            mutates=False)
 def list_overlays(ctx: Context) -> dict[str, Any]:
     """Lists the overlays, which are on, and the current role."""
-    on = active(ctx.board, ctx.actor)
+    shared = shared_overlays(ctx.ws, ctx.board)
+    on = active(ctx.board, ctx.actor, shared)
     rows = [{"overlay": oid, "label": spec.get("label", oid), "source": spec.get("source"),
-             "parent": spec.get("parent"), "channel": spec.get("channel"), "state": state(ctx, oid, on)}
-            for oid, spec in ctx.board.overlays.items()]
+             "parent": spec.get("parent"), "channel": spec.get("channel"), "state": state(ctx, oid, on),
+             **({"shared_from": "main whiteboard"} if oid in shared else {})}
+            for oid, spec in all_defs(ctx).items()]
     return {"role": view_of(ctx.board, ctx.actor)["base_role"], "overlays": rows, "active": on}
 
 
@@ -62,11 +79,13 @@ def list_overlays(ctx: Context) -> dict[str, Any]:
 # Date: 2026-11-22
 def switch(ctx: Context, overlay: str, turn_on: bool) -> dict[str, Any]:
     oid = known(ctx, overlay)
+    shared = shared_overlays(ctx.ws, ctx.board)
+    defs = {**shared, **ctx.board.overlays}
     view = view_of(ctx.board, ctx.actor)
     role = ctx.board.roles.get(view["base_role"] or "", {})
-    from_role = set(expand(ctx.board.overlays, list(role.get("overlays", []))))
+    from_role = set(expand(defs, list(role.get("overlays", [])) + list(shared)))  # shared ones start on
     add, remove = list(view["overlays_add"]), list(view["overlays_remove"])
-    for target in expand(ctx.board.overlays, [oid]):
+    for target in expand(defs, [oid]):
         if turn_on:
             if target in from_role:
                 remove = [r for r in remove if r != target]
@@ -79,7 +98,7 @@ def switch(ctx: Context, overlay: str, turn_on: bool) -> dict[str, Any]:
             else:
                 add = [a for a in add if a != target]
     ctx.board.views[ctx.actor] = {"base_role": view["base_role"], "overlays_add": add, "overlays_remove": remove}
-    on = active(ctx.board, ctx.actor)
+    on = active(ctx.board, ctx.actor, shared)
     return {"overlay": oid, "state": state(ctx, oid, on), "active": on}
 
 
@@ -244,3 +263,188 @@ def role_remove(ctx: Context, role: str) -> dict[str, Any]:
         raise OpError("NOT_FOUND", f"no role {rid!r}; roles: {sorted(ctx.board.roles)}")
     del ctx.board.roles[rid]
     return {"removed": rid}
+
+
+EVERY_LEVEL = {"0": "count", "1": "count", "2": "count", "3": "mark", "4": "mark", "5": "detail"}
+"""What a custom overlay shows when its author gives no appearance: counts zoomed out, marks zoomed in."""
+
+CUSTOM_KEYS = {"label", "description", "channel", "priority", "appearance", "style", "define_tags", "match", "to",
+               "via", "parent"}
+"""Keys an AI or person may set on an overlay they define; source, author and created_by are filled in."""
+
+MAX_CUSTOM = 30
+"""Custom overlays one board keeps at most, so a looping agent can't flood the panel."""
+
+
+# Input: ctx (Context), overlay (str), data (Any), show (Any)
+# Output: dict[str, Any]
+# Processing: Define (or replace) a custom overlay from a rule, check it, and switch it on for the person and the author so it shows straight away. Rules are data, so AI agents may do this too.
+# Changed by: Claude Code
+# Date: 2026-12-10
+@operation("overlay.define", command="/overlay define", tool="plovane_overlay_define", group="plovane_overlay")
+def overlay_define(ctx: Context, overlay: str, data: Any, show: Any = True) -> dict[str, Any]:
+    """Defines a custom overlay from a rule (match, define_tags); AI agents may use it to fit overlays to the project."""
+    oid = str(overlay).strip().lower()
+    raw = json_object(data, "data")
+    extra = set(raw) - CUSTOM_KEYS
+    if extra:
+        raise OpError("INVALID_ARGS", f"unknown keys {sorted(extra)}; an overlay definition may set {sorted(CUSTOM_KEYS)}")
+    existing = ctx.board.overlays.get(oid)
+    if existing is not None and existing.get("source") != "custom":
+        raise OpError("CONFLICT", f"{oid!r} is a built-in overlay; pick another id")
+    if existing is not None and ctx.actor != USER and existing.get("author") != ctx.actor:
+        raise OpError("FORBIDDEN", f"{oid!r} was defined by {existing.get('author')}; only they or a person can change it")
+    if existing is None and sum(1 for v in ctx.board.overlays.values() if v.get("source") == "custom") >= MAX_CUSTOM:
+        raise OpError("LIMIT", f"this board already has {MAX_CUSTOM} custom overlays; drop one first")
+    if ctx.actor != USER:
+        ctx.require(None, "read")  # a rule reads every code file, so the author must be able to as well
+    spec = {"label": raw.get("label"), "source": "custom", "created_by": "user" if ctx.actor == USER else "ai",
+            "author": ctx.actor, "channel": raw.get("channel", "badge"),
+            "appearance": raw.get("appearance") or dict(EVERY_LEVEL),
+            **{k: raw[k] for k in ("description", "priority", "style", "define_tags", "match", "to", "via", "parent")
+               if raw.get(k) is not None}}
+    if spec["channel"] == "arrows" and not raw.get("appearance"):
+        spec["appearance"] = {"0": "count", "1": "detail", "2": "count", "3": "detail", "4": "detail", "5": "detail"}
+    try:  # strict here, so an AI hears what to fix; files opened with /overlay put only report it in the panel
+        overlay_rules.check(spec, set(ANALYZERS))
+    except overlay_rules.RuleError as exc:
+        raise OpError("INVALID_ARGS", f"overlay {oid!r}: {exc}") from exc
+    result = overlay_put(ctx, oid, spec)
+    if show is True or str(show).lower() not in ("false", "0", "no"):
+        for who in dict.fromkeys([USER, ctx.actor]):
+            view = view_of(ctx.board, who)
+            if oid not in active(ctx.board, who):
+                view["overlays_remove"] = [o for o in view["overlays_remove"] if o != oid]
+                if oid not in view["overlays_add"]:
+                    view["overlays_add"].append(oid)
+                ctx.board.views[who] = view
+    return {**result, "shown": show is True or str(show).lower() not in ("false", "0", "no"),
+            "note": "switched on in the Overlays panel; /overlay off hides it"}
+
+
+# Input: ctx (Context), overlay (str)
+# Output: dict[str, Any]
+# Processing: Remove a custom overlay: an agent only its own, a person any custom one.
+# Changed by: Claude Code
+# Date: 2026-12-10
+@operation("overlay.drop", command="/overlay drop", tool="plovane_overlay_drop", group="plovane_overlay")
+def overlay_drop(ctx: Context, overlay: str) -> dict[str, Any]:
+    """Removes a custom overlay (an agent may drop only the ones it defined)."""
+    oid = known(ctx, overlay)
+    spec = ctx.board.overlays[oid]
+    if spec.get("source") != "custom":
+        raise OpError("FORBIDDEN", f"{oid!r} is built in; a person can hide it with /overlay off {oid}")
+    if ctx.actor != USER and spec.get("author") != ctx.actor:
+        raise OpError("FORBIDDEN", f"{oid!r} was defined by {spec.get('author')}; only they or a person can drop it")
+    return overlay_remove(ctx, oid)
+
+
+SUGGEST_SYSTEM = """You design overlays for Plovane, a zoomable whiteboard of a software project.
+An overlay highlights blocks (folders, files, functions, services, endpoints) that matter for one question,
+or draws arrows between them. Overlays are rules, not code. Reply with JSON only:
+{"overlays": [{"id": "lowercase_id", "label": "Short plain label", "description": "one sentence",
+  "channel": "badge" | "border" | "fill" | "icon" | "arrows",
+  "style": {"color": "red|orange|blue|green|purple|gray", "badge": "2-3 words"},
+  "define_tags": {"tag_name": {"engine": "regex", "language": "python|javascript|any", "pattern": "<regex>"}},
+  "match": {"node_type": "service|folder|file|function|class|endpoint|finding", "path": "<glob>",
+            "has_tag": "<tag>", "reaches": {"tag": "<tag>", "via": "calls|imports|contains"},
+            "not_reaches": {"tag": "<tag>", "via": "calls|imports|contains"}},
+  "to": {...same keys as match without reaches, arrows channel only...},
+  "via": "calls|imports (arrows channel only)"}]}
+Rules: match needs at least one key. A tag is defined in define_tags, or is a premade one: %s.
+node_type "finding" marks each place a tag is found. Regex patterns run line by line; keep them precise.
+Suggest only overlays specific to this project that the premade ones don't already cover."""
+
+
+# Input: text (str)
+# Output: dict[str, Any]
+# Processing: The first JSON object in an AI reply (it may wrap it in prose or a code fence).
+# Changed by: Claude Code
+# Date: 2026-12-10
+def first_json(text: str) -> dict[str, Any]:
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    body = fence.group(1) if fence else text[text.find("{"): text.rfind("}") + 1]
+    try:
+        data = json.loads(body)
+    except ValueError as exc:
+        raise OpError("LLM_BAD_REPLY", "the AI did not answer with overlay JSON; try again") from exc
+    if not isinstance(data, dict):
+        raise OpError("LLM_BAD_REPLY", "the AI did not answer with overlay JSON; try again")
+    return data
+
+
+# Input: ctx (Context)
+# Output: str
+# Processing: A short picture of the project for the AI: languages, folders, files, endpoints and what exists.
+# Changed by: Claude Code
+# Date: 2026-12-10
+def project_brief(ctx: Context) -> str:
+    files = sorted(ctx.fs.files_under(""))[:4000]
+    languages = Counter(f.rsplit(".", 1)[-1] for f in files if "." in f.rsplit("/", 1)[-1])
+    folders = Counter(f.split("/", 1)[0] for f in files if "/" in f)
+    kinds = Counter(b.kind for b in ctx.board.blocks.values())
+    endpoints = sorted(f"{e.method} {e.path}" for e in ctx.board.endpoints.values())[:40]
+    return "\n".join([
+        f"Project: {ctx.root.name}",
+        f"File types: {dict(languages.most_common(10))}",
+        f"Top folders: {dict(folders.most_common(15))}",
+        f"Sample files: {files[:80]}",
+        f"Whiteboard blocks by kind: {dict(kinds)}",
+        f"Endpoints: {endpoints or 'none found yet'}",
+        f"Overlays that already exist: {sorted(ctx.board.overlays)}",
+    ])
+
+
+# Input: ctx (Context), focus (str | None), count (Any), provider (str | None)
+# Output: dict[str, Any]
+# Processing: Ask Plovane's AI to design overlays for this project, then define the ones whose rules check out.
+# Changed by: Claude Code
+# Date: 2026-12-10
+@operation("overlay.suggest", command="/overlay suggest", tool="plovane_overlay_suggest", group="plovane_overlay")
+def overlay_suggest(ctx: Context, focus: str | None = None, count: Any = 3, provider: str | None = None) -> dict[str, Any]:
+    """Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them."""
+    want = max(1, min(integer(count, "count") if count is not None else 3, 5))
+    if ctx.actor != USER:
+        ctx.require(None, "read")
+    premade = sorted(set(ANALYZERS))
+    prompt = (project_brief(ctx) + f"\n\nDesign up to {want} overlays for this project"
+              + (f", focused on: {focus}" if focus else "") + ".")
+    reply = ctx.ws.llm_result(prompt, SUGGEST_SYSTEM % ", ".join(premade), provider=provider)
+    proposals = first_json(reply["text"]).get("overlays") or []
+    added, skipped = [], []
+    for item in proposals[:want]:
+        if not isinstance(item, dict) or not item.get("id"):
+            skipped.append({"overlay": None, "why": "no id"})
+            continue
+        oid = re.sub(r"[^a-z0-9_]", "_", str(item["id"]).lower()).strip("_") or "overlay"
+        if not oid[0].isalpha():
+            oid = f"o_{oid}"
+        if ctx.board.overlays.get(oid, {}).get("source") not in (None, "custom"):
+            oid = f"{oid}_custom"
+        data = {k: v for k, v in item.items() if k in CUSTOM_KEYS}
+        try:
+            overlay_define(ctx, oid, data)
+            added.append({"overlay": oid, "label": data.get("label")})
+        except OpError as exc:
+            skipped.append({"overlay": oid, "why": exc.message})
+    if not added:
+        raise OpError("LLM_BAD_REPLY", "none of the AI's overlays could run: "
+                      + "; ".join(f"{s['overlay']}: {s['why']}" for s in skipped) if skipped else
+                      "the AI suggested no overlays")
+    return {"added": added, "skipped": skipped, "usage": reply.get("usage", {})}
+
+
+# Input: ctx (Context)
+# Output: dict[str, Any]
+# Processing: The arrows every arrows-channel overlay that is on draws, for agents and tests.
+# Changed by: Claude Code
+# Date: 2026-12-10
+@operation("overlay.arrows", command="/overlay arrows", tool="plovane_overlay_arrows", group="plovane_overlay",
+           mutates=False)
+def overlay_arrows(ctx: Context) -> dict[str, Any]:
+    """Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones)."""
+    from backend.whiteboard.overlays import overlay_state
+
+    state = overlay_state(ctx.ws, ctx.board, ctx.actor)
+    return {oid: (state["results"].get(oid) or {}).get("arrows", []) for oid in state["active"]
+            if (state["defs"].get(oid) or {}).get("channel") == "arrows"}

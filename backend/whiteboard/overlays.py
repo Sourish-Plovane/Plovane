@@ -23,6 +23,8 @@ from backend.whiteboard import codegen
 from backend.whiteboard.store import STATE_DIR
 
 PREMADE_PREFIX = "plovane.overlays."
+ADDED_LATER = ("api_requests",)
+"""Default overlays added after boards were first saved; loading an older board adds them."""
 MAX_ITEMS = 20
 AUTH_MARKERS = re.compile(
     r"login_required|requires_auth|auth_required|jwt_required|permission_required|"
@@ -71,6 +73,13 @@ def default_overlays() -> dict[str, dict[str, Any]]:
             "label": "Errors in logs", "source": "premade",
             "engine_ref": "plovane.overlays.log_errors@1", "channel": "badge", "priority": 95,
             "appearance": dict(everywhere), "style": {"color": "red", "badge": "errors"}},
+        "api_requests": {
+            "label": "API requests", "source": "premade",
+            "engine_ref": "plovane.overlays.api_requests@1", "channel": "arrows", "priority": 70,
+            "appearance": {"0": "count", "1": "detail", "2": "count", "3": "detail", "4": "detail", "5": "detail"},
+            "style": {"color": "blue"},
+            "description": "One arrow per API request route, from the code that calls it to the code that "
+                           "answers it. Zoom into an arrow to split it into numbered requests."},
     }
 
 
@@ -82,7 +91,7 @@ def default_overlays() -> dict[str, dict[str, Any]]:
 def default_roles() -> dict[str, dict[str, Any]]:
     return {
         "developer": {"label": "Developer", "overlays": ["api_endpoints", "test_health", "agent_access",
-                                                         "library_code"], "default_level": 3},
+                                                         "library_code", "api_requests"], "default_level": 3},
         "cyber": {"label": "Cyber security", "overlays": ["cyber_security", "api_endpoints"], "default_level": 1},
         "reviewer": {"label": "Reviewer", "overlays": ["test_health", "library_code"], "default_level": 2},
     }
@@ -121,17 +130,34 @@ def view_of(board: Any, actor: str) -> dict[str, Any]:
     return view
 
 
-# Input: board (Board), actor (str)
+# Input: board (Board), actor (str), shared (dict | None)
 # Output: list[str]
-# Processing: The drawing overlays switched on for an actor: its role's, plus additions, minus removals.
+# Processing: The drawing overlays switched on for an actor: its role's, plus additions, minus removals. Custom overlays shared from the main whiteboard are on unless the actor switched them off on this board.
 # Changed by: Claude Code
-# Date: 2026-11-22
-def active(board: Any, actor: str) -> list[str]:
+# Date: 2026-12-10
+def active(board: Any, actor: str, shared: dict[str, dict[str, Any]] | None = None) -> list[str]:
+    defs = {**(shared or {}), **board.overlays}
     view = view_of(board, actor)
     role = board.roles.get(view["base_role"] or "", {})
-    on = expand(board.overlays, list(role.get("overlays", [])) + list(view["overlays_add"]))
-    off = set(expand(board.overlays, list(view["overlays_remove"])))
+    on = expand(defs, list(role.get("overlays", [])) + list(view["overlays_add"]) + list(shared or {}))
+    off = set(expand(defs, list(view["overlays_remove"])))
     return [oid for oid in on if oid not in off]
+
+
+# Input: ws (Workspace), board (Board)
+# Output: dict[str, dict[str, Any]]
+# Processing: Custom overlays defined on the main whiteboard that this (other) whiteboard doesn't define itself. An AI works on the main whiteboard, so the overlays it designs show on File explorer and every tab.
+# Changed by: Claude Code
+# Date: 2026-12-10
+def shared_overlays(ws: Any, board: Any) -> dict[str, dict[str, Any]]:
+    try:
+        main = ws.main
+    except Exception:  # noqa: BLE001  (a workspace without a main board shares nothing)
+        return {}
+    if main is None or main is ws or main.board is board:
+        return {}
+    return {oid: spec for oid, spec in main.board.overlays.items()
+            if spec.get("source") == "custom" and oid not in board.overlays}
 
 
 # -- Analyzers --------------------------------------------------------------------
@@ -393,6 +419,9 @@ ANALYZERS: dict[str, Callable[[Any, Any], dict[str, list[dict[str, Any]]]]] = {
     "library_code": library_code,
     "log_errors": log_errors,
 }
+ARROW_ANALYZERS: dict[str, Callable[[Any, Any], list[dict[str, Any]]]] = {}
+"""Premade overlays on the arrows channel: they return arrows, not per-block results (filled in below)."""
+
 NO_ROLL_UP = {"agent_access"}
 """Overlays whose results already cover every block they apply to, so counting them on parents would mislead."""
 
@@ -407,7 +436,7 @@ def analyzer_name(spec: dict[str, Any]) -> str | None:
     if spec.get("source") != "premade" or not ref.startswith(PREMADE_PREFIX):
         return None
     name = ref[len(PREMADE_PREFIX):].split("@", 1)[0]
-    return name if name in ANALYZERS else None
+    return name if name in ANALYZERS or name in ARROW_ANALYZERS else None
 
 
 # Input: board (Board), direct (dict[str, list])
@@ -448,8 +477,7 @@ STATUS_RANK = {"failing": 3, "untested": 2, "tested": 1}
 
 # Input: board (Board), direct (dict[str, list])
 # Output: dict[str, dict[str, Any]]
-# Processing: Results for a fill overlay: each block's own state, and on containers the worst state inside them
-#             with the number of blocks inside that need attention.
+# Processing: Results for a fill overlay: each block's own state, and on containers the worst state inside them with the number of blocks inside that need attention.
 # Changed by: Claude Code
 # Date: 2026-11-22
 def fill_results(board: Any, direct: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
@@ -475,8 +503,7 @@ def fill_results(board: Any, direct: dict[str, list[dict[str, Any]]]) -> dict[st
 
 # Input: item (dict), origin (str)
 # Output: tuple
-# Processing: The place a result is about (file and line, an endpoint, or the block it was found on), so one
-#             place counts once on a folder even when it is on a function and its file or matches two rules.
+# Processing: The place a result is about (file and line, an endpoint, or the block it was found on), so one place counts once on a folder even when it is on a function and its file or matches two rules.
 # Changed by: Claude Code
 # Date: 2026-11-22
 def _key(item: dict[str, Any], origin: str) -> tuple:
@@ -491,20 +518,97 @@ def _key(item: dict[str, Any], origin: str) -> tuple:
 # Changed by: Claude Code
 # Date: 2026-11-22
 def overlay_state(ws: Any, board: Any, actor: str) -> dict[str, Any]:
-    on = active(board, actor)
-    results: dict[str, dict[str, dict[str, Any]]] = {}
+    from backend.whiteboard import overlay_rules
+
+    shared = shared_overlays(ws, board)
+    defs = {**shared, **board.overlays}
+    on = active(board, actor, shared)
+    results: dict[str, Any] = {}
     status: dict[str, str] = {}
+    rules: overlay_rules.Run | None = None
     for oid in on:
-        spec = board.overlays.get(oid, {})
+        spec = defs.get(oid, {})
+        if spec.get("source") == "custom":
+            if rules is None:
+                rules = overlay_rules.Run(ws, board, ANALYZERS)
+            before = len(rules.problems)
+            try:
+                if spec.get("channel") == "arrows":
+                    results[oid] = {"arrows": rules.arrows(spec)}
+                else:
+                    direct = rules.blocks(spec)
+                    results[oid] = fill_results(board, direct) if spec.get("channel") == "fill" \
+                        else roll_up(board, direct)
+            except (KeyError, TypeError, ValueError) as exc:
+                status[oid] = f"this overlay's rule could not run: {exc}"
+                continue
+            if len(rules.problems) > before:
+                status[oid] = "; ".join(rules.problems[before:])
+            continue
         name = analyzer_name(spec)
+        if name in ARROW_ANALYZERS:
+            results[oid] = {"arrows": ARROW_ANALYZERS[name](ws, board)}
+            continue
         if name is None:
-            status[oid] = "custom overlays run once the overlay rule engine is built" \
-                if spec.get("source") == "custom" else "Plovane has no analyzer for this overlay"
+            status[oid] = "Plovane has no analyzer for this overlay"
             continue
         direct = ANALYZERS[name](ws, board)
         if spec.get("channel") == "fill":
             results[oid] = fill_results(board, direct)
         else:
             results[oid] = roll_up(board, direct, climb=name not in NO_ROLL_UP)
-    return {"defs": board.overlays, "roles": board.roles, "view": view_of(board, actor), "active": on,
-            "results": results, "unavailable": status}
+    return {"defs": defs, "roles": board.roles, "view": view_of(board, actor), "active": on,
+            "results": results, "unavailable": status, "shared": sorted(shared)}
+
+
+# Input: ws (Workspace), board (Board)
+# Output: list[dict[str, Any]]
+# Processing: One arrow per API request route: from each caller (or the endpoint's service when nothing on the board calls it) to the block that answers it, plus arrows an AI sketched with a request as their label, numbered, with the requests seen so far and whether the last one passed.
+# Changed by: Claude Code
+# Date: 2026-12-10
+def api_requests(ws: Any, board: Any) -> list[dict[str, Any]]:
+    from backend.whiteboard.overlay_rules import handler_block, number
+
+    try:
+        from backend.whiteboard.ops.live import live_of
+
+        live = live_of(ws) if getattr(ws, "main", None) is not None else {}
+    except Exception:  # noqa: BLE001  (a board without live state still draws its routes)
+        live = {}
+    seen, unmatched = live.get("api", {}), list(live.get("unmatched", []))
+    out: list[dict[str, Any]] = []
+    for endpoint in sorted(board.endpoints.values(), key=lambda e: e.id):
+        handler = handler_block(board, endpoint)
+        calls = [a for a in board.arrows.values() if a.endpoint == endpoint.id]
+        pairs = [(a.source, handler.id if handler else a.target) for a in calls]
+        if not pairs and handler is not None and endpoint.service in board.blocks:
+            pairs = [(endpoint.service, handler.id)]
+        state = seen.get(endpoint.id) or {}
+        count, fails = int(state.get("count", 0)), int(state.get("fails", 0))
+        status = "unknown" if not count else "pass" if state.get("ok", True) else "fail"
+        for source, target in dict.fromkeys(pairs):
+            if source == target or source not in board.blocks or target not in board.blocks:
+                continue
+            out.append({"id": f"req:{endpoint.id}:{source}", "source": source, "target": target,
+                        "label": f"{endpoint.method} {endpoint.path}", "endpoint": endpoint.id,
+                        "count": count, "fails": fails, "status": status})
+    # Arrows an AI sketched with a request as their label ("POST /orders"), before any endpoint exists.
+    for arrow in sorted(board.arrows.values(), key=lambda a: a.id):
+        found = SKETCHED_REQUEST.match(str(arrow.style.get("label") or ""))
+        if arrow.endpoint or not found or arrow.source not in board.blocks or arrow.target not in board.blocks:
+            continue
+        method, path = found.group(1).upper(), found.group(2).rstrip("/") or "/"
+        hits = [r for r in unmatched if str(r.get("method", "")).upper() == method
+                and str(r.get("path", "")).split("?", 1)[0].rstrip("/") == path]
+        fails = sum(1 for r in hits if int(r.get("status") or 0) >= 400)
+        out.append({"id": f"req:{arrow.id}", "source": arrow.source, "target": arrow.target,
+                    "label": f"{method} {path}", "endpoint": None, "count": len(hits), "fails": fails,
+                    "status": "unknown" if not hits else "fail" if int(hits[-1].get("status") or 0) >= 400 else "pass"})
+    return number(out)
+
+
+SKETCHED_REQUEST = re.compile(r"^\s*(GET|POST|PUT|PATCH|DELETE)\s+(/\S*)\s*$", re.IGNORECASE)
+"""An arrow label that names an API request, e.g. "POST /orders"."""
+
+
+ARROW_ANALYZERS["api_requests"] = api_requests

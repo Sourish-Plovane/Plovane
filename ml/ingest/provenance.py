@@ -55,6 +55,11 @@ class SourceRef:
     ref: str | None = None
     start_line: int | None = None
     end_line: int | None = None
+    base_url: str = "https://github.com"
+    """Web root the owner/repo pair sits under: https://gitlab.com, or
+    https://huggingface.co/spaces for a Hugging Face Space."""
+    blob: str = "blob"
+    """Path segment before the commit in a file link (GitLab uses ``-/blob``)."""
 
     # Input: none
     # Output: str
@@ -67,13 +72,33 @@ class SourceRef:
 
     # Input: none
     # Output: str
+    # Processing: The repository's web address.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @property
+    def repo_url(self) -> str:
+        return f"{self.base_url}/{self.owner}/{self.repo}"
+
+    # Input: none
+    # Output: str
+    # Processing: How the source is named in credits: owner/repo on GitHub, the address without https:// elsewhere.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @property
+    def label(self) -> str:
+        if self.base_url == "https://github.com":
+            return self.full_name
+        return self.repo_url.removeprefix("https://")
+
+    # Input: none
+    # Output: str
     # Processing: A SHA-pinned URL, so the link still resolves after a force-push.
     # Changed by: Sourish
     # Date: 2026-10-12
     @property
     def permalink(self) -> str:
         """A SHA-pinned URL, so the link still resolves after a force-push."""
-        url = f"https://github.com/{self.owner}/{self.repo}/blob/{self.commit_sha}/{self.path}"
+        url = f"{self.repo_url}/{self.blob}/{self.commit_sha}/{self.path}"
         if self.start_line:
             url += f"#L{self.start_line}"
             if self.end_line and self.end_line != self.start_line:
@@ -122,7 +147,7 @@ class Attribution:
     def credit_line(self) -> str:
         """One line naming the source, holder and licence."""
         return (
-            f"{self.source.path} from {self.source.full_name} "
+            f"{self.source.path} from {self.source.label} "
             f"(c) {self.copyright_holder}, {self.verdict.spdx_id}"
         )
 
@@ -140,7 +165,7 @@ class Attribution:
         """
         opener, prefix, closer = COMMENT_SYNTAX.get(language.lower(), ("", "# ", ""))
         lines = [
-            f"Vendored from {self.source.full_name} at {self.source.commit_sha[:12]}",
+            f"Vendored from {self.source.label} at {self.source.commit_sha[:12]}",
             f"Source: {self.source.permalink}",
             f"Copyright (c) {self.copyright_holder}",
             f"Licence: {self.verdict.spdx_id} -- full text in THIRD_PARTY_LICENSES",
@@ -189,7 +214,7 @@ def build_attribution(
     notice_text: str | None = None,
 ) -> Attribution:
     """Assemble an attribution, falling back where the holder could not be parsed."""
-    holder = parsed_holder or f"{source.owner} (see {source.full_name})"
+    holder = parsed_holder or f"{source.owner} (see {source.label})"
     return Attribution(
         source=source,
         verdict=verdict,
@@ -216,7 +241,7 @@ def render_third_party_licenses(attributions: list[Attribution]) -> str:
 
     by_repo: dict[str, list[Attribution]] = {}
     for attribution in attributions:
-        by_repo.setdefault(attribution.source.full_name, []).append(attribution)
+        by_repo.setdefault(attribution.source.label, []).append(attribution)
 
     sections = [
         "# Third-party licences",

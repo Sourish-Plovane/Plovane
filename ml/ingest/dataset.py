@@ -53,8 +53,8 @@ DESCRIPTION_AUTHORED = "docstring"
 # Input: record (dict)
 # Output: Entry | None
 # Processing: Convert one stored harvest record into an Entry
-# Changed by: Sourish
-# Date: 2026-10-12
+# Changed by: Claude Code
+# Date: 2026-12-11
 def entry_from_record(record: dict) -> Entry | None:
     """Build an :class:`Entry` from one harvested record, or ``None`` to skip.
 
@@ -83,6 +83,10 @@ def entry_from_record(record: dict) -> Entry | None:
         license=record.get("license_spdx", "MIT"),
         source_url=record.get("source_url"),
         source_permalink=record.get("source_permalink"),
+        credit=record.get("credit"),
+        attribution_header=record.get("attribution_header"),
+        copyright_holder=record.get("copyright_holder"),
+        package=record.get("package"),
         owner_id=record.get("author"),
         visibility=Visibility.PUBLIC,
         dependencies=tuple(record.get("dependencies") or ()),

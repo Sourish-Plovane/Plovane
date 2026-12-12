@@ -11,6 +11,7 @@ from backend.whiteboard.ops import (  # noqa: F401
     blocks,
     boardfile,
     code,
+    diagram,
     endpoints,
     english,
     health,

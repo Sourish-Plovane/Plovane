@@ -1763,7 +1763,7 @@ An **overlay** is information switched on top of the board. Overlays are compute
 |---|---|---|
 | **Group** | `group` | A folder of overlays. Draws nothing itself. |
 | **Premade** | `premade` | Built into Plovane; `engine_ref` names its analyzer. |
-| **Custom** | `custom` | A rule (`match`) over the code graph, written by an AI or a user. It can be defined and saved today; running it waits for the rule engine. |
+| **Custom** | `custom` | A rule (`match`) over the code graph, written by an AI or a user. Run by `backend/whiteboard/overlay_rules.py`; tags use the `regex` engine, or `semgrep` when installed (`tree_sitter` is not built yet). |
 
 **Default overlays** (every board starts with these):
 
@@ -1777,6 +1777,10 @@ An **overlay** is information switched on top of the board. Overlays are compute
 | Test health | fill | Each file: failing (from `/health --run-tests`), tested (a test file names or imports it) or untested |
 | Agent access | chip | Which agents can reach each block (✎ change, 👁 read) |
 | Verified library code | icon | Blocks inserted from the verified library |
+| Errors in logs | badge | Errors found in the project's log files |
+| API requests | arrows | One numbered arrow per request route, caller to handler, with requests seen and pass or fail |
+
+**Custom overlays from AI agents.** Agents may define custom overlays with `/overlay define` (MCP `plovane_overlay` action `define`) once they can read the whole project. `/overlay suggest` lets Plovane's AI design some for the project. Custom overlays defined on the main whiteboard show on every whiteboard. On the `arrows` channel, a custom overlay may also set `to` (where arrows end) and `via` (which arrows count).
 
 **Groups.** An overlay sits inside a group by naming it as its `parent`. Switching a group switches everything inside it, and a group with only some children on shows a "mixed" state.
 
@@ -1799,7 +1803,7 @@ A **role** is a saved set of overlays plus a starting zoom level (`default_level
 
 | Role | Overlays on | Starts at |
 |---|---|---|
-| Developer | API endpoints, Test health, Agent access, Verified library code | Files (3) |
+| Developer | API endpoints, Test health, Agent access, Verified library code, API requests | Files (3) |
 | Cyber security | Cyber security, API endpoints | Services (1) |
 | Reviewer | Test health, Verified library code | Folders (2) |
 

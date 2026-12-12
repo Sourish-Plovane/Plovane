@@ -21,11 +21,11 @@ from whiteboard_helpers import fails, ok, project
 def test_every_sheet_command_is_parsed_and_registered():
     import backend.whiteboard.ops  # noqa: F401
 
-    assert len(COMMANDS) == 142
+    assert len(COMMANDS) == 148
     assert {c.op for c in COMMANDS} == set(OPERATIONS)
     tools = {spec.tool for spec in OPERATIONS.values()}
-    assert len(tools) == 138  # the sheet's 89 MCP tools plus the ones added since (/board, /overlay, /role, /sketch, /files, /agent configure, /library, whiteboard files, live view, readable code, purpose-built whiteboards, route scan)
-    # and /blocks generate
+    assert len(tools) == 144  # the sheet's 89 MCP tools plus the ones added since (/board, /overlay, /role, /sketch, /files, /agent configure, /library, whiteboard files, live view, readable code, purpose-built whiteboards, route scan)
+    # and /blocks generate, /overlay define|drop|suggest|arrows, /diagram and /context
 
 
 # Input: none

@@ -14,7 +14,13 @@ Routes:
     POST /v1/check-file     {filename, code} -> each function: in_library / similar_exists / new
     POST /v1/find-helpers   {filename, code} -> standalone helpers in the file
     POST /v1/rerank         {query, candidates: [{name, code, ...}], language?}
-    GET  /v1/blocks/<id>    one library entry, code included
+    GET  /v1/blocks/<id>    one library entry, code included, with its citation
+    GET  /v1/library/sources            where the library's code came from: link, commit, licence, entry count
+    POST /v1/library/discover           {where: github|gitlab|huggingface|npm, query, language?, kind?, limit?}
+    POST /v1/library/add                {sources: ["pypi:tenacity", "hf:spaces/o/n", ...], per_source?, refresh?, dry_run?}
+    POST /v1/library/remove             {sources: [...]}
+                            add and remove change the library: they are allowed from this machine only,
+                            or with X-Plovane-Admin-Token when PLOVANE_ADMIN_TOKEN is set
     GET  /v1/models         the model registry plus what this process has loaded
     GET  /healthz           the process is up
     GET  /readyz            the models are loaded and rank a known pair correctly
@@ -23,13 +29,16 @@ Routes:
 from __future__ import annotations
 
 import argparse
+import hmac
+import os
 from collections.abc import Callable
 from typing import Any
 
 from flask import Flask, jsonify, request
 
 from ml.serving import registry
-from ml.serving.engine import Engine, get_engine
+from ml.ingest import connectors, library
+from ml.serving.engine import Engine, get_engine, reload_engine
 from ml.serving.service.contract import (
     ContractError,
     error_body,
@@ -43,20 +52,50 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 """A source file or a request bigger than this is refused (413)."""
 
 
-# Input: engine_factory (Callable[[], Engine] | None), store (FeedbackStore | None)
+# Input: engine_factory (Callable[[], Engine] | None), store (FeedbackStore | None), on_library_change (Callable | None)
 # Output: Flask
 # Processing: Build the Flask app with its routes.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-11
 def create_app(
-    engine_factory: Callable[[], Engine] | None = None, store: FeedbackStore | None = None
+    engine_factory: Callable[[], Engine] | None = None, store: FeedbackStore | None = None,
+    on_library_change: Callable[[], None] | None = None,
 ) -> Flask:
     """``engine_factory`` defaults to the shared lazily-loaded engine; tests
-    pass one built on the hashing placeholder so they need no torch."""
+    pass one built on the hashing placeholder so they need no torch.
+    ``on_library_change`` runs after sources are added or removed; by default
+    it drops the shared engine so the next request loads the new library."""
     app = Flask("plovane-models")
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     engine_of = engine_factory or get_engine
     feedback = store or FeedbackStore()
+    library_changed = on_library_change or (reload_engine if engine_factory is None else (lambda: None))
+
+    # Input: none
+    # Output: bool
+    # Processing: Whether this request may change the library: the admin token when one is set, otherwise only from this machine.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    def may_change_library() -> bool:
+        token = os.environ.get("PLOVANE_ADMIN_TOKEN")
+        if token:
+            return hmac.compare_digest(request.headers.get("X-Plovane-Admin-Token", ""), token)
+        return request.remote_addr in ("127.0.0.1", "::1")
+
+    # Input: raw (dict[str, Any])
+    # Output: list[str]
+    # Processing: The source specs from a body, or a ContractError.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    def specs_of(raw: dict[str, Any]) -> list[str]:
+        specs = raw.get("sources")
+        if isinstance(specs, str):
+            specs = [specs]
+        if not isinstance(specs, list) or not specs or not all(isinstance(s, str) for s in specs):
+            raise ContractError('sources must be a list of specs, such as ["pypi:tenacity", "github:owner/repo"]')
+        if len(specs) > 25:
+            raise ContractError("at most 25 sources per call")
+        return specs
 
     # Input: none
     # Output: dict[str, Any]
@@ -189,6 +228,68 @@ def create_app(
     def get_block(block_id: str):
         found = engine_of().get(block_id)
         return jsonify(found), 404 if "error" in found else 200
+
+    # Input: none
+    # Output: Response
+    # Processing: The library's sources, each with its link, pinned commit, licence and entry count.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @app.get("/v1/library/sources")
+    def library_sources():
+        rows = library.list_sources()
+        return jsonify({"sources": rows, "entries": sum(r["entries"] or 0 for r in rows)})
+
+    # Input: none
+    # Output: Response
+    # Processing: Search GitHub, GitLab, Hugging Face or npm for sources; nothing is downloaded.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @app.post("/v1/library/discover")
+    def library_discover():
+        raw = body()
+        where, query = raw.get("where"), raw.get("query")
+        if not isinstance(where, str) or not isinstance(query, str) or not query.strip():
+            raise ContractError(f"where (one of {', '.join(connectors.WHERE)}) and query are required")
+        try:
+            found = connectors.discover(
+                where, query, language=raw.get("language"), limit=int(raw.get("limit") or 10),
+                kind=str(raw.get("kind") or "spaces"),
+            )
+        except connectors.ConnectorError as exc:
+            return jsonify(error_body(None, "SOURCE_UNAVAILABLE", str(exc))), 502
+        return jsonify({"results": [f.as_dict() for f in found]})
+
+    # Input: none
+    # Output: Response
+    # Processing: Add sources to the library with their citations, then reload the models' library.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @app.post("/v1/library/add")
+    def library_add():
+        if not may_change_library():
+            return jsonify(error_body(None, "FORBIDDEN", "changing the library needs X-Plovane-Admin-Token")), 403
+        raw = body()
+        report = library.add(
+            specs_of(raw), per_source=int(raw.get("per_source") or library.PER_SOURCE),
+            refresh=bool(raw.get("refresh")), dry_run=bool(raw.get("dry_run")),
+        )
+        if report["added"] and not report["dry_run"]:
+            library_changed()
+        return jsonify(report)
+
+    # Input: none
+    # Output: Response
+    # Processing: Remove sources and every entry that came from them, then reload the models' library.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    @app.post("/v1/library/remove")
+    def library_remove():
+        if not may_change_library():
+            return jsonify(error_body(None, "FORBIDDEN", "changing the library needs X-Plovane-Admin-Token")), 403
+        report = library.remove(specs_of(body()))
+        if report["removed"]:
+            library_changed()
+        return jsonify(report)
 
     # Input: none
     # Output: Response

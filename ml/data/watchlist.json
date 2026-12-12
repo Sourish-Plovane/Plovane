@@ -1,0 +1,24 @@
+{
+  "note": "What `python -m ml.ingest.library update` searches for new sources. Unattended, so strict: a permissive licence shipped as a file, at least min_stars, at most max_new new sources a run, per_source entries from each. Hugging Face results only when allow_declared_licences is true.",
+  "max_new": 5,
+  "per_source": 100,
+  "min_stars": 300,
+  "allow_declared_licences": false,
+  "searches": [
+    {"where": "github", "query": "utility functions", "language": "python"},
+    {"where": "github", "query": "utility library", "language": "typescript"},
+    {"where": "github", "query": "helpers", "language": "javascript"},
+    {"where": "github", "query": "retry backoff", "language": "python"},
+    {"where": "github", "query": "validation", "language": "python"},
+    {"where": "github", "query": "string manipulation", "language": "javascript"},
+    {"where": "github", "query": "date time", "language": "python"},
+    {"where": "github", "query": "data processing", "language": "python"},
+    {"where": "github", "query": "react hooks", "language": "typescript"},
+    {"where": "github", "query": "header-only library", "language": "cpp"},
+    {"where": "github", "query": "cuda kernels", "language": "cuda"},
+    {"where": "github", "query": "css components", "language": "css"},
+    {"where": "github", "query": "machine learning utilities", "language": "python"},
+    {"where": "npm", "query": "utility functions"},
+    {"where": "huggingface", "query": "utils", "kind": "spaces"}
+  ]
+}

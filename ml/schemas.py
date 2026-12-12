@@ -126,6 +126,14 @@ class Entry:
     source_permalink: str | None = None
     """SHA-pinned link to the exact lines, as recorded at harvest. Logged on
     every served candidate so a disputed attribution is traceable."""
+    credit: str | None = None
+    """One-line citation recorded at harvest: path, source, copyright holder, licence."""
+    attribution_header: str | None = None
+    """The comment block to paste above the code, naming the source, commit and licence."""
+    copyright_holder: str | None = None
+    package: str | None = None
+    """The registry package this code ships in (``pypi:tenacity``, ``npm:deepmerge``).
+    When a project can install it, installing usually beats pasting a frozen copy."""
     owner_id: str | None = None
     visibility: Visibility = Visibility.PUBLIC
     dependencies: tuple[str, ...] = ()
@@ -245,12 +253,14 @@ class SlimCard:
     signature: str | None = None
     members: int | None = None
     score_is_calibrated: bool = False
+    credit: str | None = None
+    package: str | None = None
 
     # Input: candidate (Candidate), score (float), score_is_calibrated (bool)
     # Output: SlimCard
     # Processing: Build a card from a ranked candidate
-    # Changed by: Sourish
-    # Date: 2026-10-13
+    # Changed by: Claude Code
+    # Date: 2026-12-12
     @classmethod
     def from_candidate(
         cls, candidate: Candidate, score: float, *, score_is_calibrated: bool = False
@@ -273,6 +283,8 @@ class SlimCard:
             signature=entry.signature if is_helper else None,
             members=entry.members if entry.type is EntryType.BUNDLE else None,
             score_is_calibrated=score_is_calibrated,
+            credit=entry.credit,
+            package=entry.package,
         )
 
     # Input: none
@@ -299,8 +311,8 @@ class SlimCard:
     # Input: none
     # Output: dict[str, Any]
     # Processing: Serialise to the handbook §5.2 block shape, with the proposed additions
-    # Changed by: Sourish
-    # Date: 2026-10-13
+    # Changed by: Claude Code
+    # Date: 2026-12-12
     def to_handbook_block(self) -> dict[str, Any]:
         """Serialise to the handbook §5.2 ``code_blocks[]`` element.
 
@@ -331,6 +343,10 @@ class SlimCard:
             block["source_url"] = self.source_url
         if self.source_permalink is not None:
             block["source_permalink"] = self.source_permalink
+        if self.credit is not None:
+            block["credit"] = self.credit
+        if self.package is not None:
+            block["package"] = self.package
         return block
 
 

@@ -49,6 +49,8 @@ whiteboard/
 ├── auth.py          person and agent tokens: who is calling the server
 ├── events.py        live change events, streamed to the whiteboard as Server-Sent Events
 ├── overlays.py      the overlay engine: default overlays and roles, premade analyzers, roll-up, scan cache
+├── overlay_rules.py the rule engine for custom overlays (match, tags, reaches) written by an AI or a person
+├── explorer.py      the File explorer whiteboard kept in step with disk, and one-click Claude Code connection
 ├── llm_agent.py     drives the whiteboard with Claude, DeepSeek or OpenAI over the API (tool-use loop)
 ├── mcp_tools.py     grouped MCP tools for AI agents (registered by backend/mcp_server/); forward to the running server
 └── ops/             one module per command category
@@ -283,7 +285,7 @@ change it makes shows up live in the open whiteboard.
   (mode 600), which `plovane connect <provider>` and the whiteboard's AI
   providers dialog write. `PLOVANE_<PROVIDER>_BASE_URL` and
   `PLOVANE_<PROVIDER>_MODEL` point a provider at another endpoint or model.
-  Plain-English prompts in the whiteboard (`/prompt/plan`) take the same
+  Plain-English prompts in the whiteboard (`POST prompt/run`, applied straight away) take the same
   `provider`.
 - **Agent tokens.** A person runs `plovane agent token NAME [--access read-write]`
   or presses Connect on the agent in the Agents tab. Only the token's SHA-256
@@ -301,6 +303,23 @@ Endpoints, all under `/api/v1/whiteboard/`:
 | `GET agent/runs`, `GET agent/runs/<id>` | anyone | run status, steps and result |
 | `POST agent/runs/<id>/stop` | person | stop after the current step |
 
+## File explorer and the empty main whiteboard
+
+The main whiteboard (`whiteboard.plo`) starts empty. It shows what you and your
+AI agent build, drawn as the agent works (see the MCP server's instructions).
+The project's folders and files are on their own tab, **File explorer**
+(`whiteboards/files.plo`, `explorer.py`). The server fills it from disk on first
+open (`POST explorer`), then a watcher imports added files and marks deleted ones
+every 2 seconds. Under File explorer, a bar of overlays switches vulnerabilities,
+leaked secrets, missing login checks, errors in logs, untested code, API requests
+and any custom overlay on or off.
+
+On the empty main whiteboard a start card connects an AI in one click.
+**Connect Claude Code** runs `claude mcp add -s local plovane -- plovane mcp
+--dir <project> --agent claude --access read-write` in the project folder
+(`POST connect/claude-code`). It also offers the config for Claude Desktop or
+Cursor, and Plovane's own AI.
+
 ## Overlays
 
 Overlays draw extra information on top of whatever the board shows: security
@@ -315,6 +334,41 @@ are cached until a file changes. Handbook §21.4 defines them.
 /overlay off cyber_security      switch a whole group off
 /overlay list                    every overlay and whether it is on, off or mixed
 ```
+
+### Custom overlays (written by an AI or a person)
+
+An overlay can also be a **rule**: data, never code, so an AI can write one
+safely and showing it costs no tokens. `overlay_rules.py` runs them.
+
+```
+/overlay define admin_db --data '{"label": "Admin routes touching the database",
+  "define_tags": {"db": {"engine": "regex", "language": "any", "pattern": "db\\.execute"}},
+  "match": {"node_type": "endpoint", "path": "/admin*", "reaches": {"tag": "db", "via": "calls"}}}'
+/overlay suggest payments          Plovane's AI designs overlays for this project and adds the ones that check out
+/overlay drop admin_db             an agent may drop only its own; a person any custom one
+```
+
+- `match` picks blocks by `node_type`, a `path` glob, `has_tag`, and `reaches` /
+  `not_reaches` (following `calls`, `imports`, `contains` or `routes_to` arrows).
+- A tag is defined in `define_tags` (`regex`, or `semgrep` when installed) or is
+  any premade overlay, such as `leaked_secrets` or `test_health`.
+- On the `arrows` channel, `match` picks where arrows start, `to` where they end
+  and `via` which arrows count.
+- Agents may define overlays (MCP: `plovane_overlay` action `define`) once they
+  can read the whole project. A new overlay is switched on for the person straight
+  away. Custom overlays on the main whiteboard show on every other whiteboard too.
+- `/overlay define` checks a rule strictly and says what to fix. A `.plo` file with
+  a broken rule still opens, and the panel shows why that overlay can't run.
+
+### API requests (numbered arrows)
+
+The **API requests** overlay draws one arrow per request route, from the code
+that calls it to the code that answers it, with the number of requests seen
+(`/traffic`) and green or red for the last one. Arrows an AI sketched with a
+request as their label (`web -> api "POST /orders"`) count too. Zoomed out, the
+arrows between two blocks are one bundle showing how many there are. Zoom in, or
+click the bundle, and it splits into numbered arrows. Click a number to open
+that request. `/overlay arrows` lists them.
 
 Each person and agent has their own view (a role plus what they switched on
 or off). Views stay local and are never written to the shared `.plo`. Overlay
@@ -601,6 +655,12 @@ command answers `needs_confirmation` first.
 | `/role use` | `role.use` | `plovane_overlay` |  | Uses a role (developer, cyber, reviewer, ...): shows that role's overlays. | `/role use cyber` |
 | `/overlay put` | `overlay.put` | `plovane_overlay` |  | Defines or replaces one overlay (used by .plo files); people only. | `/overlay put db_writes --data '{"label": "DB writes", "source": "custom", ...}'` |
 | `/overlay remove` | `overlay.remove` | `plovane_overlay` |  | Removes an overlay (and the overlays inside a group); people only. | `/overlay remove db_writes` |
+| `/overlay define` | `overlay.define` | `plovane_overlay` |  | Defines a custom overlay from a rule (match, define_tags); AI agents may use it to fit overlays to the project. | `/overlay define admin_routes --data '{"label": "Admin routes", "match": {"node_type": "endpoint", "path": "/admin*"}}'` |
+| `/overlay drop` | `overlay.drop` | `plovane_overlay` |  | Removes a custom overlay (an agent may drop only the ones it defined). | `/overlay drop admin_routes` |
+| `/overlay suggest` | `overlay.suggest` | `plovane_overlay` |  | Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them. | `/overlay suggest payments and money handling` |
+| `/overlay arrows` | `overlay.arrows` | `plovane_overlay` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
+| `/diagram` | `diagram.draw` | `plovane_view` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
+| `/context` | `code.context` | `plovane_view` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
 | `/role put` | `role.put` | `plovane_overlay` |  | Defines or replaces one role (used by .plo files); people only. | `/role put qa --data '{"label": "QA", "overlays": ["test_health"], "default_level": 2}'` |
 | `/role remove` | `role.remove` | `plovane_overlay` |  | Removes a role; people only. | `/role remove qa` |
 | `/folder create` | `folder.create` | `plovane_project` |  | Creates a real folder in the project and its block on the whiteboard. | `/folder create src/payments --right-of src/auth` |

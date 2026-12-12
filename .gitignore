@@ -31,6 +31,7 @@ ml/data/*
 # stays out as regenerable output; this is what makes it regenerable, so
 # without it the committed model artefact could not be reproduced.
 !ml/data/sources.json
+!ml/data/watchlist.json
 !ml/data/README.md
 
 

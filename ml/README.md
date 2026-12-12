@@ -15,7 +15,8 @@ ml/
 ├── schemas_library.py library request/response shapes
 │
 │   ── Model code: how recommendations are made ──
-├── ingest/            turns source repositories into library entries; finds helpers in a file
+├── ingest/            turns source repositories into library entries; finds helpers in a file;
+│                      adds sources from GitHub, GitLab, Hugging Face, PyPI and npm (library.py)
 ├── retrieval/         keyword + vector search over the library (the bi-encoder lives here)
 ├── ranking/           Stage 1, Stage 2 (cross-encoder) and Stage 3 rankers
 ├── reuse/             is a function worth saving: duplicates and reusability score
@@ -53,6 +54,7 @@ ml/
 pip install torch transformers numpy huggingface_hub flask "mcp>=1.2"
 read -s "GITHUB_TOKEN?Paste GitHub token: "; export GITHUB_TOKEN; echo
 python -m ml.serving.setup            # once: weights, library, embedding cache
+python -m ml.ingest.library add pypi:tenacity npm:deepmerge hf:spaces/owner/name   # grow the library, cited
 python -m pytest                      # tests (no weights or network needed)
 python -m ml.serving.service.app      # HTTP API on 127.0.0.1:8600
 claude mcp add plovane -- python -m backend.mcp_server   # MCP tools for Claude Code

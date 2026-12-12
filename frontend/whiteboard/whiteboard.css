@@ -73,6 +73,10 @@ button {
     border-radius:8px;
     object-fit:cover;
 }
+/* The logo follows the theme: the usual one in light mode, the gold mark on a dark tile in dark mode. */
+.logo-dark { display:none; }
+body[data-theme="dark"] .logo-light { display:none; }
+body[data-theme="dark"] .logo-dark { display:inline-block; }
 .menu-bar {
     display:flex;
     gap:4px;

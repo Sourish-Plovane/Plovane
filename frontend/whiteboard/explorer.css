@@ -1,0 +1,292 @@
+/*
+Input: The overlay bar, the start card and the arrow overlay layer from explorer.js
+Output: Their look: a chip bar under the toolbar, a centred dark-accented card, numbered arrows and a legend
+Processing: Styles that sit on top of the whiteboard without moving anything it already draws
+Changed by: Claude Code
+Date: 2026-12-10
+*/
+
+/* ---------------------------------------------------------------- Overlay bar */
+.ex-bar {
+    position:absolute;
+    z-index:4;
+    left:0;
+    right:0;
+    display:flex;
+    align-items:center;
+    gap:6px;
+    padding:7px 18px;
+    overflow-x:auto;
+    scrollbar-width:none;
+    background:#ffffffe6;
+    backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line);
+}
+.ex-bar::-webkit-scrollbar { display:none; }
+.ex-bar[hidden] { display:none; }
+.ex-label {
+    flex:none;
+    margin-right:4px;
+    color:var(--muted);
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:.3px;
+    text-transform:uppercase;
+}
+.ex-group {
+    flex:none;
+    display:flex;
+    gap:6px;
+    padding-right:8px;
+    margin-right:2px;
+    border-right:1px solid var(--line);
+}
+.ex-chip {
+    --c:#1a73e8;
+    flex:none;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    height:28px;
+    padding:0 11px;
+    border:1px solid var(--line);
+    border-radius:999px;
+    background:#fff;
+    color:var(--ink);
+    font:500 12px 'DM Sans',sans-serif;
+    cursor:pointer;
+    transition:background .15s, border-color .15s;
+}
+.ex-chip:hover { border-color:color-mix(in srgb, var(--c) 45%, var(--line)); }
+.ex-chip .ex-dot {
+    width:8px;
+    height:8px;
+    border-radius:50%;
+    border:1.5px solid var(--c);
+}
+.ex-chip.on {
+    border-color:color-mix(in srgb, var(--c) 55%, transparent);
+    background:color-mix(in srgb, var(--c) 10%, #fff);
+}
+.ex-chip.on .ex-dot { background:var(--c); }
+.ex-chip b {
+    min-width:18px;
+    padding:1px 6px;
+    border-radius:999px;
+    background:var(--c);
+    color:#fff;
+    font-size:10.5px;
+    text-align:center;
+}
+.ex-chip b.warn { background:#e37400; }
+.ex-chip.custom i { color:var(--accent); font-style:normal; }
+.ex-chip.broken { opacity:.75; }
+.ex-chip.ex-ai {
+    border-style:dashed;
+    border-color:#c9bff7;
+    color:var(--accent);
+    background:var(--accent-soft);
+}
+.ex-chip.ex-ai[disabled] { cursor:progress; opacity:.7; }
+
+/* ----------------------------------------------------------------- Start card */
+.ex-start {
+    position:absolute;
+    z-index:3;
+    inset:0;
+    display:grid;
+    place-items:center;
+    padding:72px 24px 24px;
+    pointer-events:none;
+}
+.ex-start[hidden] { display:none; }
+.ex-card {
+    width:min(620px, 100%);
+    padding:26px 28px 22px;
+    border:1px solid var(--line);
+    border-radius:18px;
+    background:#fff;
+    box-shadow:0 24px 60px #1d22331a;
+    pointer-events:auto;
+}
+.ex-card header { display:flex; gap:16px; align-items:flex-start; }
+.ex-card header img { width:52px; height:52px; border-radius:13px; flex:none; }
+.ex-card h2 { margin:2px 0 6px; font:800 22px Manrope,sans-serif; letter-spacing:-.4px; }
+.ex-card header p { margin:0; color:#5d6470; font-size:13.5px; line-height:1.5; }
+.ex-card ol { margin:20px 0 0; padding:0; list-style:none; counter-reset:step; }
+.ex-card li {
+    position:relative;
+    padding:12px 0 12px 40px;
+    border-top:1px solid var(--line);
+    counter-increment:step;
+}
+.ex-card li::before {
+    content:counter(step);
+    position:absolute;
+    left:0;
+    top:11px;
+    width:26px;
+    height:26px;
+    border-radius:50%;
+    display:grid;
+    place-items:center;
+    background:#111318;
+    color:#e8c46a;
+    font:700 12px Manrope,sans-serif;
+}
+.ex-card li > b { display:block; font-size:14px; margin-bottom:3px; }
+.ex-card li > span { display:block; color:#6b7280; font-size:12.5px; }
+.ex-ok { color:var(--green); font-weight:600; }
+.ex-wait { color:var(--muted); }
+.ex-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
+.ex-btn {
+    height:32px;
+    padding:0 13px;
+    border:1px solid var(--line);
+    border-radius:9px;
+    background:#fff;
+    color:var(--ink);
+    font:600 12.5px 'DM Sans',sans-serif;
+    cursor:pointer;
+}
+.ex-btn:hover { border-color:#c9cdd6; }
+.ex-btn.primary { background:#111318; border-color:#111318; color:#fff; }
+.ex-btn.primary:hover { background:#262a33; }
+.ex-btn[disabled] { opacity:.6; cursor:progress; }
+.ex-link {
+    padding:0;
+    border:0;
+    background:none;
+    color:var(--accent);
+    font:inherit;
+    font-weight:600;
+    cursor:pointer;
+}
+.ex-msg { margin-top:10px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.45; }
+.ex-msg.ok { background:#e9f6ef; color:#17663f; }
+.ex-msg.bad { background:#fdf0e6; color:#8a4b0b; }
+.ex-msg pre {
+    margin:8px 0 4px;
+    padding:8px 10px;
+    border-radius:8px;
+    background:#111318;
+    color:#e6e6e6;
+    font-size:11px;
+    white-space:pre-wrap;
+    word-break:break-all;
+}
+
+/* -------------------------------------------------------------- Arrow overlays */
+.ex-arrows {
+    position:absolute;
+    z-index:20;
+    inset:0;
+    overflow:visible;
+    pointer-events:none;
+}
+.ex-arrows g { cursor:pointer; pointer-events:auto; }
+.ex-arrows path { fill:none; stroke:var(--c); opacity:.85; }
+.ex-arrows circle { fill:var(--c); stroke:#fff; stroke-width:1; }
+.ex-arrows text {
+    fill:#fff;
+    font-family:Manrope,sans-serif;
+    font-weight:800;
+    text-anchor:middle;
+    dominant-baseline:central;
+}
+.ex-arrows text.sub { fill:var(--c); font-weight:700; }
+.ex-arrows text.tag {
+    fill:var(--c);
+    font-family:'DM Sans',sans-serif;
+    font-weight:600;
+    text-anchor:start;
+    paint-order:stroke;
+    stroke:#fff;
+    stroke-width:3px;
+    stroke-linejoin:round;
+}
+.ex-arrows g:hover path { opacity:1; }
+.ex-arrows .ex-bundle path { opacity:.55; stroke-linecap:round; }
+.ex-arrows .ex-bundle:hover path { opacity:.8; }
+
+.ex-legend {
+    position:absolute;
+    z-index:3;
+    left:14px;
+    bottom:52px;
+    width:260px;
+    max-height:44%;
+    overflow:auto;
+    padding:10px;
+    border:1px solid var(--line);
+    border-radius:12px;
+    background:#fffffff2;
+    box-shadow:var(--shadow);
+    backdrop-filter:blur(10px);
+}
+.ex-legend[hidden] { display:none; }
+.ex-legend-head { --c:#1a73e8; padding:2px 4px 6px; }
+.ex-legend-head b { display:block; font-size:12.5px; color:var(--c); }
+.ex-legend-head small { color:var(--muted); font-size:11px; }
+.ex-legend-row {
+    display:grid;
+    grid-template-columns:22px 1fr;
+    column-gap:6px;
+    width:100%;
+    padding:5px 4px;
+    border:0;
+    border-radius:8px;
+    background:none;
+    text-align:left;
+    font:inherit;
+    cursor:pointer;
+}
+.ex-legend-row:hover { background:#f3f4f8; }
+.ex-legend-row i {
+    grid-row:span 2;
+    width:20px;
+    height:20px;
+    border-radius:50%;
+    display:grid;
+    place-items:center;
+    background:#1a73e8;
+    color:#fff;
+    font:800 10.5px Manrope,sans-serif;
+    font-style:normal;
+}
+.ex-legend-row.pass i { background:#188038; }
+.ex-legend-row.fail i { background:#d93025; }
+.ex-legend-row span { font-size:12px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ex-legend-row small { font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ex-more { display:block; padding:4px; color:var(--muted); font-size:11px; }
+
+/* The File explorer tab stands out a little from ordinary whiteboard tabs. */
+.board-tab.explorer button { font-weight:600; }
+
+/* With the overlay bar showing, the focus bar sits below it; on an empty board only the start card shows. */
+.ex-has-bar .focus-bar { top:104px; }
+.ex-has-bar .minimap { top:107px; }
+.ex-empty #blocks, .ex-empty #connections, .ex-empty .focus-bar, .ex-empty .canvas-hint { visibility:hidden; }
+
+/* ------------------------------------------------------------------ Dark theme */
+body[data-theme="dark"] .ex-bar { background:#22252de6; border-bottom-color:#383c47; }
+body[data-theme="dark"] .ex-group { border-right-color:#383c47; }
+body[data-theme="dark"] .ex-chip { background:#2a2d36; border-color:#383c47; color:#e5e7ee; }
+body[data-theme="dark"] .ex-chip.on { background:color-mix(in srgb, var(--c) 22%, #2a2d36); border-color:color-mix(in srgb, var(--c) 60%, transparent); }
+body[data-theme="dark"] .ex-chip.ex-ai { background:#2b2840; border-color:#5b4fb0; color:#b8acff; }
+body[data-theme="dark"] .ex-card { background:#22252d; border-color:#383c47; box-shadow:0 24px 60px #0008; }
+body[data-theme="dark"] .ex-card header p, body[data-theme="dark"] .ex-card li > span { color:#a3a9b6; }
+body[data-theme="dark"] .ex-card li { border-top-color:#383c47; }
+body[data-theme="dark"] .ex-card li::before { background:#e8c46a; color:#17191f; }
+body[data-theme="dark"] .ex-btn { background:#2a2d36; border-color:#383c47; color:#e5e7ee; }
+body[data-theme="dark"] .ex-btn:hover { border-color:#4a4f5c; }
+body[data-theme="dark"] .ex-btn.primary { background:#e8c46a; border-color:#e8c46a; color:#17191f; }
+body[data-theme="dark"] .ex-btn.primary:hover { background:#f0d27f; }
+body[data-theme="dark"] .ex-link { color:#b8acff; }
+body[data-theme="dark"] .ex-msg.ok { background:#163326; color:#8fe0b5; }
+body[data-theme="dark"] .ex-msg.bad { background:#3a2a17; color:#f2c38b; }
+body[data-theme="dark"] .ex-legend { background:#22252df2; border-color:#383c47; }
+body[data-theme="dark"] .ex-legend-row:hover { background:#2e323c; }
+body[data-theme="dark"] .ex-legend-row span { color:#e5e7ee; }
+body[data-theme="dark"] .ex-arrows circle { stroke:#17191f; }
+body[data-theme="dark"] .ex-arrows text.tag { stroke:#17191f; }

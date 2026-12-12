@@ -263,8 +263,12 @@ class Board:
     # Date: 2026-10-22
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Board:
-        from backend.whiteboard.overlays import default_overlays, default_roles
+        from backend.whiteboard.overlays import ADDED_LATER, default_overlays, default_roles
 
+        overlays = dict(data["overlays"]) if "overlays" in data else default_overlays()
+        if "overlays" in data:  # boards saved before a default overlay existed get it too
+            fresh = default_overlays()
+            overlays.update({k: fresh[k] for k in ADDED_LATER if k not in overlays and k in fresh})
         return cls(
             version=data.get("version", BOARD_VERSION),
             layers={int(k): Layer(**v) for k, v in data.get("layers", {}).items()},
@@ -274,7 +278,7 @@ class Board:
             presets=dict(data.get("presets", {})),
             templates={k: Template(**v) for k, v in data.get("templates", {}).items()},
             agents={k: Agent(**v) for k, v in data.get("agents", {}).items()},
-            overlays=dict(data["overlays"]) if "overlays" in data else default_overlays(),
+            overlays=overlays,
             roles=dict(data["roles"]) if "roles" in data else default_roles(),
             views=dict(data.get("views", {})),
             view=dict(data.get("view", {})),

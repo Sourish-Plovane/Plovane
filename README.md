@@ -134,6 +134,8 @@ Clearing `ELECTRON_RUN_AS_NODE` matters in VS Code's terminal, which sets it and
 
 You can also open a folder straight from the command line: `plovane open --dir <project folder>`.
 
+The main whiteboard starts empty. Press **Connect Claude Code** on it, then ask Claude to build something, and Plovane draws it as Claude works. Your existing folders and files are on the **File explorer** tab, which has overlays for vulnerabilities, leaked secrets and more.
+
 **Whiteboard in a browser (no desktop app).** From the repository root:
 
 ```sh

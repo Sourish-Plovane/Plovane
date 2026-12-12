@@ -12,6 +12,8 @@ the source, not the database.
 | `quota.py` | How 1,200 entries divide across categories and languages |
 | `extract.py` | Pulling functions and templates out of files |
 | `harvest.py` | The orchestrator and its CLI |
+| `connectors.py` | Finding and fetching sources on GitHub, GitLab, Hugging Face, PyPI and npm |
+| `library.py` | Adding sources to the library with citations, removing them, rebuilding it |
 
 ## Run it
 
@@ -31,6 +33,41 @@ the rounding accumulates, so `--templates 900` yields about 902.
 Output is `ml/data/entries.jsonl`, written and flushed per entry so a run that
 dies at 900 leaves 900 usable entries, plus a report counting what was
 rejected and why.
+
+## Adding sources from GitHub, GitLab, Hugging Face, PyPI and npm
+
+```bash
+python -m ml.ingest.library discover github "retry with backoff" --language python
+python -m ml.ingest.library discover huggingface "audio" --kind spaces
+python -m ml.ingest.library discover npm "deep merge"
+python -m ml.ingest.library add pypi:tenacity npm:deepmerge gitlab:group/project hf:spaces/owner/name
+python -m ml.ingest.library list
+python -m ml.ingest.library remove npm:deepmerge
+```
+
+| Spec | Taken from |
+| --- | --- |
+| `github:owner/repo[@sha]`, `gitlab:group/project[@sha]` or a repo URL | A shallow clone at one commit |
+| `pypi:package`, `npm:package` | The repository the package's metadata links (for an npm monorepo, the package's folder), never the built archive |
+| `hf:spaces/owner/name`, `hf:owner/model`, `hf:datasets/owner/name` | Only the code files, downloaded at the revision's SHA (no weights) |
+
+Each source goes through the same licence gate and extraction as a harvest.
+Its best entries by code quality (150 by default, `--per-source`) are appended
+to `ml/data/entries.jsonl`, skipping code already in the library, and the
+source is recorded in `ml/data/sources.json` with its commit, so
+`python -m ml.serving.setup` rebuilds the same library on a fresh clone.
+
+Every entry is cited: `source_permalink` (exact lines at the pinned commit),
+`copyright_holder`, `license_spdx` with `license_text`, `credit` and
+`attribution_header`. The search tools return the credit with each result.
+
+**Hugging Face licences are usually declared, not shipped.** A Space or model
+repo states its licence in the card metadata and rarely includes a licence
+file. Those entries are accepted only when the declared licence is on the
+allowlist; they carry the standard licence text with a note saying where it
+was declared, `license_basis: "declared"`, `needs_review: true` and
+`license_file` in `missing`. Confirm the author meant the licence to cover the
+code (a Space can bundle files from elsewhere) before shipping such an entry.
 
 ## Attribution is not a credit line
 

@@ -56,10 +56,11 @@ def test_strip_fence():
 
 # Input: tmp_path
 # Output: None
-# Processing: The planner sees the real command list and gets one retry after inventing a command.
-# Changed by: Claude
-# Date: 2026-11-10
-def test_planner_retries_after_an_invented_command(tmp_path):
+# Processing: A prompt runs straight away: the AI sees the code and the real command list, gets one retry after
+#             inventing a command, and its change is applied with no review step.
+# Changed by: Claude Code
+# Date: 2026-12-11
+def test_prompt_runs_straight_away_with_the_code_as_context(tmp_path):
     pytest.importorskip("flask")
     import json
 
@@ -68,19 +69,20 @@ def test_planner_retries_after_an_invented_command(tmp_path):
 
     llm = ScriptedLLM(json.dumps({"summary": "x", "commands": ["/tree"]}),
                       json.dumps({"summary": "Add payments", "commands": ['/block add service "payments"']}))
-    ws = project(tmp_path, llm=llm)
+    ws = project(tmp_path, {"shop/orders.py": "def place(order):\n    return order\n"}, llm=llm)
     real = ws.execute
     ws.execute = lambda op, args=None, **kw: (  # the library search needs the ML models; skip it here
         {"ok": True, "data": {"result": {"recommendations": []}}, "error": None}
         if op == "library.rank" else real(op, args, **kw))
-    reply = create_app(ws).test_client().post("/api/v1/whiteboard/prompt/plan", json={"prompt": "add payments"})
+    reply = create_app(ws).test_client().post("/api/v1/whiteboard/prompt/run", json={"prompt": "add payments"})
     data = reply.get_json()
     assert reply.status_code == 200, data
-    assert data["data"]["commands"] == ['/block add service "payments"']
+    assert data["data"]["commands"] == ['/block add service "payments"'] and data["data"]["summary"] == "Add payments"
     first, second = (json.loads(p) for p in llm.prompts)
     assert any(c["command"] == "/block add" for c in first["command_reference"])
-    assert "/tree" in second["previous_plan_was_rejected"]
-    assert "payments" not in ws.board.blocks  # a plan is only a preview
+    assert [f["path"] for f in first["code"]["files"]] == ["shop/orders.py"]  # the code is the background context
+    assert "/tree" in second["previous_reply_was_rejected"]
+    assert "payments" in ws.board.blocks  # applied straight away, no review step
 
 
 # Input: none
@@ -96,3 +98,29 @@ def test_check_plan_reports_all_bad_commands():
     assert commands == [] and "/tree" in problem and "/frobnicate" in problem
     assert check_plan("not json", [])[2] == "the reply was not JSON"
     assert check_plan('{"summary": "s", "commands": ["/undo"]}', [])[1:] == (["/undo"], "")
+
+
+# Input: none
+# Output: None
+# Processing: Check that the AI gets each library match with its code, citation and whether the project has its package.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_library_candidates_carry_code_citation_and_package():
+    from backend.whiteboard.server import CANDIDATE_CODE, library_candidates, project_profile
+
+    code = {"files": [{"path": "app.py", "uses": ["tenacity", "flask"]}, {"path": "lib/util.py"},
+                      {"path": "web/main.js", "uses": ["axios"]}]}
+    language, packages = project_profile(code)
+    assert language == "python" and packages == {"tenacity", "flask", "axios"}
+    cards = [
+        {"block_id": "jd_tenacity:retry", "name": "retry", "language": "python", "comments": "Retry a call.",
+         "license": "Apache-2.0", "credit": "tenacity/__init__.py from jd/tenacity (c) Julien Danjou, Apache-2.0",
+         "source_permalink": "https://github.com/jd/tenacity/blob/abc/tenacity/__init__.py#L1",
+         "package": "pypi:tenacity", "code": "x" * (CANDIDATE_CODE + 10)},
+        {"block_id": "o_r:slug", "name": "slug", "language": "python", "comments": "Slug.", "code": "def slug(): ..."},
+    ]
+    first, second = library_candidates(cards, packages)
+    assert first["credit"].startswith("tenacity/__init__.py from jd/tenacity")
+    assert first["package"] == "pypi:tenacity" and first["project_has_package"] is True
+    assert first["code"].endswith("(truncated)") and len(first["code"]) < CANDIDATE_CODE + 20
+    assert "package" not in second and second["code"] == "def slug(): ..."

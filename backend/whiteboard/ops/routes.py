@@ -37,6 +37,8 @@ MAX_BYTES = 400_000
 """Files larger than this are skipped (generated bundles, data)."""
 CODE = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 SERVER_NAMES = re.compile(r"^(app|router|server|routes?|api_?router|\w+Router|\w+_router|bp|blueprint)$")
+ABSOLUTE = re.compile(r"^https?://[^/\s]+/")
+"""A full URL such as http://localhost:5000/users: a client call can name its server, a route never does."""
 CLIENT_NAMES = re.compile(r"^(axios|http|client|api|ky|\$http|request|instance|\w+Client|\w+_client|self\.client)$")
 
 
@@ -134,9 +136,9 @@ PY_HINT = re.compile(r"@[\w.]+\.(route|get|post|put|patch|delete)\(|add_url_rule
 
 # Input: path (str), text (str), config (dict[str, str])
 # Output: tuple[list[tuple[str, str]], list[tuple[str, str]]]
-# Processing: Routes ((method, path)) and calls ((method, url)) in one Python file.
+# Processing: Routes ((method, path)) and calls ((method, url)) in one Python file; a call may give a full URL.
 # Changed by: Claude Code
-# Date: 2026-11-21
+# Date: 2026-12-10
 def python_routes(path: str, text: str, config: dict[str, str]) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     if not PY_HINT.search(text):  # most files declare and call no routes: skip parsing them
         return [], []
@@ -168,10 +170,10 @@ def python_routes(path: str, text: str, config: dict[str, str]) -> tuple[list[tu
         if attr == "route" and route is not None:
             for method in methods_of(keyword(node, "methods")) or ["GET"]:
                 routes.append((method, join_route(base, route)))
-        elif attr.upper() in METHODS and route is not None and route.startswith("/"):
+        elif attr.upper() in METHODS and route is not None and (route.startswith("/") or ABSOLUTE.match(route)):
             if CLIENT_NAMES.match(owner) or owner.split(".")[0] in ("requests", "httpx") or "client" in owner.lower():
-                calls.append((attr.upper(), route))
-            elif owner in prefixes or SERVER_NAMES.match(owner):
+                calls.append((attr.upper(), route))  # clean_url drops a scheme and host later
+            elif route.startswith("/") and (owner in prefixes or SERVER_NAMES.match(owner)):
                 routes.append((attr.upper(), join_route(base, route)))
         elif attr == "add_url_rule" and route is not None:
             for method in methods_of(keyword(node, "methods")) or [ANY]:

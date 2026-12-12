@@ -103,8 +103,8 @@
             "additionalProperties": false,
             "required": ["engine", "language", "pattern"],
             "properties": {
-              "engine": { "enum": ["tree_sitter", "semgrep"] },
-              "language": { "$ref": "#/$defs/language" },
+              "engine": { "enum": ["regex", "tree_sitter", "semgrep"] },
+              "language": { "oneOf": [{ "$ref": "#/$defs/language" }, { "enum": ["any", "typescript"] }] },
               "pattern": { "type": "string", "minLength": 1 }
             }
           }
@@ -120,7 +120,19 @@
             "reaches": { "$ref": "#/$defs/traversal" },
             "not_reaches": { "$ref": "#/$defs/traversal" }
           }
-        }
+        },
+        "to": {
+          "description": "Arrows channel only: the blocks the arrows end at (match keys without reaches).",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "node_type": { "$ref": "#/$defs/node_type" },
+            "path": { "type": "string" },
+            "has_tag": { "$ref": "#/$defs/id" }
+          }
+        },
+        "via": { "description": "Arrows channel only: which arrows count.", "$ref": "#/$defs/relationship" }
       }
     },
     "traversal": {
