@@ -1,7 +1,8 @@
 // Workbench: a VS Code-style editor over the canvas. The Files tab is its Explorer (every project
 // file, collapsible folders); files open in tabs with line numbers, live colours, auto-indent and ⌘S
-// saving through /file save (undoable, refuses to overwrite newer changes on disk). The first tab
-// returns to the whiteboard; the prompt stays at the bottom the whole time.
+// saving through /file save (undoable, refuses to overwrite newer changes on disk). The tab strip is
+// pinned at the top of the canvas area, so open files stay visible over the whiteboard too; the first
+// tab returns to the whiteboard; the prompt stays at the bottom the whole time.
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
@@ -88,11 +89,18 @@
   }
 
   // -- Workbench shell ----------------------------------------------------------------------------
+  // Tab strip lives above the shell so it stays visible over the whiteboard too.
+  const tabStrip = document.createElement('nav')
+  tabStrip.className = 'wb-tabs'
+  tabStrip.setAttribute('role', 'tablist')
+  tabStrip.hidden = true
+  $('.canvas-area').append(tabStrip)
+
   const shell = document.createElement('section')
   shell.className = 'workbench'
   shell.hidden = true
   shell.setAttribute('aria-label', 'Code editor')
-  shell.innerHTML = `<nav class="wb-tabs" role="tablist"></nav><div class="wb-crumbs"></div><div class="wb-notice" hidden></div>
+  shell.innerHTML = `<div class="wb-crumbs"></div><div class="wb-notice" hidden></div>
     <div class="wb-editor"><div class="wb-gutter" aria-hidden="true"></div><div class="wb-scroll"><div class="wb-lines"><div class="wb-current" aria-hidden="true"></div>
     <pre class="wb-hl" aria-hidden="true"></pre><textarea class="wb-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div></div>
     <footer class="wb-status"></footer>`
@@ -101,10 +109,16 @@
   const LINE = 21 // px, matches --wb-line in the CSS
 
   function paintTabs() {
-    $('.wb-tabs', shell).innerHTML = `<button class="wb-tab wb-board" data-wb="board" role="tab" title="Back to the whiteboard"><span>◇</span>Whiteboard</button>` +
-      st.tabs.map(t => `<div class="wb-tab${t.path === st.active ? ' active' : ''}" role="tab" aria-selected="${t.path === st.active}" data-wb="tab" data-path="${esc(t.path)}" title="${esc(t.path)}">
-        ${icon(t.path)}<span>${esc(t.path.split('/').pop())}</span><button class="wb-close${dirty(t) ? ' dirty' : ''}" data-wb="close" data-path="${esc(t.path)}" aria-label="Close ${esc(t.path)}">${dirty(t) ? '●' : '×'}</button></div>`).join('')
-    $('.wb-tabs .active', shell)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    tabStrip.hidden = st.tabs.length === 0
+    document.body.classList.toggle('wb-has-tabs', st.tabs.length > 0)
+    const boardActive = !st.shown
+    tabStrip.innerHTML = `<button class="wb-tab wb-board${boardActive ? ' active' : ''}" data-wb="board" role="tab" aria-selected="${boardActive}" title="Back to the whiteboard"><span>◇</span>Whiteboard</button>` +
+      st.tabs.map(t => {
+        const active = st.shown && t.path === st.active
+        return `<div class="wb-tab${active ? ' active' : ''}" role="tab" aria-selected="${active}" data-wb="tab" data-path="${esc(t.path)}" title="${esc(t.path)}">
+          ${icon(t.path)}<span>${esc(t.path.split('/').pop())}</span><button class="wb-close${dirty(t) ? ' dirty' : ''}" data-wb="close" data-path="${esc(t.path)}" aria-label="Close ${esc(t.path)}">${dirty(t) ? '●' : '×'}</button></div>`
+      }).join('')
+    tabStrip.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   function paintCrumbs(t) {
     const parts = t.path.split('/')
@@ -177,6 +191,7 @@
     shell.hidden = !on
     document.body.classList.toggle('wb-editing', on)
     if (!on) { const t = tabOf(st.active); if (t) { t.draft = input.value; t.scroll = scroller.scrollTop } }
+    paintTabs()
     paintExplorer()
   }
   function close(path) {
@@ -265,11 +280,11 @@
       if (name && name.trim()) wb.runCommand(`/file create ${name.trim()}`).then(() => { st.files = null; loadFiles(true).then(() => open(name.trim().replace(/^\//, ''))) })
     }
     else if (action === 'board') show(false)
-    else if (action === 'tab') { if (!e.target.closest('[data-wb=close]')) showTab(path) }
+    else if (action === 'tab') { if (!e.target.closest('[data-wb=close]')) { if (!st.shown) show(true); showTab(path) } }
     else if (action === 'close') { e.stopPropagation(); close(path) }
     else if (action === 'reload') reload()
   })
-  $('.wb-tabs', shell).addEventListener('auxclick', e => { const t = e.target.closest('[data-wb=tab]'); if (t && e.button === 1) close(t.dataset.path) })
+  tabStrip.addEventListener('auxclick', e => { const t = e.target.closest('[data-wb=tab]'); if (t && e.button === 1) close(t.dataset.path) })
   window.addEventListener('beforeunload', e => { if (st.tabs.some(t => dirty(t) || (t.path === st.active && input.value !== t.text && t.text != null))) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)
 

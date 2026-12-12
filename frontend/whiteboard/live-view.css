@@ -69,6 +69,16 @@
 .connect-pick button:hover { border-color:var(--accent,#6c5ce7); color:var(--accent,#6c5ce7); }
 .connect-pick button.muted { color:var(--muted,#6b7280); border-style:dashed; }
 
+/* Moving: drag a block by its title bar (a tile anywhere) onto a folder or service. */
+.nest-card > header, .nest-tile { cursor:grab; }
+body.block-moving, body.block-moving * { cursor:grabbing !important; }
+.nest-card.moving, .nest-tile.moving { opacity:.45; }
+.move-ghost { position:fixed; z-index:2100; pointer-events:none; padding:4px 9px; border-radius:7px; background:#1f2330; color:#fff; font:600 12px Inter,system-ui,sans-serif; box-shadow:0 6px 18px #0003; }
+.move-target { outline:3px solid var(--accent,#6c5ce7) !important; outline-offset:2px; }
+.move-bad { outline:3px dashed #b3261e !important; outline-offset:2px; }
+#move-pick { max-width:320px; }
+#move-pick small { color:var(--muted,#6b7280); line-height:1.35; }
+
 /* Block tray: drag new blocks onto the board. */
 .block-tray { position:absolute; left:12px; bottom:44px; z-index:31; display:flex; flex-direction:column-reverse; align-items:flex-start; gap:6px; font-size:12px; }
 .block-tray .tray-toggle { border:1px solid var(--line,#e3e5ea); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; font:inherit; font-weight:600; box-shadow:0 1px 4px #0001; }
@@ -99,3 +109,6 @@ button.api-badge.fail:hover { background:#b3261e; color:#fff; }
 /* Dot grid on its own GPU layer (whiteboard.js updateGrid): zooming moves it instead of repainting it. */
 #grid-layer { position:absolute; left:0; top:0; width:200%; height:200%; pointer-events:none; transform-origin:0 0; will-change:transform; z-index:0; }
 #grid-layer[hidden] { display:none; }
+
+[data-action="home"][hidden] { display:none !important; }
+.focus-bar .degree .degree-note { align-self:center; padding:0 9px; font-size:11px; color:var(--muted,#6b7280); white-space:nowrap; }

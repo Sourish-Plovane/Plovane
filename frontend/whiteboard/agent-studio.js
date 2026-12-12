@@ -1,6 +1,7 @@
 // Agent studio: an icon palette you drag onto the board, AI agents as bubbles above the canvas,
 // a setup sheet (MCP or API key), and a permissions sheet (instructions, files and folders, who can
 // approve access). Drag an agent's arrow onto any card to give it access to that folder or file.
+// Drop a bubble on the prompt panel to write your prompts to that agent (agent-chat.js).
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
@@ -222,12 +223,20 @@
       bubble.classList.add('dragging')
       bubble.style.left = `${((ev.clientX - offset.x - v.left) / v.width * 100).toFixed(2)}%`
       bubble.style.top = `${((ev.clientY - offset.y - v.top) / v.height * 100).toFixed(2)}%`
+      document.body.classList.toggle('agent-over-dock', overPrompt(ev))
     }
     const up = ev => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       bubble.classList.remove('dragging')
+      document.body.classList.remove('agent-over-dock')
       if (!moved) { selected = selected === name ? null : name; lastKey = ''; renderBubbles(); showReach(selected); return }
+      if (overPrompt(ev)) {
+        // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
+        lastKey = ''; renderBubbles()
+        window.dispatchEvent(new CustomEvent('plovane:address-agent', { detail: { agent: name } }))
+        return
+      }
       const x = (ev.clientX - offset.x - v.left) / v.width, y = (ev.clientY - offset.y - v.top) / v.height
       op('agent.configure', { agent: name, place: [Math.min(.95, Math.max(0, x)), Math.min(.95, Math.max(0, y))] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
     }
@@ -239,6 +248,12 @@
     if (part === 'permissions' && bubble) permissions(bubble.dataset.agent)
   })
   layer.addEventListener('dblclick', e => { const b = e.target.closest('.agent-bubble'); if (b) permissions(b.dataset.agent) })
+
+  // Whether a pointer is over the prompt panel, where dropping an agent addresses prompts to it.
+  function overPrompt(ev) {
+    const r = document.querySelector('.prompt-dock')?.getBoundingClientRect()
+    return Boolean(r) && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom
+  }
 
   // The card under a point. Tiles drawn on top of a card don't carry its id, so go by geometry:
   // the smallest card whose box holds the point.

@@ -247,3 +247,36 @@ def test_deepseek_runs_the_same_tools(tmp_path, monkeypatch):
     # Switching provider mid-chat is refused until the chat is cleared.
     monkeypatch.setenv("PLOVANE_LLM_PROVIDER", "anthropic")
     assert http.post("/api/v1/whiteboard/agents/helper/chat", json={"message": "hi"}).status_code == 409
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: An agent set up with its own provider and model talks through them, not the whiteboard default.
+# Changed by: Claude Code
+# Date: 2026-12-02
+def test_agent_uses_its_own_provider_and_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")  # the whiteboard default stays Claude (fixture)
+    ws = project(tmp_path)
+    ok(ws, "/agent add helper")
+    sent = []
+
+    # Input: url (str), headers (dict), body (dict)
+    # Output: dict
+    # Processing: Record the request and answer once.
+    # Changed by: Claude Code
+    # Date: 2026-12-02
+    def post(url, headers, body):
+        sent.append((url, body))
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "| a | b |\n|---|---|\n| 1 | 2 |"}}]}
+
+    http = create_app(ws, AgentChat(ws, lock=None, post=post)).test_client()
+    configured = http.post("/api/v1/whiteboard/op", json={"op": "agent.configure", "args": {
+        "agent": "helper", "connection": "api", "provider": "deepseek", "model": "deepseek-reasoner"}}).get_json()
+    assert configured["ok"], configured
+    before = http.get("/api/v1/whiteboard/agents/helper/chat").get_json()["data"]
+    assert (before["provider"], before["model"], before["configured"]) == ("deepseek", "deepseek-reasoner", True)
+    http.post("/api/v1/whiteboard/agents/helper/chat", json={"message": "compare"})
+    data = finished(http, "helper")
+    assert [e["role"] for e in data["events"]] == ["user", "assistant"]
+    assert sent[0][0] == "https://api.deepseek.com/chat/completions" and sent[0][1]["model"] == "deepseek-reasoner"
+    assert "Markdown" in sent[0][1]["messages"][0]["content"]  # replies are asked for in Markdown

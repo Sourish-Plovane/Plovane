@@ -14,9 +14,10 @@ The browser sends a message, then polls for new events until the turn ends:
 
 Conversations live in memory and end when the server stops.
 
-Which model answers (checked when a turn starts):
+Which model answers (checked when a chat starts):
 
-    PLOVANE_LLM_PROVIDER   anthropic | deepseek | openai, as for the rest of the whiteboard
+    the agent's own provider and model, chosen in its setup sheet (agent.configure)
+    PLOVANE_LLM_PROVIDER   otherwise: anthropic | deepseek | openai, as for the rest of the whiteboard
     (unset)                the first of ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY that is set
     PLOVANE_AGENT_MODEL    the model id; defaults to claude-opus-5-5, deepseek-chat or gpt-5
 
@@ -60,7 +61,9 @@ needs_confirmation result means the change waits for a person: tell them what it
 gives them a button to review and run it.
 
 Read the board before changing it so you use real block ids. Keep replies short: say what you \
-changed, or what you found, in a sentence or two. Ask when a request is ambiguous rather than \
+changed, or what you found, in a sentence or two. Write in Markdown: the panel renders headings, lists, \
+tables and fenced code blocks, so use a table to compare things and a fenced block with its \
+language name for any code. Ask when a request is ambiguous rather than \
 building the wrong thing."""
 
 TOOLS: list[dict[str, Any]] = [
@@ -114,6 +117,7 @@ class Conversation:
         self.events: list[dict[str, Any]] = []
         self.running = False
         self.provider = ""  # set by the first turn; the message format depends on it
+        self.model = ""  # likewise; a chat keeps one model so its history stays valid
 
 
 # Input: none
@@ -138,6 +142,30 @@ def provider() -> str:
 # Date: 2026-11-09
 def model_for(name: str) -> str:
     return os.environ.get("PLOVANE_AGENT_MODEL") or DEFAULT_MODELS[name]
+
+
+# Input: record (Agent | None)
+# Output: tuple[str, str]
+# Processing: The provider and model one agent talks through: its own choice, else the whiteboard default.
+# Changed by: Claude Code
+# Date: 2026-12-02
+def choice_for(record: Any) -> tuple[str, str]:
+    chosen = str(getattr(record, "provider", "") or "")
+    if chosen not in DEFAULT_MODELS:
+        name = provider()
+        return name, model_for(name)
+    return chosen, str(getattr(record, "model", "") or "") or model_for(chosen)
+
+
+# Input: name (str)
+# Output: str | None
+# Processing: A provider's API key from the environment or the keys saved in the connections dialog.
+# Changed by: Claude Code
+# Date: 2026-12-02
+def key_for(name: str) -> str | None:
+    from backend.whiteboard.llm_agent import api_key
+
+    return os.environ.get(KEY_NAMES[name]) or api_key(name)
 
 
 # Input: none
@@ -206,9 +234,9 @@ class AgentChat:
         with self.guard:
             convo = self.conversations.get(agent)
             events = list(convo.events[since:]) if convo else []
-            name = (convo and convo.provider) or provider()
+            name, model = (convo.provider, convo.model) if convo and convo.provider else choice_for(record)
             return {"agent": agent, "exists": record is not None, "grants": grants,
-                    "provider": name, "model": model_for(name),
+                    "provider": name, "model": model, "configured": bool(key_for(name)),
                     "running": bool(convo and convo.running), "events": events,
                     "next": len(convo.events) if convo else 0}
 
@@ -222,14 +250,16 @@ class AgentChat:
             self.workspace.sync()
             if agent not in self.workspace.board.agents:
                 raise LookupError(f"no agent {agent!r}; place one with /agent add {agent}")
+            name, model = choice_for(self.workspace.board.agents[agent])
         with self.guard:
             convo = self.conversations.setdefault(agent, Conversation(agent))
             if convo.running:
                 raise RuntimeError(f"{agent} is still answering the last message")
             since = len(convo.events)
-            if convo.provider and convo.provider != provider():
-                raise RuntimeError(f"this chat used {convo.provider}; start a new chat to switch to {provider()}")
-            convo.provider = provider()
+            if convo.provider and convo.provider != name:
+                raise RuntimeError(f"this chat used {convo.provider}; start a new chat to switch to {name}")
+            convo.provider = name
+            convo.model = convo.model or model
             convo.running = True
             convo.messages.append({"role": "user", "content": text})
             self._event(convo, "user", text=text)
@@ -303,7 +333,7 @@ class AgentChat:
         for _ in range(MAX_STEPS):
             try:
                 response = client.beta.messages.create(
-                    model=model_for("anthropic"),
+                    model=convo.model or model_for("anthropic"),
                     max_tokens=16000,
                     system=system,
                     tools=TOOLS,
@@ -358,10 +388,10 @@ class AgentChat:
     # Date: 2026-11-09
     def _loop_chat_completions(self, convo: Conversation) -> None:
         name = convo.provider
-        key = os.environ.get(KEY_NAMES[name])
+        key = key_for(name)
         if not key:
-            self._emit(convo, "error", text=f"{KEY_NAMES[name]} is not set. Start the whiteboard server with it "
-                                            "exported in the same terminal.")
+            self._emit(convo, "error", text=f"No {name} API key yet. Add one under AI providers and connections "
+                                            f"(the A button, top right), or export {KEY_NAMES[name]}.")
             return
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
@@ -370,7 +400,7 @@ class AgentChat:
         for _ in range(MAX_STEPS):
             try:
                 raw = self.post(CHAT_COMPLETIONS[name], {"authorization": f"Bearer {key}"},
-                                {"model": model_for(name), limit: 8000, "tools": tools,
+                                {"model": convo.model or model_for(name), limit: 8000, "tools": tools,
                                  "messages": [system, *convo.messages]})
             except urllib.error.HTTPError as exc:
                 # The body names the problem (bad key, no balance, bad model) and never holds the key.

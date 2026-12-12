@@ -7,6 +7,7 @@
 //   - attacks and weak spots show as shields on the endpoint or file they concern
 //   - page blocks show the live page; the parse-degree bar turns code into English, line by line
 //   - connector dots draw arrows by dragging; the block tray drags new blocks onto the board
+//   - dragging a block by its title bar onto a folder or service moves it, and moves its real file
 // Backend: backend/whiteboard/ops/live.py, readable.py and views.py.
 (() => {
   const wb = window.PlovaneWhiteboard
@@ -243,9 +244,9 @@
   /**
    * Input: b (object)
    * Output: void
-   * Processing: The parse-degree bar on a file: one sentence, functions, steps, detailed steps, or line by line.
+   * Processing: The parse-degree bar on a file: one sentence, functions, steps, detailed steps, or line by line. Says that every view is free and the AI optional.
    * Changed by: Claude Code
-   * Date: 2026-11-18
+   * Date: 2026-11-21
    */
   function degreeBar (b) {
     const bar = $('#focus-bar')
@@ -255,8 +256,8 @@
     const now = degree[path]
     const opt = (value, label, tip) => `<button class="${String(now) === String(value) ? 'on' : ''}" data-live="degree" data-degree="${value}" data-path="${esc(path)}" title="${tip}">${label}</button>`
     const t = lines[path]
-    const ai = now === 'lines' && t?.needs ? `<button class="degree-ai" data-live="lines-ai" data-path="${esc(path)}" title="${t.needs} lines have no rule; word them with one AI call (cached afterwards)">✦ ${t.needs}</button>` : ''
-    bar.insertAdjacentHTML('beforeend', `<span class="degree" title="Parse degree: how much English to show">${opt('summary', 'Summary', 'One sentence for the whole file (free)')}${opt(1, 'Functions', 'One block per function')}${opt(2, 'Steps', 'One English step per statement')}${opt(3, 'Detailed', 'Steps inside steps')}${opt('lines', 'Line by line', 'English beside every line: rules first, AI only for the rest')}${ai}</span>`)
+    const ai = now === 'lines' && t?.needs ? `<button class="degree-ai" data-live="lines-ai" data-path="${esc(path)}" title="Optional: ${t.needs} lines have no rule yet. Word them with one AI call (remembered afterwards, so each line is paid for once). Everything else here is free.">✦ ${t.needs}</button>` : ''
+    bar.insertAdjacentHTML('beforeend', `<span class="degree" title="Parse degree: how much English to show">${opt('summary', 'Summary', 'One sentence for the whole file (free)')}${opt(1, 'Functions', 'One block per function (free)')}${opt(2, 'Steps', 'One English step per statement (free)')}${opt(3, 'Detailed', 'Steps inside steps (free)')}${opt('lines', 'Line by line', 'English beside every line, worded by rules for free; the AI is optional, only for lines no rule covers')}${ai}<span class="degree-note" title="Every view here works without an AI key">free · AI optional</span></span>`)
   }
 
   /**
@@ -368,6 +369,134 @@
     $('#connect-pick').dataset.from = from; $('#connect-pick').dataset.to = to
   }
 
+  const CONTAINERS = ['folder', 'service', 'server', 'group']  // blocks that can hold other blocks
+
+  /**
+   * Input: id (string), ancestor (string)
+   * Output: boolean
+   * Processing: Whether a block is the ancestor itself or sits somewhere inside it.
+   * Changed by: Claude Code
+   * Date: 2026-11-25
+   */
+  function within (id, ancestor) {
+    const all = wb.blocks()
+    let b = all[id]
+    for (let guard = 0; b && guard < 50; guard++) { if (b.id === ancestor) return true; b = all[b.parent] }
+    return false
+  }
+
+  /**
+   * Input: from (object), to (object)
+   * Output: string
+   * Processing: Why a dragged block may not be dropped on a target, or '' when it may.
+   * Changed by: Claude Code
+   * Date: 2026-11-25
+   */
+  function moveRefusal (from, to) {
+    if (!from || !to || from.id === to.id) return 'it is the same block'
+    if (!CONTAINERS.includes(to.kind)) return `a ${to.kind} cannot hold other blocks`
+    if (within(to.id, from.id)) return 'a block cannot go inside its own child'
+    if (from.parent === to.id) return `it is already in ${to.name || to.id}`
+    return ''
+  }
+
+  /**
+   * Input: id (string), dragged (string)
+   * Output: string | null
+   * Processing: The block a drop lands in: the one under the pointer, or the nearest folder or service
+   *   around it, so dropping on a folder's child tiles still means the folder.
+   * Changed by: Claude Code
+   * Date: 2026-11-25
+   */
+  function dropTarget (id, dragged) {
+    const all = wb.blocks()
+    let b = all[id]
+    for (let guard = 0; b && guard < 50; guard++) {
+      if (CONTAINERS.includes(b.kind) && b.id !== dragged && !within(b.id, dragged)) return b.id
+      b = all[b.parent]
+    }
+    return null
+  }
+
+  // Drag a block by its title bar (a tile anywhere on it) onto a folder or service to move it there.
+  // A file or folder block moves the real file too, so that drop asks first; ⌘Z undoes both.
+  let move = null
+  let moveEnded = 0
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return
+    const handle = e.target.closest?.('.nest-card > header, .nest-tile')
+    if (!handle || e.target.closest('.conn-dot, button')) return
+    const card = handle.closest('[data-block], [data-tile]')
+    const id = card?.dataset.block || card?.dataset.tile
+    if (!id) return
+    e.stopPropagation()  // the canvas must not pan while a block is being picked up
+    move = { id, card, x: e.clientX, y: e.clientY, pointer: e.pointerId, active: false }
+  }, true)
+  document.addEventListener('pointermove', e => {
+    if (!move || move.pointer !== e.pointerId) return
+    if (!move.active) {
+      if (Math.hypot(e.clientX - move.x, e.clientY - move.y) < 5) return  // a click, not a drag
+      move.active = true
+      move.card.classList.add('moving')
+      document.body.classList.add('block-moving')
+      document.body.insertAdjacentHTML('beforeend',
+        `<div id="move-ghost" class="move-ghost">${esc(wb.blocks()[move.id]?.name || move.id)}</div>`)
+    }
+    const ghost = $('#move-ghost')
+    if (ghost) { ghost.style.left = `${e.clientX + 12}px`; ghost.style.top = `${e.clientY + 14}px` }
+    $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
+    const over = blockAt(e.clientX, e.clientY)
+    if (!over || over === move.id) return
+    const all = wb.blocks(); const target = dropTarget(over, move.id)
+    const mark = target && !moveRefusal(all[move.id], all[target]) ? target : over
+    document.querySelector(`[data-block="${CSS.escape(mark)}"], [data-tile="${CSS.escape(mark)}"]`)
+      ?.classList.add(mark === target ? 'move-target' : 'move-bad')
+  })
+  document.addEventListener('pointerup', e => {
+    if (!move || move.pointer !== e.pointerId) return
+    const dragged = move; move = null
+    $('#move-ghost')?.remove()
+    dragged.card.classList.remove('moving')
+    document.body.classList.remove('block-moving')
+    $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
+    if (!dragged.active) return
+    moveEnded = Date.now()
+    const all = wb.blocks(); const from = all[dragged.id]; const name = from?.name || dragged.id
+    const over = blockAt(e.clientX, e.clientY)
+    const to = over && over !== dragged.id ? dropTarget(over, dragged.id) : null
+    if (!to) { wb.toast(`Drop ${name} on a folder or a service to move it there.`); return }
+    const why = moveRefusal(from, all[to])
+    if (why) { wb.toast(`${name} cannot go there: ${why}.`, true); return }
+    askMove(from, all[to], e.clientX, e.clientY)
+  })
+  document.addEventListener('pointercancel', () => {  // a cancelled pointer must not leave the ghost behind
+    if (!move) return
+    move.card.classList.remove('moving'); move = null
+    $('#move-ghost')?.remove()
+    document.body.classList.remove('block-moving')
+    $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
+  })
+  document.addEventListener('click', e => {
+    if (Date.now() - moveEnded < 300 && !e.target.closest?.('#move-pick')) { e.stopPropagation(); e.preventDefault() }
+  }, true)  // the click that ends a drag must not also open the block
+
+  /**
+   * Input: from (object), to (object), x (number), y (number)
+   * Output: void
+   * Processing: Move a drawn block straight away; ask first when the drop moves a real file or folder.
+   * Changed by: Claude Code
+   * Date: 2026-11-25
+   */
+  function askMove (from, to, x, y) {
+    const command = `/block move ${q(from.id)} --into ${q(to.id)}`
+    const fromPath = pathOf(from); const toPath = pathOf(to)
+    if (!['file', 'folder'].includes(from.kind) || !fromPath || !toPath) { wb.runCommand(command); return }
+    $('#move-pick')?.remove()
+    const landing = `${toPath}/${fromPath.split('/').pop()}`
+    document.body.insertAdjacentHTML('beforeend', `<div id="move-pick" class="connect-pick" style="left:${x}px;top:${y}px"><b>Move ${esc(fromPath)}?</b><small class="muted">On disk it becomes ${esc(landing)}, and every import that points at it is rewritten. ⌘Z undoes all of it.</small><button data-live="move-apply">Move the ${esc(from.kind)} and fix imports</button><button data-live="move-cancel" class="muted">Cancel</button></div>`)
+    $('#move-pick').dataset.command = command
+  }
+
   /**
    * Input: none
    * Output: void
@@ -413,7 +542,11 @@
 
   document.addEventListener('click', async e => {
     const el = e.target.closest?.('[data-live]')
-    if (!el) { if (Date.now() - dragEnded > 300 && !e.target.closest?.('#connect-pick')) $('#connect-pick')?.remove(); return }  // the click that ends a drag keeps the chooser
+    if (!el) {  // the click that ends a drag keeps the chooser it just opened
+      if (Date.now() - dragEnded > 300 && !e.target.closest?.('#connect-pick')) $('#connect-pick')?.remove()
+      if (Date.now() - moveEnded > 300 && !e.target.closest?.('#move-pick')) $('#move-pick')?.remove()
+      return
+    }
     const act = el.dataset.live; const pick = $('#connect-pick')
     e.preventDefault(); e.stopPropagation()
     if (act === 'explain') explain(el.dataset.endpoint)
@@ -427,7 +560,12 @@
         const data = await wb.request('command', { method: 'POST', body: JSON.stringify({ command: `/board make ${el.dataset.kind} --refresh`, confirm: true }) })
         wb.toast(`Made ${data.result?.board}. Open it from the arrow beside the whiteboard tab.`)
       } catch (err) { wb.toast(err.message, true) }
-    } else if (act.startsWith('arrow-') && pick) {
+    } else if (act === 'move-apply') {
+      const command = $('#move-pick')?.dataset.command
+      $('#move-pick')?.remove()
+      if (command) wb.runCommand(command)
+    } else if (act === 'move-cancel') $('#move-pick')?.remove()
+    else if (act.startsWith('arrow-') && pick) {
       const { from, to } = pick.dataset; pick.remove()
       if (act === 'arrow-draw') wb.runCommand(`/arrow put ${q(from)} -> ${q(to)} --type calls`)
       else if (act === 'arrow-api') wb.runCommand(`/connect ${q(from)} -> ${q(to)} --type api`)
