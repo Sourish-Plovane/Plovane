@@ -517,3 +517,8 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
     .dock-chat:not(.side) .dc-roster { display:none; }
     .chat-msg { max-width:92%; }
 }
+.chat-agent .dc-md > :first-child { margin-top:0; }
+.chat-agent .dc-md > :last-child { margin-bottom:0; }
+.chat-agent .dc-md pre { overflow:auto; max-width:100%; }
+.chat-agent .dc-md table { border-collapse:collapse; font-size:12px; }
+.chat-agent .dc-md th, .chat-agent .dc-md td { border:1px solid var(--border, #ddd); padding:2px 6px; }

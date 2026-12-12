@@ -405,6 +405,92 @@ PY_CLAUSES = (
 )
 """Python clause lines that are not statements of their own."""
 
+# Input: value (str)
+# Output: str
+# Processing: A property or argument value in a few plain words: an object, a list, a function, or the value itself.
+# Changed by: Claude Code
+# Date: 2026-11-21
+def value_words(value: str) -> str:
+    value = value.strip().rstrip(",").strip()
+    if value in ("", "{", "({"):
+        return "the following"
+    if value == "[":
+        return "this list"
+    if re.match(r"^(async\s*)?\(?[\w$, ]*\)?\s*=>", value):
+        return "a function"
+    return value[:60] + ("…" if len(value) > 60 else "")
+
+
+# Input: deps (str)
+# Output: str
+# Processing: When a React hook runs again, from its dependency list.
+# Changed by: Claude Code
+# Date: 2026-11-21
+def deps_words(deps: str) -> str:
+    names = [d.strip() for d in deps.split(",") if d.strip()]
+    if not names:
+        return "End; this runs once, when the component first shows"
+    return f"End; this runs again whenever {listing(names)} change{'s' if len(names) == 1 else ''}"
+
+
+JS_EXTRA = (
+    (re.compile(r"^['\"]use (client|server|strict)['\"]$"),
+     lambda m: {"client": "Mark this file to run in the browser", "server": "Mark this file to run on the server",
+                "strict": "Use strict mode"}[m.group(1)]),
+    (re.compile(r"^(?:export\s+)?interface\s+([\w$]+)(?:\s+extends\s+([\w$., ]+))?"),
+     lambda m: f"Describe the shape of {m.group(1)}" + (f", adding to {m.group(2).strip()}" if m.group(2) else "")),
+    (re.compile(r"^(?:export\s+)?type\s+([\w$]+)(?:<[^>]*>)?\s*=\s*(.*)$"),
+     lambda m: f"Name the type {m.group(1)}: {value_words(m.group(2))}"),
+    (re.compile(r"^(?:const|let)\s+([\w$]+)\s*=\s*\(\s*await\s+import\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\)(?:\.(\w+))?$"),
+     lambda m: f"Load {m.group(1)} from {m.group(2)} only when it is needed"),
+    (re.compile(r"^const\s+\[\s*([\w$]+)\s*,\s*([\w$]+)\s*\]\s*=\s*(?:React\.)?useState(?:<[^>]*>)?\((.*)\)$"),
+     lambda m: f"Keep {m.group(1)} in the component's state, starting as {value_words(m.group(3)) or 'nothing'} ({m.group(2)} changes it)"),
+    (re.compile(r"^(?:const\s+([\w$]+)\s*=\s*)?(?:React\.)?useEffect\("),
+     lambda m: "When the component shows (and when its inputs change), do this"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useCallback\("),
+     lambda m: f"Define {m.group(1)}, kept the same between renders"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useRef(?:<[^>]*>)?\((.*)\)$"),
+     lambda m: f"Keep a reference named {m.group(1)} (starts as {value_words(m.group(2)) or 'empty'})"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useMemo\("),
+     lambda m: f"Work out {m.group(1)} and remember it until its inputs change"),
+    (re.compile(r"^return\s*\($"), lambda m: "Show the following"),
+    (re.compile(r"^<\/([\w.$-]+)>$"), lambda m: f"(end of {m.group(1)})"),
+    (re.compile(r"^<([A-Za-z][\w.$-]*)\b([^>]*?)(\/?)>$"),
+     lambda m: f"Show {'a ' if m.group(1)[0].islower() else ''}{m.group(1)}"
+               + (f" ({', '.join(re.findall(r'([A-Za-z-]+)=', m.group(2))[:3])})" if re.search(r'[A-Za-z-]+=', m.group(2)) else "")),
+    (re.compile(r"^<([A-Za-z][\w.$-]*)\b"), lambda m: f"Show {'a ' if m.group(1)[0].islower() else ''}{m.group(1)}"),
+    (re.compile(r"^(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:React\.)?forwardRef\b"),
+     lambda m: f"Define the {m.group(1)} component (it passes its ref through)"),
+    (re.compile(r"^(?:export\s+)?(?:default\s+)?(async\s+)?function\*?\s+([\w$]+)\s*\(([^)]*)(\))?"),
+     lambda m: f"Define {'async ' if m.group(1) else ''}{m.group(2)}"
+               + (f" taking {m.group(3).strip()}" if m.group(4) and m.group(3).strip() else "")),
+    (re.compile(r"^>\s*\(\(\s*\{([^}]*)\}\s*,\s*ref\s*\)\s*=>"),
+     lambda m: f"It takes {listing([x.strip().lstrip('.') for x in m.group(1).split(',') if x.strip()][:4])} and a ref, and shows"),
+    (re.compile(r"^\}\s*:\s*([\w$.<>\[\]]+)\)"), lambda m: f"(these inputs are described by {m.group(1)})"),
+    (re.compile(r"^import\s*$|^import\s+(?:type\s+)?$"), lambda m: "Bring in the following"),
+    (re.compile(r"^\}?\s*from\s+['\"]([^'\"]+)['\"]$"), lambda m: f"…from {m.group(1)}"),
+    (re.compile(r"^export\s*\{\s*([^}]*)\s*\}?$"), lambda m: f"Share {m.group(1).strip() or 'these'} with other files"),
+    (re.compile(r"^\{?\.\.\.([\w$.]+)\}?,?$"), lambda m: f"Pass along everything in {m.group(1)}"),
+    (re.compile(r"^\{\s*([\w$.?]+)\s*\}$"), lambda m: f"Show {m.group(1).replace('?.', '.')}"),
+    (re.compile(r"^\{?\s*([\w$.?!]+)\s*&&\s*\(?$"), lambda m: f"Only if {m.group(1)}, show"),
+    (re.compile(r"^([\w$.?!]+)\s*&&\s*(['\"`].+['\"`]),?$"), lambda m: f"If {m.group(1)}, add {m.group(2)}"),
+    (re.compile(r"^\/?>$"), lambda m: None),
+    (re.compile(r"^(['\"`])(.*)\1,?$"), lambda m: f"Item: {m.group(2)[:60]}"),
+    (re.compile(r"^(null|undefined|true|false|-?\d[\d.]*),?$"), lambda m: f"Item: {m.group(1)}"),
+    (re.compile(r"^([\w$]+),$"), lambda m: f"Item: {m.group(1)}"),
+    (re.compile(r"^(?:React\.)?(ElementRef|ComponentPropsWithoutRef|ComponentProps|HTMLAttributes|ReactNode)\b"),
+     lambda m: "(type details)"),
+    (re.compile(r"^(?!case\b|default\b)['\"]?([\w$-]+)['\"]?\??\s*:\s*(.*?),?$"),
+     lambda m: f"{m.group(1)}: {value_words(m.group(2))}"),
+    (re.compile(r"^(await\s+)?([\w$]+(?:\??\.[\w$]+)+)\((.*)\)$"),
+     lambda m: f"{'Wait for ' if m.group(1) else 'Call '}{m.group(2).replace('?.', '.')}"
+               + (f" with {value_words(m.group(3))}" if m.group(3).strip() else "")),
+    (re.compile(r"^(?:export\s+)?(?:const|let|var)\s+([\w$]+)(?:\s*:\s*[^=]+)?\s*=\s*(.*)$"),
+     lambda m: f"Set {m.group(1)} to {value_words(m.group(2))}"),    (re.compile(r"^([\w$]+(?:\??\.[\w$]+)+)$"), lambda m: f"Show {m.group(1).replace('?.', '.')}"),
+)
+"""TypeScript, React and JSX line shapes, tried before the general JavaScript rules."""
+
+
 JS_RULES = (
     (re.compile(r"^(?:export\s+)?(?:default\s+)?(async\s+)?function\*?\s*([\w$]*)\s*\(([^)]*)\)"),
      lambda m: f"Define {'async ' if m.group(1) else ''}{m.group(2) or 'a function'}"
@@ -427,9 +513,9 @@ JS_RULES = (
 
 # Input: raw (str), language (str)
 # Output: tuple[str | None, str]
-# Processing: One line in plain English by rule: (english, "rule" | "rough" | "skip").
+# Processing: One line in plain English by rule: (english, "rule" | "rough" | "skip"). TypeScript, React and JSX shapes are tried first.
 # Changed by: Claude Code
-# Date: 2026-11-18
+# Date: 2026-11-21
 def rule_line(raw: str, language: str) -> tuple[str | None, str]:
     text = raw.strip()
     if not text:
@@ -453,12 +539,15 @@ def rule_line(raw: str, language: str) -> tuple[str | None, str]:
     if text.startswith(("/*", "*", "*/")):
         cleaned = text.strip("/* ").strip()
         return ("Note: " + cleaned, "rule") if cleaned else (None, "skip")
-    body = re.sub(r"//.*$", "", text).strip().strip("{};").strip()
-    if not body or re.fullmatch(r"[)\]}]+[,;)]*", body):
+    if m := re.fullmatch(r"\}\s*,\s*\[([^\]]*)\]\s*\)\s*;?", text):  # the end of a React hook: when it runs again
+        return deps_words(m.group(1)), "rule"
+    body = re.sub(r"(?<!:)//.*$", "", text).strip().strip("{};").strip()
+    if not body or re.fullmatch(r"[)\]}]+[,;)]*", body) or re.fullmatch(r"[,)\]}\s]+", body):
         return None, "skip"
-    for pattern, word in JS_RULES:
+    for pattern, word in (*JS_EXTRA, *JS_RULES):
         if m := pattern.match(body):
-            return word(m), "rule"
+            words = word(m)
+            return (words, "rule") if words else (None, "skip")
     words = brace_sentence(body)
     return words, "rough" if words.startswith("Run:") else "rule"
 

@@ -212,7 +212,7 @@ Date: 2026-12-12
     if (event.role === 'assistant') {
       const list = (event.commands || []).length
         ? `<details class="dc-commands"><summary>${event.commands.length} command${event.commands.length === 1 ? '' : 's'}</summary><pre>${esc(event.commands.join('\n'))}</pre></details>` : '';
-      return `<div class="dc-row">${labelled ? avatar(name) : ''}<div class="chat-msg chat-agent">${who}${format(event.text)}${list}</div></div>`;
+      return `<div class="dc-row">${labelled ? avatar(name) : ''}<div class="chat-msg chat-agent">${who}${window.PlovaneMarkdown ? `<div class="dc-md">${window.PlovaneMarkdown.render(event.text)}</div>` : format(event.text)}${list}</div></div>`;
     }
     if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(event.text)}</div>`;
     if (event.role === 'tool') {

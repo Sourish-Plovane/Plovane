@@ -1,0 +1,207 @@
+/*
+Input: Markdown text from an AI reply
+Output: Safe HTML: headings, lists, tables, quotes, links and highlighted code blocks with a copy button
+Processing: Escapes everything first, then builds the few block and inline shapes AI replies use
+Changed by: Claude Code
+Date: 2026-12-02
+*/
+
+/* Markdown for chat replies, so an answer reads like a document instead of a lump of text.
+ *
+ * Nothing in a reply becomes HTML unless this file builds it: text is escaped before any tag is
+ * added, links must be http(s) or mailto, and there is no raw HTML pass-through. Code blocks use
+ * the whiteboard's own syntax colours (code-view.js) when that file has loaded.
+ *
+ * window.PlovaneMarkdown.render(text) -> html, .inline(text) -> html
+ */
+(() => {
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+  // Fence names AI replies use, mapped to code-view.js's highlighter languages.
+  const LANGUAGES = {
+    py: 'python', python: 'python', python3: 'python',
+    js: 'javascript', javascript: 'javascript', jsx: 'javascript', mjs: 'javascript', json: 'javascript', node: 'javascript',
+    ts: 'typescript', typescript: 'typescript', tsx: 'typescript',
+    c: 'cpp', h: 'cpp', cpp: 'cpp', 'c++': 'cpp', hpp: 'cpp', cc: 'cpp', arduino: 'cpp', ino: 'cpp', cuda: 'cpp', cu: 'cpp',
+    java: 'typescript', kotlin: 'typescript', swift: 'typescript', go: 'typescript', rust: 'typescript', cs: 'typescript', csharp: 'typescript',
+  }
+
+  // -- Inline: `code`, [links](https://…), bare URLs, **bold**, *italic*, ~~struck~~ ------------
+  function inline(src) {
+    const held = []
+    const hold = html => `\u0000${held.push(html) - 1}\u0000`
+    let s = String(src ?? '')
+    s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, code) => hold(`<code>${esc(code.trim())}</code>`))
+    s = esc(s)
+    s = s.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_, text, url) => hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`))
+    s = s.replace(/(^|[\s(])((?:https?:\/\/)[^\s<]+[^\s<.,;:!?)'"])/g, (_, lead, url) => lead + hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`))
+    s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^\w])__(?=\S)([\s\S]*?\S)__(?!\w)/g, '$1<strong>$2</strong>')
+      .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?!\*)/g, '$1<em>$2</em>')
+      .replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/g, '$1<em>$2</em>')
+      .replace(/~~(?=\S)([^~\n]*?\S)~~/g, '<del>$1</del>')
+    for (let i = 0; i < 3 && s.includes('\u0000'); i++) s = s.replace(/\u0000(\d+)\u0000/g, (_, n) => held[+n])
+    return s
+  }
+
+  // -- Code block: a header with the language and a copy button, then coloured lines ------------
+  function codeBlock(code, lang) {
+    const name = (lang || '').toLowerCase()
+    const language = LANGUAGES[name]
+    const highlight = window.PlovaneCodeView?.highlight
+    const state = { block: false }
+    const body = language && highlight
+      ? code.split('\n').map(line => highlight(line, language, state)).join('\n')
+      : esc(code)
+    return `<div class="md-code"><div class="md-code-head"><span>${esc(lang || 'text')}</span><button type="button" class="md-copy" data-md-copy title="Copy code">Copy</button></div><pre><code>${body}</code></pre></div>`
+  }
+
+  // -- Tables ------------------------------------------------------------------------------------
+  const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+  function cells(line) {
+    let row = line.trim()
+    if (row.startsWith('|')) row = row.slice(1)
+    if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1)
+    const out = []
+    let cell = '', ticks = 0
+    for (let i = 0; i < row.length; i++) {
+      const c = row[i]
+      if (c === '\\' && row[i + 1] === '|') { cell += '|'; i++; continue }
+      if (c === '`') ticks ^= 1 // a pipe inside `code` stays in the cell
+      if (c === '|' && !ticks) { out.push(cell.trim()); cell = ''; continue }
+      cell += c
+    }
+    out.push(cell.trim())
+    return out
+  }
+  function table(lines) {
+    const head = cells(lines[0])
+    const align = cells(lines[1]).map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : '')
+    const td = (tag, text, i) => `<${tag}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(text)}</${tag}>`
+    const rows = lines.slice(2).map(line => {
+      const row = cells(line)
+      return `<tr>${head.map((_, i) => td('td', row[i] ?? '', i)).join('')}</tr>`
+    })
+    return `<div class="md-table"><table><thead><tr>${head.map((h, i) => td('th', h, i)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+  }
+
+  // -- Lists, nested by indentation ---------------------------------------------------------------
+  const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
+  const indentOf = line => line.match(/^\s*/)[0].replace(/\t/g, '    ').length
+  function dedent(lines) {
+    const width = Math.min(...lines.filter(l => l.trim()).map(indentOf))
+    return lines.map(l => l.replace(/\t/g, '    ').slice(Number.isFinite(width) ? width : 0))
+  }
+  function list(lines) {
+    const first = lines[0].match(ITEM)
+    const base = indentOf(lines[0])
+    const ordered = /\d/.test(first[2])
+    const items = []
+    for (const line of lines) {
+      const m = line.match(ITEM)
+      if (m && indentOf(line) <= base + 1) items.push({ text: m[3], rest: [] })
+      else if (items.length) items[items.length - 1].rest.push(line)
+    }
+    const html = items.map(item => {
+      let text = item.text, box = ''
+      const task = text.match(/^\[( |x|X)\]\s+(.*)$/)
+      if (task) { box = `<input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> `; text = task[2] }
+      const rest = item.rest.filter(l => l.trim())
+      // Lines that continue the item without starting a nested block join its first line.
+      const lead = []
+      while (rest.length && !ITEM.test(rest[0]) && !/^\s*(```|~~~|>)/.test(rest[0])) lead.push(rest.shift().trim())
+      const body = inline([text, ...lead].join(' '))
+      return `<li${task ? ' class="md-task"' : ''}>${box}${body}${rest.length ? blocks(dedent(rest)) : ''}</li>`
+    }).join('')
+    const start = ordered && parseInt(first[2], 10) !== 1 ? ` start="${parseInt(first[2], 10)}"` : ''
+    return ordered ? `<ol${start}>${html}</ol>` : `<ul>${html}</ul>`
+  }
+
+  // -- Blocks ---------------------------------------------------------------------------------------
+  const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/
+  const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
+  const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/
+  const QUOTE = /^\s{0,3}>\s?/
+  const isTableStart = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && SEPARATOR.test(lines[i + 1])
+  const startsBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || isTableStart(lines, i)
+
+  function blocks(lines) {
+    const out = []
+    let i = 0
+    while (i < lines.length) {
+      const line = lines[i]
+      if (!line.trim()) { i++; continue }
+      let m
+      if ((m = line.match(FENCE))) {
+        const mark = m[1], lang = m[2], body = []
+        i++
+        // An unclosed fence runs to the end, so a reply cut off mid-code still shows as code.
+        while (i < lines.length && !(lines[i].trim().startsWith(mark[0].repeat(mark.length)) && /^\s*(`{3,}|~{3,})\s*$/.test(lines[i]))) body.push(lines[i++])
+        i++
+        while (body.length && !body[body.length - 1].trim()) body.pop()
+        out.push(codeBlock(dedent(body.length ? body : ['']).join('\n'), lang))
+        continue
+      }
+      if ((m = line.match(HEADING))) { const level = Math.min(6, m[1].length + 1); out.push(`<h${level}>${inline(m[2])}</h${level}>`); i++; continue }
+      if (RULE.test(line) && !ITEM.test(line.replace(/^\s*[-*+]\s+(?=[-*+])/, ''))) { out.push('<hr>'); i++; continue }
+      if (isTableStart(lines, i)) {
+        const rows = [lines[i], lines[i + 1]]
+        i += 2
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(lines[i++])
+        out.push(table(rows))
+        continue
+      }
+      if (QUOTE.test(line)) {
+        const body = []
+        while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ''))
+        out.push(`<blockquote>${blocks(body)}</blockquote>`)
+        continue
+      }
+      if (ITEM.test(line)) {
+        const base = indentOf(line), body = []
+        const ordered = /\d/.test(line.match(ITEM)[2])
+        // A bullet after a numbered list (or the reverse) at the same depth starts a new list.
+        const otherKind = l => { const m = l.match(ITEM); return m && indentOf(l) <= base + 1 && /\d/.test(m[2]) !== ordered }
+        while (i < lines.length) {
+          const l = lines[i]
+          if (!l.trim()) {
+            // A blank line ends the list unless the next line carries on with it.
+            const next = lines[i + 1]
+            if (next && !otherKind(next) && (indentOf(next) > base || (ITEM.test(next) && indentOf(next) >= base))) { body.push(l); i++; continue }
+            break
+          }
+          if (indentOf(l) < base || otherKind(l)) break
+          if (indentOf(l) === base && !ITEM.test(l) && body.length && startsBlock(lines, i)) break
+          body.push(l); i++
+        }
+        out.push(list(body))
+        continue
+      }
+      const para = []
+      while (i < lines.length && lines[i].trim() && !(para.length && startsBlock(lines, i))) para.push(lines[i++].trim())
+      out.push(`<p>${para.map(inline).join('<br>')}</p>`)
+    }
+    return out.join('')
+  }
+
+  function render(text) {
+    return blocks(String(text ?? '').replace(/\r\n?/g, '\n').split('\n'))
+  }
+
+  // Copy buttons in every rendered code block, wherever it is on the page.
+  document.addEventListener('click', async e => {
+    const button = e.target.closest('[data-md-copy]')
+    if (!button) return
+    const code = button.closest('.md-code')?.querySelector('pre code')?.textContent || ''
+    try {
+      await navigator.clipboard.writeText(code)
+    } catch (_) {
+      const area = Object.assign(document.createElement('textarea'), { value: code })
+      document.body.append(area); area.select(); document.execCommand('copy'); area.remove()
+    }
+    button.textContent = 'Copied'
+    setTimeout(() => { button.textContent = 'Copy' }, 1400)
+  })
+
+  window.PlovaneMarkdown = { render, inline }
+})()
