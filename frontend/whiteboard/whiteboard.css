@@ -188,7 +188,7 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
 }
 .workspace {
     height:calc(100vh - 58px - var(--prompt-height));
-    min-height:390px;
+    min-height:160px; /* small enough that the prompt box stays on screen in a short window */
     display:flex;
     position:relative;
 }

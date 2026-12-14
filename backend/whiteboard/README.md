@@ -875,6 +875,7 @@ command answers `needs_confirmation` first.
 | `/agent show` | `agent.show` |  | Highlights what an agent can see and change. | `/agent show test-writer` |
 | `/agent log` | `agent.log` |  | Shows everything an agent has done. | `/agent log test-writer --last 20` |
 | `/rank` | `library.rank` |  | Searches the verified library for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
+| `/discover` | `library.discover` |  | Searches GitHub and Hugging Face for reusable code the library lacks, adds it with its licence and source, and ranks it. | `/discover "calculate a daily streak" --language python` |
 | `/insert` | `library.insert` |  | Inserts a library entry as a block, copying the exact tested code. | `/insert hf_0412 --into data/` |
 | `/palette` | `library.palette` |  | Opens a palette of verified blocks for a category. | `/palette ui-components` |
 | `/library show` | `library.show` |  | Shows one verified function's code, licence and source. | `/library show ramda_ramda:curryN` |

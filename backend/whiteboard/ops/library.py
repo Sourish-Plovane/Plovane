@@ -9,6 +9,8 @@ itself happens in the verification pipeline (B12 to B14), not here.
 from __future__ import annotations
 
 import json
+import re
+import time
 import os
 from collections import Counter
 from typing import Any
@@ -293,3 +295,106 @@ def cite(ctx: Context, block: str) -> dict[str, Any]:
                      "similarity": f["best_match"]["similarity"], "license": f["best_match"]["license"]}
                     for f in checked.get("functions", []) if f["verdict"] == "in_library"]
     return {"block": target.id, "inserted": inserted, "matching_library_code": matching}
+
+
+ONLINE_HOSTS = ("github", "huggingface")
+"""Where /discover looks when the library has nothing that fits, in order."""
+SOURCES_PER_DISCOVER = 2
+"""Sources /discover adds at most per search, so one search does not flood the library."""
+FOUND_ONLINE_SECONDS = 600
+"""How long an online search's result is kept, so the same /discover inside the board lock reuses it."""
+_found_online: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+
+
+# Input: query (str), language (str | None), where (str | None)
+# Output: tuple[str, str, str]
+# Processing: The cache key of one online search.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def online_key(query: str, language: str | None, where: str | None) -> tuple[str, str, str]:
+    return (" ".join(query.lower().split()), (language or "").lower(), (where or "").lower())
+
+
+# Input: query (str)
+# Output: list[str]
+# Processing: The query as typed, then shorter forms (its longest words), because repository search matches names and descriptions, not sentences.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def query_forms(query: str) -> list[str]:
+    words = [w for w in re.findall(r"[A-Za-z0-9+#.-]+", query) if len(w) > 2]
+    forms = [query.strip()]
+    for count in (3, 2):
+        short = " ".join(sorted(words, key=len, reverse=True)[:count])
+        if short and short not in forms:
+            forms.append(short)
+    return forms
+
+
+# Input: query (str), language (str | None), where (str | None)
+# Output: dict[str, Any]
+# Processing: Search GitHub, then Hugging Face, for permissively licensed sources not yet in the library, and add the best ones with their citations (cached for ten minutes).
+# Changed by: Claude Code
+# Date: 2026-12-12
+def search_online(query: str, language: str | None = None, where: str | None = None) -> dict[str, Any]:
+    from ml.ingest import connectors, library as grow
+
+    key = online_key(query, language, where)
+    hit = _found_online.get(key)
+    if hit and time.time() - hit[0] < FOUND_ONLINE_SECONDS:
+        return hit[1]
+    known = {grow.record_key(record) for record in grow.read_sources(grow.SOURCES)["sources"]}
+    report: dict[str, Any] = {"searched": [], "candidates": [], "added": [], "refused": []}
+    for host in ([where.lower()] if where else ONLINE_HOSTS):
+        for form in query_forms(query):
+            try:
+                found = connectors.discover(host, form, language=language, limit=10)
+            except connectors.ConnectorError as exc:
+                report["refused"].append({"host": host, "reason": str(exc)})
+                break
+            report["searched"].append(f"{host}: {form}")
+            fresh = [f for f in found if f.eligible and f.source.key not in known]
+            report["candidates"] += [f.as_dict() for f in fresh[:5]]
+            if not fresh:
+                continue
+            added = grow.add([f.source.via or f.source.spec for f in fresh[:SOURCES_PER_DISCOVER]])
+            for row in added["sources"]:
+                (report["added"] if row.get("status") == "added" else report["refused"]).append(
+                    {k: row.get(k) for k in ("spec", "url", "license", "entries", "status", "reason") if row.get(k)})
+            if report["added"]:
+                break
+        if report["added"]:
+            break
+    _found_online[key] = (time.time(), report)
+    return report
+
+
+# Input: ctx (Context), query (str), language (str | None), where (str | None), k (Any)
+# Output: dict[str, Any]
+# Processing: When the library has nothing that fits, search GitHub and Hugging Face, add the best permissively licensed source to the library with its citation, and rank the query again with the new entries first.
+# Changed by: Claude Code
+# Date: 2026-12-12
+@operation("library.discover", command="/discover", mutates=False)
+def discover(ctx: Context, query: str, language: str | None = None, where: str | None = None,
+             k: Any = 5) -> dict[str, Any]:
+    """Searches GitHub and Hugging Face for reusable code the library lacks, adds it with its licence and source, and ranks it."""
+    if where and where.lower() not in (*ONLINE_HOSTS, "hf", "gitlab", "npm"):
+        raise OpError("INVALID_ARGS", f"--where is one of {', '.join((*ONLINE_HOSTS, 'gitlab', 'npm'))}")
+    try:
+        report = search_online(query, language, where)
+    except Exception as exc:  # noqa: BLE001  (git missing, network down, rate limits)
+        raise OpError("UNAVAILABLE", f"the online search failed: {exc}") from None
+    if report["added"]:
+        from ml.serving.engine import reload_engine
+
+        reload_engine()  # the next search embeds only the new entries
+    count = integer(k, "k")
+    cards = ctx.library().search(query, language=language, k=count * 4)["data"]["recommendations"]
+    urls = [a["url"] for a in report["added"] if a.get("url")]
+    fresh = lambda card: any((card.get("source_url") or "").startswith(u) for u in urls)  # noqa: E731
+    cards = sorted(cards, key=lambda card: not fresh(card))[:count]
+    for card in cards:
+        card["new"] = fresh(card)
+    if not report["added"]:
+        ctx.notes.append("nothing new was added: write the code yourself, or try other words or --where")
+    return {"query": query, "searched": report["searched"], "added": report["added"],
+            "refused": report["refused"][:5], "candidates": report["candidates"][:5], "recommendations": cards}

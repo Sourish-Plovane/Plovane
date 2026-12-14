@@ -107,6 +107,18 @@ def ok(ws: Workspace, command: str, *, confirm: bool = False, actor: str = "user
     return reply["data"]["result"] if "result" in reply["data"] else reply["data"]
 
 
+# Input: ws (Workspace), agents (str)
+# Output: None
+# Processing: Count the agents as having just searched the library, so tests about other things can create files (agents search before they write).
+# Changed by: Claude Code
+# Date: 2026-12-12
+def searched(ws: Workspace, *agents: str) -> None:
+    import time
+
+    for agent in agents:
+        ws.main.library_checks[agent] = time.time()
+
+
 # Input: ws (Workspace), command (str), confirm (bool), actor (str)
 # Output: str
 # Processing: Run a command that must fail and return its error code.

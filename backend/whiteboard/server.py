@@ -457,12 +457,13 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: None
-    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or is still empty) and the last redraw was long enough ago; the person sees it change live. Without an AI key nothing happens.
+    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave) and the last redraw was long enough ago; without a working AI, draw the import arrows between the files instead.
     # Changed by: Claude Code
-    # Date: 2026-12-11
+    # Date: 2026-12-12
     def redraw_from_code() -> None:
         drawn = workspace.board.view.get("diagram")
-        empty = not any(b.kind != "agent" for b in workspace.board.blocks.values())
+        # File and folder boxes appear when an agent writes code; they are not a drawing the person made.
+        empty = all(b.kind in CODE_MIRRORS for b in workspace.board.blocks.values())
         if (not drawn and not empty) or redraw["running"] or \
                 time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
             return  # drawn by hand (or by an agent's own sketches): leave it to them
@@ -478,6 +479,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             try:
                 with lock:
                     reply = workspace.execute("diagram.draw", {}, actor=USER)
+                    if not reply["ok"] and reply["error"]["code"] == "LLM_UNAVAILABLE":
+                        # No working AI: still show how the files use each other.
+                        workspace.execute("project.import", {"arrows": True}, actor=USER)
                 if not reply["ok"] and reply["error"]["code"] not in ("LLM_UNAVAILABLE", "NOT_FOUND"):
                     print(f"plovane: could not redraw from the code: {reply['error']['message']}", file=sys.stderr)
             finally:
@@ -1276,7 +1280,10 @@ def start_parent_watch(pid: int, state_dir: Path) -> threading.Thread:
     return thread
 
 
-LIBRARY_OPS = frozenset({"library.rank", "library.insert", "library.palette", "library.suggest", "library.save",
+CODE_MIRRORS = frozenset({"agent", "file", "folder"})
+"""Block kinds that are not a hand-made drawing: agents, and the boxes written code leaves on the board."""
+
+LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save",
                          "library.cite", "block.replace", "template.fill"})
 """Operations that need the code library's models loaded."""
 

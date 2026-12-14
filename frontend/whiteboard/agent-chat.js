@@ -368,10 +368,14 @@ Date: 2026-12-12
   // Input: none
   // Output: void
   // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
+  const MIN_BOARD = 160; // px of whiteboard always left above the chat and prompt
   function size() {
     const style = document.documentElement.style;
     const closed = dock.classList.contains('closed');
-    const height = Math.round(Math.min(Math.max(ui.height, 140), innerHeight * 0.6));
+    // The prompt box must always stay on screen: the chat history gives up height first in a short window.
+    const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
+    const room = innerHeight - 58 - prompt - MIN_BOARD;
+    const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
     style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${ui.open ? height : BAR}px` : '0px');
     style.setProperty('--chat-w', `${ui.open ? width : 52}px`);

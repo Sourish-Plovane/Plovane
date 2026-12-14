@@ -7,7 +7,7 @@ import urllib.request
 
 from backend.whiteboard.ops import live
 from backend.whiteboard.ops.readable import rule_line
-from whiteboard_helpers import ScriptedLLM, fails, ok, project
+from whiteboard_helpers import ScriptedLLM, fails, ok, project, searched
 
 FILES = {
     "src/payments/routes.py": '"""Payment routes: charge a card and refund it."""\nimport sqlite3\n\n\n'
@@ -33,6 +33,7 @@ def shop(tmp_path, llm=None):
     ok(ws, "/endpoint add payments POST /charge/{id}")
     ok(ws, "/agent add claude")
     ok(ws, "/agent grant claude src --mode read-write", confirm=True)
+    searched(ws, "claude")
     return ws
 
 

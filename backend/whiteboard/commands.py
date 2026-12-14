@@ -215,6 +215,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("agent log", "agent.log", ("agent",), example="/agent log test-writer --last 20"),
     # Library
     Command("rank", "library.rank", ("query",), rest=True, example='/rank "retry failed HTTP requests" --k 10'),
+    Command("discover", "library.discover", ("query",), rest=True,
+            example='/discover "calculate a daily streak" --language python'),
     Command("insert", "library.insert", ("entry",), example="/insert hf_0412 --into data/"),
     Command("palette", "library.palette", ("category",), example="/palette ui-components"),
     Command("library show", "library.show", ("entry",), example="/library show ramda_ramda:curryN"),

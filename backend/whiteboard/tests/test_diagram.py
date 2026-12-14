@@ -97,3 +97,41 @@ def test_server_draws_the_main_whiteboard_as_code_changes(tmp_path):
             break
         time.sleep(0.05)
     assert "stripe" in {b.name for b in ws.board.blocks.values()}
+
+
+# Input: tmp_path
+# Output: None
+# Processing: File boxes an agent's /file create leaves on the main whiteboard do not stop the redraw, and without a working AI the import arrows between the files are drawn instead.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def test_agent_written_files_still_get_arrows_without_an_ai(tmp_path):
+    pytest.importorskip("flask")
+    from backend.whiteboard.registry import OpError
+    from backend.whiteboard.server import create_app
+    from whiteboard_helpers import searched
+
+    # Input: prompt (str), system (str | None)
+    # Output: str
+    # Processing: An AI that is not available, like a refused key.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def unavailable(prompt, system=None):
+        raise OpError("LLM_UNAVAILABLE", "the deepseek key was refused")
+
+    ws = project(tmp_path, {}, llm=unavailable)
+    ok(ws, "/agent add builder")
+    ok(ws, "/agent grant builder . --mode read-write", confirm=True)
+    searched(ws, "builder")
+    for path, text in {"main.py": "import helpers\n\n\ndef run():\n    return helpers.go()\n",
+                       "helpers.py": "def go():\n    return 1\n"}.items():
+        ok(ws, f"/file create {path}", actor="builder")
+        assert ws.execute("file.save", {"path": path, "content": text}, actor="builder")["ok"]
+    assert not ws.board.arrows  # an agent's file boxes alone
+    app = create_app(ws)
+    app.config["plovane_watch"] = False
+    app.test_client().post("/api/v1/whiteboard/explorer")
+    for _ in range(50):
+        if ws.board.arrows:
+            break
+        time.sleep(0.05)
+    assert any(a.source == "main-py" and a.target == "helpers-py" for a in ws.board.arrows.values())

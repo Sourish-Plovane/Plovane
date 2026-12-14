@@ -79,9 +79,12 @@ Use list_commands to see every command with an example before guessing syntax, a
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
-/context gives the code as background context. Before writing a helper, search Plovane's
-verified library with /rank "what it does" --k 5 and insert a real match with /insert BLOCK_ID
---into PATH (its licence credit goes in with it).
+/context gives the code as background context. Reuse comes first: before writing new code,
+search Plovane's library with /rank "what it does" --k 5 and insert a real match with
+/insert BLOCK_ID --into PATH (its licence credit goes in with it). If nothing fits, run
+/discover "what it does" --language LANG: it finds permissively licensed code on GitHub and
+Hugging Face, adds it to the library with its citation, and ranks it; insert a match. Write by
+hand only what neither found. /file create is refused until you have searched (LIBRARY_FIRST).
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [

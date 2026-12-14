@@ -18,7 +18,7 @@ from werkzeug.serving import make_server
 from backend.whiteboard import llm_agent
 from backend.whiteboard.engine import Workspace
 from backend.whiteboard.server import create_app, parse_model_json
-from whiteboard_helpers import project
+from whiteboard_helpers import project, searched
 
 PERSON = "plv_person-token-for-tests"
 
@@ -230,6 +230,7 @@ def test_agent_run_builds_on_the_board(secured, monkeypatch, provider):
     assert missing.status_code == 404 and "plovane agent add" in missing.get_json()["error"]["message"]
     ws.execute("agent.add", {"name": agent})  # what 'plovane agent add' does
     ws.execute("agent.grant", {"agent": agent, "path": ".", "mode": "read-write"}, confirm=True)
+    searched(ws, agent)
     started = client.post("/api/v1/whiteboard/agent/run", json={"prompt": "add payments", "provider": provider},
                           headers=bearer(PERSON)).get_json()
     assert started["ok"], started

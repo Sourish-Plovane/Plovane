@@ -16,7 +16,7 @@ pytest.importorskip("anthropic")
 
 from backend.whiteboard.agent_chat import AgentChat
 from backend.whiteboard.server import create_app
-from whiteboard_helpers import ok, project
+from whiteboard_helpers import ok, project, searched
 
 
 # Input: text (str)
@@ -94,6 +94,7 @@ def finished(http, name: str) -> dict:
 def setup(tmp_path, responses, grant: str | None = "."):
     ws = project(tmp_path, {"src/app.py": "A = 1\n"})
     ok(ws, "/agent add helper")
+    searched(ws, "helper")
     if grant:
         ok(ws, f"/agent grant helper {grant} --mode read-write", confirm=True)
     claude = ScriptedClaude(responses)
@@ -212,6 +213,7 @@ def test_deepseek_runs_the_same_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     ws = project(tmp_path)
     ok(ws, "/agent add helper")
+    searched(ws, "helper")
     ok(ws, "/agent grant helper . --mode read-write", confirm=True)
     call = lambda i, n, a: {"id": i, "type": "function", "function": {"name": n, "arguments": a}}  # noqa: E731
     replies = [

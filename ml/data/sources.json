@@ -1,6 +1,6 @@
 {
   "note": "Repositories and commits the harvested library was built from. seed/entries.jsonl is gitignored as regenerable output; this file is what makes it regenerable. Clone each repo at its recorded commit and run ml.ingest.local_source.harvest_clones over the clones.",
-  "entries": 1539,
+  "entries": 1581,
   "sources": [
     {
       "repo": "pydantic/pydantic",
@@ -638,6 +638,35 @@
       "license_basis": "file",
       "limit": 100,
       "added_at": "2026-12-12T21:27:00+00:00"
+    },
+    {
+      "repo": "qu8n/focusbeacon",
+      "commit": "bc57dc459e16a1a5399fd1270589dab48942c8f9",
+      "entries": 34,
+      "languages": {
+        "css": 1,
+        "python": 17,
+        "typescript": 16
+      },
+      "url": "https://github.com/qu8n/focusbeacon",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-13T05:20:51+00:00"
+    },
+    {
+      "repo": "DisplacedForest/ha-hevy-tracker",
+      "commit": "fc42fe8d88085b4933512e20f962726679cdc90f",
+      "entries": 8,
+      "languages": {
+        "javascript": 3,
+        "python": 5
+      },
+      "url": "https://github.com/DisplacedForest/ha-hevy-tracker",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-13T05:21:00+00:00"
     }
   ]
 }

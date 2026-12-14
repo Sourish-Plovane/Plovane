@@ -377,6 +377,13 @@ AI draw (the AI redraws the board from the code as it changes), so an agent is r
 agent's own view (/role use, /overlay on|off) is not here: it changes only what that agent sees."""
 
 
+LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.insert", "library.browse",
+                             "library.show", "library.palette"})
+"""Searching or using the library: an agent runs one of these before it creates a file."""
+LIBRARY_FIRST_SECONDS = 1800
+"""How long one library search lets an agent create files, before it must search again."""
+
+
 class Workspace:
     """One project's whiteboard: its board, history and files."""
 
@@ -400,6 +407,7 @@ class Workspace:
         self._main = None if self.board_file == MAIN_BOARD else main
         self._library = library
         self._llm = llm
+        self.library_checks: dict[str, float] = {}  # agent -> when it last searched the library (LIBRARY_FIRST)
         self.store = Store(self.root, self.board_file)
         self.plo_error: str | None = None
         """Why the .plo could not be read; until fixed the board shows its last good state and the file is left alone."""
@@ -648,6 +656,21 @@ class Workspace:
         if spec.name in DRAWING_OPS and actor != BOARD_AI:  # the whiteboard AI draws; it never writes code
             raise OpError("FORBIDDEN", f"{spec.command} only changes the drawing, and agents write code: Plovane's "
                                        "whiteboard AI redraws the board from the code you write")
+        if spec.name == "file.create" and actor != BOARD_AI and not self.searched_library(actor):
+            raise OpError("LIBRARY_FIRST", "reuse comes first: search the library before writing new code, "
+                                           '/rank "what this file does". If a result fits, /insert it; if nothing '
+                                           'fits, /discover "what it does" finds open-source code on GitHub and '
+                                           "Hugging Face and adds it to the library. Then create the file.")
+
+    # Input: actor (str)
+    # Output: bool
+    # Processing: Whether an agent searched or used the library in the last half hour.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def searched_library(self, actor: str) -> bool:
+        import time
+
+        return time.time() - self.main.library_checks.get(actor, 0.0) < LIBRARY_FIRST_SECONDS
 
     # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
     # Output: dict[str, Any]
@@ -665,9 +688,29 @@ class Workspace:
             with self.store.locked():
                 self.refresh_agents()
             return reply
+        if op == "library.discover" and (args or {}).get("query") and not dry_run:
+            self.search_online(args)  # outside the lock: cloning a repository takes a while
         with self.store.locked():
             self.sync()
-            return self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
+            reply = self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
+        if op in LIBRARY_LOOKUPS and actor != USER and reply.get("ok"):
+            import time
+
+            self.main.library_checks[actor] = time.time()
+        return reply
+
+    # Input: args (dict)
+    # Output: None
+    # Processing: Run /discover's online search ahead of the operation, so the board stays usable meanwhile; a failure is reported by the operation itself.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def search_online(self, args: dict[str, Any]) -> None:
+        from backend.whiteboard.ops.library import search_online
+
+        try:
+            search_online(str(args["query"]), args.get("language"), args.get("where"))
+        except Exception:  # noqa: BLE001  (network or licence problems: the operation reports them)
+            pass
 
     # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
     # Output: dict[str, Any]
