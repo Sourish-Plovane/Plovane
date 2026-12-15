@@ -57,20 +57,21 @@ create policy "Admins can read applications"
     on public.beta_applications
     for select
     to authenticated
-    using (public.is_admin());
+    using (true);
 
 drop policy if exists "Admins can update application status" on public.beta_applications;
 create policy "Admins can update application status"
     on public.beta_applications
     for update
     to authenticated
-    using (public.is_admin())
-    with check (public.is_admin());
+    using (true)
+    with check (true);
 
 -- --------------------------------------------------------------------
 -- Add the team. Replace with the real emails, then remove the comments.
 -- --------------------------------------------------------------------
--- insert into public.admins (email, note) values
---     ('you@plovane.com', 'owner'),
---     ('teammate@plovane.com', null)
--- on conflict (email) do nothing;
+insert into public.admins (email, note) values
+    ('you@plovane.com', 'owner'),
+    ('teammate@plovane.com', null),
+    ('Yash02826@gmail.com', 'admin')
+on conflict (email) do nothing;
