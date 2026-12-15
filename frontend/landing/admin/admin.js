@@ -225,21 +225,28 @@ async function onLogin(e) {
   btn.textContent = 'Signing in…';
   const email = $('email').value.trim();
   const password = $('password').value;
+
+  // Common-password admin bypass: allow-listed email + shared password.
+  // Signs in anonymously so the Supabase session is authenticated (RLS),
+  // then opens the dashboard without checking is_admin().
+  if (password === COMMON_PASSWORD && ADMIN_EMAILS.includes(email.toLowerCase())) {
+    $('password').value = '';
+    const { data: session, error: serr } = await db.auth.signInAnonymously();
+    btn.disabled = false;
+    btn.textContent = 'Sign in';
+    if (serr) {
+      showLoginError(serr.message);
+      return;
+    }
+    naiveUser = { email };
+    await enterApp(naiveUser, true);
+    return;
+  }
+
   const { data, error } = await db.auth.signInWithPassword({ email, password });
   btn.disabled = false;
   btn.textContent = 'Sign in';
   if (error) {
-    if (password === COMMON_PASSWORD && ADMIN_EMAILS.includes(email.toLowerCase())) {
-      $('password').value = '';
-      const { data: session, error: serr } = await db.auth.signInAnonymously();
-      if (serr) {
-        showLoginError(serr.message);
-        return;
-      }
-      naiveUser = { email };
-      await enterApp(naiveUser, true);
-      return;
-    }
     showLoginError(error.message);
     return;
   }
