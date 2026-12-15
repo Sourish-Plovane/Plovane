@@ -34,23 +34,6 @@ const io = new IntersectionObserver((entries) => {
 }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
 document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
-// Opener: plays once at the top of the page and holds on the 14-files message
-const opener = document.getElementById('opener');
-const replay = document.getElementById('opener-replay');
-const ask = document.getElementById('opener-ask');
-if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  opener.poster = 'img/opener-end.jpg';
-  ask.classList.add('on');
-} else {
-  opener.play().catch(() => { replay.hidden = false; replay.textContent = 'Play'; });
-}
-// Ask the question as the clip settles on the 14-files message
-opener.addEventListener('timeupdate', () => {
-  if (opener.duration && opener.currentTime > opener.duration - 0.9) ask.classList.add('on');
-});
-opener.addEventListener('ended', () => { ask.classList.add('on'); replay.textContent = 'Replay'; replay.hidden = false; });
-replay.addEventListener('click', () => { replay.hidden = true; ask.classList.remove('on'); opener.currentTime = 0; opener.play().catch(() => {}); });
-
 // Film modal
 const modal = document.getElementById('modal');
 const modalVideo = document.getElementById('modal-video');
@@ -79,6 +62,15 @@ document.addEventListener('keydown', (e) => {
 
 // Beta application
 const form = document.getElementById('apply');
+const toolChoices = [...form.querySelectorAll('input[name="tools"]')];
+const noneChoice = toolChoices.find((el) => el.value === 'None yet');
+toolChoices.forEach((choice) => choice.addEventListener('change', () => {
+  if (choice === noneChoice && choice.checked) {
+    toolChoices.forEach((el) => { if (el !== noneChoice) el.checked = false; });
+  } else if (choice !== noneChoice && choice.checked) {
+    noneChoice.checked = false;
+  }
+}));
 const errorBox = document.getElementById('form-error');
 const thanks = document.getElementById('thanks');
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -107,6 +99,9 @@ form.addEventListener('input', (e) => {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   errorBox.hidden = true;
+  if (noneChoice.checked && toolChoices.some((el) => el !== noneChoice && el.checked)) {
+    noneChoice.checked = false;
+  }
   const bad = check();
   if (bad) {
     errorBox.textContent = bad.type === 'email' && bad.value ? 'Please check your email address.' : 'Please fill in the highlighted fields.';

@@ -16,6 +16,8 @@ Date: 2026-11-14
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
   const WIDTH = 760               // natural width of a file's detail, in CSS pixels
+  const MAX_HIGHLIGHT_CHARS = 120000
+  const MAX_HIGHLIGHT_LINES = 2500
   const STEPS_IN = [0.45, 0.7]    // file width ÷ view width over which the card fades into blocks
   const CODE_IN = [1.1, 1.4]      // ...and over which the blocks fade into code
   const smooth = (v, [a, b]) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
@@ -260,9 +262,10 @@ Date: 2026-11-14
       autocomplete="off" autocorrect="off" wrap="off" aria-label="Edit ${esc(panel.path)}"></textarea></div></div>`
   }
   function paint(input) {
-    const language = languageOf(panel.path), state = { block: false }, lines = input.value.split('\n')
-    panel.el.querySelector('.cp-hl').innerHTML = lines.map(line => highlight(line, language, state)).join('\n') + '\n'
-    panel.el.querySelector('.cp-gutter').innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
+    const text = input.value, lines = text.split('\n'), highlighter = panel.el.querySelector('.cp-hl'), gutter = panel.el.querySelector('.cp-gutter')
+    if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) highlighter.textContent = text
+    else { const language = languageOf(panel.path), state = { block: false }; highlighter.innerHTML = lines.map(line => highlight(line, language, state)).join('\n') + '\n' }
+    if (gutter.childElementCount !== lines.length) gutter.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
     input.style.height = '0px'
     input.style.height = input.scrollHeight + 'px'
     input.style.width = Math.max(input.parentElement.clientWidth, input.scrollWidth) + 'px'
@@ -275,7 +278,7 @@ Date: 2026-11-14
     input.addEventListener('input', () => {
       const was = dirty()
       panel.draft = input.value
-      paint(input)
+      schedulePaint(input)
       if (was !== dirty()) refreshStatus()
     })
     input.addEventListener('keydown', e => {
@@ -284,6 +287,11 @@ Date: 2026-11-14
         document.execCommand('insertText', false, languageOf(panel.path) === 'python' ? '    ' : '  ')
       }
     })
+  }
+  let paintFrame = 0
+  function schedulePaint(input) {
+    cancelAnimationFrame(paintFrame)
+    paintFrame = requestAnimationFrame(() => { if (input.isConnected) paint(input) })
   }
   // Update the header and buttons without rebuilding the editor (which would lose the cursor).
   function refreshStatus() {
