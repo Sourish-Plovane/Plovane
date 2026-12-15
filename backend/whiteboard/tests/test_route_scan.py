@@ -93,3 +93,19 @@ def test_first_import_adds_summaries_and_routes_in_one_step(tmp_path):
     ok(ws, "/undo")  # undoes the AI upgrade
     ok(ws, "/undo")  # undoes the whole import: blocks, summaries and routes together
     assert not ws.board.endpoints and ws.board.block_for_path("app/forum/views.py") is None
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check a Python client calling a full URL (http://host:port/path) is linked to the route it calls.
+# Changed by: Claude Code
+# Date: 2026-12-10
+def test_client_calls_with_full_urls_are_linked(tmp_path):
+    ws = project(tmp_path, {
+        "api/routes.py": "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.get('/users')\ndef users():\n    return []\n",
+        "web/client.py": "import requests\n\n\ndef users():\n    return requests.get('http://localhost:5000/users')\n",
+    })
+    ok(ws, "/project import")
+    client = ws.board.block_for_path("web/client.py").id
+    links = [a for a in ws.board.arrows.values() if a.source == client and a.type == "api"]
+    assert [a.endpoint.split(":")[-1] for a in links] == ["GET /users"]

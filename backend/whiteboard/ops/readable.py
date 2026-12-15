@@ -149,11 +149,25 @@ def free_summary(path: str, text: str) -> str:
     return f"{lines} lines of {language}" if lines else "Empty file"
 
 
+# Input: text (str)
+# Output: str
+# Processing: Markdown reduced to plain words: links and images to their text, no bold, code ticks, list bullets or leading emoji.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def plain_markdown(text: str) -> str:
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)          # ![alt](img)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)           # [text](url)
+    text = re.sub(r"(\*\*|__|\*|_|`)(\S(?:.*?\S)?)\1", r"\2", text)   # **bold**, _em_, `code`
+    text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", text, flags=re.M)  # list bullets
+    text = re.sub(r"^[^\w(\"'“]+", "", text.strip())                 # leading emoji and symbols
+    return re.sub(r"\s+", " ", text).strip()
+
+
 # Input: ctx (Context)
 # Output: str
-# Processing: A free one-line description of the project from its README, package.json or pyproject.
+# Processing: A free one-line description of the project from its README, package.json or pyproject, as plain words (the README's first paragraph, or its first list item when it opens with a list).
 # Changed by: Claude Code
-# Date: 2026-11-18
+# Date: 2026-11-27
 def free_about(ctx: Context) -> str:
     for name in ("package.json",):
         path = ctx.root / name
@@ -174,8 +188,13 @@ def free_about(ctx: Context) -> str:
         if path.is_file():
             for para in re.split(r"\n\s*\n", path.read_text(encoding="utf-8", errors="replace")):
                 para = para.strip()
-                if para and not para.startswith(("#", "!", "[", "<", "```", "|")):
-                    return first_sentence(para)
+                if not para or para.startswith(("#", "!", "[", "<", "```", "|")):
+                    continue
+                if re.match(r"(?:[-*+]|\d+[.)])\s", para):  # the README opens with a list: its first item
+                    para = para.splitlines()[0]
+                line = first_sentence(plain_markdown(para))
+                if line:
+                    return line
     return ""
 
 
@@ -225,7 +244,7 @@ def ai_summaries(ctx: Context, files: dict[str, str], about: str, want_about: bo
 # Processing: Give file blocks a one-line summary (and the project a line), only where missing or out of date; with a provider, free parser lines are upgraded by the AI.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("code.summary", command="/summary", tool="plovane_summary", group="plovane_code")
+@operation("code.summary", command="/summary")
 def summary(ctx: Context, target: str = "", provider: str | None = None, refresh: Any = False) -> dict[str, Any]:
     """Gives each file a one-line summary shown on its tile; free by default, one AI call with --provider."""
     path = project_path(ctx, target or "")
@@ -284,7 +303,7 @@ def summary(ctx: Context, target: str = "", provider: str | None = None, refresh
 # Processing: Store a summary someone wrote (a person, or an agent that has read the file), no AI call.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("code.summary_set", command="/summary set", tool="plovane_summary_set", group="plovane_code")
+@operation("code.summary_set", command="/summary set")
 def summary_set(ctx: Context, target: str, text: str) -> dict[str, Any]:
     """Stores your own one-line summary for a file (an agent that read it pays no extra tokens)."""
     path = project_path(ctx, target)
@@ -303,10 +322,10 @@ def summary_set(ctx: Context, target: str, text: str) -> dict[str, Any]:
 
 # Input: ctx (Context), text (str)
 # Output: dict[str, Any]
-# Processing: Set the one line saying what the whole project is, shown above every whiteboard.
+# Processing: Set the one line saying what the whole project is, shown above every whiteboard; an empty line clears it so a fresh one can be written.
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("project.describe", command="/project describe", tool="plovane_project_describe", group="plovane_project")
+@operation("project.describe", command="/project describe")
 def describe(ctx: Context, text: str = "") -> dict[str, Any]:
     """Sets the one line saying what the whole project is, shown at the top of the whiteboard."""
     ctx.require(None, "read")
@@ -319,8 +338,9 @@ def describe(ctx: Context, text: str = "") -> dict[str, Any]:
     if line:
         ctx.board.view["about"] = line[:200]
         ctx.board.view["about_by"] = "person" if ctx.actor == USER else ctx.actor
-    else:
+    else:  # cleared: the next build or summary pass may write a fresh line
         ctx.board.view.pop("about", None)
+        ctx.board.view.pop("about_by", None)
     return {"about": ctx.board.view.get("about", "")}
 
 
@@ -385,6 +405,92 @@ PY_CLAUSES = (
 )
 """Python clause lines that are not statements of their own."""
 
+# Input: value (str)
+# Output: str
+# Processing: A property or argument value in a few plain words: an object, a list, a function, or the value itself.
+# Changed by: Claude Code
+# Date: 2026-11-21
+def value_words(value: str) -> str:
+    value = value.strip().rstrip(",").strip()
+    if value in ("", "{", "({"):
+        return "the following"
+    if value == "[":
+        return "this list"
+    if re.match(r"^(async\s*)?\(?[\w$, ]*\)?\s*=>", value):
+        return "a function"
+    return value[:60] + ("…" if len(value) > 60 else "")
+
+
+# Input: deps (str)
+# Output: str
+# Processing: When a React hook runs again, from its dependency list.
+# Changed by: Claude Code
+# Date: 2026-11-21
+def deps_words(deps: str) -> str:
+    names = [d.strip() for d in deps.split(",") if d.strip()]
+    if not names:
+        return "End; this runs once, when the component first shows"
+    return f"End; this runs again whenever {listing(names)} change{'s' if len(names) == 1 else ''}"
+
+
+JS_EXTRA = (
+    (re.compile(r"^['\"]use (client|server|strict)['\"]$"),
+     lambda m: {"client": "Mark this file to run in the browser", "server": "Mark this file to run on the server",
+                "strict": "Use strict mode"}[m.group(1)]),
+    (re.compile(r"^(?:export\s+)?interface\s+([\w$]+)(?:\s+extends\s+([\w$., ]+))?"),
+     lambda m: f"Describe the shape of {m.group(1)}" + (f", adding to {m.group(2).strip()}" if m.group(2) else "")),
+    (re.compile(r"^(?:export\s+)?type\s+([\w$]+)(?:<[^>]*>)?\s*=\s*(.*)$"),
+     lambda m: f"Name the type {m.group(1)}: {value_words(m.group(2))}"),
+    (re.compile(r"^(?:const|let)\s+([\w$]+)\s*=\s*\(\s*await\s+import\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\)(?:\.(\w+))?$"),
+     lambda m: f"Load {m.group(1)} from {m.group(2)} only when it is needed"),
+    (re.compile(r"^const\s+\[\s*([\w$]+)\s*,\s*([\w$]+)\s*\]\s*=\s*(?:React\.)?useState(?:<[^>]*>)?\((.*)\)$"),
+     lambda m: f"Keep {m.group(1)} in the component's state, starting as {value_words(m.group(3)) or 'nothing'} ({m.group(2)} changes it)"),
+    (re.compile(r"^(?:const\s+([\w$]+)\s*=\s*)?(?:React\.)?useEffect\("),
+     lambda m: "When the component shows (and when its inputs change), do this"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useCallback\("),
+     lambda m: f"Define {m.group(1)}, kept the same between renders"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useRef(?:<[^>]*>)?\((.*)\)$"),
+     lambda m: f"Keep a reference named {m.group(1)} (starts as {value_words(m.group(2)) or 'empty'})"),
+    (re.compile(r"^const\s+([\w$]+)\s*=\s*(?:React\.)?useMemo\("),
+     lambda m: f"Work out {m.group(1)} and remember it until its inputs change"),
+    (re.compile(r"^return\s*\($"), lambda m: "Show the following"),
+    (re.compile(r"^<\/([\w.$-]+)>$"), lambda m: f"(end of {m.group(1)})"),
+    (re.compile(r"^<([A-Za-z][\w.$-]*)\b([^>]*?)(\/?)>$"),
+     lambda m: f"Show {'a ' if m.group(1)[0].islower() else ''}{m.group(1)}"
+               + (f" ({', '.join(re.findall(r'([A-Za-z-]+)=', m.group(2))[:3])})" if re.search(r'[A-Za-z-]+=', m.group(2)) else "")),
+    (re.compile(r"^<([A-Za-z][\w.$-]*)\b"), lambda m: f"Show {'a ' if m.group(1)[0].islower() else ''}{m.group(1)}"),
+    (re.compile(r"^(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:React\.)?forwardRef\b"),
+     lambda m: f"Define the {m.group(1)} component (it passes its ref through)"),
+    (re.compile(r"^(?:export\s+)?(?:default\s+)?(async\s+)?function\*?\s+([\w$]+)\s*\(([^)]*)(\))?"),
+     lambda m: f"Define {'async ' if m.group(1) else ''}{m.group(2)}"
+               + (f" taking {m.group(3).strip()}" if m.group(4) and m.group(3).strip() else "")),
+    (re.compile(r"^>\s*\(\(\s*\{([^}]*)\}\s*,\s*ref\s*\)\s*=>"),
+     lambda m: f"It takes {listing([x.strip().lstrip('.') for x in m.group(1).split(',') if x.strip()][:4])} and a ref, and shows"),
+    (re.compile(r"^\}\s*:\s*([\w$.<>\[\]]+)\)"), lambda m: f"(these inputs are described by {m.group(1)})"),
+    (re.compile(r"^import\s*$|^import\s+(?:type\s+)?$"), lambda m: "Bring in the following"),
+    (re.compile(r"^\}?\s*from\s+['\"]([^'\"]+)['\"]$"), lambda m: f"…from {m.group(1)}"),
+    (re.compile(r"^export\s*\{\s*([^}]*)\s*\}?$"), lambda m: f"Share {m.group(1).strip() or 'these'} with other files"),
+    (re.compile(r"^\{?\.\.\.([\w$.]+)\}?,?$"), lambda m: f"Pass along everything in {m.group(1)}"),
+    (re.compile(r"^\{\s*([\w$.?]+)\s*\}$"), lambda m: f"Show {m.group(1).replace('?.', '.')}"),
+    (re.compile(r"^\{?\s*([\w$.?!]+)\s*&&\s*\(?$"), lambda m: f"Only if {m.group(1)}, show"),
+    (re.compile(r"^([\w$.?!]+)\s*&&\s*(['\"`].+['\"`]),?$"), lambda m: f"If {m.group(1)}, add {m.group(2)}"),
+    (re.compile(r"^\/?>$"), lambda m: None),
+    (re.compile(r"^(['\"`])(.*)\1,?$"), lambda m: f"Item: {m.group(2)[:60]}"),
+    (re.compile(r"^(null|undefined|true|false|-?\d[\d.]*),?$"), lambda m: f"Item: {m.group(1)}"),
+    (re.compile(r"^([\w$]+),$"), lambda m: f"Item: {m.group(1)}"),
+    (re.compile(r"^(?:React\.)?(ElementRef|ComponentPropsWithoutRef|ComponentProps|HTMLAttributes|ReactNode)\b"),
+     lambda m: "(type details)"),
+    (re.compile(r"^(?!case\b|default\b)['\"]?([\w$-]+)['\"]?\??\s*:\s*(.*?),?$"),
+     lambda m: f"{m.group(1)}: {value_words(m.group(2))}"),
+    (re.compile(r"^(await\s+)?([\w$]+(?:\??\.[\w$]+)+)\((.*)\)$"),
+     lambda m: f"{'Wait for ' if m.group(1) else 'Call '}{m.group(2).replace('?.', '.')}"
+               + (f" with {value_words(m.group(3))}" if m.group(3).strip() else "")),
+    (re.compile(r"^(?:export\s+)?(?:const|let|var)\s+([\w$]+)(?:\s*:\s*[^=]+)?\s*=\s*(.*)$"),
+     lambda m: f"Set {m.group(1)} to {value_words(m.group(2))}"),    (re.compile(r"^([\w$]+(?:\??\.[\w$]+)+)$"), lambda m: f"Show {m.group(1).replace('?.', '.')}"),
+)
+"""TypeScript, React and JSX line shapes, tried before the general JavaScript rules."""
+
+
 JS_RULES = (
     (re.compile(r"^(?:export\s+)?(?:default\s+)?(async\s+)?function\*?\s*([\w$]*)\s*\(([^)]*)\)"),
      lambda m: f"Define {'async ' if m.group(1) else ''}{m.group(2) or 'a function'}"
@@ -407,9 +513,9 @@ JS_RULES = (
 
 # Input: raw (str), language (str)
 # Output: tuple[str | None, str]
-# Processing: One line in plain English by rule: (english, "rule" | "rough" | "skip").
+# Processing: One line in plain English by rule: (english, "rule" | "rough" | "skip"). TypeScript, React and JSX shapes are tried first.
 # Changed by: Claude Code
-# Date: 2026-11-18
+# Date: 2026-11-21
 def rule_line(raw: str, language: str) -> tuple[str | None, str]:
     text = raw.strip()
     if not text:
@@ -433,12 +539,15 @@ def rule_line(raw: str, language: str) -> tuple[str | None, str]:
     if text.startswith(("/*", "*", "*/")):
         cleaned = text.strip("/* ").strip()
         return ("Note: " + cleaned, "rule") if cleaned else (None, "skip")
-    body = re.sub(r"//.*$", "", text).strip().strip("{};").strip()
-    if not body or re.fullmatch(r"[)\]}]+[,;)]*", body):
+    if m := re.fullmatch(r"\}\s*,\s*\[([^\]]*)\]\s*\)\s*;?", text):  # the end of a React hook: when it runs again
+        return deps_words(m.group(1)), "rule"
+    body = re.sub(r"(?<!:)//.*$", "", text).strip().strip("{};").strip()
+    if not body or re.fullmatch(r"[)\]}]+[,;)]*", body) or re.fullmatch(r"[,)\]}\s]+", body):
         return None, "skip"
-    for pattern, word in JS_RULES:
+    for pattern, word in (*JS_EXTRA, *JS_RULES):
         if m := pattern.match(body):
-            return word(m), "rule"
+            words = word(m)
+            return (words, "rule") if words else (None, "skip")
     words = brace_sentence(body)
     return words, "rough" if words.startswith("Run:") else "rule"
 
@@ -481,7 +590,7 @@ def save_translations(ctx: Context, cache: dict[str, str]) -> None:
 # Processing: Put a plain-English sentence beside each line: rules first, the cache next, an AI last.
 # Changed by: Claude Code
 # Date: 2026-11-18
-@operation("code.translate", command="/translate", tool="plovane_translate", group="plovane_code", mutates=False)
+@operation("code.translate", command="/translate", mutates=False)
 def translate(ctx: Context, file: str, start: Any = None, end: Any = None,
               provider: str | None = None) -> dict[str, Any]:
     """Translates a file line by line into plain English; rules are free, the AI only words the rest."""

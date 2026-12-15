@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -25,36 +24,17 @@ from ml.config import DATA_DIR, ML_ROOT  # noqa: E402  (after the path insert)
 
 # Input: none
 # Output: None
-# Processing: Rebuild ml/data/entries.jsonl from the pinned sources.
-# Changed by: Sourish
-# Date: 2026-10-18
+# Processing: Rebuild ml/data/entries.jsonl from the sources in ml/data/sources.json, each at its pinned commit.
+# Changed by: Claude Code
+# Date: 2026-12-11
 def rebuild_library() -> None:
-    """Same steps as the "== dataset ==" stage of ml/training/gpu_box_setup.sh."""
-    from ml.ingest.local_source import harvest_clones
+    """GitHub, GitLab and Hugging Face sources alike (ml/ingest/library.py)."""
+    from ml.ingest.library import rebuild
 
-    sources = json.loads((DATA_DIR / "sources.json").read_text())
-    clones = Path.home() / "sources"
-    roots = []
-    for source in sources["sources"]:
-        root = clones / source["repo"].replace("/", "_")
-        if not (root / ".git").exists():
-            root.mkdir(parents=True, exist_ok=True)
-
-            # Input: *args (str)
-            # Output: None
-            # Processing: Run one git command in the source clone.
-            # Changed by: Sourish
-            # Date: 2026-10-22
-            def git(*args: str) -> None:
-                subprocess.run(["git", "-C", str(root), *args], check=True)
-
-            git("init", "-q")
-            git("remote", "add", "origin", f"https://github.com/{source['repo']}.git")
-            git("fetch", "-q", "--depth", "1", "origin", source["commit"])
-            git("checkout", "-q", "FETCH_HEAD")
-        roots.append(root)
-    report = harvest_clones(roots, DATA_DIR / "entries.jsonl")
+    report = rebuild(log=lambda line: print(f"    {line}"))
     print(f"OK  library           rebuilt {report['written']} entries")
+    for problem in report["failed"]:
+        print(f"    could not fetch {problem}")
 
 
 # Input: none

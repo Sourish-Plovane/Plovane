@@ -79,6 +79,15 @@ class LocalRepo:
     license_text: str
     verdict: LicenseVerdict
     copyright_holder: str | None
+    host: str = "github"
+    """Where the code lives: github, gitlab or huggingface. Sets the id prefix and the links."""
+    base_url: str = "https://github.com"
+    blob: str = "blob"
+    subdir: str = ""
+    """Only this folder is harvested (an npm package inside a monorepo); empty means all of it."""
+    license_basis: str = "file"
+    """``file`` when the licence text came from the repository, ``declared`` when only
+    its metadata named the licence (a Hugging Face card) and the canonical text was used."""
 
     # Input: none
     # Output: str
@@ -128,8 +137,8 @@ class LocalRepo:
 # Input: root (Path | str)
 # Output: LocalRepo | None
 # Processing: Read a clone's owner, sha, licence and holder; None if ineligible
-# Changed by: Sourish
-# Date: 2026-10-12
+# Changed by: Claude Code
+# Date: 2026-12-11
 def open_repo(root: Path | str) -> LocalRepo | None:
     """Inspect a clone. Returns None when it cannot be harvested.
 
@@ -157,26 +166,65 @@ def open_repo(root: Path | str) -> LocalRepo | None:
         return None
     owner, repo = parts[-2], parts[-1]
 
-    text = ""
-    for name in LICENSE_FILENAMES:
-        candidate = root / name
-        if candidate.is_file():
-            text = candidate.read_text(errors="replace")
-            break
-
+    text = read_license_file(root)
+    host, base_url, blob = host_of(trimmed)
     verdict = classify_license(detect_license(text))
     return LocalRepo(
         root=root, owner=owner, repo=repo, commit_sha=sha,
         license_text=text, verdict=verdict,
         copyright_holder=extract_copyright_holder(text),
+        host=host, base_url=base_url, blob=blob,
     )
+
+
+# Input: root (Path)
+# Output: str
+# Processing: The text of the repository's licence file at its top level, or "" when there is none.
+# Changed by: Claude Code
+# Date: 2026-12-11
+def read_license_file(root: Path) -> str:
+    """The usual names first, then any LICENSE*/LICENCE*/COPYING* in any case
+    (sindresorhus packages use ``license``, some Rust-style repos ``LICENSE-MIT``)."""
+    for name in LICENSE_FILENAMES:
+        candidate = root / name
+        if candidate.is_file():
+            return candidate.read_text(errors="replace")
+    for candidate in sorted(root.iterdir()):
+        if candidate.is_file() and candidate.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")):
+            return candidate.read_text(errors="replace")
+    return ""
+
+
+# Input: remote (str)
+# Output: tuple[str, str, str]
+# Processing: The host name, web root and file-link segment for a clone's remote URL.
+# Changed by: Claude Code
+# Date: 2026-12-11
+def host_of(remote: str) -> tuple[str, str, str]:
+    """GitHub unless the remote says otherwise, which keeps every existing entry's links unchanged."""
+    if "gitlab.com" in remote:
+        return "gitlab", "https://gitlab.com", "-/blob"
+    if "huggingface.co" in remote:
+        kind = "spaces" if "/spaces/" in remote else "datasets" if "/datasets/" in remote else ""
+        return "huggingface", "https://huggingface.co" + (f"/{kind}" if kind else ""), "blob"
+    return "github", "https://github.com", "blob"
+
+
+# Input: repo (LocalRepo)
+# Output: str
+# Processing: The prefix of every entry id from this repository (owner_repo on GitHub, host_owner_repo elsewhere).
+# Changed by: Claude Code
+# Date: 2026-12-11
+def id_prefix(repo: LocalRepo) -> str:
+    base = f"{repo.owner}_{repo.repo}"
+    return base if repo.host == "github" else f"{repo.host}_{base}"
 
 
 # Input: unit (ExtractedUnit), attribution (Attribution), repo (LocalRepo)
 # Output: list[str]
 # Processing: Name every field that could not be determined at harvest time
-# Changed by: Sourish
-# Date: 2026-10-12
+# Changed by: Claude Code
+# Date: 2026-12-11
 def missing_fields(unit, attribution: Attribution, repo: LocalRepo) -> list[str]:
     """What this entry does not have, named rather than omitted.
 
@@ -192,6 +240,10 @@ def missing_fields(unit, attribution: Attribution, repo: LocalRepo) -> list[str]
         missing.append("signature")
     if repo.copyright_holder is None:
         missing.append("copyright_holder")
+    if repo.license_basis != "file":
+        # The licence was named in metadata, not shipped as a file: someone should
+        # confirm the author meant it for the code before it is redistributed.
+        missing.append("license_file")
     if attribution.verdict.requires_notice and attribution.notice_text is None:
         missing.append("notice")
     if unit.annotation_only_names:
@@ -211,7 +263,7 @@ def missing_fields(unit, attribution: Attribution, repo: LocalRepo) -> list[str]
 # Output: dict[str, object]
 # Processing: Build the entry record for one extracted unit; category "auto" guesses it from the code
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-11
 def build_record(
     repo: LocalRepo,
     unit,
@@ -225,6 +277,7 @@ def build_record(
             owner=repo.owner, repo=repo.repo, path=rel_path,
             commit_sha=repo.commit_sha,
             start_line=unit.start_line, end_line=unit.end_line,
+            base_url=repo.base_url, blob=repo.blob,
         ),
         repo.verdict,
         license_text=repo.license_text,
@@ -232,7 +285,7 @@ def build_record(
     )
     metrics = measure(unit)
     record = {
-        "id": f"{repo.owner}_{repo.repo}:{unit.name}",
+        "id": f"{id_prefix(repo)}:{unit.name}",
         "name": unit.name,
         "type": "template" if unit.is_template else "helper",
         "language": unit.language,
@@ -253,9 +306,9 @@ def build_record(
         # source is the platform; author is who owns the repository there.
         # copyright_holder comes from the licence and is the better authorship
         # signal, since an owner is often an organisation or a later transferee.
-        "source": "github",
+        "source": repo.host,
         "source_repo": repo.full_name,
-        "source_url": f"https://github.com/{repo.full_name}",
+        "source_url": attribution.source.repo_url,
         "author": repo.owner,
         "copyright_holder": attribution.copyright_holder,
         "source_path": rel_path,
@@ -263,10 +316,11 @@ def build_record(
         "source_permalink": attribution.source.permalink,
         "license_spdx": attribution.verdict.spdx_id,
         "license_text": repo.license_text,
+        "license_basis": repo.license_basis,
         "credit": attribution.credit_line(),
         "attribution_header": attribution.header(unit.language),
         "code_metrics": metrics.as_dict(),
-        "needs_review": unit.needs_review or attribution.needs_review,
+        "needs_review": unit.needs_review or attribution.needs_review or repo.license_basis != "file",
         "annotation_only_names": list(unit.annotation_only_names),
         "missing": missing_fields(unit, attribution, repo),
     }
@@ -275,11 +329,11 @@ def build_record(
     return describe_record(record, describer)
 
 
-# Input: roots (list of Path | str), out_path (Path), category (str), min_quality (float)
+# Input: roots (list of Path | str | LocalRepo), out_path (Path), category (str), min_quality (float)
 # Output: dict[str, object]
 # Processing: Harvest every eligible clone into one JSONL file, categorising each entry unless one category is given
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-11
 def harvest_clones(
     roots,
     out_path: Path,
@@ -303,7 +357,7 @@ def harvest_clones(
 
     with out_path.open("w", encoding="utf-8") as handle:
         for root in roots:
-            repo = open_repo(root)
+            repo = root if isinstance(root, LocalRepo) else open_repo(root)
             if repo is None:
                 report["repos_rejected"] += 1
                 report["rejected"]["not a clone"] = report["rejected"].get("not a clone", 0) + 1
@@ -315,7 +369,7 @@ def harvest_clones(
                 continue
             report["repos_ok"] += 1
 
-            for path in sorted(repo.root.rglob("*")):
+            for path in sorted((repo.root / repo.subdir).rglob("*")):
                 if target is not None and report["written"] >= target:
                     break
                 if not path.is_file():

@@ -2,9 +2,10 @@
 
 Loading is lazy: the server answers ``initialize`` at once and pays for the
 encoder, the library embeddings and the cross-encoder on the first tool call
-that needs them. Library embeddings are cached in ``ml/serving/.cache`` keyed
-by the library file's hash, so only the first start after a library change
-re-encodes it (about a minute on a laptop CPU for ~400 entries).
+that needs them. Library embeddings are cached in ``ml/serving/.cache`` per
+entry, keyed by the hash of the text that is embedded, so adding sources to
+the library only encodes the new entries (a full encode is about six minutes
+on a laptop CPU for ~800 entries).
 """
 
 from __future__ import annotations
@@ -71,6 +72,39 @@ def file_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
+# Input: entries (list[Entry]), encode (Callable), store (Path), legacy (Path | None)
+# Output: tuple[np.ndarray, int]
+# Processing: Library vectors from the per-entry cache, encoding only entries whose embedded text is new; returns them with how many were encoded.
+# Changed by: Claude Code
+# Date: 2026-12-11
+def library_vectors(
+    entries: list[Entry], encode: Any, *, store: Path, legacy: Path | None = None
+) -> tuple[np.ndarray, int]:
+    """``legacy`` is the older whole-file cache (one row per entry, in order);
+    when it matches it seeds the store, so upgrading costs no re-encode."""
+    from ml.retrieval.embedding import entry_embedding_text
+
+    keys = [hashlib.sha256(entry_embedding_text(e).encode()).hexdigest()[:24] for e in entries]
+    known: dict[str, np.ndarray] = {}
+    if store.exists():
+        with np.load(store) as saved:
+            known = dict(zip(saved["keys"].tolist(), saved["vectors"]))
+    if legacy is not None and legacy.exists():
+        old = np.load(legacy)
+        if len(old) == len(keys):
+            for key, vector in zip(keys, old):
+                known.setdefault(key, vector)
+    missing = [i for i, key in enumerate(keys) if key not in known]
+    if missing:
+        for i, vector in zip(missing, encode([entries[i] for i in missing])):
+            known[keys[i]] = vector
+    vectors = np.stack([known[key] for key in keys]).astype(np.float32) if keys else np.zeros((0, 768), np.float32)
+    if missing or not store.exists():
+        store.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(store, keys=np.array(keys), vectors=vectors)
+    return vectors, len(missing)
+
+
 # Input: unit (ExtractedUnit)
 # Output: Entry
 # Processing: A function from the user's file, shaped like a library entry.
@@ -89,8 +123,8 @@ def unit_as_entry(unit) -> Entry:
 # Input: entry (Entry), full (bool)
 # Output: dict[str, Any]
 # Processing: A library entry as JSON.
-# Changed by: Sourish
-# Date: 2026-10-18
+# Changed by: Claude Code
+# Date: 2026-12-11
 def entry_record(entry: Entry, *, full: bool = False) -> dict[str, Any]:
     record = {
         "block_id": entry.id,
@@ -101,6 +135,8 @@ def entry_record(entry: Entry, *, full: bool = False) -> dict[str, Any]:
         "description": entry.description,
         "license": entry.license,
         "source_permalink": entry.source_permalink,
+        "credit": entry.credit,
+        "package": entry.package,
     }
     if full:
         record |= {
@@ -110,6 +146,8 @@ def entry_record(entry: Entry, *, full: bool = False) -> dict[str, Any]:
             "tags": list(entry.tags),
             "framework": entry.framework,
             "source_url": entry.source_url,
+            "copyright_holder": entry.copyright_holder,
+            "attribution_header": entry.attribution_header,
             "code": entry.code,
         }
     return record
@@ -166,8 +204,8 @@ class Engine:
     # Input: none
     # Output: Engine
     # Processing: Load the library, encoder and cross-encoder from disk.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Changed by: Claude Code
+    # Date: 2026-12-11
     @classmethod
     def load(cls) -> Engine:
         """Load the real models. Raises with the fix when a file is missing."""
@@ -190,15 +228,22 @@ class Engine:
         encoder.eval()
 
         notes: list[str] = []
-        cache = CACHE / f"library-{file_hash(LIBRARY)}.npy"
-        if cache.exists():
-            vectors = np.load(cache)
-        else:
+
+        # Input: batch (list[Entry])
+        # Output: np.ndarray
+        # Processing: Encode entries with the bi-encoder, without gradients.
+        # Changed by: Claude Code
+        # Date: 2026-12-11
+        def encode(batch: list[Entry]) -> np.ndarray:
             with torch.no_grad():
-                vectors = np.asarray(encoder.encode_entries(entries), dtype=np.float32)
-            CACHE.mkdir(exist_ok=True)
-            np.save(cache, vectors)
-            notes.append("library embeddings computed and cached")
+                return np.asarray(encoder.encode_entries(batch), dtype=np.float32)
+
+        vectors, computed = library_vectors(
+            entries, encode, store=CACHE / f"vectors-{BASE_ENCODER.name}.npz",
+            legacy=CACHE / f"library-{file_hash(LIBRARY)}.npy",
+        )
+        if computed:
+            notes.append(f"embedded {computed} new library entries and cached them")
         for entry, vector in zip(entries, vectors, strict=True):
             entry.embedding = vector
 
@@ -521,4 +566,15 @@ def set_engine(engine: Engine | None) -> None:
     _engine = engine
 
 
-__all__ = ["Engine", "get_engine", "set_engine"]
+# Input: none
+# Output: None
+# Processing: Drop the loaded engine so the next call loads the library again (after sources were added).
+# Changed by: Claude Code
+# Date: 2026-12-11
+def reload_engine() -> None:
+    global _engine
+    with _engine_lock:
+        _engine = None
+
+
+__all__ = ["Engine", "get_engine", "library_vectors", "reload_engine", "set_engine"]

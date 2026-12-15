@@ -7,12 +7,13 @@ an agent or change its access, and changing access always asks first.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from backend.whiteboard.engine import MODES, Context
 from backend.whiteboard.model import Agent
 from backend.whiteboard.ops.placement import apply_position
-from backend.whiteboard.registry import OpError, integer, items, number, operation, pair
+from backend.whiteboard.registry import OpError, flag, integer, items, number, operation, pair
 
 
 # Input: ctx (Context), agent (str)
@@ -42,7 +43,7 @@ def check_mode(mode: str) -> str:
 # Processing: Place an agent on the whiteboard, with no access yet.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.add", command="/agent add", tool="plovane_agent_add", group="plovane_agent", agents=False)
+@operation("agent.add", command="/agent add", agents=False)
 def add(ctx: Context, name: str, at: Any = None) -> dict[str, Any]:
     """Places an agent on the whiteboard."""
     if name in ctx.board.agents or name == "user":
@@ -54,7 +55,9 @@ def add(ctx: Context, name: str, at: Any = None) -> dict[str, Any]:
     return {"agent": name, "block": block.id}
 
 
-CONNECTIONS = ("", "mcp", "api")
+CONNECTIONS = ("", "api")
+"""Agents run as Plovane's own AI ("api", with your key). There is no MCP connection: outside AI tools
+cannot change the whiteboard."""
 PROVIDERS = ("", "anthropic", "deepseek", "openai")
 MAX_INSTRUCTIONS = 4000
 
@@ -62,9 +65,9 @@ MAX_INSTRUCTIONS = 4000
 # Input: ctx (Context), agent (str), connection, provider, model, instructions, approvers, place (Any)
 # Output: dict[str, Any]
 # Processing: Set an agent's profile: how it connects, its instructions, who may approve its access, where it sits.
-# Changed by: Claude
-# Date: 2026-11-14
-@operation("agent.configure", command="/agent configure", tool="plovane_agent_configure", group="plovane_agent",
+# Changed by: Claude Code
+# Date: 2026-12-12
+@operation("agent.configure", command="/agent configure",
            agents=False)
 def configure(ctx: Context, agent: str, connection: Any = None, provider: Any = None, model: Any = None,
               instructions: Any = None, approvers: Any = None, place: Any = None) -> dict[str, Any]:
@@ -72,7 +75,7 @@ def configure(ctx: Context, agent: str, connection: Any = None, provider: Any = 
     target = get(ctx, agent)
     if connection is not None:
         if str(connection) not in CONNECTIONS:
-            raise OpError("INVALID_ARGS", "connection is mcp or api")
+            raise OpError("INVALID_ARGS", "connection is api (Plovane's AI with your key)")
         target.connection = str(connection)
     if provider is not None:
         if str(provider) not in PROVIDERS:
@@ -101,6 +104,59 @@ def configure(ctx: Context, agent: str, connection: Any = None, provider: Any = 
             "place": target.place}
 
 
+MAX_CLONES = 10
+
+
+# Input: base (str), taken (set[str]), count (int)
+# Output: list[str]
+# Processing: The next free names after base: deepseek gives deepseek-2, deepseek-3; deepseek-2 gives deepseek-3.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def clone_names(base: str, taken: set[str], count: int) -> list[str]:
+    match = re.fullmatch(r"(.+?)-(\d+)", base)
+    stem, n = (match.group(1), int(match.group(2))) if match else (base, 1)
+    names: list[str] = []
+    while len(names) < count:
+        n += 1
+        name = f"{stem}-{n}"
+        if name not in taken and name != "user":
+            names.append(name)
+    return names
+
+
+# Input: ctx (Context), agent (str), count (Any), access (Any)
+# Output: dict[str, Any]
+# Processing: Add copies of an agent with its provider, model, instructions and approvers, and its access unless access is false.
+# Changed by: Claude Code
+# Date: 2026-12-12
+@operation("agent.clone", command="/agent clone",
+           confirm=lambda args: flag(args.get("access", True)), agents=False)
+def clone(ctx: Context, agent: str, count: Any = 1, access: Any = True) -> dict[str, Any]:
+    """Adds copies of an agent: same AI, model, instructions and (asking first) the same access."""
+    source = get(ctx, agent)
+    many = integer(count, "count")
+    if not 1 <= many <= MAX_CLONES:
+        raise OpError("INVALID_ARGS", f"count is 1 to {MAX_CLONES}")
+    copy_access = flag(access)
+    made = []
+    for i, name in enumerate(clone_names(agent, set(ctx.board.agents), many), start=1):
+        block = ctx.new_block("agent", name, id_hint=f"agent-{name}")
+        apply_position(ctx, block)
+        twin = Agent(name=name, block=block.id, connection=source.connection, provider=source.provider,
+                     model=source.model, instructions=source.instructions, approvers=list(source.approvers))
+        if copy_access:
+            twin.grants = [dict(g) for g in source.grants]
+            twin.regions = [dict(r) for r in source.regions]
+        if source.place:
+            twin.place = {"x": round(min(0.95, source.place.get("x", 0) + 0.05 * i), 4),
+                          "y": round(min(0.95, source.place.get("y", 0) + 0.05 * i), 4)}
+        ctx.board.agents[name] = twin
+        made.append(name)
+    if not copy_access:
+        ctx.notes.append(f"the copies have no access yet; grant it with /agent grant {made[0]} PATH --mode read")
+    return {"agent": agent, "copies": made, "access": copy_access}
+
+
 # Input: board (Board), agent (str)
 # Output: str
 # Processing: The person's instructions for an agent, worded for the end of its system prompt.
@@ -119,7 +175,7 @@ def instructions_for(board: Any, agent: str | None) -> str:
 # Processing: Give an agent access to a path.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.grant", command="/agent grant", tool="plovane_agent_grant", group="plovane_agent",
+@operation("agent.grant", command="/agent grant",
            confirm=True, agents=False)
 def grant(ctx: Context, agent: str, path: str, mode: str = "read") -> dict[str, Any]:
     """Gives an agent access to a path or region."""
@@ -137,7 +193,7 @@ def grant(ctx: Context, agent: str, path: str, mode: str = "read") -> dict[str, 
 # Processing: Remove an agent's access to a path, carving it out of wider grants.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.revoke", command="/agent revoke", tool="plovane_agent_revoke", group="plovane_agent",
+@operation("agent.revoke", command="/agent revoke",
            confirm=True, agents=False)
 def revoke(ctx: Context, agent: str, path: str) -> dict[str, Any]:
     """Removes an agent's access."""
@@ -160,7 +216,7 @@ def revoke(ctx: Context, agent: str, path: str) -> dict[str, Any]:
 # Processing: Grant access to the blocks inside a canvas rectangle.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.region", command="/agent region", tool="plovane_agent_region", group="plovane_agent",
+@operation("agent.region", command="/agent region",
            confirm=True, agents=False)
 def region(ctx: Context, agent: str, area: Any, mode: str = "read", layer: Any = None) -> dict[str, Any]:
     """Grants access by canvas coordinates."""
@@ -182,7 +238,7 @@ def region(ctx: Context, agent: str, area: Any, mode: str = "read", layer: Any =
 # Processing: What an agent can see and change, highlighted.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.show", command="/agent show", tool="plovane_agent_show", group="plovane_agent", mutates=False)
+@operation("agent.show", command="/agent show", mutates=False)
 def show(ctx: Context, agent: str) -> dict[str, Any]:
     """Highlights what an agent can see and change."""
     target = get(ctx, agent)
@@ -204,7 +260,7 @@ def show(ctx: Context, agent: str) -> dict[str, Any]:
 # Processing: Everything an agent has done, newest last.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("agent.log", command="/agent log", tool="plovane_agent_log", group="plovane_agent", mutates=False)
+@operation("agent.log", command="/agent log", mutates=False)
 def log(ctx: Context, agent: str, last: Any = 20) -> dict[str, Any]:
     """Shows everything an agent has done."""
     get(ctx, agent)

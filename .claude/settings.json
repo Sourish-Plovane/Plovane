@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm --version)",
+      "Bash(awk '{print $2}')",
+      "Bash(python3 -m venv .venv)",
+      "Bash(.venv/bin/pip install *)",
+      "Bash(.venv/bin/python -c \"import torch,transformers,flask,mcp,pytest;print\\('deps ok', torch.__version__\\)\")",
+      "Bash(.venv/bin/python -c \"import torch,transformers,flask,mcp,pytest,cryptography,numpy;print\\('deps ok torch',torch.__version__,'numpy',numpy.__version__,'crypto',cryptography.__version__\\)\")",
+      "Bash(.venv/bin/python -m pytest -q -p no:cacheprovider)"
+      
+    ]
+  }
+}

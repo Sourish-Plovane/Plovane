@@ -16,6 +16,25 @@ There are two ways to call B06:
 The JSON shapes below are the library's. The HTTP service returns the same
 blocks inside §8.2.
 
+## Growing the library
+
+The library can take code from GitHub, GitLab, Hugging Face, PyPI and npm
+(`ml/ingest/library.py`, `ml/ingest/connectors.py`). Over HTTP:
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /v1/library/sources` | | Each source: spec, link, pinned commit, licence, entries |
+| `POST /v1/library/discover` | `{where: "github"\|"gitlab"\|"huggingface"\|"npm", query, language?, kind?, limit?}` | Candidates, each with a `spec` and whether its licence is `eligible` |
+| `POST /v1/library/add` | `{sources: ["pypi:tenacity", "npm:deepmerge", "hf:spaces/o/n", "github:o/r", ...], per_source?, refresh?, dry_run?}` | Per source: `added`, `already`, `rejected` (licence) or `failed`, with counts and example credits |
+| `POST /v1/library/remove` | `{sources: [...]}` | Entries removed |
+
+`add` and `remove` change the library, so they are accepted only from the
+same machine, or with `X-Plovane-Admin-Token` when `PLOVANE_ADMIN_TOKEN` is
+set. After either, the service loads the new library on the next request and
+embeds only the new entries. The same operations are MCP tools
+(`list_library_sources`, `discover_library_sources`, `add_to_library`) and a
+CLI (`python -m ml.ingest.library --help`).
+
 ## Setup (once per server)
 
 ```sh
@@ -135,7 +154,7 @@ Each block in `recommendations`:
 
 | Field | Type | Always present | Meaning |
 |---|---|---|---|
-| `block_id` | string | yes | Library id, `<owner>_<repo>:<name>`. |
+| `block_id` | string | yes | Library id, `<owner>_<repo>:<name>` for GitHub, `<host>_<owner>_<repo>:<name>` for GitLab and Hugging Face. |
 | `name` | string | yes | Function or template name. |
 | `language` | string | yes | Language of the code. |
 | `code` | string | yes | The code to paste. |
@@ -147,6 +166,8 @@ Each block in `recommendations`:
 | `signature` | string | helpers only | Parameter list, to show before pasting. |
 | `source_url` | string | when known | Upstream repository. |
 | `source_permalink` | string | when known | Exact file and lines at the pinned commit. |
+| `credit` | string | when known | One-line citation: file, source, copyright holder, licence. |
+| `attribution_header` | string | `/v1/blocks` only | The comment block to paste above the code (source, commit, holder, licence). |
 
 ### Empty results
 

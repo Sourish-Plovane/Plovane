@@ -23,7 +23,7 @@ def given(values: dict[str, Any]) -> dict[str, Any]:
 # Processing: Set style flags or a preset on a block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("style", command="/style", tool="plovane_style", group="plovane_style")
+@operation("style", command="/style")
 def style(ctx: Context, block: str, preset: str | None = None, clear: Any = False, fill: Any = None,
           border: Any = None, border_width: Any = None, border_style: Any = None, radius: Any = None,
           shape: Any = None, shadow: Any = None, icon: Any = None, label_size: Any = None,
@@ -51,7 +51,7 @@ def style(ctx: Context, block: str, preset: str | None = None, clear: Any = Fals
 # Processing: Save a named style for reuse.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("preset.define", command="/preset define", tool="plovane_preset_define", group="plovane_style")
+@operation("preset.define", command="/preset define")
 def define_preset(ctx: Context, name: str, fill: Any = None, border: Any = None, border_width: Any = None,
                   border_style: Any = None, radius: Any = None, shape: Any = None, shadow: Any = None,
                   icon: Any = None, label_size: Any = None, opacity: Any = None) -> dict[str, Any]:
@@ -72,7 +72,7 @@ def define_preset(ctx: Context, name: str, fill: Any = None, border: Any = None,
 # Processing: Switch the board's colour theme.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("theme", command="/theme", tool="plovane_theme", group="plovane_style")
+@operation("theme", command="/theme")
 def theme(ctx: Context, name: str) -> dict[str, Any]:
     """Changes all colors at once."""
     ctx.require(None)

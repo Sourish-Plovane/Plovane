@@ -60,7 +60,7 @@ def needs_confirmation(args: dict[str, Any]) -> bool:
 # Processing: Run many operations in one transaction.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("batch", command="/batch", tool="plovane_batch", group="plovane_batch", confirm=needs_confirmation)
+@operation("batch", command="/batch", confirm=needs_confirmation)
 def batch(ctx: Context, commands: Any) -> dict[str, Any]:
     """Runs many operations as one; all succeed or none do."""
     results = []

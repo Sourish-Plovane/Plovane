@@ -15,7 +15,7 @@ from backend.whiteboard.store import now
 # Processing: Undo the last change, files included.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("history.undo", command="/undo", tool="plovane_undo", group="plovane_history", mutates=False)
+@operation("history.undo", command="/undo", mutates=False)
 def undo(ctx: Context) -> dict[str, Any]:
     """Undoes the last change."""
     if ctx.dry_run:
@@ -28,7 +28,7 @@ def undo(ctx: Context) -> dict[str, Any]:
 # Processing: Redo the last undone change.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("history.redo", command="/redo", tool="plovane_redo", group="plovane_history", mutates=False)
+@operation("history.redo", command="/redo", mutates=False)
 def redo(ctx: Context) -> dict[str, Any]:
     """Redoes the last undone change."""
     if ctx.dry_run:
@@ -51,7 +51,7 @@ def peek(ctx: Context, stack: str) -> str | None:
 # Processing: Save the board under a name, or restore a saved one.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("history.snapshot", command="/snapshot", tool="plovane_snapshot", group="plovane_history")
+@operation("history.snapshot", command="/snapshot")
 def snapshot(ctx: Context, name: str, restore: Any = False) -> dict[str, Any]:
     """Saves the current whiteboard state."""
     from backend.whiteboard.model import Board
@@ -80,7 +80,7 @@ def snapshot(ctx: Context, name: str, restore: Any = False) -> dict[str, Any]:
 # Processing: A block's change history: whiteboard operations and Git commits.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("history.show", command="/history", tool="plovane_history", group="plovane_history", mutates=False)
+@operation("history.show", command="/history", mutates=False)
 def history(ctx: Context, block: str, last: Any = 50) -> dict[str, Any]:
     """Shows changes over time."""
     from backend.whiteboard.registry import integer
@@ -104,7 +104,7 @@ def history(ctx: Context, block: str, last: Any = 50) -> dict[str, Any]:
 # Processing: Changed files compared to Git, mapped to their blocks.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("git.status", command="/git status", tool="plovane_git_status", group="plovane_history", mutates=False)
+@operation("git.status", command="/git status", mutates=False)
 def git_status(ctx: Context) -> dict[str, Any]:
     """Shows changed blocks compared to GitHub."""
     if ctx.run(["git", "rev-parse", "--is-inside-work-tree"]).returncode != 0:
@@ -126,7 +126,7 @@ def git_status(ctx: Context) -> dict[str, Any]:
 # Processing: Pull (fast-forward only) or push the current branch.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("git.sync", command="/git sync", tool="plovane_git_sync", group="plovane_history", mutates=False,
+@operation("git.sync", command="/git sync", mutates=False,
            confirm=True)
 def git_sync(ctx: Context, direction: str) -> dict[str, Any]:
     """Pulls or pushes changes."""

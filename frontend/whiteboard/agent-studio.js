@@ -1,6 +1,7 @@
 // Agent studio: an icon palette you drag onto the board, AI agents as bubbles above the canvas,
-// a setup sheet (MCP or API key), and a permissions sheet (instructions, files and folders, who can
+// a setup sheet (Plovane's AI with your API key), and a permissions sheet (instructions, files and folders, who can
 // approve access). Drag an agent's arrow onto any card to give it access to that folder or file.
+// Drop a bubble on the prompt panel to write your prompts to that agent (agent-chat.js).
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
@@ -24,6 +25,36 @@
   const HUES = [262, 200, 152, 28, 330, 12, 182, 290]
   const hueOf = name => HUES[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % HUES.length]
   const initials = name => name.replace(/[-_]+/g, ' ').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '✦'
+
+  // -- Presence: an agent working through its token is online even with no saved connection --
+  // The server notes every request an agent makes (backend/whiteboard/presence.py); we poll it.
+  let presence = { list: {}, at: Date.now(), active: 90 }
+  const ago = s => s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : 'over a day ago'
+  function liveOf(name) {
+    const p = (presence.list || {})[name] || (wb.board?.presence || {})[name]
+    if (!p) return null
+    const since = p.ago + (Date.now() - presence.at) / 1000
+    return { ...p, since, online: p.busy || since < presence.active }
+  }
+  // What the bubble says about how an agent is connected, and whether its dot is lit.
+  function connectionOf(a, long = false) {
+    const p = liveOf(a.name)
+    const saved = a.connection === 'api' ? (long ? `Runs with ${providerLabel(a.provider)}` : providerLabel(a.provider) || 'API key') : ''
+    if (p?.online) return { text: p.busy ? 'Working now' : 'Online', dot: 'on live', tip: p.doing || '' }
+    if (a.name === 'plovane') return { text: long ? 'Built-in whiteboard AI, idle' : 'Built in · idle', dot: 'on', tip: 'Plovane\'s own whiteboard AI: it draws the board from the code' }
+    if (saved) return { text: saved, dot: 'on', tip: p ? `Last active ${ago(p.since)}` : '' }
+    if (p) return { text: `Seen ${ago(p.since)}`, dot: 'seen', tip: p.doing ? `Last: ${p.doing}` : '' }
+    return { text: long ? 'Not connected yet' : 'Not connected', dot: '', tip: '' }
+  }
+  async function pollPresence() {
+    if (!document.hidden && wb.request) {
+      try {
+        const d = await wb.request('agents/presence')
+        presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }
+      } catch (_) { /* offline or demo board: keep the last answer */ }
+    }
+    setTimeout(pollPresence, 4000)
+  }
 
   // -- Where a path is reachable for an agent: the most specific grant wins ------------------
   function accessOf(agent, path) {
@@ -142,16 +173,16 @@
 
   function renderBubbles() {
     const list = agents()
-    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1])) + selected
+    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a)])) + selected
     if (key === lastKey) return
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
       const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
-      const via = a.connection === 'mcp' ? 'MCP' : a.connection === 'api' ? providerLabel(a.provider) || 'API key' : 'Not connected'
+      const conn = connectionOf(a), via = conn.text
       const reach = (a.grants || []).length
       return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
-        <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${a.connection ? 'on' : ''}"></i></button>
-        <div class="ab-label"><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
+        <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
+        <div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
         <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button>
       </div>`
@@ -192,12 +223,20 @@
       bubble.classList.add('dragging')
       bubble.style.left = `${((ev.clientX - offset.x - v.left) / v.width * 100).toFixed(2)}%`
       bubble.style.top = `${((ev.clientY - offset.y - v.top) / v.height * 100).toFixed(2)}%`
+      document.body.classList.toggle('agent-over-dock', overPrompt(ev))
     }
     const up = ev => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       bubble.classList.remove('dragging')
+      document.body.classList.remove('agent-over-dock')
       if (!moved) { selected = selected === name ? null : name; lastKey = ''; renderBubbles(); showReach(selected); return }
+      if (overPrompt(ev)) {
+        // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
+        lastKey = ''; renderBubbles()
+        window.dispatchEvent(new CustomEvent('plovane:address-agent', { detail: { agent: name } }))
+        return
+      }
       const x = (ev.clientX - offset.x - v.left) / v.width, y = (ev.clientY - offset.y - v.top) / v.height
       op('agent.configure', { agent: name, place: [Math.min(.95, Math.max(0, x)), Math.min(.95, Math.max(0, y))] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
     }
@@ -209,6 +248,12 @@
     if (part === 'permissions' && bubble) permissions(bubble.dataset.agent)
   })
   layer.addEventListener('dblclick', e => { const b = e.target.closest('.agent-bubble'); if (b) permissions(b.dataset.agent) })
+
+  // Whether a pointer is over the prompt panel, where dropping an agent addresses prompts to it.
+  function overPrompt(ev) {
+    const r = document.querySelector('.prompt-dock')?.getBoundingClientRect()
+    return Boolean(r) && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom
+  }
 
   // The card under a point. Tiles drawn on top of a card don't carry its id, so go by geometry:
   // the smallest card whose box holds the point.
@@ -296,13 +341,13 @@
     return providerCache
   }
 
-  // -- New agent: name, then MCP or an API key -------------------------------------------------
+  // -- New agent: name, then the provider and key Plovane's AI runs it with ----------------------
   async function newAgent(place = null) {
     const list = await providers()
     const used = new Set(agents().map(a => a.name))
     let n = 1
     while (used.has(`agent-${n}`)) n++
-    const state = { name: `agent-${n}`, connection: 'mcp', provider: list.find(p => p.configured)?.provider || 'anthropic', place }
+    const state = { name: `agent-${n}`, connection: 'api', provider: list.find(p => p.configured)?.provider || 'anthropic', place }
     sheet.hidden = false
     const draw = () => {
       const p = list.find(x => x.provider === state.provider) || {}
@@ -311,14 +356,10 @@
           <button type="button" class="ss-close" data-ss="close" aria-label="Close">×</button></header>
         <label class="ss-field"><span>Name</span><input name="name" value="${esc(state.name)}" autocomplete="off" spellcheck="false" maxlength="40" required>
           <small>Letters, numbers and dashes. You will see it on the board and in its activity.</small></label>
-        <div class="ss-field"><span>How does it connect?</span><div class="ss-choices">
-          <button type="button" class="ss-choice${state.connection === 'mcp' ? ' on' : ''}" data-connection="mcp"><b>MCP</b><small>Claude Code, Cursor or any MCP app works on the board itself.</small></button>
-          <button type="button" class="ss-choice${state.connection === 'api' ? ' on' : ''}" data-connection="api"><b>API key</b><small>Plovane runs the AI for you with your Claude, DeepSeek or OpenAI key.</small></button>
-        </div></div>
-        ${state.connection === 'api' ? `<div class="ss-field"><span>Provider</span><div class="ss-seg">${PROVIDERS.map(x => `<button type="button" data-provider="${x.id}" class="${state.provider === x.id ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div></div>
+        <div class="ss-field"><span>Provider</span><small>Plovane runs the AI for you with your Claude, DeepSeek or OpenAI key.</small><div class="ss-seg">${PROVIDERS.map(x => `<button type="button" data-provider="${x.id}" class="${state.provider === x.id ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div></div>
         <label class="ss-field"><span>${esc(providerLabel(state.provider))} API key</span><input name="key" type="password" autocomplete="off" spellcheck="false"
           placeholder="${p.configured ? 'Saved on this Mac. Paste a new key to replace it.' : 'Paste your key'}">
-          <small>Kept in ~/.plovane/keys.json on this computer, readable only by you. Never shown again.</small></label>` : ''}
+          <small>Kept in ~/.plovane/keys.json on this computer, readable only by you. Never shown again.</small></label>
         <footer><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">Add agent</button></footer>
       </form>`
       $('input[name=name]', sheet).focus()
@@ -330,7 +371,6 @@
       if (t.dataset.ss === 'close') return closeSheet()
       const nameInput = $('input[name=name]', sheet)
       if (nameInput) state.name = nameInput.value
-      if (t.dataset.connection) { state.connection = t.dataset.connection; draw() }
       if (t.dataset.provider) { state.provider = t.dataset.provider; draw() }
     }
     sheet.onsubmit = async e => {
@@ -342,38 +382,13 @@
       submit.disabled = true
       try {
         await command(`/agent add ${quote(name)}`)
-        if (state.connection === 'api' && key) await wb.request(`providers/${state.provider}/key`, { method: 'POST', body: JSON.stringify({ key }) })
-        await op('agent.configure', { agent: name, connection: state.connection, provider: state.connection === 'api' ? state.provider : '', ...(state.place ? { place: state.place } : {}) })
+        if (key) await wb.request(`providers/${state.provider}/key`, { method: 'POST', body: JSON.stringify({ key }) })
+        await op('agent.configure', { agent: name, connection: 'api', provider: state.provider, ...(state.place ? { place: state.place } : {}) })
         await wb.refresh()
         selected = name
         lastKey = ''
-        if (state.connection === 'mcp') connectStep(name)
-        else permissions(name, { created: true })
+        permissions(name, { created: true })
       } catch (err) { submit.disabled = false; wb.toast(err.message, true) }
-    }
-  }
-
-  // -- After an MCP agent is added: how to connect the AI app ----------------------------------
-  function connectStep(name) {
-    const project = (wb.board || {}).project || '<project folder>'
-    const cli = `claude mcp add plovane -- plovane mcp --dir ${quote(project)} --agent ${quote(name)}`
-    const json = JSON.stringify({ mcpServers: { plovane: { command: 'plovane', args: ['mcp', '--dir', project, '--agent', name] } } }, null, 2)
-    sheet.hidden = false
-    sheet.innerHTML = `<div class="ss-card ss-new" aria-label="Connect ${esc(name)}">
-      <header><span class="ss-badge ok">✓</span><div><h2>${esc(name)} is on the board</h2><p>Connect your AI app with one of these. Plovane creates the agent's key when it first connects.</p></div>
-        <button type="button" class="ss-close" data-ss="close" aria-label="Close">×</button></header>
-      <div class="ss-field"><span>Claude Code: run in a terminal</span><div class="ss-code"><pre>${esc(cli)}</pre><button data-copy="${esc(cli)}">Copy</button></div></div>
-      <div class="ss-field"><span>Cursor, Claude Desktop or another MCP app: add to its config</span><div class="ss-code"><pre>${esc(json)}</pre><button data-copy="${esc(json)}">Copy</button></div></div>
-      <p class="ss-note">It can't read or change anything until you give it access.</p>
-      <footer><button type="button" class="ss-ghost" data-ss="close">Later</button><button type="button" class="ss-primary" data-ss="permissions">Set permissions →</button></footer>
-    </div>`
-    sheet.onsubmit = null
-    sheet.onclick = e => {
-      const t = e.target.closest('button')
-      if (!t) return
-      if (t.dataset.copy) navigator.clipboard?.writeText(t.dataset.copy).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy' }, 1400) }, () => wb.toast('Select the text and copy it.', true))
-      if (t.dataset.ss === 'close') closeSheet()
-      if (t.dataset.ss === 'permissions') permissions(name, { created: true })
     }
   }
 
@@ -401,7 +416,7 @@
     }
     const options = await folderOptions()
     sheet.hidden = false
-    const via = a.connection === 'mcp' ? 'Connected over MCP' : a.connection === 'api' ? `Runs with ${providerLabel(a.provider)}` : 'Not connected yet'
+    const via = connectionOf(a, true).text
     const draw = (focusSel) => {
       const matches = options.filter(o => !draft.query || o.path.toLowerCase().includes(draft.query.toLowerCase())).slice(0, 40)
       sheet.innerHTML = `<form class="ss-card ss-perm" aria-label="${esc(name)} permissions">
@@ -479,5 +494,6 @@
   // ======================================================================== Wiring =====
   const tick = () => { renderBubbles(); requestAnimationFrame(() => setTimeout(tick, 400)) }
   tick()
-  window.PlovaneStudio = { newAgent, permissions, connect: connectStep, refresh: () => { lastKey = ''; renderBubbles() } }
+  pollPresence()
+  window.PlovaneStudio = { newAgent, permissions, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()

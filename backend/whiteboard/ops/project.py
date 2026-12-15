@@ -15,7 +15,7 @@ from typing import Any
 from backend.whiteboard import codegen
 from backend.whiteboard.refactor import resolve_from
 from backend.whiteboard.engine import Context
-from backend.whiteboard.model import Block
+from backend.whiteboard.model import Block, pinned
 from backend.whiteboard.ops.placement import apply_position
 from backend.whiteboard.registry import OpError, flag, operation
 
@@ -52,9 +52,9 @@ def python_modules(ctx: Context) -> dict[str, str]:
 
 # Input: ctx (Context), path (str), modules (dict[str, str] | None)
 # Output: list[str]
-# Processing: Project files a source file imports (Python and JavaScript/TypeScript). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once.
+# Processing: Project files a source file imports (Python, including absolute imports from a sub-folder's package, and JavaScript/TypeScript, including "@/" path aliases). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once.
 # Changed by: Claude Code
-# Date: 2026-11-21
+# Date: 2026-11-27
 def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None) -> list[str]:
     language = codegen.language_of(path)
     try:
@@ -77,17 +77,171 @@ def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None) -
                 module = resolve_from(path, node)
                 names = [module] + [f"{module}.{a.name}" for a in node.names] if module else []
             for name in names:
-                if name in modules and modules[name] != path:
-                    found.append(modules[name])
+                hit = python_target(name, path, modules)
+                if hit and hit != path:
+                    found.append(hit)
     elif language in ("javascript", "typescript"):
         base = os.path.dirname(path)
-        for match in JS_IMPORT.finditer(text):
-            target = os.path.normpath(os.path.join(base, match.group(1))).replace(os.sep, "/")
+        wanted = [os.path.join(base, m.group(1)) for m in JS_IMPORT.finditer(text)]
+        for match in JS_ALIAS.finditer(text):  # import x from "@/components/ui/button"
+            root = alias_root(ctx, path, match.group(1))
+            if root is not None:
+                wanted.append(os.path.join(root, match.group(2)))
+        for raw in wanted:
+            target = os.path.normpath(raw).replace(os.sep, "/")
             for ext in JS_EXTENSIONS:
                 if ctx.fs.path(target + ext).is_file():
                     found.append(target + ext)
                     break
     return sorted(set(found))
+
+
+JS_IMPORT_NAMES = re.compile(r"""import\s+(?P<i>[^;'"]*?)\s+from\s+['"](?P<is>[^'"]+)['"]"""
+                             r"""|(?:const|let|var)\s+(?P<r>[^=;]+?)\s*=\s*(?:await\s+)?require\(\s*['"](?P<rs>[^'"]+)['"]\s*\)"""
+                             r"""|(?:require\(|import\s*)\s*['"](?P<bare>[^'"]+)['"]""", re.S)
+"""Named JavaScript imports: ``import X, { a, b as c } from "./m"``, ``const { a } = require("./m")``, ``require("./m")``."""
+MAX_USES = 6
+
+
+# Input: names (str)
+# Output: list[str]
+# Processing: The local names a JavaScript import or require binds: "X, { a, b as c }" gives X, a, b; "* as m" gives m.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def js_bound_names(names: str) -> list[str]:
+    out = []
+    for part in re.split(r"[,{}\n]", names):
+        part = re.sub(r"^\s*type\s+", "", part.strip())
+        part = re.sub(r"^\*\s+as\s+", "", part)
+        word = re.match(r"(\w+)", part.split(":")[0].split(" as ")[0].strip())
+        if word and word.group(1) not in ("default", "type"):
+            out.append(word.group(1))
+    return out
+
+
+# Input: ctx (Context), source (str), target (str)
+# Output: dict[str, Any] | None
+# Processing: What one file takes from another it imports: the names it uses and the line of the import; None when no import of target is found.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def import_detail(ctx: Context, source: str, target: str) -> dict[str, Any] | None:
+    try:
+        text = ctx.fs.read(source)
+    except OpError:
+        return None
+    language = codegen.language_of(source)
+    hits: list[tuple[int, list[str]]] = []
+    if language == "python":
+        modules = python_modules(ctx)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.asname or a.name for a in node.names if python_target(a.name, source, modules) == target]
+                if names:
+                    hits.append((node.lineno, names))
+            elif isinstance(node, ast.ImportFrom):
+                module = resolve_from(source, node)
+                if not module:
+                    continue
+                if python_target(module, source, modules) == target:
+                    hits.append((node.lineno, [a.asname or a.name for a in node.names]))
+                else:
+                    names = [a.name for a in node.names if python_target(f"{module}.{a.name}", source, modules) == target]
+                    if names:
+                        hits.append((node.lineno, names))
+    elif language in ("javascript", "typescript"):
+        for match in JS_IMPORT_NAMES.finditer(text):
+            spec = match.group("is") or match.group("rs") or match.group("bare") or ""
+            if spec.startswith("."):
+                raw = os.path.join(os.path.dirname(source), spec)
+            elif spec[:2] in ("@/", "~/", "#/"):
+                root = alias_root(ctx, source, spec[0])
+                if root is None:
+                    continue
+                raw = os.path.join(root, spec[2:])
+            else:
+                continue
+            base = os.path.normpath(raw).replace(os.sep, "/")
+            if not any(base + ext == target for ext in JS_EXTENSIONS):
+                continue
+            names = js_bound_names(match.group("i") or match.group("r") or "")
+            hits.append((text.count("\n", 0, match.start()) + 1, names))
+    if not hits:
+        return None
+    uses: list[str] = []
+    for _, names in hits:
+        for name in names:
+            # A whole-module import (const user = require("./user")) is used through its members: name those.
+            members = re.findall(rf"(?<![\w.]){re.escape(name)}\.(\w+)", text)
+            uses.extend(members if len(names) == 1 and members else [name])
+    return {"line": hits[0][0], "uses": list(dict.fromkeys(uses))}
+
+
+# Input: detail (dict[str, Any])
+# Output: str
+# Processing: One plain line for an import arrow: "uses a, b and 3 more", or "loads it" when nothing is named.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def uses_text(detail: dict[str, Any]) -> str:
+    uses = detail.get("uses") or []
+    if not uses:
+        return "loads it"
+    more = len(uses) - MAX_USES
+    return "uses " + ", ".join(uses[:MAX_USES]) + (f" and {more} more" if more > 0 else "")
+
+
+JS_ALIAS = re.compile(r"""(?:from\s+|require\(\s*|import\s+|import\(\s*)['"]([@~#])/([^'"]+)['"]""")
+"""Path aliases: "@/x", "~/x" or "#/x" mean a source folder set in tsconfig.json (usually src/)."""
+
+
+# Input: name (str), path (str), modules (dict[str, str])
+# Output: str | None
+# Processing: The project file a Python import names: the module as written, else under one of the importing file's folders (``from app.models`` inside backend/ means backend/app/models.py), nearest folder first.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def python_target(name: str, path: str, modules: dict[str, str]) -> str | None:
+    if name in modules:
+        return modules[name]
+    folder = os.path.dirname(path)
+    while folder:
+        hit = modules.get(f"{codegen.module_name(folder)}.{name}")
+        if hit:
+            return hit
+        folder = os.path.dirname(folder)
+    return None
+
+
+# Input: ctx (Context), path (str), sign (str)
+# Output: str | None
+# Processing: The folder an import alias like "@/" stands for: from the nearest tsconfig.json or jsconfig.json "paths" above the file, else the nearest src/ folder above it.
+# Changed by: Claude Code
+# Date: 2026-11-27
+def alias_root(ctx: Context, path: str, sign: str) -> str | None:
+    import json
+
+    folder = os.path.dirname(path)
+    while True:
+        for name in ("tsconfig.json", "jsconfig.json", "tsconfig.app.json"):
+            config = os.path.join(folder, name) if folder else name
+            if ctx.fs.path(config).is_file():
+                try:
+                    raw = re.sub(r"(?m)^\s*//.*$|/\*.*?\*/", "", ctx.fs.read(config), flags=re.S)
+                    paths = (json.loads(re.sub(r",(\s*[}\]])", r"\1", raw)).get("compilerOptions") or {}).get("paths") or {}
+                except (ValueError, OpError, AttributeError):
+                    paths = {}
+                targets = paths.get(f"{sign}/*")
+                if targets:
+                    return os.path.normpath(os.path.join(folder, str(targets[0]).rstrip("*").rstrip("/") or ".")).replace(os.sep, "/")
+        if os.path.basename(folder) == "src":
+            return folder
+        if ctx.fs.path(os.path.join(folder, "src") if folder else "src").is_dir() and sign == "@":
+            return os.path.join(folder, "src") if folder else "src"
+        if not folder:
+            return None
+        folder = os.path.dirname(folder)
 
 
 # Input: ctx (Context), path (str)
@@ -148,7 +302,7 @@ def drop_blocks(ctx: Context, ids: set[str]) -> dict[str, list[str]]:
 # Processing: Create a real folder and its block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("folder.create", command="/folder create", tool="plovane_folder_create", group="plovane_project")
+@operation("folder.create", command="/folder create")
 def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = None, right_of: str | None = None,
                   left_of: str | None = None, below: str | None = None, above: str | None = None,
                   inside: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -173,7 +327,7 @@ def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = 
 # Processing: Create a real file, optionally from a template, and its block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("file.create", command="/file create", tool="plovane_file_create", group="plovane_project")
+@operation("file.create", command="/file create")
 def create_file(ctx: Context, path: str, template: str | None = None, at: Any = None, anchor: str | None = None,
                 right_of: str | None = None, left_of: str | None = None, below: str | None = None,
                 above: str | None = None, inside: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -196,7 +350,7 @@ def create_file(ctx: Context, path: str, template: str | None = None, at: Any = 
 # Processing: Write new text to an existing file, refusing if it changed since it was opened, and refresh its blocks.
 # Changed by: Claude Code
 # Date: 2026-11-14
-@operation("file.save", command="/file save", tool="plovane_file_save", group="plovane_project")
+@operation("file.save", command="/file save")
 def save_file(ctx: Context, path: str, content: str, base: str | None = None) -> dict[str, Any]:
     """Saves edited text to a file; refuses if it changed on disk since it was opened (base: its text or version)."""
     from backend.whiteboard.ops.blocks import symbol_blocks  # blocks imports this module
@@ -243,7 +397,7 @@ def save_file(ctx: Context, path: str, content: str, base: str | None = None) ->
 # Processing: Every file in the project, or under one folder, for opening.
 # Changed by: Claude
 # Date: 2026-11-10
-@operation("file.list", command="/files", tool="plovane_file_list", group="plovane_project", mutates=False)
+@operation("file.list", command="/files", mutates=False)
 def list_files(ctx: Context, under: str = "") -> dict[str, Any]:
     """Lists the project's files (skipping .git, node_modules and virtual environments)."""
     base = under.strip("/")
@@ -265,7 +419,7 @@ MAX_LISTED = 5000
 # Processing: Delete a folder after listing what depends on it.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("folder.delete", command="/folder delete", tool="plovane_folder_delete", group="plovane_project",
+@operation("folder.delete", command="/folder delete",
            confirm=True)
 def delete_folder(ctx: Context, path: str) -> dict[str, Any]:
     """Deletes a folder after showing what depends on it."""
@@ -302,7 +456,8 @@ def pack_rows(children: list[Block], origin: tuple[float, float], ratio: float) 
     for block in children:
         if x and x + block.w > limit:
             x, y, row_h = 0.0, y + row_h + PACK_GAP, 0.0
-        block.x, block.y = origin[0] + x, origin[1] + y
+        if not pinned(block, "x", "y"):
+            block.x, block.y = origin[0] + x, origin[1] + y
         x += block.w + PACK_GAP
         row_h = max(row_h, block.h)
         used_w = max(used_w, x - PACK_GAP)
@@ -333,7 +488,8 @@ def pack_tree(ctx: Context, added: list[str]) -> None:
         for child in children:
             pack(child)
         w, h = pack_rows(children, (PACK_PAD, PACK_HEAD), ratio=1.8)
-        block.w, block.h = max(block.w, w + 2 * PACK_PAD), max(block.h, h + PACK_HEAD + PACK_PAD)
+        if not pinned(block, "w", "h"):
+            block.w, block.h = max(block.w, w + 2 * PACK_PAD), max(block.h, h + PACK_HEAD + PACK_PAD)
 
     roots = []
     for block_id in added:
@@ -354,7 +510,7 @@ def pack_tree(ctx: Context, added: list[str]) -> None:
 # Processing: Create blocks for the project's existing folders, files and imports. A first import also adds free one-line summaries and the app's API routes (/summary, /endpoint scan).
 # Changed by: Claude Code
 # Date: 2026-11-21
-@operation("project.import", command="/project import", tool="plovane_project_import", group="plovane_project")
+@operation("project.import", command="/project import")
 def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str, Any]:
     """Maps existing folders, files and imports onto blocks; Git stays the source of truth."""
     from backend.whiteboard.ops.arrows import new_arrow  # arrows imports this module
@@ -381,10 +537,16 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
             source = ctx.board.block_for_path(file)
             for target_path in imports_of(ctx, file, modules):
                 target = ctx.board.block_for_path(target_path)
-                if source and target and not any(
-                        a.source == source.id and a.target == target.id and a.type == "import"
-                        for a in ctx.board.arrows.values()):
-                    added_arrows.append(new_arrow(ctx, source, target, "import").id)
+                if not source or not target:
+                    continue
+                arrow = next((a for a in ctx.board.arrows.values()
+                              if a.source == source.id and a.target == target.id and a.type == "import"), None)
+                if arrow is None:
+                    arrow = new_arrow(ctx, source, target, "import")
+                    added_arrows.append(arrow.id)
+                detail = import_detail(ctx, file, target_path)
+                if detail:  # zoomed in, the arrow says what is used, not just that a file is imported
+                    arrow.meta |= {"uses": detail["uses"], "line": detail["line"], "detail": [uses_text(detail)]}
     extras: dict[str, Any] = {}
     if added_blocks:
         pack_tree(ctx, added_blocks)
@@ -397,3 +559,42 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
     return {"files_found": len(files), "blocks_added": added_blocks, "import_arrows_added": added_arrows,
             "missing_on_disk": missing, "summarised": sum(1 for v in ((extras.get("summaries") or {}).get("files") or {}).values() if v),
             "routes_found": (extras.get("routes") or {}).get("routes", 0)}
+
+
+# Input: ctx (Context), paths (Any)
+# Output: dict[str, Any]
+# Processing: Bring the board up to date with the code after files changed outside the whiteboard: new files get blocks, deleted ones are marked missing, import arrows follow the imports, and summaries, routes and outside APIs are re-read; one undo step, no AI.
+# Changed by: Claude Code
+# Date: 2026-11-25
+@operation("project.refresh", command="/project refresh")
+def refresh_project(ctx: Context, paths: Any = None) -> dict[str, Any]:
+    """Updates the board from the code after files changed outside the whiteboard (new, edited or deleted files)."""
+    ctx.require(None, "read")
+    wanted = [str(p).strip("/") for p in (paths if isinstance(paths, list) else str(paths or "").split(",")) if str(p).strip("/")]
+    imported = ctx.execute("project.import", {"arrows": True})
+    modules = python_modules(ctx)
+    dropped: list[str] = []
+    for path in wanted or [b.path for b in ctx.board.blocks.values() if b.kind == "file" and b.path]:
+        source = ctx.board.block_for_path(path)
+        if source is None:
+            continue
+        still = {t for t in imports_of(ctx, path, modules)} if ctx.fs.exists(path) else set()
+        for arrow in list(ctx.board.arrows.values()):
+            if arrow.source != source.id or arrow.type != "import":
+                continue
+            target = ctx.board.blocks.get(arrow.target)
+            if target is None or target.path not in still:
+                ctx.board.arrows.pop(arrow.id)
+                dropped.append(arrow.id)
+    extras: dict[str, Any] = {}
+    for op, args, key in (("code.summary", {}, "summaries"), ("endpoint.scan", {}, "routes"),
+                          ("outside.scan", {}, "outside_apis")):
+        try:
+            extras[key] = ctx.execute(op, args)
+        except OpError as exc:
+            ctx.notes.append(f"{op} skipped: {exc.message}")
+    return {"paths": wanted, "blocks_added": imported["blocks_added"],
+            "import_arrows_added": imported["import_arrows_added"], "import_arrows_removed": dropped,
+            "missing_on_disk": imported["missing_on_disk"],
+            "routes_found": (extras.get("routes") or {}).get("routes", 0),
+            "outside_apis": sorted((extras.get("outside_apis") or {}).get("found") or {})}

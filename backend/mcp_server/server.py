@@ -5,7 +5,8 @@
 Basic tools: search_helpers, find_helpers_in_file, get_helper,
 list_categories, model_status. Complex tools: rerank_candidates,
 check_file_against_library, recommend_for_file, explain_ranking,
-batch_search. Plus ask_llm, which forwards a prompt to Claude or OpenAI.
+batch_search. Library tools: list_library_sources, discover_library_sources,
+add_to_library. Plus ask_llm, which forwards a prompt to Claude or OpenAI.
 See backend/mcp_server/README.md.
 """
 
@@ -20,22 +21,20 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from ml.serving import llm
-from ml.serving.engine import get_engine
+from ml.serving.engine import get_engine, reload_engine
 
 INSTRUCTIONS = """\
-Plovane is a zoomable whiteboard of the user's project. People zoom from folders into a file,
-then into blocks explaining what each part of the code does, then into the code itself. Many
-of them are not programmers.
+Plovane's code library: verified, licence-checked helper functions and templates taken from
+GitHub, GitLab, Hugging Face, PyPI and npm, each cited (source link at a pinned commit,
+copyright holder, licence).
 
-When asked to explain code, or to make blocks for a file, call plovane_compile with action
-"blocks_generate" and args {"target": "<file>", "summary": ..., "blocks": [...]}:
-1. summary first: one or two plain sentences on what the whole file does and why it exists.
-   It is the first thing shown when someone zooms into the file.
-2. Then blocks, top to bottom: each part named by what it does in 2 to 6 plain words (not the
-   function name), a one-sentence summary of what it does, and "lines": [start, end] from the
-   real file. Split a long part that does several things into children inside its lines.
-Read the file first so the line numbers are right. Use plovane_sketch for drawing services and
-arrows, and plovane_undo to take back a change."""
+Before writing a small, general-purpose function (retrying a call, validating input, parsing,
+formatting, slugs, ids, dates), search the library with search_helpers, passing the project's
+language and its installed packages as dependencies. When a result's package is already
+installed, import it from the package instead of copying the code. When you copy a result,
+keep its attribution comment (get_helper returns it as attribution_header) and its licence.
+
+This server does not edit the whiteboard: Plovane updates it on its own as the code changes."""
 
 mcp = MCPServer("plovane", instructions=INSTRUCTIONS)
 
@@ -219,6 +218,67 @@ def batch_search(queries: list[str], language: str | None = None, k: int = 3) ->
 # -- External models -----------------------------------------------------------
 
 
+# -- Library ---------------------------------------------------------------------
+
+
+# Input: none
+# Output: dict[str, Any]
+# Processing: MCP tool: where the library's code came from.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def list_library_sources() -> dict[str, Any]:
+    """The repositories the helper library was taken from: link, pinned commit,
+    licence and how many entries each gave."""
+    from ml.ingest.library import list_sources
+
+    rows = list_sources()
+    return {"sources": rows, "entries": sum(r["entries"] or 0 for r in rows)}
+
+
+# Input: where (str), query (str), language (str | None), kind (str), limit (int)
+# Output: dict[str, Any]
+# Processing: MCP tool: search GitHub, GitLab, Hugging Face or npm for code to add to the library.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def discover_library_sources(
+    where: str, query: str, language: str | None = None, kind: str = "spaces", limit: int = 10,
+) -> dict[str, Any]:
+    """Search for repositories of reusable code. where: "github", "gitlab",
+    "huggingface" (kind: "spaces", "models" or "datasets") or "npm". Each result
+    has a spec to pass to add_to_library and says whether its licence is
+    permissive enough to copy from. Nothing is downloaded."""
+    from ml.ingest import connectors
+
+    try:
+        found = connectors.discover(where, query, language=language, kind=kind, limit=limit)
+    except connectors.ConnectorError as exc:
+        return {"error": str(exc)}
+    return {"results": [f.as_dict() for f in found]}
+
+
+# Input: sources (list[str]), per_source (int), dry_run (bool)
+# Output: dict[str, Any]
+# Processing: MCP tool: add sources to the library with their citations, then reload it.
+# Changed by: Claude Code
+# Date: 2026-12-11
+@mcp.tool()
+def add_to_library(sources: list[str], per_source: int = 150, dry_run: bool = False) -> dict[str, Any]:
+    """Add helper functions and templates from sources to Plovane's library.
+    Specs: "github:owner/repo", "gitlab:group/project", "hf:spaces/owner/name",
+    "hf:owner/model", "pypi:package", "npm:package", or a repository URL.
+    Each source is pinned to a commit and must have a permissive licence; every
+    entry is cited (permalink, copyright holder, licence). Code already in the
+    library is skipped. Use dry_run to see what would be added."""
+    from ml.ingest.library import add
+
+    report = add(sources, per_source=per_source, dry_run=dry_run)
+    if report["added"] and not dry_run:
+        reload_engine()
+    return report
+
+
 # Input: prompt (str), provider (str), model (str | None), system (str | None), max_tokens (int)
 # Output: dict[str, Any]
 # Processing: MCP tool: send a prompt to Claude, OpenAI or DeepSeek.
@@ -234,13 +294,6 @@ def ask_llm(
     in the server's environment. model defaults to claude-sonnet-5-5, gpt-5 or
     deepseek-chat (deepseek-reasoner for step-by-step reasoning)."""
     return llm.ask(prompt, provider=provider, model=model, system=system, max_tokens=max_tokens)
-
-
-from backend.whiteboard.mcp_tools import register as register_whiteboard  # noqa: E402
-
-WHITEBOARD_TOOLS = register_whiteboard(mcp)
-"""The whiteboard's grouped tools (backend/whiteboard/mcp_tools.py). They edit the
-project in PLOVANE_PROJECT, or the folder the server starts in."""
 
 
 # Input: none

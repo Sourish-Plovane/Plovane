@@ -64,14 +64,16 @@ class ScriptedLLM:
     def __init__(self, *replies: str) -> None:
         self.replies = list(replies)
         self.prompts: list[str] = []
+        self.systems: list[str | None] = []
 
     # Input: prompt (str), system (str | None)
     # Output: str
-    # Processing: Record the prompt and return the next reply.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Record the prompt and system prompt, and return the next reply.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
     def __call__(self, prompt: str, system: str | None = None) -> str:
         self.prompts.append(prompt)
+        self.systems.append(system)
         return self.replies.pop(0) if self.replies else "pass"
 
 
@@ -103,6 +105,18 @@ def ok(ws: Workspace, command: str, *, confirm: bool = False, actor: str = "user
     reply = ws.command(command, confirm=confirm, actor=actor)
     assert reply["ok"], f"{command}: {reply['error']}"
     return reply["data"]["result"] if "result" in reply["data"] else reply["data"]
+
+
+# Input: ws (Workspace), agents (str)
+# Output: None
+# Processing: Count the agents as having just searched the library, so tests about other things can create files (agents search before they write).
+# Changed by: Claude Code
+# Date: 2026-12-12
+def searched(ws: Workspace, *agents: str) -> None:
+    import time
+
+    for agent in agents:
+        ws.main.library_checks[agent] = time.time()
 
 
 # Input: ws (Workspace), command (str), confirm (bool), actor (str)

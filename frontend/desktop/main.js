@@ -6,7 +6,7 @@ Changed by: Aarav
 Date: 2026-11-14
 */
 
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -221,12 +221,22 @@ function focusWindow() {
  * Date: 2026-11-09
  */
 function createWindow(showStart = true) {
+  // The window and dock icon follow the system theme: the usual logo in light mode, the dark one in dark mode.
+  const iconFor = () => nativeTheme.shouldUseDarkColors ? path.join(__dirname, '..', 'logo-dark.png') : path.join(__dirname, '..', 'landing', 'img', 'logo.png')
+  const icon = iconFor()
+  if (process.platform === 'darwin' && app.dock) app.dock.setIcon(icon)
+  nativeTheme.on('updated', () => {
+    const next = iconFor()
+    if (process.platform === 'darwin' && app.dock) app.dock.setIcon(next)
+    if (windowRef && !windowRef.isDestroyed()) windowRef.setIcon(next)
+  })
   windowRef = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 800,
     minHeight: 600,
     title: 'Plovane',
+    icon,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

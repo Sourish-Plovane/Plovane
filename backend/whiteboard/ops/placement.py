@@ -104,7 +104,7 @@ def geometry(ctx: Context, block: Block) -> dict[str, Any]:
 # Processing: Place a block at coordinates or relative to another.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("place", command="/place", tool="plovane_place", group="plovane_place")
+@operation("place", command="/place")
 def place(ctx: Context, block: str, at: Any = None, anchor: str | None = None, right_of: str | None = None,
           left_of: str | None = None, below: str | None = None, above: str | None = None,
           inside: str | None = None, gap: Any = None) -> dict[str, Any]:
@@ -122,7 +122,7 @@ def place(ctx: Context, block: str, at: Any = None, anchor: str | None = None, r
 # Processing: Align blocks along an edge or centre line.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("align", command="/align", tool="plovane_align", group="plovane_place")
+@operation("align", command="/align")
 def align(ctx: Context, blocks: Any, edge: str = "top") -> dict[str, Any]:
     """Aligns blocks along an edge or center."""
     targets = resolve_all(ctx, blocks, minimum=2)
@@ -156,7 +156,7 @@ def align(ctx: Context, blocks: Any, edge: str = "top") -> dict[str, Any]:
 # Processing: Space blocks evenly in a row or column.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("distribute", command="/distribute", tool="plovane_distribute", group="plovane_place")
+@operation("distribute", command="/distribute")
 def distribute(ctx: Context, blocks: Any, direction: str = "horizontal", gap: Any = None) -> dict[str, Any]:
     """Spaces blocks evenly."""
     targets = resolve_all(ctx, blocks, minimum=2)
@@ -178,7 +178,7 @@ def distribute(ctx: Context, blocks: Any, direction: str = "horizontal", gap: An
 # Processing: Set grid size and snapping.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("grid", command="/grid", tool="plovane_grid", group="plovane_place")
+@operation("grid", command="/grid")
 def grid(ctx: Context, size: Any = None, snap: Any = None) -> dict[str, Any]:
     """Sets grid size and snapping."""
     ctx.require(None)
@@ -198,7 +198,7 @@ def grid(ctx: Context, size: Any = None, snap: Any = None) -> dict[str, Any]:
 # Processing: A block's position and size.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("coords", command="/coords", tool="plovane_coords", group="plovane_place", mutates=False)
+@operation("coords", command="/coords", mutates=False)
 def coords(ctx: Context, block: str) -> dict[str, Any]:
     """Shows a block's position and size."""
     target = ctx.board.block(block)
@@ -211,7 +211,7 @@ def coords(ctx: Context, block: str) -> dict[str, Any]:
 # Processing: Set a block's size, or fit it to its name and children.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("size", command="/size", tool="plovane_size", group="plovane_place")
+@operation("size", command="/size")
 def resize(ctx: Context, block: str, size: Any = None, fit: Any = False) -> dict[str, Any]:
     """Sets a block's width and height, or fits it to its contents."""
     target = ctx.board.block(block)
