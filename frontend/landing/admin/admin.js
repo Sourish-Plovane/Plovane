@@ -194,23 +194,27 @@ function exportCsv() {
 }
 
 async function enterApp(user, naive) {
-  if (!naive) {
-    const { data, error } = await db.rpc('is_admin');
-    if (error) {
-      await db.auth.signOut();
-      showLoginError('Could not verify access. Has supabase/admins.sql been applied? (' + error.message + ')');
-      return;
+  try {
+    if (!naive) {
+      const { data, error } = await db.rpc('is_admin');
+      if (error) {
+        await db.auth.signOut();
+        showLoginError('Could not verify access. Has supabase/admins.sql been applied? (' + error.message + ')');
+        return;
+      }
+      if (data !== true) {
+        await db.auth.signOut();
+        showLoginError('This email is not allowed to view applications.');
+        return;
+      }
     }
-    if (data !== true) {
-      await db.auth.signOut();
-      showLoginError('This email is not allowed to view applications.');
-      return;
-    }
+    $('who').textContent = user.email || '';
+    $('login').hidden = true;
+    $('app').hidden = false;
+    await loadRows();
+  } catch (err) {
+    showLoginError('Unexpected error: ' + (err && err.message ? err.message : String(err)));
   }
-  $('who').textContent = user.email || '';
-  $('login').hidden = true;
-  $('app').hidden = false;
-  await loadRows();
 }
 
 async function onLogin(e) {
