@@ -52,18 +52,23 @@ grant execute on function public.is_admin() to authenticated;
 grant select on public.beta_applications to authenticated;
 grant update (status) on public.beta_applications to authenticated;
 
+-- The common-password admin path does not sign in via Supabase Auth, so
+-- grant the anon role the same read/update access (RLS is fully open below).
+grant select on public.beta_applications to anon;
+grant update (status) on public.beta_applications to anon;
+
 drop policy if exists "Admins can read applications" on public.beta_applications;
 create policy "Admins can read applications"
     on public.beta_applications
     for select
-    to authenticated
+    to authenticated, anon
     using (true);
 
 drop policy if exists "Admins can update application status" on public.beta_applications;
 create policy "Admins can update application status"
     on public.beta_applications
     for update
-    to authenticated
+    to authenticated, anon
     using (true)
     with check (true);
 

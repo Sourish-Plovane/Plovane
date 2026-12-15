@@ -227,17 +227,11 @@ async function onLogin(e) {
   const password = $('password').value;
 
   // Common-password admin bypass: allow-listed email + shared password.
-  // Signs in anonymously so the Supabase session is authenticated (RLS),
-  // then opens the dashboard without checking is_admin().
+  // No Supabase Auth sign-in needed; anon role has read/update access.
   if (password === COMMON_PASSWORD && ADMIN_EMAILS.includes(email.toLowerCase())) {
     $('password').value = '';
-    const { data: session, error: serr } = await db.auth.signInAnonymously();
     btn.disabled = false;
     btn.textContent = 'Sign in';
-    if (serr) {
-      showLoginError(serr.message);
-      return;
-    }
     naiveUser = { email };
     await enterApp(naiveUser, true);
     return;
