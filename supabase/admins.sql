@@ -1,23 +1,27 @@
 -- Admin access for the beta dashboard (frontend/landing/admin).
 --
+-- Database is the only source of truth. The public.admins table (email +
+-- password_hash) is the sole authority on who can access the dashboard.
+-- Auth is handled by the backend /v1/admin/* endpoints, not Supabase Auth.
+--
 -- Apply once in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
 --
 -- Then, for each person who may review applications:
---   1. Authentication -> Users -> Add user: their email + a password, "Auto Confirm".
---   2. Add the same email to public.admins (see the insert at the bottom).
+--   1. Add their email + a password_hash to public.admins (see the insert below).
+--      Every admin shares the same common password.
 --
--- The dashboard signs in with Supabase Auth using the public publishable key.
--- RLS grants SELECT and UPDATE(status) on beta_applications only to a signed-in
--- user whose email is listed in admins; the anon role still only inserts.
--- The service_role (backend) keeps full access.
+-- RLS on beta_applications is open to authenticated and anon roles because
+-- the backend handles admin authentication before the dashboard can read data.
 
 -- --------------------------------------------------------------------
 -- admins : the allow-list of people who can open the dashboard
 -- --------------------------------------------------------------------
 create table if not exists public.admins (
-    email       text primary key check (char_length(email) <= 200),
-    note        text check (char_length(note) <= 200),
-    created_at  timestamptz not null default now()
+    admin_id      text primary key default ('adm_' || replace(gen_random_uuid()::text, '-', '')),
+    email         text not null unique check (char_length(email) <= 200),
+    password_hash text not null,
+    note          text check (char_length(note) <= 200),
+    created_at    timestamptz not null default now()
 );
 
 alter table public.admins enable row level security;
@@ -25,35 +29,12 @@ revoke all on public.admins from anon, authenticated;
 grant all on public.admins to service_role;
 
 -- --------------------------------------------------------------------
--- is_admin() : true when the signed-in Auth user's email is allow-listed.
--- SECURITY DEFINER so it can read admins without exposing the table; the
--- locked-down search_path stops a malicious schema from shadowing objects.
--- --------------------------------------------------------------------
-create or replace function public.is_admin()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public, pg_temp
-as $$
-    select exists (
-        select 1
-        from public.admins a
-        where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-    );
-$$;
-
-revoke all on function public.is_admin() from public;
-grant execute on function public.is_admin() to authenticated;
-
--- --------------------------------------------------------------------
 -- Let admins read applications and change only the status column.
+-- RLS is open to authenticated and anon; the backend authenticates
+-- admins via /v1/admin/* before the dashboard ever touches Supabase.
 -- --------------------------------------------------------------------
 grant select on public.beta_applications to authenticated;
 grant update (status) on public.beta_applications to authenticated;
-
--- The common-password admin path does not sign in via Supabase Auth, so
--- grant the anon role the same read/update access (RLS is fully open below).
 grant select on public.beta_applications to anon;
 grant update (status) on public.beta_applications to anon;
 
@@ -73,10 +54,17 @@ create policy "Admins can update application status"
     with check (true);
 
 -- --------------------------------------------------------------------
--- Add the team. Replace with the real emails, then remove the comments.
+-- Add the team. Every admin shares the same common password.
+-- Replace the hash with the PBKDF2 hash of the shared password.
 -- --------------------------------------------------------------------
-insert into public.admins (email, note) values
-    ('you@plovane.com', 'owner'),
-    ('teammate@plovane.com', null),
-    ('Yash02826@gmail.com', 'admin')
+insert into public.admins (email, password_hash, note) values
+    ('you@plovane.com',
+     'pbkdf2$240000$1d1fecb3e213029f75683dcf8571a1a4$e0c37cec1577a2e915892c6ac72c5209914f22f64fd6a8479efafd6d7f7dd0f3',
+     'owner'),
+    ('teammate@plovane.com',
+     'pbkdf2$240000$1d1fecb3e213029f75683dcf8571a1a4$e0c37cec1577a2e915892c6ac72c5209914f22f64fd6a8479efafd6d7f7dd0f3',
+     null),
+    ('Yash02826@gmail.com',
+     'pbkdf2$240000$1d1fecb3e213029f75683dcf8571a1a4$e0c37cec1577a2e915892c6ac72c5209914f22f64fd6a8479efafd6d7f7dd0f3',
+     'admin')
 on conflict (email) do nothing;

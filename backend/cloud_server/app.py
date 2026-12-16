@@ -30,7 +30,8 @@ from typing import Any
 
 from flask import Flask, g, jsonify, request
 
-from backend.cloud_server.auth import Guard, is_public
+from backend.cloud_server.admin_auth import AdminStore, COMMON_PASSWORD
+from backend.cloud_server.auth import Guard, bearer_token, is_public
 from backend.cloud_server.identity import IdentityStore
 from backend.cloud_server.rate_limit import RateLimiter
 from backend.cloud_server.upstream import HttpRecommender, Recommender, UpstreamError
@@ -57,6 +58,7 @@ def error_body(request_id: Any, code: str, message: str) -> dict[str, Any]:
 def create_app(upstream: Recommender | None = None,
                limiter: RateLimiter | None = None,
                identity: IdentityStore | None = None,
+               admin_store: AdminStore | None = None,
                ingestion: IngestionService | None = None,
                credits: CreditsRepo | None = None,
                require_auth: bool | None = None) -> Flask:
@@ -66,9 +68,17 @@ def create_app(upstream: Recommender | None = None,
     )
     limiter_of = limiter or RateLimiter()
     identity_of = identity or IdentityStore()
+    admin_store_of = admin_store or AdminStore()
     ingestion_of = ingestion or IngestionService()
     credits_of = credits or CreditsRepo(default_credits_engine())
     guard = Guard(identity_of, require=require_auth)
+
+    # Admin routes are public: they handle their own login/session auth.
+    ADMIN_PREFIXES = ("/v1/admin/",)
+
+    def _is_admin_path(path: str) -> bool:
+        return any(path == prefix.rstrip("/") or path.startswith(prefix)
+                   for prefix in ADMIN_PREFIXES)
 
     # Input: raw (dict[str, Any] | None), user_id (str | None)
     # Output: str
@@ -91,6 +101,8 @@ def create_app(upstream: Recommender | None = None,
     # Date: 2026-10-31
     @app.before_request
     def _authenticate():
+        if _is_admin_path(request.path):
+            return None
         user_id, authenticated = guard.check(request)
         g.user_id = user_id
         if not authenticated:
@@ -234,6 +246,49 @@ def create_app(upstream: Recommender | None = None,
         except ValueError as exc:
             return jsonify(error_body(None, "UNAUTHENTICATED", str(exc))), 401
         return jsonify(reply)
+
+    # ------------------------------------------------------------------
+    # Admin routes — database is the only source of truth.
+    # ------------------------------------------------------------------
+    @app.post("/v1/admin/login")
+    def admin_login():
+        raw = request.get_json(silent=True)
+        if not isinstance(raw, dict):
+            return jsonify(error_body(None, "INVALID_REQUEST",
+                                      "send a JSON object")), 400
+        for field in ("email", "password"):
+            if not isinstance(raw.get(field), str) or not raw[field]:
+                return jsonify(error_body(None, "INVALID_REQUEST",
+                                          f"{field} is required")), 400
+        try:
+            reply = admin_store_of.login(raw["email"], raw["password"])
+        except ValueError as exc:
+            return jsonify(error_body(None, "UNAUTHENTICATED", str(exc))), 401
+        return jsonify(reply), 200
+
+    @app.get("/v1/admin/verify")
+    def admin_verify():
+        token = bearer_token(request.headers.get("Authorization"))
+        admin_id = admin_store_of.verify(token) if token else None
+        if admin_id is None:
+            return jsonify(error_body(None, "UNAUTHENTICATED",
+                                      "invalid or expired session")), 401
+        return jsonify({"admin_id": admin_id, "authenticated": True}), 200
+
+    @app.post("/v1/admin/logout")
+    def admin_logout():
+        token = bearer_token(request.headers.get("Authorization"))
+        if token:
+            admin_store_of.logout(token)
+        return jsonify({"ok": True}), 200
+
+    @app.get("/v1/admin/admins")
+    def admin_list():
+        token = bearer_token(request.headers.get("Authorization"))
+        if admin_store_of.verify(token) is None:
+            return jsonify(error_body(None, "UNAUTHENTICATED",
+                                      "invalid or expired session")), 401
+        return jsonify({"admins": admin_store_of.list_admins()}), 200
 
     return app
 
