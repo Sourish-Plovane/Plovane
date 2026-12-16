@@ -9,6 +9,7 @@ Date: 2026-11-14
 (() => {
   const API_ORIGIN = window.PLOVANE_API_ORIGIN || (window.location.pathname.startsWith('/whiteboard') ? window.location.origin : 'http://127.0.0.1:8700');
   const API = `${API_ORIGIN}/api/v1/whiteboard`;
+  const BOARD_CACHE_KEY = `plovane-whiteboard-cache:${API}`;
   // The server writes the person's token into this page; every API call sends it.
   const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || '';
   const $ = (s, r = document) => r.querySelector(s);
@@ -127,9 +128,9 @@ Date: 2026-11-14
    * inside it. Zooming into a card until it fills the screen makes it the
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
-  const FRAME_W=1600,ENTER_AT=.7,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
+  const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,slot:2,file:3,class:4,function:4,group:4,step:4,code:5,note:6};
-  const nest={stack:[],items:new Map(),code:{},target:null,anim:0,lastAnchor:null};
+  const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
   // own zoom path and camera. Switching boards saves the current one's view and restores the next.
   const boardsStore=(()=>{try{return JSON.parse(localStorage.getItem('plovane-boards')||'')||{}}catch(_){return {}}})();
@@ -483,9 +484,9 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-21
    */
-  function checkDepth(dir,ax,ay){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
+  function checkDepth(dir){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
     if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){leave();return}
-    if(dir>0){const wx=(ax-state.x)/state.scale,wy=(ay-state.y)/state.scale;let best=null,bestGap=Infinity;for(const [id,it] of nest.items){const r=it.rect;if(it.level!==1||!enterable(id))continue;const gap=Math.hypot(Math.max(r.x-wx,0,wx-r.x-r.w),Math.max(r.y-wy,0,wy-r.y-r.h));if(gap<bestGap){best=[id,r];bestGap=gap}}if(best){const [id,r]=best;if(r.w*state.scale>ENTER_AT*v.w||r.h*state.scale>ENTER_AT*v.h)enter(id,r)}}}
+  }
   /**
    * Input: none
    * Output: boolean
@@ -502,7 +503,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function zoomAt(next,cx,cy,smooth=!reducedMotion()){const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
-    nest.target={x:px-wx*s,y:py-wy*s,scale:s};nest.lastAnchor=[px,py];if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale),px,py);return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+    nest.target={x:px-wx*s,y:py-wy*s,scale:s};if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale));return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
    * Output: void
@@ -511,7 +512,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function stepCamera(){nest.anim=0;const t=nest.target;if(!t)return;const before=state.scale,k=.28;state.scale=Math.exp(Math.log(state.scale)+(Math.log(t.scale)-Math.log(state.scale))*k);state.x+=(t.x-state.x)*k;state.y+=(t.y-state.y)*k;
-    const done=Math.abs(Math.log(t.scale/state.scale))<.002&&Math.abs(t.x-state.x)<.5&&Math.abs(t.y-state.y)<.5;if(done){Object.assign(state,t);nest.target=null;const id=nest.pendingEnter;nest.pendingEnter=null;const it=id&&nest.items.get(id);if(it&&it.level===1){enter(id,it.rect);return}}applyCamera();const [ax,ay]=nest.lastAnchor||[viewSize().w/2,viewSize().h/2];checkDepth(Math.sign(state.scale-before),ax,ay);if(nest.target)nest.anim=requestAnimationFrame(stepCamera)}
+    const done=Math.abs(Math.log(t.scale/state.scale))<.002&&Math.abs(t.x-state.x)<.5&&Math.abs(t.y-state.y)<.5;if(done){Object.assign(state,t);nest.target=null;const id=nest.pendingEnter;nest.pendingEnter=null;const it=id&&nest.items.get(id);if(it&&it.level===1){enter(id,it.rect);return}}applyCamera();checkDepth(Math.sign(state.scale-before));if(nest.target)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: animate (boolean)
    * Output: void
@@ -520,7 +521,7 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),head=104,pal=$('.studio-palette'),vp=$('#canvas-viewport').getBoundingClientRect(),left=pal&&pal.offsetParent?Math.max(12,pal.getBoundingClientRect().right-vp.left+10):12,room={w:v.w-left-12,h:Math.max(120,v.h-head-16)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:left+(room.w-top.w*s)/2,y:head+(top.leaf?0:(room.h-top.h*s)/2)};
-    if(animate){nest.target=goal;nest.lastAnchor=null;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
+    if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
   /**
    * Input: id (string)
    * Output: void
@@ -528,7 +529,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=104,rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.lastAnchor=[v.w/2,head+rh/2];nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=104,rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void
@@ -648,7 +649,7 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   async function runCommand(command,confirm=false,prompt=command){try{const data=await request('command',{method:'POST',body:JSON.stringify({command,confirm})});if(data.status==='needs_confirmation'){openModal('Review before applying',`<p>${esc(data.message||'This command needs confirmation.')}</p><pre>${esc(JSON.stringify(data.preview||{},null,2))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-command" data-command="${esc(command)}">Review & apply</button></div>`,'CONFIRMATION REQUIRED');return}record(prompt,data);await refresh();const changed=Object.keys(data.changes||{}).length>0;if(!changed&&data.result&&!(data.result.diff||data.diff)){openModal(command.split(' ').slice(0,2).join(' '),`${data.notes?`<div class="row">${esc([].concat(data.notes).join(' '))}</div>`:''}<pre>${esc(JSON.stringify(data.result,null,2))}</pre>`,'RESULT');return}toast(resultSentence(command,data.result));const result=data.result||{};if(result.diff||data.diff){const diff=result.diff||data.diff,next=result.next||'';openModal('Review generated changes',`<p>Review this generated diff before it changes project files. Affected tests run in the backend sandbox.</p><pre>${esc(diff)}</pre>${result.tests?`<div class="row">Tests · ${result.tests.passed===false?'failed':'passed'} · ${esc(JSON.stringify(result.tests))}</div>`:''}<div class="modal-actions"><button class="secondary" data-action="close-modal">Keep reviewing</button>${next.startsWith('/compile apply')?`<button data-action="apply-compile" data-command="${esc(next)}">Approve & apply</button>`:''}</div>`,'GENERATED CODE');}}catch(e){toast(e.message,true)}}
-  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();renderTabs();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');render();applyFlash();return true}catch(e){state.data=demoBoard();state.online=false;render();return false}}
+  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}return false}}
   /**
    * Input: action (string)
    * Output: Promise<void>
@@ -1051,7 +1052,7 @@ Date: 2026-11-14
    */
   // The main whiteboard starts empty: it shows what you and your AI build. The project's folders and files live on the
   // File explorer whiteboard, which the server fills from disk and keeps in step (POST explorer starts that, once).
-  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;request('explorer',{method:'POST'}).then(()=>loadBoards()).catch(()=>{});return false}
+  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
   window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
