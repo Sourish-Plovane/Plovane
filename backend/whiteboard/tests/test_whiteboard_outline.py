@@ -105,16 +105,16 @@ def test_agent_summary_of_the_whole_file(tmp_path):
 
 # Input: none
 # Output: None
-# Processing: Check that the AI prompt and the MCP instructions both ask for what the whole file does first.
+# Processing: Check that Plovane's AI prompt asks for what the whole file does first.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-12
 def test_whole_file_summary_comes_first_in_the_instructions():
     from backend.whiteboard.ops.outline import prompt_for
 
     prompt = prompt_for("src/billing.py", BILLING, 3)
     assert prompt.index("what the whole file does") < prompt.index("Then group")
-    server = (__import__("pathlib").Path(__file__).resolve().parents[2] / "mcp_server" / "server.py").read_text()
-    assert "summary first" in server and 'instructions=INSTRUCTIONS' in server
+    from backend.whiteboard.board_ai import SYSTEM  # the whiteboard AI writes the blocks now
+    assert "summary first" in SYSTEM
 
 
 # Input: tmp_path

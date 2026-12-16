@@ -178,8 +178,8 @@ def classify_license(
 # Input: license_text (str)
 # Output: str | None
 # Processing: Pull the copyright holder out of a licence body.
-# Changed by: Sourish
-# Date: 2026-10-12
+# Changed by: Claude Code
+# Date: 2026-12-12
 def extract_copyright_holder(license_text: str) -> str | None:
     """Pull the copyright holder out of a licence body.
 
@@ -194,11 +194,17 @@ def extract_copyright_holder(license_text: str) -> str | None:
         return None
     for match in _COPYRIGHT_RE.finditer(license_text):
         holder = (match.group("holder") or "").strip(" .,;:-\t")
+        # "2014-present Matt Zabriskie": the regex takes the years, not "present".
+        holder = re.sub(r"^(?:[-–]\s*|to\s+)?present\b[\s,.;:-]*", "", holder, flags=re.IGNORECASE)
         # Template placeholders are worse than nothing: they would ship a
-        # notice crediting "<year> <copyright holders>".
-        if not holder or holder.startswith("<") or "copyright holder" in holder.lower():
+        # notice crediting "<year> <copyright holders>" or Apache's
+        # "[name of copyright owner]".
+        if not holder or holder.startswith(("<", "[")) or "copyright holder" in holder.lower():
             continue
-        if holder.lower().startswith(("and ", "all rights")):
+        # Sentences of licence prose that merely start with the word: Apache's
+        # "copyright notice that is included in or attached to the work".
+        if holder.lower().startswith(("and ", "all rights", "notice", "notices", "statement", "owner", "license",
+                                      "licence", "law", "holders")):
             continue
         return holder[:200]
     return None

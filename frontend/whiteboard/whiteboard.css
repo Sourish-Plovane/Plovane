@@ -73,6 +73,10 @@ button {
     border-radius:8px;
     object-fit:cover;
 }
+/* The logo follows the theme: the usual one in light mode, the gold mark on a dark tile in dark mode. */
+.logo-dark { display:none; }
+body[data-theme="dark"] .logo-light { display:none; }
+body[data-theme="dark"] .logo-dark { display:inline-block; }
 .menu-bar {
     display:flex;
     gap:4px;
@@ -184,7 +188,7 @@ button {
 }
 .workspace {
     height:calc(100vh - 58px - var(--prompt-height));
-    min-height:390px;
+    min-height:160px; /* small enough that the prompt box stays on screen in a short window */
     display:flex;
     position:relative;
 }
@@ -212,6 +216,25 @@ body.cli-open .workspace {
 .prompt-dock.closed {
     display:none;
 }
+.prompt-reopen {
+    position:fixed;
+    left:50%;
+    bottom:14px;
+    z-index:30;
+    transform:translateX(-50%);
+    padding:8px 16px;
+    border:1px solid var(--line);
+    border-radius:999px;
+    background:#fff;
+    box-shadow:0 8px 24px #20242c1f;
+    font-size:12px;
+    font-weight:600;
+    color:var(--accent);
+    cursor:pointer;
+}
+.prompt-reopen:hover { border-color:var(--accent); background:var(--accent-soft); }
+.prompt-reopen[hidden] { display:none; }
+body[data-theme="dark"] .prompt-reopen { background:#1f2229; border-color:#33363f; }
 .sidebar-heading {
     min-height:70px;
     padding:17px 17px 13px 19px;
@@ -491,6 +514,27 @@ body.cli-open .workspace {
     align-items:center;
     gap:5px;
 }
+/* Fit, undo, redo and snapshot stay folded behind "View more" (⌘Z and the Edit menu still undo). */
+.toolbar-extra { display:flex; align-items:center; gap:5px; }
+.toolbar-extra[hidden], .board-tabs[hidden], .breadcrumbs[hidden], .focus-bar[hidden] { display:none; }
+.view-more {
+    height:28px;
+    padding:0 11px;
+    border:1px solid var(--line);
+    border-radius:7px;
+    background:#fff;
+    font-size:11px;
+    font-weight:600;
+    color:#5d6370;
+    cursor:pointer;
+}
+.view-more span { font-size:9px; margin-left:2px; }
+.view-more:hover, .view-more[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+body[data-theme="dark"] .view-more { background:#1f2229; border-color:#3a3f4a; color:#c4c8d2; }
+/* The logo is gold on white; the dark theme uses the same mark with a transparent background. */
+.brand-logo-dark { display:none; }
+body[data-theme="dark"] .brand-logo-light { display:none; }
+body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent; }
 .tool-button {
     height:28px;
     min-width:28px;

@@ -22,9 +22,11 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     GET  /api/v1/whiteboard/boards       every whiteboard (.plo file) in the project, for the tabs
     GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (?token= for EventSource)
     GET  /api/v1/whiteboard/events/recent  ?after=SEQ, the same events as JSON
+    GET  /api/v1/whiteboard/agents/presence       which outside agents are online right now
     POST /api/v1/whiteboard/agents/<name>/token   person only: make an agent and its API token
     DELETE /api/v1/whiteboard/agents/<name>/token person only: revoke it
     GET  /api/v1/whiteboard/providers   Claude / DeepSeek / OpenAI: configured or not
+    POST /api/v1/whiteboard/explorer    person only: open the File explorer whiteboard and keep it in step with disk
     POST /api/v1/whiteboard/providers/<name>/key  person only: save an API key
     POST /api/v1/whiteboard/agent/run   person only: let Claude or DeepSeek work on the board
     GET  /api/v1/whiteboard/agent/runs[/<id>]     run status;  POST .../<id>/stop stops one
@@ -45,6 +47,7 @@ import argparse
 import atexit
 import json
 import re
+import sys
 import threading
 import time
 import uuid
@@ -53,11 +56,13 @@ from typing import Any
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
-from backend.whiteboard import llm_agent
+from backend.whiteboard import board_ai, llm_agent
+from backend.whiteboard.ops import legibility
 from backend.whiteboard.ops.agents import instructions_for
 from backend.whiteboard.agent_chat import AgentChat
 from backend.whiteboard.auth import Auth, new_token, remove_server_file, write_server_file
-from backend.whiteboard.engine import USER, Workspace, board_name
+from backend.whiteboard import explorer
+from backend.whiteboard.engine import BOARD_AI, USER, Workspace, board_name
 from backend.whiteboard.registry import OpError
 from backend.whiteboard.store import MAIN_BOARD
 from backend.whiteboard.events import EventBus
@@ -107,12 +112,16 @@ def command_reference() -> list[dict[str, str]]:
             for c in COMMANDS]
 
 
-# Input: text (str), recommendations (list[dict])
+PROJECT_WRITES = ("files", "folders_created", "folders_removed")
+"""Change-report keys that mean a plan would touch the project's files, which the whiteboard AI may not do."""
+
+
+# Input: text (str)
 # Output: tuple[str, list[str], str]
-# Processing: Parse a planner reply into (summary, commands, problem); problem is "" when it is valid.
-# Changed by: Claude
-# Date: 2026-11-10
-def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, list[str], str]:
+# Processing: Parse a planner reply into (summary, commands, problem); problem is "" when valid, and no commands is a valid answer.
+# Changed by: Claude Code
+# Date: 2026-12-12
+def check_plan(text: str) -> tuple[str, list[str], str]:
     from backend.whiteboard.commands import parse
     from backend.whiteboard.registry import OPERATIONS, OpError
 
@@ -124,8 +133,8 @@ def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, l
         return "", [], "the reply was not a JSON object"
     commands = plan.get("commands")
     summary = str(plan.get("summary", ""))
-    if not isinstance(commands, list) or not commands or any(not isinstance(c, str) for c in commands):
-        return summary, [], "commands must be a non-empty array of strings"
+    if not isinstance(commands, list) or any(not isinstance(c, str) for c in commands):
+        return summary, [], "commands must be an array of strings (empty when nothing on the board should change)"
     if len(commands) > 40:
         return summary, [], "the plan has more than 40 commands"
     bad = []
@@ -137,8 +146,6 @@ def check_plan(text: str, recommendations: list[dict[str, Any]]) -> tuple[str, l
             continue
         if op not in OPERATIONS:
             bad.append(f"{command!r}: unknown operation")
-        elif op == "library.insert" and args.get("entry") not in {r.get("block_id") for r in recommendations}:
-            bad.append(f"{command!r}: library inserts must use a listed library candidate")
     if bad:
         return summary, [], "invalid commands: " + "; ".join(bad[:8])
     return summary, commands, ""
@@ -155,12 +162,58 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     lock = lock or threading.RLock()  # one operation at a time: the board is shared state
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "whiteboard"
     cli_frontend = frontend.parent / "cli"
-    prompt_plans: dict[str, dict[str, Any]] = {}
+    pending_runs: dict[str, dict[str, Any]] = {}
+    """Prompts whose commands stopped to ask for confirmation, by run id."""
     chat = chat or AgentChat(workspace, lock)
     chat.lock = lock  # agent turns and HTTP requests must take the same board lock
     auth = Auth(workspace.store.dir, person_token) if person_token else None
     bus = EventBus()
     workspace.listeners.append(bus.publish)
+    from backend.whiteboard import tasks as task_display
+
+    # Task events reach browsers only for this project (several apps may run in one test process).
+    task_file = workspace.root / ".plovane" / task_display.FILE
+    task_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == task_file else None)
+    from backend.whiteboard.presence import ACTIVE_SECONDS, Presence, describe
+
+    presence = Presence()
+    app.config["plovane_presence"] = presence
+
+    # Input: name (str), doing (str), came (bool)
+    # Output: None
+    # Processing: Tell the pages an agent has just come online, so its bubble stops saying "Not connected".
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def announce_online(name: str, doing: str, came: bool) -> None:
+        if came:
+            bus.publish({"at": now(), "kind": "agent", "type": "online", "actor": name, "agent": name, "doing": doing})
+
+    # Input: event (dict[str, Any])
+    # Output: None
+    # Processing: Any event an agent causes (an ask it made, a run's steps) counts as it being there.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def note_event(event: dict[str, Any]) -> None:
+        name = event.get("actor")
+        if name and name != USER and event.get("type") != "online":
+            announce_online(name, "", presence.seen(name))
+
+    bus.listeners.append(note_event)
+
+    # Input: none
+    # Output: dict[str, dict[str, Any]]
+    # Processing: Presence of outside agents, plus the whiteboard AI itself while jobs are in its line.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    def presence_now() -> dict[str, dict[str, Any]]:
+        from backend.whiteboard.ai_queue import queue_for
+
+        seen = presence.snapshot()
+        line = queue_for(workspace.root).waiting()
+        if line:
+            more = f", {len(line) - 1} waiting" if len(line) > 1 else ""
+            seen[BOARD_AI] = {"online": True, "busy": True, "ago": 0.0, "doing": f"working for {line[0]}{more}"}
+        return seen
     boards: dict[str, Workspace] = {MAIN_BOARD: workspace}
     """Every open whiteboard (.plo file), by name; each tab in the page shows one."""
     app.config["plovane_boards"] = boards
@@ -209,6 +262,38 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return None
 
     # Input: none
+    # Output: None
+    # Processing: Note an agent's request as presence; a held-open event stream only counts as seen, not busy.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.before_request
+    def note_agent():
+        g.present = None
+        if not request.path.startswith("/api/"):
+            return None
+        name = actor()
+        if not name or name == USER:
+            return None
+        doing = describe(request.method, request.path, request.get_json(silent=True) if request.is_json else None)
+        if request.path.endswith("/events"):
+            announce_online(name, "watching the board", presence.seen(name, "watching the board"))
+            return None
+        announce_online(name, doing, presence.begin(name, doing))
+        g.present = name
+        return None
+
+    # Input: error (BaseException | None)
+    # Output: None
+    # Processing: The agent's request is over; it stays online a little longer.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.teardown_request
+    def agent_done(error: BaseException | None = None) -> None:
+        name = g.pop("present", None)
+        if name:
+            presence.end(name)
+
+    # Input: none
     # Output: HTML response
     # Processing: Serve the standalone whiteboard from the existing local API origin.
     # Changed by: Codex
@@ -234,6 +319,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     @app.get("/whiteboard/logo.jpeg")
     def whiteboard_logo():
         return send_from_directory(frontend.parent, "1770049027667.jpeg")
+
+    # Input: none
+    # Output: PNG response
+    # Processing: Serve the dark-theme Plovane logo (gold mark on a dark tile) used by the whiteboard and the app.
+    # Changed by: Claude Code
+    # Date: 2026-12-10
+    @app.get("/whiteboard/logo.png")
+    def whiteboard_logo_dark():
+        return send_from_directory(frontend.parent, "logo-dark.png")
 
     # Input: asset (str)
     # Output: CSS or JavaScript response
@@ -327,6 +421,14 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     def current() -> Workspace:
         name = board_name(workspace.root, request.headers.get("X-Plovane-Board") or request.args.get("board")
                           or (body().get("board") if request.is_json else None) or MAIN_BOARD)
+        return open_board(name)
+
+    # Input: name (str)
+    # Output: Workspace
+    # Processing: An open whiteboard by file name, opening it on first use.
+    # Changed by: Claude Code
+    # Date: 2026-12-10
+    def open_board(name: str) -> Workspace:
         with lock:
             if name not in boards:
                 if not (workspace.root / name).is_file():
@@ -336,6 +438,66 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 opened.listeners.append(bus.publish)
                 boards[name] = opened
             return boards[name]
+
+    watch: dict[str, explorer.Watcher] = {}
+
+    # Input: none
+    # Output: dict[str, Any]
+    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing).
+    # Changed by: Claude Code
+    # Date: 2026-12-10
+    def sync_explorer() -> dict[str, Any]:
+        target = open_board(explorer.FILE_EXPLORER)
+        with lock:
+            reply = target.execute("project.import", {}, actor=USER)
+        redraw_from_code()
+        return reply
+
+    redraw: dict[str, Any] = {"running": False}
+
+    # Input: none
+    # Output: None
+    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave) and the last redraw was long enough ago; without a working AI, draw the import arrows between the files instead.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def redraw_from_code() -> None:
+        drawn = workspace.board.view.get("diagram")
+        # File and folder boxes appear when an agent writes code; they are not a drawing the person made.
+        empty = all(b.kind in CODE_MIRRORS for b in workspace.board.blocks.values())
+        if (not drawn and not empty) or redraw["running"] or \
+                time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
+            return  # drawn by hand (or by an agent's own sketches): leave it to them
+        redraw["tried"] = time.time()
+        redraw["running"] = True
+
+        # Input: none
+        # Output: None
+        # Processing: Draw the main whiteboard from the code under the lock, report real failures, and clear the running flag.
+        # Changed by: Claude Code
+        # Date: 2026-12-11
+        def run() -> None:
+            try:
+                with lock:
+                    reply = workspace.execute("diagram.draw", {}, actor=USER)
+                    if not reply["ok"] and reply["error"]["code"] == "LLM_UNAVAILABLE":
+                        # No working AI: still show how the files use each other.
+                        workspace.execute("project.import", {"arrows": True}, actor=USER)
+                if not reply["ok"] and reply["error"]["code"] not in ("LLM_UNAVAILABLE", "NOT_FOUND"):
+                    print(f"plovane: could not redraw from the code: {reply['error']['message']}", file=sys.stderr)
+            finally:
+                redraw["running"] = False
+
+        threading.Thread(target=run, name="plovane-diagram", daemon=True).start()
+
+    # Input: none
+    # Output: None
+    # Processing: Start keeping the File explorer in step with the disk (once per server).
+    # Changed by: Claude Code
+    # Date: 2026-12-10
+    def start_watch() -> None:
+        if "files" not in watch and app.config.get("plovane_watch", True):
+            watch["files"] = explorer.Watcher(workspace.root, sync_explorer)
+            watch["files"].start()
 
     # Input: target (Workspace)
     # Output: dict[str, Any]
@@ -355,6 +517,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "file": target.board_file,  # which whiteboard (.plo) this is
                 "file_error": target.plo_error,
                 "board": current.to_dict(),
+                "readable": legibility.settings(current, actor()),  # the asker's text targets and theme neutrals
                 "block_styles": {b.id: current.resolved_style(b) for b in current.blocks.values()},
                 "absolute": {b.id: current.absolute(b) for b in current.blocks.values()},
                 "arrows": [arrow_record(a) for a in current.arrows.values()],
@@ -362,6 +525,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "live": live.snapshot(target),  # agents working, API pass/fail, attacks (ops/live.py)
                 "about": target.main.board.view.get("about", ""),  # what the whole project is
                 "overlays": overlay_state(target, current, actor()),  # overlay definitions, view and results
+                "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }
         return {"ok": True, "data": data, "error": None}
@@ -431,14 +595,16 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
-    # Processing: Search verified code, ask Claude, DeepSeek or OpenAI for slash commands (one retry), and preview them.
+    # Processing: Run a plain-English prompt straight away: search verified code, read the code as background context, ask Claude, DeepSeek or OpenAI for slash commands (one retry) and apply them as one undoable batch. Only commands that need confirmation (deleting things) stop and ask; send run_id and confirm then.
     # Changed by: Claude Code
-    # Date: 2026-11-14
-    @app.post("/api/v1/whiteboard/prompt/plan")
-    def prompt_plan():
+    # Date: 2026-12-12
+    @app.post("/api/v1/whiteboard/prompt/run")
+    def prompt_run():
         from backend.whiteboard.registry import OpError
 
         raw = body()
+        if raw.get("run_id"):
+            return confirm_run(raw)
         prompt = raw.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return send({"ok": False, "data": None, "error": {"code": "INVALID_ARGS", "message": "prompt is required"}})
@@ -450,101 +616,140 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         target = current()
         try:
             with lock:
-                ranked = target.execute("library.rank", {"query": prompt, "k": 5}, actor=actor())
-            # The library is a bonus: when the model is not installed, plan without it.
-            ranking = ranked["data"]["result"] if ranked["ok"] else {}
-            recommendations = ranking.get("recommendations", []) if ranking.get("scores_calibrated") else []
-            with lock:
-                target.sync()
-                board = target.board.to_dict()
+                code = target.execute("code.context", {}, actor=actor())
+                project = code["data"]["result"] if code["ok"] else {}
             context = {
                 "request": prompt.strip(),
-                "project_root": str(workspace.root),
-                "existing_blocks": [
-                    {"id": b["id"], "kind": b["kind"], "name": b["name"],
-                     "layer": b["layer"], "path": b.get("path")}
-                    for b in board.get("blocks", {}).values()
-                ],
-                "library_candidates": recommendations,
+                "code": project,
                 # The only commands that exist. Without this list models invent ones like /tree.
                 "command_reference": command_reference(),
             }
-            system = ("You are Plovane's whiteboard planner. The verified library was searched first. "
-                      "Only use a listed library candidate when it fits; insert it with /insert <id> --into <path>. "
-                      "Otherwise create new code using whiteboard slash commands. Every command must start with "
-                      "one of the command names in command_reference and follow its example's syntax; never "
-                      "invent a command. Refer to existing blocks by their id. For drawing services, databases, "
-                      "queues, external APIs and the arrows between them, use ONE /sketch command with short "
-                      "lines separated by ';' (e.g. '/sketch service orders; database postgres; orders -> "
-                      "postgres'); it lays everything out itself, so never give coordinates. Return JSON only: {\"summary\": string, \"commands\": "
-                      "[slash-command strings]}. Never claim a write happened; this is a preview.")
+            system = ("You are Plovane's whiteboard assistant. You change only the drawing: what the whiteboard shows. "
+                      "You never write, create or delete code, files or folders; Plovane's agents do that. "
+                      "\"code\" is what you see of the project: each file, what it imports, serves, calls and reaches, "
+                      "and what is already on the whiteboard. Draw from it: every service, database, queue, outside API "
+                      "and arrow you draw must be there in the code, and refer to existing blocks by their id. For "
+                      "those, use ONE /sketch command with short lines separated by ';' (e.g. '/sketch service orders; "
+                      "database postgres; orders -> postgres \"reads\"'), with arrows labelled by the request "
+                      "('POST /orders') or what they do; never give coordinates. To redraw the whole diagram from the "
+                      "code, use /diagram. You may also change how the board looks: layout, layers, notes, overlays, "
+                      "views and focus. If the request asks for something the code does not have yet, do not draw it: "
+                      "return no commands and say in the summary that it is not in the code yet and that an agent can "
+                      "build it (the person types /AGENT-NAME and the request). Every command must start with a "
+                      "command name in command_reference and follow its example; never invent one. "
+                      "Return JSON only: {\"summary\": string, \"commands\": [slash-command strings, or none]}.")
             usage: dict[str, Any] = {}
             problem = ""
             for _ in range(2):  # one retry, told exactly what was wrong
                 if problem:
-                    context["previous_plan_was_rejected"] = problem
+                    context["previous_reply_was_rejected"] = problem
                 llm_reply = target.llm_result(json.dumps(context, ensure_ascii=False), system=system,
-                                                 provider=provider)
+                                              provider=provider)
                 for key, value in (llm_reply.get("usage") or {}).items():
                     if isinstance(value, (int, float)):
                         usage[key] = usage.get(key, 0) + value
-                summary, commands, problem = check_plan(llm_reply["text"], recommendations)
+                summary, commands, problem = check_plan(llm_reply["text"])
+                if not problem and commands:
+                    problem = writes_project(target, commands)
                 if problem:
                     continue
-                with lock:
-                    batch_preview = target.execute("batch", {"commands": commands}, actor=actor(), dry_run=True)
-                if not batch_preview["ok"]:
-                    problem = f"the plan failed its dry run: {batch_preview['error']['message']}"
+                if not commands:  # nothing to draw, e.g. the code does not have it yet: the summary says why
+                    return send({"ok": True, "data": {"status": "unchanged", "summary": summary, "commands": [],
+                                                      "tokens": usage, "provider": provider}, "error": None})
+                reply = apply_run(target, prompt.strip(), commands, usage, confirm=False)
+                if not reply["ok"] and reply["error"]["code"] not in ("FORBIDDEN", "UNAUTHENTICATED"):
+                    problem = f"applying it failed: {reply['error']['message']}"
                     continue
-                plan_id = uuid.uuid4().hex
-                prompt_plans[plan_id] = {
-                    "prompt": prompt.strip(), "commands": commands, "tokens": usage,
-                    "actor": actor(), "ranked": recommendations, "board": target.board_file,
-                }
-                return send({"ok": True, "error": None, "data": {
-                    "plan_id": plan_id, "summary": summary, "commands": commands, "provider": provider,
-                    "preview": batch_preview["data"], "library_candidates": recommendations,
-                    "tokens": usage,
-                }})
+                if reply["ok"] and reply["data"].get("status") == "needs_confirmation":
+                    run_id = uuid.uuid4().hex
+                    pending_runs[run_id] = {"prompt": prompt.strip(), "commands": commands, "tokens": usage,
+                                            "actor": actor(), "board": target.board_file}
+                    reply["data"].update(run_id=run_id, summary=summary, commands=commands)
+                elif reply["ok"]:
+                    reply["data"].update(summary=summary, commands=commands, tokens=usage, provider=provider)
+                return send(reply)
+            if "project's files" in problem:
+                return send({"ok": False, "data": None, "error": {
+                    "code": "INVALID_PLAN",
+                    "message": "The whiteboard AI only changes the drawing, and that would need code written. "
+                               "Ask an agent instead: type /AGENT-NAME and what to build."}})
             return send({"ok": False, "data": None, "error": {
                 "code": "INVALID_PLAN",
-                "message": f"The planner could not produce a valid plan ({problem}). Try rephrasing, "
+                "message": f"The AI could not turn that into whiteboard changes ({problem}). Try rephrasing, "
                            "or use a / command directly."}})
         except OpError as exc:
             return send({"ok": False, "data": None, "error": {"code": exc.code, "message": exc.message}})
 
-    # Input: plan_id (str), confirm (bool)
-    # Output: tuple
-    # Processing: Apply an approved plan through the ordinary atomic batch and confirmation paths.
-    # Changed by: Codex
-    # Date: 2026-11-07
-    @app.post("/api/v1/whiteboard/prompt/apply")
-    def prompt_apply():
-        raw = body()
-        plan_id = raw.get("plan_id")
-        plan = prompt_plans.get(plan_id) if isinstance(plan_id, str) else None
-        if not plan:
-            return send({"ok": False, "data": None, "error": {"code": "NOT_FOUND", "message": "prompt plan expired or not found"}})
-        if plan["actor"] != actor():
-            return send({"ok": False, "data": None, "error": {"code": "FORBIDDEN", "message": "prompt plan belongs to another actor"}})
-        target = boards.get(plan.get("board", MAIN_BOARD), workspace)  # the whiteboard it was planned on
+    # Input: target (Workspace), commands (list[str])
+    # Output: str
+    # Processing: Dry-run a plan; a problem naming the paths when it would write to the project's files, else "".
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def writes_project(target: Workspace, commands: list[str]) -> str:
         with lock:
-            target.prompt_context = {"prompt": plan["prompt"], "tokens": plan["tokens"]}
+            preview = target.execute("batch", {"commands": commands}, actor=actor(), dry_run=True)
+        if not preview["ok"]:
+            return ""  # applying it reports the real error
+        data = preview["data"] or {}
+        changes = data.get("changes") or (data.get("preview") or {}).get("changes") or {}
+        paths = sorted({str(p) for key in PROJECT_WRITES for p in changes.get(key, [])})
+        if not paths:
+            return ""
+        return ("these commands would change the project's files (" + ", ".join(paths[:8]) + "); the whiteboard AI "
+                "only changes the drawing, so draw what the code already has, or return no commands")
+
+    # Input: target (Workspace), prompt (str), commands (list[str]), tokens (dict), confirm (bool)
+    # Output: dict[str, Any]
+    # Processing: Apply a prompt's commands as one batch, and log which prompt made which change.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    def apply_run(target: Workspace, prompt: str, commands: list[str], tokens: dict[str, Any],
+                  confirm: bool) -> dict[str, Any]:
+        with lock:
+            target.prompt_context = {"prompt": prompt, "tokens": tokens}
             try:
-                reply = target.execute("batch", {"commands": plan["commands"]}, actor=actor(),
-                                       confirm=bool(raw.get("confirm")))
+                reply = target.execute("batch", {"commands": commands}, actor=actor(), confirm=confirm)
             finally:
                 target.prompt_context = None
-            if reply["ok"] and reply["data"].get("status") != "needs_confirmation":
-                result = reply["data"]
-                files = result.get("changes", {}).get("files", [])
-                workspace.store.append_log({
-                    "at": now(), "actor": actor(), "op": "prompt.provenance",
-                    "args": {"prompt": plan["prompt"], "token_usage": plan["tokens"]},
-                    "ok": True, "detail": {"files": files, "commands": plan["commands"]},
-                })
-                prompt_plans.pop(plan_id, None)
+        if reply["ok"] and reply["data"].get("status") != "needs_confirmation":
+            files = reply["data"].get("changes", {}).get("files", [])
+            workspace.store.append_log({
+                "at": now(), "actor": actor(), "op": "prompt.provenance",
+                "args": {"prompt": prompt, "token_usage": tokens},
+                "ok": True, "detail": {"files": files, "commands": commands},
+            })
+        return reply
+
+    # Input: raw (dict)
+    # Output: tuple
+    # Processing: Apply a prompt's commands that stopped to ask, once the person confirms.
+    # Changed by: Claude Code
+    # Date: 2026-12-11
+    def confirm_run(raw: dict[str, Any]):
+        run = pending_runs.get(raw["run_id"]) if isinstance(raw.get("run_id"), str) else None
+        if not run:
+            return fail("NOT_FOUND", "that change expired; send the prompt again")
+        if run["actor"] != actor():
+            return fail("FORBIDDEN", "that change belongs to someone else")
+        target = boards.get(run["board"], workspace)
+        reply = apply_run(target, run["prompt"], run["commands"], run["tokens"], confirm=bool(raw.get("confirm")))
+        if reply["ok"] and reply["data"].get("status") != "needs_confirmation":
+            pending_runs.pop(raw["run_id"], None)
         return send(reply)
+
+    # Input: op_name (str)
+    # Output: tuple | None
+    # Processing: Refuse a board change from an outside agent: only the person and the whiteboard AI change the board; agents ask.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    def ask_only(op_name: str):
+        from backend.whiteboard.registry import OPERATIONS, changes_board
+
+        spec = OPERATIONS.get(op_name)
+        if actor() in (USER, BOARD_AI) or spec is None or not changes_board(spec):
+            return None
+        return fail("FORBIDDEN", f"{spec.command} changes the board; agents ask the whiteboard AI instead "
+                                 "(plovane_ask over MCP, or POST /api/v1/whiteboard/ask {\"message\": ...})")
 
     # Input: none
     # Output: tuple
@@ -556,6 +761,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         raw = body()
         if not isinstance(raw.get("command"), str):
             return send({"ok": False, "data": None, "error": {"code": "INVALID_ARGS", "message": "command is required"}})
+        from backend.whiteboard.commands import parse
+        from backend.whiteboard.registry import OpError as _OpError
+
+        try:
+            denied = ask_only(parse(raw["command"])[0])
+        except _OpError:
+            denied = None  # the engine reports the parse error itself
+        if denied:
+            return denied
         target = current()
         library_ready(workspace, command=raw["command"])  # outside the lock: the board stays responsive
         with lock:
@@ -578,6 +792,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         if not isinstance(raw.get("op"), str) or not isinstance(raw.get("args", {}), dict):
             return send({"ok": False, "data": None, "error": {"code": "INVALID_ARGS",
                                                              "message": "op (string) and args (object) are required"}})
+        denied = ask_only(raw["op"])
+        if denied:
+            return denied
         target = current()
         library_ready(workspace, op=raw["op"], args=raw.get("args") or {})  # outside the lock: the board stays responsive
         with lock:
@@ -605,6 +822,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-10-22
     @app.post("/api/v1/whiteboard/undo")
     def undo():
+        denied = ask_only("history.undo")
+        if denied:
+            return denied
         target = current()
         with lock:
             return send(target.execute("history.undo", actor=actor()))
@@ -616,6 +836,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-10-22
     @app.post("/api/v1/whiteboard/redo")
     def redo():
+        denied = ask_only("history.redo")
+        if denied:
+            return denied
         target = current()
         with lock:
             return send(target.execute("history.redo", actor=actor()))
@@ -654,6 +877,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     def events_recent():
         after = request.args.get("after", default=0, type=int)
         return send({"ok": True, "data": {"seq": bus.seq, "events": bus.since(after)}, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Which outside agents are online, busy and what they last did, for the bubbles.
+    # Changed by: Claude Code
+    # Date: 2026-11-27
+    @app.get("/api/v1/whiteboard/agents/presence")
+    def agents_presence():
+        return send({"ok": True, "data": {"presence": presence_now(), "active_seconds": ACTIVE_SECONDS}, "error": None})
 
     # Input: name (str)
     # Output: tuple
@@ -717,7 +949,33 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Date: 2026-11-09
     @app.get("/api/v1/whiteboard/providers")
     def providers():
-        return send({"ok": True, "data": {"providers": llm_agent.providers()}, "error": None})
+        own = llm_agent.own_status()  # your trained model, when served: it only draws
+        mine = {"provider": own["provider"], "label": own["label"], "configured": own["running"],
+                "model": own["model"], "base_url": own["base_url"], "own": True, "draws_only": True}
+        return send({"ok": True, "data": {"providers": llm_agent.providers() + [mine]}, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Open the File explorer whiteboard: create it if needed, import the files, and keep it in step.
+    # Changed by: Claude Code
+    # Date: 2026-12-10
+    @app.post("/api/v1/whiteboard/explorer")
+    def file_explorer():
+        denied = person_only()
+        if denied:
+            return denied
+        try:
+            created = explorer.ensure_board(workspace)
+        except RuntimeError as exc:
+            return fail("INVALID_ARGS", str(exc))
+        reply = sync_explorer()
+        start_watch()
+        if not reply["ok"]:
+            return send(reply)
+        result = reply["data"].get("result", {})
+        return send({"ok": True, "error": None, "data": {
+            "board": explorer.FILE_EXPLORER, "created": created, "files_found": result.get("files_found", 0),
+            "blocks_added": len(result.get("blocks_added", [])), "routes_found": result.get("routes_found", 0)}})
 
     # Input: name (str)
     # Output: tuple
@@ -737,6 +995,63 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         except llm_agent.AgentError as exc:
             return fail("INVALID_ARGS", str(exc))
         return send({"ok": True, "data": {"provider": provider, "configured": True}, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Anyone (the person or an agent) asks the whiteboard AI for a board change; waits for its summary.
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    @app.post("/api/v1/whiteboard/ask")
+    def ask_board_ai():
+        raw = body()
+        message = raw.get("message")
+        if not isinstance(message, str) or not message.strip():
+            return fail("INVALID_ARGS", "message is required")
+        requester = actor()
+        target = current()
+
+        # Input: event (dict[str, Any])
+        # Output: None
+        # Processing: Publish one of the whiteboard AI's steps live.
+        # Changed by: Claude Code
+        # Date: 2026-11-25
+        def on_step(event: dict[str, Any]) -> None:
+            bus.publish({"at": now(), "kind": "agent", "actor": BOARD_AI, "requester": requester, **event})
+
+        try:
+            result = board_ai.ask(target, message, requester=requester, lock=lock,
+                                  provider=raw.get("provider"), model=raw.get("model"), on_step=on_step)
+        except llm_agent.AgentError as exc:
+            return fail("LLM_UNAVAILABLE", str(exc))
+        return send({"ok": True, "data": result, "error": None})
+
+    # Input: none
+    # Output: tuple
+    # Processing: Person only: build the board from the project (import from the code, then the whiteboard AI organises it).
+    # Changed by: Claude Code
+    # Date: 2026-11-25
+    @app.post("/api/v1/whiteboard/build")
+    def build_board():
+        denied = person_only()
+        if denied:
+            return denied
+        raw = body()
+        target = current()
+
+        # Input: event (dict[str, Any])
+        # Output: None
+        # Processing: Publish one of the whiteboard AI's build steps live.
+        # Changed by: Claude Code
+        # Date: 2026-11-25
+        def on_step(event: dict[str, Any]) -> None:
+            bus.publish({"at": now(), "kind": "agent", "actor": BOARD_AI, "requester": "build", **event})
+
+        try:
+            result = board_ai.build(target, lock=lock, provider=raw.get("provider"), model=raw.get("model"),
+                                    on_step=on_step, organise=raw.get("organise", True) is not False)
+        except llm_agent.AgentError as exc:
+            return fail("LLM_UNAVAILABLE", str(exc))
+        return send({"ok": True, "data": result, "error": None})
 
     # Input: none
     # Output: tuple
@@ -965,7 +1280,10 @@ def start_parent_watch(pid: int, state_dir: Path) -> threading.Thread:
     return thread
 
 
-LIBRARY_OPS = frozenset({"library.rank", "library.insert", "library.palette", "library.suggest", "library.save",
+CODE_MIRRORS = frozenset({"agent", "file", "folder"})
+"""Block kinds that are not a hand-made drawing: agents, and the boxes written code leaves on the board."""
+
+LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save",
                          "library.cite", "block.replace", "template.fill"})
 """Operations that need the code library's models loaded."""
 
@@ -1077,6 +1395,7 @@ def main(argv: list[str] | None = None) -> None:
     write_server_file(workspace.store.dir, args.port, workspace.root, token)
     atexit.register(remove_server_file, workspace.store.dir)
     start_watcher(workspace, lock, boards=app.config["plovane_boards"])
+    board_ai.start_project_watcher(workspace, lock, publish=app.config["plovane_bus"].publish)
     start_library_warmup()
     if args.exit_with:
         start_parent_watch(args.exit_with, workspace.store.dir)

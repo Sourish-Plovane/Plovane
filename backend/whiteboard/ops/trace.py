@@ -56,7 +56,7 @@ def omit_patterns(root: Path) -> list[str]:
 # Processing: Run a pytest file under coverage.py; return the ran and missed lines per project file and save the result.
 # Changed by: Claude Code
 # Date: 2026-11-23
-@operation("trace.run", command="/trace run", tool="plovane_trace_run", group="plovane_code")
+@operation("trace.run", command="/trace run")
 def run(ctx: Context, target: str, timeout: Any = 120) -> dict[str, Any]:
     """Runs a test file with coverage and records what ran; the panel colours those lines green."""
     try:
@@ -180,7 +180,7 @@ def pytest_summary(output: str) -> str:
 # Processing: Return the saved trace (or an empty one) so the panel can colour lines without a new run.
 # Changed by: Claude Code
 # Date: 2026-11-23
-@operation("trace.read", command="/trace show", tool="plovane_trace_show", group="plovane_code", mutates=False)
+@operation("trace.read", command="/trace show", mutates=False)
 def read(ctx: Context) -> dict[str, Any]:
     """Returns the last recorded trace, used by the whiteboard panel."""
     trace_path = ctx.root / STATE_DIR / TRACE_FILE

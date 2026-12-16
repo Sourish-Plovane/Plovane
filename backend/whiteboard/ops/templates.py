@@ -112,7 +112,7 @@ def plan(ctx: Context, template: Template, name: str, at: Any, layer: Any, param
 # Processing: Save a layer or a selection as a reusable template.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.create", command="/template create", tool="plovane_template_create", group="plovane_template")
+@operation("template.create", command="/template create")
 def create(ctx: Context, name: str, from_layer: Any = None, blocks: Any = None, placeholder: str | None = None,
            description: str = "") -> dict[str, Any]:
     """Saves the current layer or selection as a reusable layout template with placeholders."""
@@ -151,7 +151,7 @@ def create(ctx: Context, name: str, from_layer: Any = None, blocks: Any = None, 
 # Processing: Place a template's blocks, styles and arrows in one step.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.apply", command="/template apply", tool="plovane_template_apply", group="plovane_template")
+@operation("template.apply", command="/template apply")
 def apply(ctx: Context, template: str, name: str = "app", layer: Any = None, at: Any = None,
           params: dict | None = None) -> dict[str, Any]:
     """Places a template's blocks, positions, styles, and connections in one step."""
@@ -185,7 +185,7 @@ def apply(ctx: Context, template: str, name: str = "app", layer: Any = None, at:
 # Processing: The templates, optionally only those with blocks on a layer.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.list", command="/template list", tool="plovane_template_list", group="plovane_template",
+@operation("template.list", command="/template list",
            mutates=False)
 def list_templates(ctx: Context, layer: Any = None) -> dict[str, Any]:
     """Shows available templates."""
@@ -211,8 +211,7 @@ def list_templates(ctx: Context, layer: Any = None) -> dict[str, Any]:
 # Processing: What a template would place, without placing it.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.preview", command="/template preview", tool="plovane_template_preview",
-           group="plovane_template", mutates=False)
+@operation("template.preview", command="/template preview", mutates=False)
 def preview(ctx: Context, template: str, name: str = "app", at: Any = None, layer: Any = None,
             params: dict | None = None) -> dict[str, Any]:
     """Shows what a template would place without placing it."""
@@ -226,7 +225,7 @@ def preview(ctx: Context, template: str, name: str = "app", at: Any = None, laye
 # Processing: Change a template's slots, name or description.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.edit", command="/template edit", tool="plovane_template_edit", group="plovane_template")
+@operation("template.edit", command="/template edit")
 def edit(ctx: Context, template: str, add_slot: str | None = None, slot_query: str | None = None,
          parent: str | None = None, remove_slot: str | None = None, rename: str | None = None,
          description: str | None = None) -> dict[str, Any]:
@@ -268,7 +267,7 @@ def edit(ctx: Context, template: str, add_slot: str | None = None, slot_query: s
 # Processing: Fill an applied template's empty slots with library entries.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("template.fill", command="/template fill", tool="plovane_template_fill", group="plovane_template")
+@operation("template.fill", command="/template fill")
 def fill(ctx: Context, instance: str, language: str | None = None, from_library: Any = True) -> dict[str, Any]:
     """Fills a template's empty slots with verified library entries."""
     slots = [b for b in ctx.board.blocks.values()

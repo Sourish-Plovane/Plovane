@@ -168,7 +168,7 @@ def endpoint_record(ctx: Context, endpoint: Endpoint) -> dict[str, Any]:
 # Processing: Add an endpoint port and write its route handler.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.add", command="/endpoint add", tool="plovane_endpoint_add", group="plovane_endpoint")
+@operation("endpoint.add", command="/endpoint add")
 def add(ctx: Context, service: str, method: str, path: str, request: Any = None,
         response: Any = None) -> dict[str, Any]:
     """Adds an endpoint block to a service and creates the real route handler."""
@@ -202,7 +202,7 @@ def add(ctx: Context, service: str, method: str, path: str, request: Any = None,
 # Processing: Connect a block to an endpoint and write the client call.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.link", command="/endpoint link", tool="plovane_endpoint_link", group="plovane_endpoint")
+@operation("endpoint.link", command="/endpoint link")
 def link(ctx: Context, source: str, endpoint: str, request: Any = None) -> dict[str, Any]:
     """Connects a block to an endpoint with an API arrow and generates the client call code."""
     caller = ctx.board.block(source)
@@ -240,8 +240,7 @@ def link(ctx: Context, source: str, endpoint: str, request: Any = None) -> dict[
 # Processing: Remove an API connection and its client call code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.unlink", command="/endpoint unlink", tool="plovane_endpoint_unlink",
-           group="plovane_endpoint", confirm=True)
+@operation("endpoint.unlink", command="/endpoint unlink", confirm=True)
 def unlink(ctx: Context, source: str, endpoint: str) -> dict[str, Any]:
     """Removes an API connection and its client call code."""
     caller = ctx.board.block(source)
@@ -266,7 +265,7 @@ def unlink(ctx: Context, source: str, endpoint: str) -> dict[str, Any]:
 # Processing: A service's endpoints and who calls each.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.list", command="/endpoint list", tool="plovane_endpoint_list", group="plovane_endpoint",
+@operation("endpoint.list", command="/endpoint list",
            mutates=False)
 def list_endpoints(ctx: Context, service: str) -> dict[str, Any]:
     """Lists a service's endpoints and who calls each one."""
@@ -281,7 +280,7 @@ def list_endpoints(ctx: Context, service: str) -> dict[str, Any]:
 # Processing: An endpoint's method, path, schemas, handler code and callers.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.info", command="/endpoint info", tool="plovane_endpoint_info", group="plovane_endpoint",
+@operation("endpoint.info", command="/endpoint info",
            mutates=False)
 def info(ctx: Context, endpoint: str) -> dict[str, Any]:
     """Shows an endpoint's method, path, schemas, handler code, and callers."""
@@ -301,7 +300,7 @@ def info(ctx: Context, endpoint: str) -> dict[str, Any]:
 # Processing: Change an endpoint and flag the callers that break.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.edit", command="/endpoint edit", tool="plovane_endpoint_edit", group="plovane_endpoint",
+@operation("endpoint.edit", command="/endpoint edit",
            confirm=True)
 def edit(ctx: Context, endpoint: str, path: str | None = None, method: str | None = None, request: Any = None,
          response: Any = None) -> dict[str, Any]:
@@ -350,8 +349,7 @@ def edit(ctx: Context, endpoint: str, path: str | None = None, method: str | Non
 # Processing: Delete an endpoint and its handler after listing its callers.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.delete", command="/endpoint delete", tool="plovane_endpoint_delete",
-           group="plovane_endpoint", confirm=True)
+@operation("endpoint.delete", command="/endpoint delete", confirm=True)
 def delete(ctx: Context, endpoint: str) -> dict[str, Any]:
     """Deletes an endpoint after showing every block that calls it."""
     target = resolve(ctx, endpoint)
@@ -373,7 +371,7 @@ def delete(ctx: Context, endpoint: str) -> dict[str, Any]:
 # Processing: Send a test request to the handler (or its mock) and record the reply.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.test", command="/endpoint test", tool="plovane_endpoint_test", group="plovane_endpoint",
+@operation("endpoint.test", command="/endpoint test",
            mutates=False)
 def test(ctx: Context, endpoint: str, body: Any = None) -> dict[str, Any]:
     """Sends a test request in the sandbox and shows the response on the arrow."""
@@ -408,7 +406,7 @@ def test(ctx: Context, endpoint: str, body: Any = None) -> dict[str, Any]:
 # Processing: Give an endpoint a mock response so callers can be built first.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.mock", command="/endpoint mock", tool="plovane_endpoint_mock", group="plovane_endpoint")
+@operation("endpoint.mock", command="/endpoint mock")
 def mock(ctx: Context, endpoint: str, response: Any = "sample") -> dict[str, Any]:
     """Creates a mock response so callers can be built before the endpoint exists."""
     try:
@@ -430,7 +428,7 @@ def mock(ctx: Context, endpoint: str, response: Any = "sample") -> dict[str, Any
 # Processing: Check every API arrow against its endpoint; mismatches turn red.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.check", command="/endpoint check", tool="plovane_endpoint_check", group="plovane_endpoint")
+@operation("endpoint.check", command="/endpoint check")
 def check(ctx: Context, target: str = "all") -> dict[str, Any]:
     """Checks every API arrow: caller request matches endpoint schema; mismatches turn red."""
     scope = None if target == "all" else ctx.board.block(target).id
@@ -548,8 +546,7 @@ def endpoints_from_spec(ctx: Context, document: dict, service: Block, status: st
 # Processing: Create endpoints from an OpenAPI spec.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.import", command="/endpoint import", tool="plovane_endpoint_import",
-           group="plovane_endpoint")
+@operation("endpoint.import", command="/endpoint import")
 def import_spec(ctx: Context, spec: str, service: str | None = None) -> dict[str, Any]:
     """Creates endpoint blocks from an OpenAPI spec."""
     document = read_spec(ctx, spec)
@@ -569,8 +566,7 @@ def import_spec(ctx: Context, spec: str, service: str | None = None) -> dict[str
 # Processing: A service's endpoints as an OpenAPI 3 document, optionally written to a file.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("endpoint.export", command="/endpoint export", tool="plovane_endpoint_export",
-           group="plovane_endpoint")
+@operation("endpoint.export", command="/endpoint export")
 def export(ctx: Context, service: str, out: str | None = None) -> dict[str, Any]:
     """Exports a service's endpoints as an OpenAPI spec."""
     svc = ctx.board.block(service)
@@ -615,7 +611,7 @@ def export(ctx: Context, service: str, out: str | None = None) -> dict[str, Any]
 # Processing: Add a third-party API as an external block with its endpoints.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("external.add", command="/api external add", tool="plovane_external_api_add", group="plovane_endpoint")
+@operation("external.add", command="/api external add")
 def add_external(ctx: Context, name: str, spec: str | None = None, base_url: str | None = None) -> dict[str, Any]:
     """Adds a third-party API (such as a payment provider) as an external block with its endpoints."""
     ctx.require(None)

@@ -77,6 +77,22 @@ COMMANDS: tuple[Command, ...] = (
     Command("overlay put", "overlay.put", ("overlay",),
             example="/overlay put db_writes --data '{\"label\": \"DB writes\", \"source\": \"custom\", ...}'"),
     Command("overlay remove", "overlay.remove", ("overlay",), example="/overlay remove db_writes"),
+    Command("overlay define", "overlay.define", ("overlay",),
+            example="/overlay define admin_routes --data '{\"label\": \"Admin routes\", \"match\": "
+                    "{\"node_type\": \"endpoint\", \"path\": \"/admin*\"}}'"),
+    Command("overlay drop", "overlay.drop", ("overlay",), example="/overlay drop admin_routes"),
+    Command("overlay suggest", "overlay.suggest", ("focus",), rest=True,
+            example="/overlay suggest payments and money handling"),
+    Command("overlay arrows", "overlay.arrows", example="/overlay arrows"),
+    Command("diagram", "diagram.draw", ("focus",), rest=True, example="/diagram  or  /diagram the payment flow"),
+    Command("context", "code.context", example="/context"),
+    Command("overlay template list", "overlay.templates", (), example="/overlay template list"),
+    Command("overlay from", "overlay.from_template", ("template",),
+            example="/overlay from area --id payments --set '{\"path\": \"src/billing/*\", \"label\": \"Payments\"}'"),
+    Command("overlay rule", "overlay.rule", ("overlay",),
+            example="/overlay rule failing_calls --data '{\"label\": \"Failing API calls\", \"rules\": [{\"on\": \"arrow\", \"if\": {\"live.ok\": false}, \"show\": {\"color\": \"red\"}}]}'"),
+    Command("overlay propose", "overlay.propose", ("goal",),
+            example="/overlay propose \"files hit hardest by log errors\""),
     Command("role put", "role.put", ("role",),
             example="/role put qa --data '{\"label\": \"QA\", \"overlays\": [\"test_health\"], \"default_level\": 2}'"),
     Command("role remove", "role.remove", ("role",), example="/role remove qa"),
@@ -89,6 +105,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("file save", "file.save", ("path",), example="/file save src/app.py --content \"...\" --base 1a2b3c"),
     Command("files", "file.list", ("under",), example="/files  or  /files src"),
     Command("project import", "project.import", ("path",), example="/project import"),
+    Command("project refresh", "project.refresh", (), example="/project refresh --paths src/app.py,src/db.py"),
     # Blocks
     Command("block add", "block.add", ("kind", "name"), example='/block add service "auth" --layer 1'),
     Command("block move", "block.move", ("block",), example="/block move auth --into backend"),
@@ -97,6 +114,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("block split", "block.split", ("block",), example="/block split payments --by file"),
     Command("block merge", "block.merge", ("blocks",), example="/block merge invoice,billing"),
     Command("block rename", "block.rename", ("block", "name"), rest=True, example='/block rename svc1 "checkout"'),
+    Command("pin", "block.pin", ("block",), example="/pin payments  or  /pin payments --fields x,y"),
+    Command("unpin", "block.unpin", ("block",), example="/unpin payments"),
     Command("block delete", "block.delete", ("block",), example="/block delete old-cache"),
     Command("block info", "block.info", ("block",), example="/block info checkout"),
     # English blocks and compile
@@ -126,7 +145,17 @@ COMMANDS: tuple[Command, ...] = (
     Command("style --preset", "style", ("block", "preset"), example="/style --preset auth service"),
     Command("preset define", "preset.define", ("name",),
             example="/preset define service --fill #E8F0FE --border #1A73E8 --radius 12 --icon server"),
+    Command("theme accent", "theme.accent", ("color",), example="/theme accent #7357E8 --mode dark"),
     Command("theme", "theme", ("name",), example="/theme dark"),
+    Command("text size", "text.size", ("target", "size"), example="/text size payments 1.4  or  /text size kind:file auto"),
+    Command("text color", "text.color", ("target", "color"), example="/text color payments auto  or  /text color layer:1 #1F2328"),
+    Command("text weight", "text.weight", ("target", "weight"), example="/text weight kind:service bold"),
+    Command("text wrap", "text.wrap", ("target", "lines"), example="/text wrap payments 2"),
+    Command("text shorten", "text.shorten", ("block",), example="/text shorten src-billing-charge-py --to \"Charges cards\""),
+    Command("readable check", "readable.check", ("target",), example="/readable check  or  /readable check layer:3"),
+    Command("readable fix", "readable.fix", ("target",), example="/readable fix"),
+    Command("readable set", "readable.set", (), example="/readable set --min-size 13 --contrast AAA"),
+    Command("readable report", "readable.report", (), example="/readable report --data '{\"issues\": []}'"),
     # Arrows and connections
     Command("connect", "connect", arrow=("source", "target"),
             example='/connect checkout -> payments --type api --endpoint "POST /charge"'),
@@ -138,6 +167,8 @@ COMMANDS: tuple[Command, ...] = (
             example="/arrow style checkout->payments --width 2 --dash 4"),
     Command("arrow route", "arrow.route", arrow=("source", "target"),
             example="/arrow route checkout->payments --curve orthogonal"),
+    Command("arrow detail", "arrow.detail", arrow=("source", "target"),
+            example="""/arrow detail checkout->payments --steps '[{"file": "src/pay.py", "function": "charge", "does": "sends the card to Stripe"}]'"""),
     # API endpoints
     Command("endpoint add", "endpoint.add", ("service", "method", "path"),
             example="/endpoint add payments POST /charge --request ChargeRequest --response Receipt"),
@@ -176,12 +207,16 @@ COMMANDS: tuple[Command, ...] = (
     Command("agent revoke", "agent.revoke", ("agent", "path"), example="/agent revoke test-writer payments/"),
     Command("agent region", "agent.region", ("agent",),
             example="/agent region reviewer --area 100,200,400,500 --mode read"),
+    Command("agent clone", "agent.clone", ("agent",),
+            example="/agent clone deepseek --count 2"),
     Command("agent configure", "agent.configure", ("agent",),
             example='/agent configure helper --connection api --provider deepseek --instructions "Only edit tests/"'),
     Command("agent show", "agent.show", ("agent",), example="/agent show test-writer"),
     Command("agent log", "agent.log", ("agent",), example="/agent log test-writer --last 20"),
     # Library
     Command("rank", "library.rank", ("query",), rest=True, example='/rank "retry failed HTTP requests" --k 10'),
+    Command("discover", "library.discover", ("query",), rest=True,
+            example='/discover "calculate a daily streak" --language python'),
     Command("insert", "library.insert", ("entry",), example="/insert hf_0412 --into data/"),
     Command("palette", "library.palette", ("category",), example="/palette ui-components"),
     Command("library show", "library.show", ("entry",), example="/library show ramda_ramda:curryN"),
@@ -248,6 +283,13 @@ COMMANDS: tuple[Command, ...] = (
     Command("translate", "code.translate", ("file",), example="/translate src/pay.py --start 1 --end 40"),
     # Whiteboards built for one job (ops/views.py)
     Command("board make", "board.make", ("kind",), example="/board make api  or  /board make frontend --refresh"),
+    Command("flow list", "flow.list", ("path",), example="/flow list README.md"),
+    Command("flow import", "flow.import", ("path",), example="/flow import README.md --diagram 2"),
+    Command("flow make", "flow.make", ("entry",), example="/flow make \"POST /checkout\" --depth 1  or  /flow make charge"),
+    Command("task start", "task.start", ("name",), example="/task start \"Train whiteboard model\" --estimate 45m --at ml"),
+    Command("task update", "task.update", ("task",), example="/task update \"Train whiteboard model\" --progress 40% --message \"epoch 2 of 3\""),
+    Command("task done", "task.done", ("task",), choices={"--failed": ("failed", "true")}, example="/task done \"Train whiteboard model\"  or  --failed"),
+    Command("task list", "task.list", example="/task list"),
     Command("pages", "frontend.pages", example="/pages"),
     Command("frontend", "frontend.run", ("action",), example="/frontend start  or  /frontend stop"),
 )
@@ -369,16 +411,16 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
 # Input: none
 # Output: str
 # Processing: The command reference as a Markdown table.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-12
 def markdown() -> str:
     import backend.whiteboard.ops  # noqa: F401  (registers operations)
 
-    rows = ["| Command | Operation | MCP tool | Confirms | What it does | Example |", "|---|---|---|---|---|---|"]
+    rows = ["| Command | Operation | Confirms | What it does | Example |", "|---|---|---|---|---|"]
     for command in COMMANDS:
         spec = OPERATIONS[command.op]
         confirm = "yes" if spec.confirm is True else ("sometimes" if callable(spec.confirm) else "")
-        rows.append(f"| `/{command.phrase}` | `{spec.name}` | `{spec.group}` | {confirm} | {spec.summary} "
+        rows.append(f"| `/{command.phrase}` | `{spec.name}` | {confirm} | {spec.summary} "
                     f"| `{command.example.replace('|', '/')}` |")
     return "\n".join(rows)
 

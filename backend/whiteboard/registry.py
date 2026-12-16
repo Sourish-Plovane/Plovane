@@ -1,10 +1,11 @@
 """Every whiteboard operation, registered once, plus argument helpers.
 
 An operation is a function ``handler(ctx, **args) -> dict`` decorated with
-:func:`operation`. The decorator records its slash command, the sheet's MCP
-tool name, whether it changes anything, whether it must be confirmed, and
-whether an AI agent may run it. The engine, the command parser, the HTTP API
-and the MCP tools all read this one table.
+:func:`operation`. The decorator records its slash command, whether it changes anything, whether
+it must be confirmed, and whether an AI agent may run it. The engine, the
+command parser and the HTTP API read this one table. The whiteboard is changed
+only through Plovane itself (the person and Plovane's own AI); it has no MCP
+tools.
 """
 
 from __future__ import annotations
@@ -35,10 +36,6 @@ class OpSpec:
     handler: Callable[..., dict[str, Any]]
     command: str
     """Slash command a person types, e.g. ``/block add``."""
-    tool: str
-    """The command sheet's MCP tool name, e.g. ``plovane_block_add``."""
-    group: str
-    """Grouped MCP tool that carries it, e.g. ``plovane_block``."""
     summary: str
     mutates: bool = True
     confirm: bool | Callable[[dict[str, Any]], bool] = False
@@ -49,13 +46,13 @@ class OpSpec:
 OPERATIONS: dict[str, OpSpec] = {}
 
 
-# Input: name (str), command (str), tool (str), group (str), mutates (bool), confirm (bool | Callable), agents (bool)
+# Input: name (str), command (str), mutates (bool), confirm (bool | Callable), agents (bool)
 # Output: Callable
 # Processing: Decorator that registers a handler as an operation.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-12
 def operation(
-    name: str, *, command: str, tool: str, group: str, mutates: bool = True,
+    name: str, *, command: str, mutates: bool = True,
     confirm: bool | Callable[[dict[str, Any]], bool] = False, agents: bool = True,
 ) -> Callable:
     # Input: handler (Callable)
@@ -65,7 +62,7 @@ def operation(
     # Date: 2026-10-22
     def register(handler: Callable) -> Callable:
         summary = (handler.__doc__ or "").strip().splitlines()[0] if handler.__doc__ else name
-        OPERATIONS[name] = OpSpec(name, handler, command, tool, group, summary, mutates, confirm, agents)
+        OPERATIONS[name] = OpSpec(name, handler, command, summary, mutates, confirm, agents)
         return handler
 
     return register
@@ -147,3 +144,16 @@ def flag(value: Any) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).lower() in ("1", "true", "on", "yes", "y")
+
+
+UNMARKED_CHANGES = frozenset({"history.undo", "history.redo", "git.sync"})
+"""Operations that change the board or project but manage history themselves, so they are not marked mutates."""
+
+
+# Input: spec (OpSpec)
+# Output: bool
+# Processing: Whether an operation changes the board or project, counting the ones that keep their own history.
+# Changed by: Claude Code
+# Date: 2026-11-25
+def changes_board(spec: OpSpec) -> bool:
+    return spec.mutates or spec.name in UNMARKED_CHANGES

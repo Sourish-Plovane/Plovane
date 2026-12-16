@@ -56,7 +56,8 @@ BLOCK_STYLE = {
     "border_style": ("solid", "dashed", "dotted"), "radius": "number",
     "shape": ("rectangle", "rounded", "pill", "circle", "hexagon", "cylinder"),
     "shadow": ("none", "soft", "strong"), "icon": "text", "label_size": "number",
-    "opacity": "unit",
+    "opacity": "unit", "text_color": "hex", "text_scale": "number", "text_weight": ("normal", "bold"),
+    "text_wrap": "number",
 }
 """Block style properties and what each accepts (sheet: Style Properties)."""
 
@@ -146,6 +147,20 @@ class Layer:
     shows: list[str] = field(default_factory=list)
 
 
+PIN_FIELDS = ("name", "kind", "layer", "x", "y", "w", "h", "parent", "style", "preset")
+"""Fields a person can pin on a block, so the whiteboard AI and automatic layout leave them as they are."""
+
+
+# Input: block (Block), fields (str)
+# Output: bool
+# Processing: Whether any of the given fields is pinned on a block (any field at all when none are given).
+# Changed by: Claude Code
+# Date: 2026-11-26
+def pinned(block: Any, *fields: str) -> bool:
+    held = set(block.meta.get("pinned") or ())
+    return bool(held & set(fields)) if fields else bool(held)
+
+
 @dataclass
 class Block:
     id: str
@@ -203,7 +218,8 @@ class Agent:
     grants: list[dict[str, str]] = field(default_factory=list)
     regions: list[dict[str, Any]] = field(default_factory=list)
     connection: str = ""
-    """How the AI reaches the board: "mcp" (it holds a token) or "api" (Plovane calls it with a key)."""
+    """"api" when Plovane's AI runs it with your key; empty when not set up. (Boards saved when
+    agents could connect over MCP may still say "mcp"; it is read as not set up.)"""
     provider: str = ""
     """For "api": anthropic, deepseek or openai."""
     model: str = ""
@@ -259,12 +275,16 @@ class Board:
     # Input: data (dict[str, Any])
     # Output: Board
     # Processing: Rebuild a board from its JSON data.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Changed by: Claude Code
+    # Date: 2026-12-12
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Board:
-        from backend.whiteboard.overlays import default_overlays, default_roles
+        from backend.whiteboard.overlays import ADDED_LATER, default_overlays, default_roles
 
+        overlays = dict(data["overlays"]) if "overlays" in data else default_overlays()
+        if "overlays" in data:  # boards saved before a default overlay existed get it too
+            fresh = default_overlays()
+            overlays.update({k: fresh[k] for k in ADDED_LATER if k not in overlays and k in fresh})
         return cls(
             version=data.get("version", BOARD_VERSION),
             layers={int(k): Layer(**v) for k, v in data.get("layers", {}).items()},
@@ -273,8 +293,10 @@ class Board:
             endpoints={k: Endpoint(**v) for k, v in data.get("endpoints", {}).items()},
             presets=dict(data.get("presets", {})),
             templates={k: Template(**v) for k, v in data.get("templates", {}).items()},
-            agents={k: Agent(**v) for k, v in data.get("agents", {}).items()},
-            overlays=dict(data["overlays"]) if "overlays" in data else default_overlays(),
+            # An agent saved as connecting over MCP (no longer offered) loads as not set up.
+            agents={k: Agent(**{**v, "connection": "" if v.get("connection") == "mcp" else v.get("connection", "")})
+                    for k, v in data.get("agents", {}).items()},
+            overlays=overlays,
             roles=dict(data["roles"]) if "roles" in data else default_roles(),
             views=dict(data.get("views", {})),
             view=dict(data.get("view", {})),

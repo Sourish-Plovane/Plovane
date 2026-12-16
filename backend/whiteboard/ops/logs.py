@@ -96,6 +96,11 @@ def resolve_in_project(raw: str, root: Path) -> str | None:
     return None
 
 
+# Input: path (Path), root (Path)
+# Output: bool
+# Processing: Whether a path lies inside the project root.
+# Changed by: Claude Code
+# Date: 2026-12-11
 def _inside(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -109,7 +114,7 @@ def _inside(path: Path, root: Path) -> bool:
 # Processing: Read a log file, map each file-and-line mention to a project file, and save counts for the overlay.
 # Changed by: Claude Code
 # Date: 2026-11-24
-@operation("logs.scan", command="/logs scan", tool="plovane_logs_scan", group="plovane_code")
+@operation("logs.scan", command="/logs scan")
 def scan(ctx: Context, target: str) -> dict[str, Any]:
     """Finds the files a log file blames for errors and badges them with how many times."""
     rel = str(target).strip().lstrip("/")
@@ -159,7 +164,7 @@ def scan(ctx: Context, target: str) -> dict[str, Any]:
 # Processing: Return the last log scan so a person can see it without opening the saved file.
 # Changed by: Claude Code
 # Date: 2026-11-24
-@operation("logs.show", command="/logs show", tool="plovane_logs_show", group="plovane_code", mutates=False)
+@operation("logs.show", command="/logs show", mutates=False)
 def show(ctx: Context) -> dict[str, Any]:
     """Returns the last recorded log scan (used by the 'Errors in logs' overlay)."""
     path = ctx.root / STATE_DIR / LOG_FILE

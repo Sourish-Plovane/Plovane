@@ -45,7 +45,25 @@
     color:#20242c;
 }
 .workbench[hidden] { display:none; }
-.wb-tabs { display:flex; align-items:stretch; height:40px; background:#f6f7f9; border-bottom:1px solid #e6e8ee; overflow-x:auto; scrollbar-width:none; }
+/* Tab strip is pinned at the top of the canvas area so the open files stay visible
+   over the whiteboard as well as the editor — click a tab to jump between them. */
+.wb-tabs {
+    position:absolute;
+    top:0;
+    left:0;
+    right:0;
+    height:40px;
+    z-index:25;
+    display:flex;
+    align-items:stretch;
+    background:#f6f7f9;
+    border-bottom:1px solid #e6e8ee;
+    overflow-x:auto;
+    scrollbar-width:none;
+}
+.wb-tabs[hidden] { display:none; }
+body.wb-has-tabs .canvas-toolbar { top:40px; }
+body.wb-has-tabs .workbench { top:40px; }
 .wb-tab {
     display:flex;
     align-items:center;

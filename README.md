@@ -30,7 +30,7 @@ Plovane/
 | ML models, training, the recommendation API | `ml/README.md` |
 | Calling the recommender from the backend | `ml/serving/API.md` |
 | Backend: MCP server, whiteboard, local backend, cloud server, library, credits | `backend/README.md` |
-| Connecting AI agents (Claude Code, Claude Desktop) | `backend/mcp_server/README.md` |
+| Plovane's code library over MCP (Claude Code, Claude Desktop) | `backend/mcp_server/README.md` |
 | Frontend (desktop app, CLI) | `frontend/README.md` |
 
 Every folder has a README saying what belongs in it.
@@ -44,7 +44,7 @@ Plovane has five parts. You only need the ones you use:
 | Whiteboard server | Draws your project as blocks; everything else talks to it | http://127.0.0.1:8700/whiteboard |
 | Desktop app | A window around the whiteboard; starts the server for you | — |
 | Recommendation API | Searches the verified library | http://127.0.0.1:8600 |
-| MCP server | Lets Claude Code or Claude Desktop use Plovane | runs inside Claude |
+| MCP server | Lets Claude Code or Claude Desktop search Plovane's code library (not the whiteboard) | runs inside Claude |
 | Landing page | The product website | https://plovane.com (local: http://127.0.0.1:5500/landing/) |
 
 ### 1. Install the tools (once)
@@ -134,6 +134,8 @@ Clearing `ELECTRON_RUN_AS_NODE` matters in VS Code's terminal, which sets it and
 
 You can also open a folder straight from the command line: `plovane open --dir <project folder>`.
 
+The main whiteboard starts empty. Press **Connect Claude Code** on it, then ask Claude to build something, and Plovane draws it as Claude works. Your existing folders and files are on the **File explorer** tab, which has overlays for vulnerabilities, leaked secrets and more.
+
 **Whiteboard in a browser (no desktop app).** From the repository root:
 
 ```sh
@@ -150,10 +152,11 @@ python -m ml.serving.service.app
 
 It listens on http://127.0.0.1:8600. The first request loads the models, which takes about 10 seconds.
 
-**MCP server for Claude Code.** Run once from the repository root, with the environment active:
+**Code library over MCP for Claude Code.** Run once from the repository root, with the environment active.
+It gives the AI Plovane's cited code library; it has no whiteboard tools, because only Plovane changes the whiteboard:
 
 ```sh
-claude mcp add plovane -- plovane mcp --dir <project folder> --agent claude
+claude mcp add plovane -- plovane mcp
 ```
 
 For Claude Desktop, see `backend/mcp_server/README.md`.

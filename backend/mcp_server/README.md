@@ -2,8 +2,12 @@
 
 Gives Claude Code, Claude Desktop or any other MCP client access to Plovane's
 models: the B06 helper recommender (retrieval plus the trained Stage 2
-cross-encoder), the helper finder, and hosted LLMs (Claude, OpenAI). It runs
-locally over stdio.
+cross-encoder), the helper finder, the code library's sources, and hosted LLMs
+(Claude, OpenAI). It runs locally over stdio.
+
+It has no whiteboard tools. Only Plovane changes the whiteboard (the person
+and Plovane's own AI); an outside AI writes code, and Plovane redraws the
+whiteboard from it.
 
 ## Setup (once)
 
@@ -22,22 +26,11 @@ printing the exact command to register the server.
 
 ## Register it
 
-**Recommended:** `plovane mcp` opens the project's whiteboard and forwards every
-whiteboard tool call to it as a named agent, so what the AI does shows up live:
+With the Plovane CLI installed, `plovane mcp` runs the same server:
 
 ```sh
-claude mcp add plovane -- plovane mcp --dir /path/to/project --agent claude
+claude mcp add plovane -- plovane mcp
 ```
-
-The agent works on the main whiteboard, `whiteboard.plo`. To point it at
-another whiteboard, add `--board designs/payments.plo` (or set
-`PLOVANE_BOARD`). Its access is the same on every whiteboard, because agents
-belong to the whole project.
-
-The commands below run the server directly. The whiteboard tools then edit
-the project in-process as `PLOVANE_AGENT` (default `claude`), which a person
-must add and grant access first. See `backend/whiteboard/README.md`,
-*Connecting an AI*.
 
 **Claude Code**, run from the repository root:
 
@@ -81,35 +74,17 @@ using your own clone path and python:
 take either `path`, or pasted `code` plus a `filename` (the filename sets the
 language).
 
-### Whiteboard tools
+### Library tools
 
-The server also carries the whiteboard: 15 tools grouped by noun plus
-`plovane_command`, 16 in all. Each grouped tool takes an `action`, its
-`args`, and optionally `confirm` and `dry_run`. For example, `plovane_block`
-with `{"action": "add", "args": {"kind": "service", "name": "auth"}}` does the
-same as typing `/block add service auth`.
-
-| Tool | Actions |
+| Tool | What it does |
 |---|---|
-| `plovane_layer`, `plovane_view` | read the whole board (`board_read`), layers, zoom, find, focus, layout, filter |
-| `plovane_project`, `plovane_block` | real folders and files, block add/move/group/split/merge/rename/delete/info |
-| `plovane_place`, `plovane_style` | placement, alignment, size, grid, styles, presets, theme |
-| `plovane_connect`, `plovane_endpoint` | arrows, imports, trace, dependencies, API endpoints and their client calls |
-| `plovane_compile` | English step blocks, edit, compile with a test run, replace a step with a library helper, `blocks_generate` (the AI's own outline of a file as nested blocks) |
-| `plovane_template`, `plovane_batch` | templates and all-or-nothing batches |
-| `plovane_library`, `plovane_code`, `plovane_history`, `plovane_agent` | library, code, scans, health, undo, Git, agent logs, `summary` / `translate` (readable code), `security`, and `working` / `done` (tell the whiteboard what you are working on) |
-| `plovane_command` | any slash command as text |
+| `list_library_sources` | Where the library's code came from: link, pinned commit, licence, entries. |
+| `discover_library_sources` | Searches GitHub, GitLab, Hugging Face or npm for code to add; nothing is downloaded. |
+| `add_to_library` | Adds sources to the library, licence-gated and cited. |
 
-While working, call `plovane_agent` with `{"action": "working", "args": {"target": "src/payments", "task": "add refunds"}}` so the folder shows a banner on the whiteboard, and `done` when finished. After reading a file, `plovane_code` `summary_set` stores your one-line summary for free. `plovane_view` `board_make` builds a structure, api, security or frontend whiteboard when the task needs one.
-
-To have the AI draw the blocks inside a file without an API key, ask it to
-read the file and call `plovane_compile` with `{"action": "blocks_generate",
-"args": {"target": "src/billing.py", "blocks": [{"name": "Charge a card",
-"summary": "...", "lines": [5, 11], "children": [...]}]}}`. The whiteboard
-checks the line ranges and draws the result live.
-
-The full command list is in `backend/whiteboard/README.md`. Commands that grant or
-revoke access are not available here: a person runs them in the whiteboard.
+There are no whiteboard tools. Only Plovane changes the whiteboard: the person
+and Plovane's own AI. Code an outside AI writes is picked up from the files,
+and Plovane's AI redraws the diagram from it.
 
 ## Settings (environment variables)
 
@@ -119,8 +94,6 @@ revoke access are not available here: a person runs them in the whiteboard.
 | `PLOVANE_NO_CROSS_ENCODER` | Skips the cross-encoder. Faster and needs less RAM, but @1 drops to 52%. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | Enable `ask_llm` for that provider. |
 | `PLOVANE_ANTHROPIC_MODEL`, `PLOVANE_OPENAI_MODEL`, `PLOVANE_DEEPSEEK_MODEL` | Change the default model (`claude-sonnet-5-5`, `gpt-5`, `deepseek-chat`). |
-| `PLOVANE_PROJECT` | The project the whiteboard tools edit. The default is the folder the server starts in. |
-| `PLOVANE_AGENT` | The agent name the whiteboard tools act as, checked against its grants. Unset means a person. |
 | `PLOVANE_LLM_PROVIDER` | `anthropic` (the default), `openai` or `deepseek`, for the whiteboard's English blocks and `/explain`. |
 
 ## Speed (laptop CPU, measured)

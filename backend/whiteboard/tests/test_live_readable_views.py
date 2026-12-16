@@ -7,7 +7,7 @@ import urllib.request
 
 from backend.whiteboard.ops import live
 from backend.whiteboard.ops.readable import rule_line
-from whiteboard_helpers import ScriptedLLM, fails, ok, project
+from whiteboard_helpers import ScriptedLLM, fails, ok, project, searched
 
 FILES = {
     "src/payments/routes.py": '"""Payment routes: charge a card and refund it."""\nimport sqlite3\n\n\n'
@@ -33,6 +33,7 @@ def shop(tmp_path, llm=None):
     ok(ws, "/endpoint add payments POST /charge/{id}")
     ok(ws, "/agent add claude")
     ok(ws, "/agent grant claude src --mode read-write", confirm=True)
+    searched(ws, "claude")
     return ws
 
 
@@ -189,14 +190,15 @@ def test_translate_line_by_line(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Whiteboards built for one job: each its own .plo, made by an agent too, kept unless refreshed.
+# Processing: Whiteboards built for one job: each its own .plo, kept unless refreshed; an agent may not make one.
 # Changed by: Claude Code
 # Date: 2026-11-18
 def test_board_make_each_kind(tmp_path):
     ws = shop(tmp_path)
     ok(ws, "/connect src -> payments --type api --endpoint 'POST /charge/{id}'", confirm=True)
     for kind in ("structure", "api", "security", "frontend"):
-        made = ok(ws, f"/board make {kind}", actor="claude")
+        assert fails(ws, f"/board make {kind}", actor="claude") == "FORBIDDEN"
+        made = ok(ws, f"/board make {kind}")
         assert made["board"] == f"whiteboards/{kind}.plo"
         text = (tmp_path / made["board"]).read_text()
         assert json.loads(text)["format"] == "plovane-whiteboard" and f"about-{kind}" in text

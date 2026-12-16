@@ -102,7 +102,7 @@ def scan_text(path: str, text: str) -> list[dict[str, Any]]:
 # Processing: Place a security block over an area and scan its code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("health.scan", command="/scan", tool="plovane_scan", group="plovane_code")
+@operation("health.scan", command="/scan")
 def scan(ctx: Context, target: str) -> dict[str, Any]:
     """Places a security detection block over an area and scans it."""
     try:
@@ -133,7 +133,7 @@ def scan(ctx: Context, target: str) -> dict[str, Any]:
 # Processing: Active alerts, optionally at or above a severity.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("health.alerts", command="/alerts", tool="plovane_alerts", group="plovane_code", mutates=False)
+@operation("health.alerts", command="/alerts", mutates=False)
 def alerts(ctx: Context, severity: str | None = None) -> dict[str, Any]:
     """Lists active alerts on the diagram."""
     if severity is not None and severity not in SEVERITIES:
@@ -148,7 +148,7 @@ def alerts(ctx: Context, severity: str | None = None) -> dict[str, Any]:
 # Processing: Mark blocks that are missing, broken or failing tests.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("health.check", command="/health", tool="plovane_health", group="plovane_code")
+@operation("health.check", command="/health")
 def health(ctx: Context, run_tests: Any = False) -> dict[str, Any]:
     """Marks blocks with failing tests or broken connections."""
     problems: list[dict[str, Any]] = []
@@ -196,7 +196,7 @@ def health(ctx: Context, run_tests: Any = False) -> dict[str, Any]:
 # Processing: Start, stop or read a running process whose output shows on a block.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("health.monitor", command="/monitor", tool="plovane_monitor", group="plovane_code", mutates=False)
+@operation("health.monitor", command="/monitor", mutates=False)
 def monitor(ctx: Context, action: str, target: str | None = None, cmd: str | None = None,
             lines: Any = 20) -> dict[str, Any]:
     """Runs the project and shows live values on blocks and arrows.

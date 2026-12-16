@@ -272,6 +272,9 @@ def parsed(value: Any, name: str, kind: type | None = None) -> Any:
     if isinstance(value, str):
         try:
             value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            near = value[max(0, exc.pos - 20): exc.pos + 20]
+            raise OpError("INVALID_ARGS", f"--{name} must be JSON ({exc.msg} at character {exc.pos}, near {near!r})") from None
         except ValueError:
             raise OpError("INVALID_ARGS", f"--{name} must be JSON") from None
     if kind is not None and not isinstance(value, kind):
@@ -350,7 +353,7 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
 # Processing: Create or overwrite one block exactly as given; project files are not touched.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("block.put", command="/block put", tool="plovane_block_put", group="plovane_block", agents=False)
+@operation("block.put", command="/block put", agents=False)
 def put_block(ctx: Context, block: str, kind: str, name: str, layer: Any, at: Any = "0,0", size: Any = None,
               parent: str | None = None, path: str | None = None, symbol: str | None = None,
               preset: str | None = None, status: str = "built", style: Any = None,
@@ -381,7 +384,7 @@ def put_block(ctx: Context, block: str, kind: str, name: str, layer: Any, at: An
 # Processing: Create or overwrite one arrow exactly as given; no code is written.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("arrow.put", command="/arrow put", tool="plovane_arrow_put", group="plovane_connect", agents=False)
+@operation("arrow.put", command="/arrow put", agents=False)
 def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, type: str = "calls",
               endpoint: str | None = None, status: str = "built", style: Any = None,
               meta: Any = None) -> dict[str, Any]:
@@ -405,7 +408,7 @@ def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, typ
 # Processing: Create or overwrite one endpoint exactly as given; no handler code is written.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("endpoint.put", command="/endpoint put", tool="plovane_endpoint_put", group="plovane_endpoint",
+@operation("endpoint.put", command="/endpoint put",
            agents=False)
 def put_endpoint(ctx: Context, endpoint: str, status: str = "planned", request: Any = None, response: Any = None,
                  mock: Any = None, last_test: Any = None, handler: str | None = None) -> dict[str, Any]:
@@ -431,7 +434,7 @@ def put_endpoint(ctx: Context, endpoint: str, status: str = "planned", request: 
 # Processing: Create or overwrite one agent and its access exactly as given.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("agent.put", command="/agent put", tool="plovane_agent_put", group="plovane_agent", agents=False)
+@operation("agent.put", command="/agent put", agents=False)
 def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions: Any = None) -> dict[str, Any]:
     """Restores one agent and its access (whiteboard files)."""
     from backend.whiteboard.ops.agents import check_mode
@@ -460,7 +463,7 @@ def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions:
 # Processing: Create or overwrite one layer exactly as given.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("layer.put", command="/layer put", tool="plovane_layer_put", group="plovane_layer", agents=False)
+@operation("layer.put", command="/layer put", agents=False)
 def put_layer(ctx: Context, number: Any, zoom: Any, name: str | None = None, show: Any = None) -> dict[str, Any]:
     """Restores one layer exactly (whiteboard files)."""
     ctx.require(None)
@@ -475,7 +478,7 @@ def put_layer(ctx: Context, number: Any, zoom: Any, name: str | None = None, sho
 # Processing: Create or overwrite one custom template exactly as given.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("template.put", command="/template put", tool="plovane_template_put", group="plovane_template",
+@operation("template.put", command="/template put",
            agents=False)
 def put_template(ctx: Context, template: str, description: str = "", blocks: Any = None,
                  arrows: Any = None) -> dict[str, Any]:
@@ -532,7 +535,7 @@ def whiteboards(root: Any) -> list[str]:
 # Processing: Every whiteboard in the project.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("board.list", command="/boards", tool="plovane_board_list", group="plovane_history", mutates=False)
+@operation("board.list", command="/boards", mutates=False)
 def list_boards(ctx: Context) -> dict[str, Any]:
     """Lists the project's whiteboards (.plo files)."""
     return {"main": MAIN_BOARD, "current": ctx.ws.board_file, "boards": whiteboards(ctx.root)}
@@ -543,7 +546,7 @@ def list_boards(ctx: Context) -> dict[str, Any]:
 # Processing: Create a new whiteboard file: empty, or from a whiteboard file's content.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("board.new", command="/board new", tool="plovane_board_new", group="plovane_history", agents=False)
+@operation("board.new", command="/board new", agents=False)
 def new_board(ctx: Context, path: str, content: Any = None) -> dict[str, Any]:
     """Creates a new whiteboard (.plo file) to open in its own tab."""
     ctx.require(None)
@@ -570,7 +573,7 @@ def new_board(ctx: Context, path: str, content: Any = None) -> dict[str, Any]:
 # Processing: Rewrite this whiteboard's own .plo, or save a copy of it as another .plo.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("board.save", command="/board save", tool="plovane_board_save", group="plovane_history",
+@operation("board.save", command="/board save",
            mutates=False, agents=False)
 def save(ctx: Context, path: str | None = None) -> dict[str, Any]:
     """Saves the whiteboard to its .plo file, or a copy to another one."""
@@ -598,7 +601,7 @@ def save(ctx: Context, path: str | None = None) -> dict[str, Any]:
 # Processing: Replace this whiteboard with the one a .plo file's commands build, all or nothing.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("board.load", command="/board load", tool="plovane_board_load", group="plovane_history",
+@operation("board.load", command="/board load",
            confirm=True, agents=False)
 def load(ctx: Context, path: str | None = None, content: Any = None) -> dict[str, Any]:
     """Replaces the whiteboard with a saved .plo file of commands."""

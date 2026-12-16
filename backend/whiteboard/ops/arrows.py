@@ -77,7 +77,7 @@ def arrow_record(arrow: Arrow) -> dict[str, Any]:
 # Processing: Draw a typed arrow and write the code it stands for.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("connect", command="/connect", tool="plovane_connect", group="plovane_connect")
+@operation("connect", command="/connect")
 def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoint: str | None = None,
             request: Any = None, curve: Any = None, color: Any = None, label: Any = None, width: Any = None,
             dash: Any = None) -> dict[str, Any]:
@@ -118,7 +118,7 @@ def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoin
 # Processing: Remove an arrow and the code it wrote.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("disconnect", command="/disconnect", tool="plovane_disconnect", group="plovane_connect",
+@operation("disconnect", command="/disconnect",
            confirm=True)
 def disconnect(ctx: Context, source: str, target: str, type: str | None = None) -> dict[str, Any]:
     """Removes a connection."""
@@ -138,7 +138,7 @@ def disconnect(ctx: Context, source: str, target: str, type: str | None = None) 
 # Processing: Everything a block connects to, both ways.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("connections", command="/connections", tool="plovane_connections", group="plovane_connect",
+@operation("connections", command="/connections",
            mutates=False)
 def connections(ctx: Context, block: str) -> dict[str, Any]:
     """Lists everything a block connects to."""
@@ -156,7 +156,7 @@ def connections(ctx: Context, block: str) -> dict[str, Any]:
 # Processing: The path a request takes: callers, endpoint, and everything downstream.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("trace", command="/trace", tool="plovane_trace", group="plovane_connect", mutates=False)
+@operation("trace", command="/trace", mutates=False)
 def trace(ctx: Context, request: str) -> dict[str, Any]:
     """Highlights the full path a request takes."""
     wanted = request.strip()
@@ -193,7 +193,7 @@ def trace(ctx: Context, request: str) -> dict[str, Any]:
 # Processing: What a block depends on (or what depends on it), drawn and in code.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("deps", command="/deps", tool="plovane_deps", group="plovane_connect", mutates=False)
+@operation("deps", command="/deps", mutates=False)
 def deps(ctx: Context, block: str, reverse: Any = False, depth: Any = None) -> dict[str, Any]:
     """Shows what a block depends on, or what depends on it."""
     target = ctx.board.block(block)
@@ -227,7 +227,7 @@ def deps(ctx: Context, block: str, reverse: Any = False, depth: Any = None) -> d
 # Processing: Restyle an existing arrow.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("arrow.style", command="/arrow style", tool="plovane_arrow_style", group="plovane_connect")
+@operation("arrow.style", command="/arrow style")
 def arrow_style(ctx: Context, source: str, target: str, type: str | None = None, width: Any = None,
                 dash: Any = None, head: Any = None, color: Any = None, label: Any = None, curve: Any = None,
                 curvature: Any = None) -> dict[str, Any]:
@@ -247,10 +247,61 @@ def arrow_style(ctx: Context, source: str, target: str, type: str | None = None,
 # Processing: Change how an arrow bends.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("arrow.route", command="/arrow route", tool="plovane_arrow_route", group="plovane_connect")
+@operation("arrow.route", command="/arrow route")
 def arrow_route(ctx: Context, source: str, target: str, curve: Any = None, curvature: Any = None,
                 type: str | None = None) -> dict[str, Any]:
     """Changes how an arrow bends."""
     if curve is None and curvature is None:
         raise OpError("INVALID_ARGS", "give --curve straight|smooth|orthogonal and/or --curvature 0-1")
     return arrow_style(ctx, source, target, type=type, curve=curve, curvature=curvature)
+
+
+MAX_STEPS = 4
+"""Most code steps one arrow lists."""
+
+
+# Input: ctx (Context), source (str), target (str), steps (Any), type (str | None)
+# Output: dict[str, Any]
+# Processing: Say exactly where in the code an arrow happens: up to four steps, each a real file, optionally one of its functions, and what it does there. Unknown files are refused; an unknown function is dropped with a note; no steps clears them.
+# Changed by: Claude Code
+# Date: 2026-11-27
+@operation("arrow.detail", command="/arrow detail")
+def arrow_detail(ctx: Context, source: str, target: str, steps: Any = None, type: str | None = None) -> dict[str, Any]:
+    """Says where in the code an arrow happens: steps=[{"file": "src/pay.py", "function": "charge", "does": "sends the card to Stripe"}]. Shown when someone zooms into the arrow."""
+    import json
+
+    from backend.whiteboard.refactor import symbols
+
+    arrow = find_arrow(ctx, source, target, type)
+    ctx.require(ctx.board.blocks[arrow.source])
+    if isinstance(steps, str):
+        try:
+            steps = json.loads(steps) if steps.strip() else []
+        except json.JSONDecodeError as exc:
+            raise OpError("INVALID_ARGS", f"steps is a JSON list: {exc}") from exc
+    if not isinstance(steps, list):
+        raise OpError("INVALID_ARGS", 'steps is a list like [{"file": "...", "function": "...", "does": "..."}]')
+    via, lines = [], []
+    for step in steps[:MAX_STEPS]:
+        if not isinstance(step, dict):
+            raise OpError("INVALID_ARGS", "each step is an object with file, function and does")
+        file = str(step.get("file") or "").strip().strip("/")
+        if not file or not ctx.fs.exists(file) or ctx.fs.is_dir(file):
+            raise OpError("NOT_FOUND", f"no file {file!r} in the project")
+        does = " ".join(str(step.get("does") or "").split())[:120]
+        function, line = str(step.get("function") or "").strip(), None
+        if function:
+            found = next((s for s in symbols(ctx.fs.read(file), file) if function in (s.name, s.qualname)), None)
+            if found is None:
+                ctx.notes.append(f"{file} has no function {function!r}; kept the file only")
+                function = ""
+            else:
+                line = found.start_line
+        via.append({"file": file, "function": function or None, "line": line, "does": does})
+        lines.append(f"{file}{' · ' + function if function else ''}{': ' + does if does else ''}")
+    if via:
+        arrow.meta |= {"via": via, "detail": lines}
+    else:
+        arrow.meta.pop("via", None)
+        arrow.meta.pop("detail", None)
+    return arrow_record(arrow) | {"via": via}

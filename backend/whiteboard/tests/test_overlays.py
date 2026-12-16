@@ -54,7 +54,7 @@ def state(ws, actor: str = "user") -> dict:
 # Date: 2026-11-22
 def test_roles_decide_which_overlays_are_on(tmp_path):
     ws = shop(tmp_path)
-    assert state(ws)["active"] == ["api_endpoints", "test_health", "agent_access", "library_code"]
+    assert state(ws)["active"] == ["api_endpoints", "test_health", "agent_access", "library_code", "api_requests"]
     ok(ws, "/role use cyber")
     assert state(ws)["active"] == ["code_vulnerabilities", "leaked_secrets", "unauthenticated_endpoints",
                                    "api_endpoints"]
@@ -199,16 +199,19 @@ def test_scans_are_cached_until_a_file_changes(tmp_path, monkeypatch):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check a custom overlay is reported as not yet runnable, and old boards get the default overlays.
+# Processing: Check a custom overlay runs, one with an undefined tag says why it can't, and old boards get the
+#             default overlays.
 # Changed by: Claude Code
-# Date: 2026-11-22
-def test_custom_overlays_wait_and_old_boards_get_defaults(tmp_path):
+# Date: 2026-12-10
+def test_custom_overlays_run_and_old_boards_get_defaults(tmp_path):
     ws = shop(tmp_path)
     ws.board.overlays["db_writes"] = {"label": "DB writes", "source": "custom", "created_by": "ai",
                                       "author": "usr", "match": {"node_type": "endpoint"},
                                       "channel": "badge", "appearance": {"3": "mark"}}
     ok(ws, "/overlay on db_writes")
-    assert "rule engine" in state(ws)["unavailable"]["db_writes"]
+    assert "db_writes" not in state(ws)["unavailable"] and "db_writes" in state(ws)["results"]
+    ws.board.overlays["db_writes"]["match"] = {"has_tag": "input_validation"}
+    assert "not defined" in state(ws)["unavailable"]["db_writes"]
     old = Board.from_dict({"blocks": {}})
     assert "cyber_security" in old.overlays and "developer" in old.roles and old.views == {}
 

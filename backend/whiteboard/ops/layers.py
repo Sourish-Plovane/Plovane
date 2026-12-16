@@ -61,7 +61,7 @@ def show(ctx: Context, layer: Layer, zoom: float) -> dict[str, Any]:
 # Processing: Create a layer with its zoom range and block types.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("layer.define", command="/layer define", tool="plovane_layer_define", group="plovane_layer")
+@operation("layer.define", command="/layer define")
 def define(ctx: Context, number: Any, zoom: Any, show: Any = None, name: str | None = None) -> dict[str, Any]:
     """Creates a layer with its zoom range and the block types it shows."""
     ctx.require(None)
@@ -80,7 +80,7 @@ def define(ctx: Context, number: Any, zoom: Any, show: Any = None, name: str | N
 # Processing: Change a layer's zoom range or contents.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("layer.edit", command="/layer edit", tool="plovane_layer_edit", group="plovane_layer")
+@operation("layer.edit", command="/layer edit")
 def edit(ctx: Context, number: Any, zoom: Any = None, show: Any = None) -> dict[str, Any]:
     """Changes a layer's zoom range or contents."""
     ctx.require(None)
@@ -99,7 +99,7 @@ def edit(ctx: Context, number: Any, zoom: Any = None, show: Any = None) -> dict[
 # Processing: Every layer with its range, contents and block count.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("layer.list", command="/layer list", tool="plovane_layer_list", group="plovane_layer", mutates=False)
+@operation("layer.list", command="/layer list", mutates=False)
 def list_layers(ctx: Context) -> dict[str, Any]:
     """Shows all layers with their ranges and contents."""
     return {"layers": [
@@ -113,7 +113,7 @@ def list_layers(ctx: Context) -> dict[str, Any]:
 # Processing: Give a layer a readable name.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("layer.rename", command="/layer rename", tool="plovane_layer_rename", group="plovane_layer")
+@operation("layer.rename", command="/layer rename")
 def rename(ctx: Context, number: Any, name: str) -> dict[str, Any]:
     """Gives a layer a readable name."""
     ctx.require(None)
@@ -127,7 +127,7 @@ def rename(ctx: Context, number: Any, name: str) -> dict[str, Any]:
 # Processing: Delete a layer, moving its blocks to the nearest layer.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("layer.remove", command="/layer remove", tool="plovane_layer_remove", group="plovane_layer",
+@operation("layer.remove", command="/layer remove",
            confirm=True)
 def remove(ctx: Context, number: Any) -> dict[str, Any]:
     """Deletes a layer; its blocks move to the nearest layer."""
@@ -163,7 +163,7 @@ def get(ctx: Context, number: Any) -> Layer:
 # Processing: Jump to a zoom level or to a layer.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.zoom", command="/zoom", tool="plovane_zoom", group="plovane_view", mutates=False)
+@operation("view.zoom", command="/zoom", mutates=False)
 def zoom(ctx: Context, level: Any = None, layer: Any = None) -> dict[str, Any]:
     """Jumps to a zoom level or a layer."""
     if layer is not None:
@@ -180,7 +180,7 @@ def zoom(ctx: Context, level: Any = None, layer: Any = None) -> dict[str, Any]:
 # Processing: Zoom into a block: the next layer down, focused on it.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.zoom_into", command="/zoom into", tool="plovane_zoom_into", group="plovane_view", mutates=False)
+@operation("view.zoom_into", command="/zoom into", mutates=False)
 def zoom_into(ctx: Context, block: str) -> dict[str, Any]:
     """Zooms into a specific block."""
     target = ctx.board.block(block)
@@ -198,7 +198,7 @@ def zoom_into(ctx: Context, block: str) -> dict[str, Any]:
 # Processing: Move up one layer.
 # Changed by: Sourish
 # Date: 2026-10-22
-@operation("view.zoom_out", command="/zoom out", tool="plovane_zoom_out", group="plovane_view", mutates=False)
+@operation("view.zoom_out", command="/zoom out", mutates=False)
 def zoom_out(ctx: Context) -> dict[str, Any]:
     """Moves up one layer."""
     current = ctx.board.view.get("layer", 1)

@@ -35,6 +35,8 @@ from backend.whiteboard.registry import OPERATIONS, OpError, OpSpec
 from backend.whiteboard.store import BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes, now
 
 USER = "user"
+BOARD_AI = "plovane"
+"""The whiteboard AI: the one agent that builds and changes the board. It never writes project code."""
 MODES = {"none": 0, "read": 1, "read-write": 2}
 
 
@@ -285,6 +287,45 @@ def call(spec: OpSpec, ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     return spec.handler(ctx, **clean) or {}
 
 
+MANUAL_OPS = frozenset({"block.add", "block.move", "block.rename", "size", "style", "place", "align", "distribute",
+                        "text.size", "text.color", "text.weight", "text.wrap"})
+"""A person's hand edits: the fields they change get pinned, so the whiteboard AI never undoes them."""
+
+
+# Input: before (dict[str, dict]), blocks (dict[str, Block])
+# Output: list[str]
+# Processing: Pinned blocks whose pinned fields changed or that were removed, as "id.field" (or the id) for the message.
+# Changed by: Claude Code
+# Date: 2026-11-26
+def pins_broken(before: dict[str, dict[str, Any]], blocks: dict[str, Any]) -> list[str]:
+    broken: list[str] = []
+    for block_id, old in before.items():
+        fields = (old.get("meta") or {}).get("pinned") or []
+        if not fields:
+            continue
+        new = blocks.get(block_id)
+        if new is None:
+            broken.append(block_id)
+            continue
+        broken.extend(f"{block_id}.{f}" for f in fields if old.get(f) != getattr(new, f, None))
+    return broken
+
+
+# Input: before (dict[str, dict]), blocks (dict[str, Block])
+# Output: None
+# Processing: Pin the fields a person's hand edit changed (a block they drew gets its name and place pinned).
+# Changed by: Claude Code
+# Date: 2026-11-26
+def pin_manual_edits(before: dict[str, dict[str, Any]], blocks: dict[str, Any]) -> None:
+    from backend.whiteboard.model import PIN_FIELDS
+
+    for block_id, block in blocks.items():
+        old = before.get(block_id)
+        fields = {"name", "x", "y"} if old is None else {f for f in PIN_FIELDS if old.get(f) != getattr(block, f)}
+        if fields:
+            block.meta["pinned"] = sorted(set(block.meta.get("pinned") or ()) | fields)
+
+
 # Input: root (Path), name (str)
 # Output: str
 # Processing: A whiteboard file name as a project-relative .plo path, refusing anything outside the project.
@@ -314,7 +355,33 @@ def default_provider() -> str:
     chosen = os.environ.get("PLOVANE_LLM_PROVIDER")
     if chosen:
         return chosen
+    from backend.whiteboard import llm_agent
+
+    if llm_agent.own_status()["running"]:  # your own model, while it is served: nothing goes to an outside AI
+        return llm_agent.OWN
     return next((p for p in ("anthropic", "deepseek", "openai") if os.environ.get(KEY_NAMES[p])), "anthropic")
+
+
+DRAWING_OPS = frozenset({
+    "align", "arrow.route", "arrow.style", "block.add", "block.group", "block.merge", "block.move", "block.rename",
+    "block.split", "blocks.generate", "board.make", "connect", "diagram.draw", "disconnect", "distribute",
+    "external.add", "grid", "layer.define", "layer.edit", "layer.remove", "layer.rename", "overlay.define",
+    "overlay.drop", "overlay.suggest", "place", "preset.define", "project.describe",
+    "project.import", "size", "sketch", "style", "template.apply", "template.create", "template.edit",
+    "theme", "view.layout",
+    "arrow.detail", "block.pin", "block.unpin", "flow.import", "flow.make", "overlay.from_template", "overlay.rule",
+    "project.refresh", "readable.fix", "text.color", "text.shorten", "text.size", "text.weight", "text.wrap",
+})
+"""Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
+AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
+agent's own view (/role use, /overlay on|off) is not here: it changes only what that agent sees."""
+
+
+LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.insert", "library.browse",
+                             "library.show", "library.palette"})
+"""Searching or using the library: an agent runs one of these before it creates a file."""
+LIBRARY_FIRST_SECONDS = 1800
+"""How long one library search lets an agent create files, before it must search again."""
 
 
 class Workspace:
@@ -340,6 +407,7 @@ class Workspace:
         self._main = None if self.board_file == MAIN_BOARD else main
         self._library = library
         self._llm = llm
+        self.library_checks: dict[str, float] = {}  # agent -> when it last searched the library (LIBRARY_FIRST)
         self.store = Store(self.root, self.board_file)
         self.plo_error: str | None = None
         """Why the .plo could not be read; until fixed the board shows its last good state and the file is left alone."""
@@ -450,13 +518,15 @@ class Workspace:
 
     # Input: none
     # Output: dict[str, dict[str, str]]
-    # Processing: For every block, the agents that may reach it and how ("read" or "read-write"), by the grant rules.
+    # Processing: For every block, the agents that may reach it and how ("read" or "read-write"), by the grant rules; the whiteboard AI is left out.
     # Changed by: Claude Code
-    # Date: 2026-11-14
+    # Date: 2026-11-25
     def access_map(self) -> dict[str, dict[str, str]]:
         names = {level: mode for mode, level in MODES.items()}
         found: dict[str, dict[str, str]] = {}
         for agent in sorted(self.board.agents):
+            if agent == BOARD_AI:
+                continue  # the whiteboard AI reaches every block; a chip on each would only add noise
             ctx = Context(self, None, agent, dry_run=True, confirmed=False)  # access() reads the board only
             for block in self.board.blocks.values():
                 level = ctx.access(block)
@@ -538,6 +608,15 @@ class Workspace:
         from ml.serving import llm
 
         provider = provider or default_provider()
+        from backend.whiteboard import llm_agent
+
+        if llm_agent.canonical(provider) == llm_agent.OWN:
+            try:
+                text, usage = llm_agent.complete(llm_agent.OWN, llm_agent.model_for(llm_agent.OWN), system or "", prompt,
+                                                 max_tokens=4096)
+            except llm_agent.AgentError as exc:
+                raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
+            return {"text": text, "usage": usage}
         reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096)
         if "error" in reply:
             if "is not set" in reply["error"]:
@@ -574,6 +653,24 @@ class Workspace:
             raise OpError("FORBIDDEN", f"unknown agent {actor!r}; a person adds it with /agent add")
         if not spec.agents:
             raise OpError("FORBIDDEN", f"{spec.command} changes access and only a person may run it")
+        if spec.name in DRAWING_OPS and actor != BOARD_AI:  # the whiteboard AI draws; it never writes code
+            raise OpError("FORBIDDEN", f"{spec.command} only changes the drawing, and agents write code: Plovane's "
+                                       "whiteboard AI redraws the board from the code you write")
+        if spec.name == "file.create" and actor != BOARD_AI and not self.searched_library(actor):
+            raise OpError("LIBRARY_FIRST", "reuse comes first: search the library before writing new code, "
+                                           '/rank "what this file does". If a result fits, /insert it; if nothing '
+                                           'fits, /discover "what it does" finds open-source code on GitHub and '
+                                           "Hugging Face and adds it to the library. Then create the file.")
+
+    # Input: actor (str)
+    # Output: bool
+    # Processing: Whether an agent searched or used the library in the last half hour.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def searched_library(self, actor: str) -> bool:
+        import time
+
+        return time.time() - self.main.library_checks.get(actor, 0.0) < LIBRARY_FIRST_SECONDS
 
     # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
     # Output: dict[str, Any]
@@ -591,9 +688,29 @@ class Workspace:
             with self.store.locked():
                 self.refresh_agents()
             return reply
+        if op == "library.discover" and (args or {}).get("query") and not dry_run:
+            self.search_online(args)  # outside the lock: cloning a repository takes a while
         with self.store.locked():
             self.sync()
-            return self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
+            reply = self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
+        if op in LIBRARY_LOOKUPS and actor != USER and reply.get("ok"):
+            import time
+
+            self.main.library_checks[actor] = time.time()
+        return reply
+
+    # Input: args (dict)
+    # Output: None
+    # Processing: Run /discover's online search ahead of the operation, so the board stays usable meanwhile; a failure is reported by the operation itself.
+    # Changed by: Claude Code
+    # Date: 2026-12-12
+    def search_online(self, args: dict[str, Any]) -> None:
+        from backend.whiteboard.ops.library import search_online
+
+        try:
+            search_online(str(args["query"]), args.get("language"), args.get("where"))
+        except Exception:  # noqa: BLE001  (network or licence problems: the operation reports them)
+            pass
 
     # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
     # Output: dict[str, Any]
@@ -647,6 +764,16 @@ class Workspace:
         ctx = Context(self, fs, actor, dry_run, confirmed)
         try:
             result = call(spec, ctx, args)
+            if actor == BOARD_AI and any(not f.endswith(".plo") for f in fs.changes()["files"]):  # whiteboard files are board work
+                raise OpError("FORBIDDEN", f"{spec.command} would change project files; the whiteboard AI "
+                                           "changes the board only, never code")
+            if actor == BOARD_AI:
+                broken = pins_broken(before["blocks"], self.board.blocks)
+                if broken:
+                    raise OpError("FORBIDDEN", f"{spec.command} would change what the person pinned ("
+                                               f"{', '.join(broken[:4])}); the whiteboard AI leaves pinned blocks as they are")
+            elif actor == USER and spec.name in MANUAL_OPS:
+                pin_manual_edits(before["blocks"], self.board.blocks)
             if not self.is_main and {k: asdict(v) for k, v in self.board.agents.items()} != before["agents"]:
                 raise OpError("FORBIDDEN", f"agents belong to the whole project; change them on {MAIN_BOARD} "
                                            "or with /agent commands outside a batch")
