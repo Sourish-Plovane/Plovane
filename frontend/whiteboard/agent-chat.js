@@ -759,7 +759,7 @@ Date: 2026-12-12
 
   // Input: none
   // Output: void
-  // Processing: Drop tabs for agents that were removed, then fetch news from every agent that is not already being polled.
+  // Processing: Drop removed tabs and poll only the active conversation (or every conversation in All).
   function sync() {
     if (!wb.board) return;
     const names = agentNames();
@@ -767,7 +767,7 @@ Date: 2026-12-12
     ui.tabs = ui.tabs.filter(n => names.includes(n));
     if (ui.active !== ALL && ui.active !== WHITEBOARD && !names.includes(ui.active)) ui.active = ALL;
     if (ui.tabs.length !== before) save('plovane-chat-tabs', ui.tabs);
-    names.forEach(n => { if (!convo(n).running) poll(n); });
+    names.forEach(n => { if (!convo(n).running && (ui.active === ALL || ui.active === n)) poll(n); });
     redraw();
   }
 

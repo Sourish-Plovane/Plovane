@@ -80,6 +80,15 @@ document.addEventListener('keydown', (e) => {
 // Beta application: rows go to Supabase (supabase-config.js, supabase/beta_applications.sql)
 const SUPABASE = window.PLOVANE_SUPABASE || {};
 const form = document.getElementById('apply');
+const toolChoices = [...form.querySelectorAll('input[name="tools"]')];
+const noneChoice = toolChoices.find((el) => el.value === 'None yet');
+toolChoices.forEach((choice) => choice.addEventListener('change', () => {
+  if (choice === noneChoice && choice.checked) {
+    toolChoices.forEach((el) => { if (el !== noneChoice) el.checked = false; });
+  } else if (choice !== noneChoice && choice.checked) {
+    noneChoice.checked = false;
+  }
+}));
 if (SUPABASE.url && SUPABASE.key) {
   // Applications are open: show the form and the open-call heading
   ['beta-title', 'beta-intro'].forEach((id) => {
@@ -116,6 +125,9 @@ form.addEventListener('input', (e) => {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   errorBox.hidden = true;
+  if (noneChoice.checked && toolChoices.some((el) => el !== noneChoice && el.checked)) {
+    noneChoice.checked = false;
+  }
   const bad = check();
   if (bad) {
     errorBox.textContent = bad.type === 'email' && bad.value ? 'Please check your email address.' : 'Please fill in the highlighted fields.';

@@ -107,6 +107,8 @@
   $('.canvas-area').append(shell)
   const input = $('.wb-input', shell), hl = $('.wb-hl', shell), gutter = $('.wb-gutter', shell), scroller = $('.wb-scroll', shell)
   const LINE = 21 // px, matches --wb-line in the CSS
+  const MAX_HIGHLIGHT_CHARS = 120000
+  const MAX_HIGHLIGHT_LINES = 2500
 
   function paintTabs() {
     tabStrip.hidden = st.tabs.length === 0
@@ -137,8 +139,9 @@
   function paintCode() {
     const t = tabOf(st.active)
     if (!t) return
-    const state = { block: false }, lines = input.value.split('\n')
-    hl.innerHTML = lines.map(l => highlight(l, languageOf(t.path), state)).join('\n') + '\n'
+    const text = input.value, lines = text.split('\n')
+    if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) hl.textContent = text
+    else { const state = { block: false }; hl.innerHTML = lines.map(l => highlight(l, languageOf(t.path), state)).join('\n') + '\n' }
     if (gutter.childElementCount !== lines.length) gutter.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
     input.style.height = '0px'
     input.style.width = '0px'

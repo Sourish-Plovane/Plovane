@@ -51,6 +51,7 @@
       try {
         const d = await wb.request('agents/presence')
         presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }
+        renderBubbles()
       } catch (_) { /* offline or demo board: keep the last answer */ }
     }
     setTimeout(pollPresence, 4000)
@@ -492,8 +493,7 @@
   }
 
   // ======================================================================== Wiring =====
-  const tick = () => { renderBubbles(); requestAnimationFrame(() => setTimeout(tick, 400)) }
-  tick()
+  renderBubbles()
   pollPresence()
   window.PlovaneStudio = { newAgent, permissions, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()
