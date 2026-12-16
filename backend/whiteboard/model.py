@@ -256,6 +256,11 @@ class Board:
     """Saved sets of overlays with a starting zoom level, keyed by role id."""
     views: dict[str, dict[str, Any]] = field(default_factory=dict)
     """Each actor's overlay view: its role plus overlays switched on or off, keyed by actor."""
+    widgets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Display widgets Atlas and agents put on the board (progress bars, status lights, checklists...), keyed by id;
+    their live values sit beside the board in .plovane/widgets.json (widgets.py)."""
+    reactions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The .plo file's "when" reactions: {"if": condition, "do": plo text}, keyed by id."""
     view: dict[str, Any] = field(default_factory=dict)
     alerts: list[dict[str, Any]] = field(default_factory=list)
     compiles: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -264,12 +269,13 @@ class Board:
 
     # Input: none
     # Output: dict[str, Any]
-    # Processing: The board as JSON-ready data.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: The board as JSON-ready data; "overlays_chosen" marks a board whose overlays were all picked on purpose.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["layers"] = {str(k): v for k, v in data["layers"].items()}
+        data["overlays_chosen"] = True
         return data
 
     # Input: data (dict[str, Any])
@@ -279,12 +285,13 @@ class Board:
     # Date: 2026-12-12
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Board:
-        from backend.whiteboard.overlays import ADDED_LATER, default_overlays, default_roles
+        from backend.whiteboard.overlays import default_roles, without_stock
 
-        overlays = dict(data["overlays"]) if "overlays" in data else default_overlays()
-        if "overlays" in data:  # boards saved before a default overlay existed get it too
-            fresh = default_overlays()
-            overlays.update({k: fresh[k] for k in ADDED_LATER if k not in overlays and k in fresh})
+        # Boards start with no overlays. A board saved before that carries the built-in ones it was given: those
+        # still unchanged are dropped (they stay templates, /overlay from NAME). Newer boards keep what was picked.
+        overlays = dict(data.get("overlays", {}))
+        if not data.get("overlays_chosen"):
+            overlays = without_stock(overlays)
         return cls(
             version=data.get("version", BOARD_VERSION),
             layers={int(k): Layer(**v) for k, v in data.get("layers", {}).items()},
@@ -299,6 +306,8 @@ class Board:
             overlays=overlays,
             roles=dict(data["roles"]) if "roles" in data else default_roles(),
             views=dict(data.get("views", {})),
+            widgets=dict(data.get("widgets", {})),
+            reactions=dict(data.get("reactions", {})),
             view=dict(data.get("view", {})),
             alerts=list(data.get("alerts", [])),
             compiles=dict(data.get("compiles", {})),
@@ -403,9 +412,9 @@ class Board:
 
 # Input: none
 # Output: Board
-# Processing: A new board with the default layers, presets and view.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: A new board with the default layers, presets and view, and no overlays (built-in ones are templates).
+# Changed by: Claude Code
+# Date: 2026-12-14
 def default_board() -> Board:
     board = Board(
         layers={n: Layer(n, name, lo, hi, list(shows)) for n, name, lo, hi, shows in DEFAULT_LAYERS},
@@ -414,8 +423,8 @@ def default_board() -> Board:
               "focus": None, "highlight": [], "filter": {}, "counters": {}},
     )
     from backend.whiteboard.ops.templates import builtin_templates
-    from backend.whiteboard.overlays import default_overlays, default_roles
+    from backend.whiteboard.overlays import default_roles
 
     board.templates = {t.name: t for t in builtin_templates()}
-    board.overlays, board.roles = default_overlays(), default_roles()
+    board.overlays, board.roles = {}, default_roles()  # no overlays until someone (or Atlas) adds one
     return board

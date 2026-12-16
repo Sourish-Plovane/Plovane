@@ -217,6 +217,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("rank", "library.rank", ("query",), rest=True, example='/rank "retry failed HTTP requests" --k 10'),
     Command("discover", "library.discover", ("query",), rest=True,
             example='/discover "calculate a daily streak" --language python'),
+    Command("compose", "library.compose", ("pieces",), rest=True,
+            example='/compose "validate an ISBN; retry failed requests; summarise reviews" --language python'),
     Command("insert", "library.insert", ("entry",), example="/insert hf_0412 --into data/"),
     Command("palette", "library.palette", ("category",), example="/palette ui-components"),
     Command("library show", "library.show", ("entry",), example="/library show ramda_ramda:curryN"),
@@ -290,6 +292,23 @@ COMMANDS: tuple[Command, ...] = (
     Command("task update", "task.update", ("task",), example="/task update \"Train whiteboard model\" --progress 40% --message \"epoch 2 of 3\""),
     Command("task done", "task.done", ("task",), choices={"--failed": ("failed", "true")}, example="/task done \"Train whiteboard model\"  or  --failed"),
     Command("task list", "task.list", example="/task list"),
+    Command("plo run", "plo.run", ("text",), rest=True,
+            example='/plo run widget progress train "Training" --  or several lines; see backend/whiteboard/plo.py'),
+    Command("plo check", "plo.check", ("text",), rest=True, example='/plo check set train value 40'),
+    Command("plo show", "plo.show", example="/plo show"),
+    Command("widget put", "widget.put", ("widget",),
+            example='/widget put train --kind progress --label "Training on GPU" --on recommender --track task:train'),
+    Command("widget set", "widget.set", ("widget",), example='/widget set train --value 40 --text "epoch 4 of 10"'),
+    Command("widget log", "widget.log", ("widget", "text"), rest=True, example='/widget log build "tests passed"'),
+    Command("widget remove", "widget.remove", ("widget",), example="/widget remove train"),
+    Command("widget list", "widget.list", example="/widget list"),
+    Command("when put", "when.put", ("when",),
+            example='/when put trained --data \'{"if": {"task.train.status": "done"}, "do": "ask reviewer \\"check the eval\\""}\''),
+    Command("when remove", "when.remove", ("when",), example="/when remove trained"),
+    Command("when check", "when.check", example="/when check"),
+    Command("overlay builtin", "overlay.builtin", ("overlay",), example="/overlay builtin leaked_secrets"),
+    Command("agent ask", "agent.ask", ("agent", "text"), rest=True,
+            example='/agent ask trainer "report progress with /widget set train --value N after each epoch"'),
     Command("pages", "frontend.pages", example="/pages"),
     Command("frontend", "frontend.run", ("action",), example="/frontend start  or  /frontend stop"),
 )
@@ -322,9 +341,9 @@ def normalise(tokens: list[str]) -> list[str]:
 
 # Input: text (str)
 # Output: tuple[str, dict[str, Any]]
-# Processing: Parse one slash command into an operation name and arguments.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Parse one slash command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them).
+# Changed by: Claude Code
+# Date: 2026-12-14
 def parse(text: str) -> tuple[str, dict[str, Any]]:
     stripped = text.strip()
     if not stripped:
@@ -333,6 +352,17 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
     first_line, _, remainder = body.partition("\n")
     if first_line.strip().split(" ", 1)[0] == "sketch":
         return "sketch", {"script": [first_line.strip()[len("sketch"):].strip(), *remainder.splitlines()]}
+    if first_line.strip().split()[:2] in (["plo", "run"], ["plo", "check"]):  # .plo text spans lines
+        head = first_line.strip().split()[1]
+        text = "\n".join([first_line.strip()[len("plo " + head):].strip(), *remainder.splitlines()]).strip()
+        if text.startswith("--file "):
+            return "plo.run", {"file": text[len("--file "):].strip().strip("'\"")}
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'" and "\n" not in text:
+            try:
+                text = shlex.split(text)[0]
+            except ValueError:
+                pass
+        return f"plo.{head}", {"text": text}
     if first_line.strip().split(" ", 1)[0] == "batch":
         lines = [first_line.strip()[len("batch"):].strip(), *remainder.splitlines()]
         return "batch", {"commands": [line.strip() for line in lines if line.strip()]}

@@ -268,11 +268,11 @@ Date: 2026-11-14
   /**
    * Input: b (object)
    * Output: string
-   * Processing: The status badge for a block: AI-made, generated code, or verified.
+   * Processing: The status badge for a block: AI-made (Atlas for the whiteboard AI), generated code, or verified.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-14
    */
-  function badgeOf(b){if(b.meta?.source==='ai')return `<span class="nest-badge ai">✦ ${esc({anthropic:'claude',user:'you'}[b.meta.by]||b.meta.by||'AI')}</span>`;if(['generated','new','unverified'].includes(b.status))return '<span class="nest-badge gen">Generated</span>';if(b.status==='missing')return '<span class="nest-badge gen">Missing</span>';return ''}
+  function badgeOf(b){if(b.meta?.source==='ai')return `<span class="nest-badge ai">✦ ${esc({anthropic:'claude',user:'you',plovane:'Atlas'}[b.meta.by]||b.meta.by||'AI')}</span>`;if(['generated','new','unverified'].includes(b.status))return '<span class="nest-badge gen">Generated</span>';if(b.status==='missing')return '<span class="nest-badge gen">Missing</span>';return ''}
   /**
    * Input: name (string)
    * Output: number
@@ -322,18 +322,27 @@ Date: 2026-11-14
    */
   function overlayOf(b){return window.PlovaneOverlays?.decorate(b)||{cls:'',style:'',html:'',tip:''}}
   /**
+   * Input: actor (string)
+   * Output: string
+   * Processing: Who did something, as people read it: the whiteboard AI (id plovane) is Atlas.
+   * Changed by: Claude Code
+   * Date: 2026-12-14
+   */
+  function actorName(actor){return actor==='plovane'?'Atlas':actor}
+  /**
    * Input: b (object), r (object)
    * Output: string
-   * Processing: A card for a block inside the focus, with its own children (or code) previewed inside it.
+   * Processing: A card for a block inside the focus, with its own children (or code) previewed inside it, and its
+   *             widgets (widgets.js) on it.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-14
    */
   function cardHTML(b,r){const inner=innerOf(r),font=inner.head*.34,kids=childrenOf(b.id);let inside='';
     if(kids.length)grid(kids.length,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
-    const o=overlayOf(b);
-    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header></article>${inside}`}
+    const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
+    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -346,9 +355,9 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Redraw the focus frame, its cards, their tiles and the arrows between cards (the top of a project is split into sections by sections.js); an empty board says what to do first.
+   * Processing: Redraw the focus frame, its cards, their tiles and the arrows between cards (the top of a project is split into sections by sections.js), then the widget strip; an empty board says what to do first.
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-14
    */
   function render(){if(!state.data)return;const top=focusEntry(),all=boardBlocks(),focus=top.id?all[top.id]:null,kids=childrenOf(top.id);nest.items=new Map();nest.sectionHeaders=[];
     let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&focus&&codeSource(focus);
@@ -359,7 +368,7 @@ Date: 2026-11-14
     top.leaf=!!leafCode;
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
-    drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();
+    drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();
     $('#change-count').textContent=state.log.length?`${state.log.length} recent ${state.log.length===1?'change':'changes'}`:'No changes yet'}
   /**
    * Input: frame (object)
@@ -804,33 +813,34 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Subscribe to the server's live events; redraw on every change, whoever made it.
+   * Processing: Subscribe to the server's live events; redraw on every change, whoever made it, and when a widget's live value changes.
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
   function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN?`?token=${encodeURIComponent(TOKEN)}`:''}`);
     const schedule=()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(refresh,120)};
     source.addEventListener('hello',()=>liveStatus('● Live','on'));
-    source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${e.actor} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${e.actor}: ${e.command||e.op}`);schedule()});
+    source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)}: ${e.command||e.op}`);schedule()});
     source.addEventListener('external',ev=>{const e=JSON.parse(ev.data);pushActivity(e);loadBoards();if(e.board&&e.board!==tabs.active&&e.board!==MAIN_BOARD)return;nest.code={};schedule()});
     source.addEventListener('agent',ev=>agentEvent(JSON.parse(ev.data)));
+    source.addEventListener('widget',()=>schedule());  // a widget's live value or an agent's light changed
     source.onerror=()=>liveStatus('○ Reconnecting…','off')}
   /**
    * Input: event (object)
    * Output: void
-   * Processing: Track an AI run's progress from its live events.
+   * Processing: Track an AI run's progress from its live events (the whiteboard AI shows as Atlas).
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
-  function agentEvent(e){if(e.run){const r=runs[e.run]||(runs[e.run]={id:e.run,agent:e.actor,status:'running',steps:0});if(e.type==='started')Object.assign(r,{provider:e.provider,model:e.model,prompt:e.prompt});if(e.type==='command')r.steps+=1;if(e.type==='finished'){r.status=e.status;toast(`${e.actor} ${e.status==='done'?'finished':e.status}${e.error?`: ${e.error}`:''}`,e.status==='error')}}if(e.type!=='tool')pushActivity(e);if(state.tab==='agents'&&state.data)renderSidebar()}
+  function agentEvent(e){if(e.run){const r=runs[e.run]||(runs[e.run]={id:e.run,agent:e.actor,status:'running',steps:0});if(e.type==='started')Object.assign(r,{provider:e.provider,model:e.model,prompt:e.prompt});if(e.type==='command')r.steps+=1;if(e.type==='finished'){r.status=e.status;toast(`${actorName(e.actor)} ${e.status==='done'?'finished':e.status}${e.error?`: ${e.error}`:''}`,e.status==='error')}}if(e.type!=='tool')pushActivity(e);if(state.tab==='agents'&&state.data)renderSidebar()}
   /**
    * Input: e (object)
    * Output: string
-   * Processing: One activity feed row.
+   * Processing: One activity feed row (the whiteboard AI shows as Atlas).
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
-  function activityRow(e){const who=e.actor||'another process',time=e.at?new Date(e.at).toLocaleTimeString():'';let what;if(e.kind==='external')what='Board changed outside this window';else if(e.kind==='agent'){what=e.type==='started'?`Started (${esc(providerLabel(e.provider))}): ${esc(e.prompt||'')}`:e.type==='thought'?esc(e.text||''):e.type==='command'?`${e.ok?'✓':'✗'} <code>${esc(e.command||'')}</code>${e.error?` <span class="muted">${esc(e.error)}</span>`:''}`:e.type==='finished'?`Finished · ${esc(e.status)}${e.summary?` · ${esc(e.summary)}`:''}${e.error?` · ${esc(e.error)}`:''}`:e.type==='token'?`API token issued for ${esc(e.agent)}`:esc(e.type||'')}else what=`<code>${esc(e.command||e.op||'')}</code>`;return `<div class="activity-row ${e.actor&&e.actor!=='user'?'by-agent':''}"><div><b>${esc(who)}</b><span class="muted"> · ${esc(time)}</span></div><div>${what}</div></div>`}
+  function activityRow(e){const who=actorName(e.actor)||'another process',time=e.at?new Date(e.at).toLocaleTimeString():'';let what;if(e.kind==='external')what='Board changed outside this window';else if(e.kind==='agent'){what=e.type==='started'?`Started (${esc(providerLabel(e.provider))}): ${esc(e.prompt||'')}`:e.type==='thought'?esc(e.text||''):e.type==='command'?`${e.ok?'✓':'✗'} <code>${esc(e.command||'')}</code>${e.error?` <span class="muted">${esc(e.error)}</span>`:''}`:e.type==='finished'?`Finished · ${esc(e.status)}${e.summary?` · ${esc(e.summary)}`:''}${e.error?` · ${esc(e.error)}`:''}`:e.type==='token'?`API token issued for ${esc(e.agent)}`:esc(e.type||'')}else what=`<code>${esc(e.command||e.op||'')}</code>`;return `<div class="activity-row ${e.actor&&e.actor!=='user'?'by-agent':''}"><div><b>${esc(who)}</b><span class="muted"> · ${esc(time)}</span></div><div>${what}</div></div>`}
   /**
    * Input: none
    * Output: string

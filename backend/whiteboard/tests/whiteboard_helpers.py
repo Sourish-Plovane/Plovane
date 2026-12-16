@@ -107,6 +107,18 @@ def ok(ws: Workspace, command: str, *, confirm: bool = False, actor: str = "user
     return reply["data"]["result"] if "result" in reply["data"] else reply["data"]
 
 
+# Input: ws (Workspace)
+# Output: Workspace
+# Processing: Put every built-in check (overlay template) on the board, as boards no longer start with them.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def builtin_checks(ws: Workspace) -> Workspace:
+    from backend.whiteboard.overlays import default_overlays
+
+    ws.board.overlays.update(default_overlays())
+    return ws
+
+
 # Input: ws (Workspace), agents (str)
 # Output: None
 # Processing: Count the agents as having just searched the library, so tests about other things can create files (agents search before they write).

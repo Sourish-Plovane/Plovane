@@ -174,6 +174,10 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Task events reach browsers only for this project (several apps may run in one test process).
     task_file = workspace.root / ".plovane" / task_display.FILE
     task_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == task_file else None)
+    from backend.whiteboard import widgets as widget_display
+
+    widget_file = workspace.root.resolve() / ".plovane" / widget_display.FILE  # live widget values and agent lights
+    widget_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == widget_file else None)
     from backend.whiteboard.presence import ACTIVE_SECONDS, Presence, describe
 
     presence = Presence()
@@ -501,13 +505,14 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: target (Workspace)
     # Output: dict[str, Any]
-    # Processing: One whiteboard's board envelope, after picking up changes other processes made.
+    # Processing: One whiteboard's board envelope (with overlays and what each widget shows), after picking up changes other processes made.
     # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Date: 2026-12-14
     def board_reply(target: Workspace) -> dict[str, Any]:
         from backend.whiteboard.ops import live
         from backend.whiteboard.ops.arrows import arrow_record
         from backend.whiteboard.overlays import overlay_state
+        from backend.whiteboard.widgets import view as widget_view
 
         with lock:
             target.sync()
@@ -525,6 +530,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "live": live.snapshot(target),  # agents working, API pass/fail, attacks (ops/live.py)
                 "about": target.main.board.view.get("about", ""),  # what the whole project is
                 "overlays": overlay_state(target, current, actor()),  # overlay definitions, view and results
+                "widgets": widget_view(target, current),  # what each widget shows now, and agents' lights
                 "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }

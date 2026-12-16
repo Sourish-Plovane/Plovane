@@ -29,7 +29,7 @@ Date: 2026-12-12
     ['agent_access', 'Agent access']]
   const SHORT = Object.fromEntries(FIRST)
 
-  const st = { expanded: new Set(), drawing: false, drawQueued: false, suggesting: false }
+  const st = { expanded: new Set(), drawing: false, drawQueued: false, suggesting: false, picking: false }
   const overlayState = () => wb.board?.overlays
   const boardBlocks = () => wb.board?.board?.blocks || {}
   const colorOf = spec => COLORS[spec?.style?.color] || (/^#[0-9a-f]{6}$/i.test(spec?.style?.color || '') ? spec.style.color : COLORS.blue)
@@ -71,9 +71,10 @@ Date: 2026-12-12
   /**
    * Input: none
    * Output: none
-   * Processing: Draw the overlay bar: on File explorer always, on other whiteboards once they have blocks.
+   * Processing: Draw the overlay bar: on File explorer always, on other whiteboards once they have blocks; built-in
+   *             checks not on the board are offered under "+ Checks".
    * Changed by: Claude Code
-   * Date: 2026-12-10
+   * Date: 2026-12-14
    */
   function renderBar() {
     const s = overlayState(), onFiles = wb.plo === FILES
@@ -96,11 +97,34 @@ Date: 2026-12-12
     bar.innerHTML = `<span class="ex-label">${onFiles ? 'Show on your files' : 'Overlays'}</span>`
       + (security.length ? `<span class="ex-group" title="Cyber security">${security.map(chip).join('')}</span>` : '')
       + rest.map(chip).join('')
+      + addMenu(s)
       + `<button class="ex-chip ex-ai" data-ex-suggest ${st.suggesting ? 'disabled' : ''} title="Let Plovane's AI look at this project and design overlays for it">${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button>`
   }
 
+  /**
+   * Input: s (object)
+   * Output: string
+   * Processing: The "+ Checks" button and, when open, the built-in checks not on this board yet (boards start with none).
+   * Changed by: Claude Code
+   * Date: 2026-12-14
+   */
+  function addMenu(s) {
+    const missing = FIRST.filter(([id]) => !s.defs[id])
+    if (!missing.length) return ''
+    const menu = st.picking ? `<span class="ex-menu" role="menu">${missing.map(([id, name]) => `<button role="menuitem" data-ex-overlay="${esc(id)}">${esc(name)}</button>`).join('')}</span>` : ''
+    return `<span class="ex-add"><button class="ex-chip ex-add-btn" data-ex-add aria-expanded="${st.picking}" title="Put a built-in check on this board">＋ Checks</button>${menu}</span>`
+  }
+
+  /**
+   * Input: id (string)
+   * Output: void
+   * Processing: Switch an overlay on or off; switching on a built-in check that is not on the board adds it first.
+   * Changed by: Claude Code
+   * Date: 2026-12-14
+   */
   async function toggle(id) {
     const on = overlayState()?.active.includes(id)
+    st.picking = false
     try { await command(`/overlay ${on ? 'off' : 'on'} ${id}`) } catch (e) { wb.toast(e.message, true) }
   }
 
@@ -279,11 +303,12 @@ Date: 2026-12-12
   // ------------------------------------------------------------------ Events -----
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-ex-overlay],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go]')
+    const t = e.target.closest('[data-ex-overlay],[data-ex-add],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go]')
     if (!t) return
     const d = t.dataset
     e.stopPropagation()
     if (d.exOverlay) return toggle(d.exOverlay)
+    if (d.exAdd !== undefined) { st.picking = !st.picking; return renderBar() }
     if (d.exSuggest !== undefined) return suggest()
     if (d.exDraw !== undefined) return drawFromCode()
     if (d.exFiles !== undefined) return wb.switchBoard?.(FILES)

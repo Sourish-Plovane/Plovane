@@ -37,7 +37,7 @@ def test_build_draws_with_the_own_model_only(tmp_path: Path, monkeypatch: pytest
     real_run = llm_agent.run
     monkeypatch.setattr(llm_agent, "complete", fake_complete)
     monkeypatch.setattr(llm_agent, "run", lambda *a, **k: pytest.fail("the checking loop must not run for the own model"))
-    ws = project(tmp_path / "p", {"src/app.py": "def run():\n    return 1\n", "README.md": "# Demo\nA demo app.\n"})
+    ws = project(tmp_path / "p", {"src/app.py": "def run():\n    return 1\n", "README.md": "# Demo\nA demo app: an API that keeps its data in Postgres.\n"})
     status = llm_agent.own_status()
     assert status["running"] and status["base_url"] == "http://1.2.3.4:8000/v1" and "key" not in status
     result = board_ai.build(ws)

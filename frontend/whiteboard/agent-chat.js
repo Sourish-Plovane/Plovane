@@ -70,7 +70,7 @@ Date: 2026-12-12
   // -- Markup -------------------------------------------------------------------
   const root = document.createElement('section');
   root.className = 'dock-chat';
-  root.setAttribute('aria-label', 'Chat with the whiteboard AI and your agents');
+  root.setAttribute('aria-label', 'Chat with Atlas and your agents');
   root.innerHTML = `
     <div class="dc-resize" title="Drag to resize" aria-hidden="true"></div>
     <div class="dc-bar">
@@ -195,7 +195,7 @@ Date: 2026-12-12
   // Output: string
   // Processing: What an agent runs on, in a few words.
   function runsOn(name) {
-    if (name === WHITEBOARD) return `Plovane AI · ${PROVIDERS[$('#provider-select')?.value] || 'Claude'}`;
+    if (name === WHITEBOARD) return `Atlas · ${PROVIDERS[$('#provider-select')?.value] || 'Claude'}`;
     const agent = agentMap()[name] || {};
     const c = convo(name);
     const provider = PROVIDERS[agent.provider || c.provider] || '';
@@ -298,10 +298,10 @@ Date: 2026-12-12
     const labelled = ui.active === ALL;
     let html = shown.map(([name, e]) => eventHtml(name, e, labelled)).join('');
     const busy = ui.active === ALL ? [...convos.values()].filter(c => c.running).map(c => c.name) : convo(ui.active).running ? [ui.active] : [];
-    html += busy.map(name => `<div class="chat-working">${esc(name === WHITEBOARD ? 'The whiteboard AI' : name)} is working<span>…</span></div>`).join('');
+    html += busy.map(name => `<div class="chat-working">${esc(name === WHITEBOARD ? 'Atlas' : name)} is working<span>…</span></div>`).join('');
     if (!html) {
       html = ui.active === ALL || ui.active === WHITEBOARD
-        ? '<div class="chat-empty">Describe what you want to see on the board and the whiteboard AI redraws it. To write code, type /name to ask one of your agents.</div>'
+        ? '<div class="chat-empty">Describe what you want to see on the board and Atlas, the whiteboard AI, redraws it. To write code, type /name to ask one of your agents.</div>'
         : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`;
     }
     log.innerHTML = html;

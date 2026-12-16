@@ -332,18 +332,57 @@ def query_forms(query: str) -> list[str]:
 
 # Input: query (str), language (str | None), where (str | None)
 # Output: dict[str, Any]
-# Processing: Search GitHub, then Hugging Face, for permissively licensed sources not yet in the library, and add the best ones with their citations (cached for ten minutes).
+# Processing: Look for a need out on the web and bring the best of it in (cached for ten minutes): GitHub code search for the exact functions (their files' functions are added to the library with citations), the packages people use for it, Hugging Face models when it is an AI task, and, when all that finds nothing, whole repositories as before.
 # Changed by: Claude Code
-# Date: 2026-12-12
+# Date: 2026-12-14
 def search_online(query: str, language: str | None = None, where: str | None = None) -> dict[str, Any]:
-    from ml.ingest import connectors, library as grow
+    from ml.ingest import code_search, connectors, library as grow
 
     key = online_key(query, language, where)
     hit = _found_online.get(key)
     if hit and time.time() - hit[0] < FOUND_ONLINE_SECONDS:
         return hit[1]
+    report: dict[str, Any] = {"searched": [], "candidates": [], "added": [], "refused": [], "packages": [],
+                              "functions": [], "models": []}
+    place = (where or "").lower()
+    if place in ("", "github"):
+        try:
+            found = code_search.find_code(query, language, limit=5)
+        except connectors.ConnectorError as exc:
+            found = None
+            report["refused"].append({"host": "github code search", "reason": str(exc)})
+        if found:
+            report["searched"] += found["searched"]
+            report["packages"] = found["packages"]
+            report["functions"] = found["found"]
+            report["refused"] += [{"spec": f"github:{r['repo']}", "reason": r["reason"]} for r in found["refused"][:5]]
+            copy = [f for f in found["found"] if not f.get("package")][:SOURCES_PER_DISCOVER]
+            for function in copy:  # its file's functions join the library, cited, so /insert can use them
+                added = grow.add([f"github:{function['repo']}"], only_paths=[function["path"]])
+                for row in added["sources"]:
+                    (report["added"] if row.get("status") == "added" else report["refused"]).append(
+                        {k: row.get(k) for k in ("spec", "url", "license", "entries", "status", "reason") if row.get(k)})
+    if place in ("hf", "huggingface") or (not place and code_search.task_of(query)):
+        try:
+            report["models"] = code_search.find_models(query)
+            report["searched"].append(f"huggingface models: {code_search.task_of(query) or query}")
+        except connectors.ConnectorError as exc:
+            report["refused"].append({"host": "huggingface", "reason": str(exc)})
+    if not (report["added"] or report["packages"] or report["functions"] or report["models"]):
+        whole_repositories(query, language, where, report)
+    _found_online[key] = (time.time(), report)
+    return report
+
+
+# Input: query (str), language (str | None), where (str | None), report (dict[str, Any])
+# Output: None
+# Processing: The older, wider search: repositories on GitHub, then Hugging Face (or the one place named) whose names and descriptions match, the best two added whole to the library.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def whole_repositories(query: str, language: str | None, where: str | None, report: dict[str, Any]) -> None:
+    from ml.ingest import connectors, library as grow
+
     known = {grow.record_key(record) for record in grow.read_sources(grow.SOURCES)["sources"]}
-    report: dict[str, Any] = {"searched": [], "candidates": [], "added": [], "refused": []}
     for host in ([where.lower()] if where else ONLINE_HOSTS):
         for form in query_forms(query):
             try:
@@ -361,24 +400,36 @@ def search_online(query: str, language: str | None = None, where: str | None = N
                 (report["added"] if row.get("status") == "added" else report["refused"]).append(
                     {k: row.get(k) for k in ("spec", "url", "license", "entries", "status", "reason") if row.get(k)})
             if report["added"]:
-                break
-        if report["added"]:
-            break
-    _found_online[key] = (time.time(), report)
-    return report
+                return
 
 
 # Input: ctx (Context), query (str), language (str | None), where (str | None), k (Any)
 # Output: dict[str, Any]
-# Processing: When the library has nothing that fits, search GitHub and Hugging Face, add the best permissively licensed source to the library with its citation, and rank the query again with the new entries first.
+# Processing: When the library has nothing that fits, look on the web (search_online): packages to install, functions found by GitHub code search (added to the library with their citations, so /insert works), Hugging Face models for AI tasks; then rank the query again with the new entries first.
 # Changed by: Claude Code
-# Date: 2026-12-12
+# Date: 2026-12-14
 @operation("library.discover", command="/discover", mutates=False)
 def discover(ctx: Context, query: str, language: str | None = None, where: str | None = None,
              k: Any = 5) -> dict[str, Any]:
-    """Searches GitHub and Hugging Face for reusable code the library lacks, adds it with its licence and source, and ranks it."""
+    """Searches GitHub's code, package registries and Hugging Face for what the library lacks: packages to install, functions to insert (added with licence and source) and models."""
     if where and where.lower() not in (*ONLINE_HOSTS, "hf", "gitlab", "npm"):
         raise OpError("INVALID_ARGS", f"--where is one of {', '.join((*ONLINE_HOSTS, 'gitlab', 'npm'))}")
+    report = online(query, language, where)
+    cards = ranked_after(ctx, query, language, report, integer(k, "k"))
+    if not (report["added"] or report["packages"] or report["models"]):
+        ctx.notes.append("nothing new was found: write the code yourself, or try other words or --where")
+    return {"query": query, "searched": report["searched"], "packages": report["packages"][:3],
+            "models": report["models"][:3], "functions": [brief(f) for f in report["functions"][:5]],
+            "added": report["added"], "refused": report["refused"][:5], "candidates": report["candidates"][:5],
+            "recommendations": cards}
+
+
+# Input: query (str), language (str | None), where (str | None)
+# Output: dict[str, Any]
+# Processing: search_online with its failures as the operation's error, and the running engine reloaded when entries were added.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def online(query: str, language: str | None, where: str | None) -> dict[str, Any]:
     try:
         report = search_online(query, language, where)
     except Exception as exc:  # noqa: BLE001  (git missing, network down, rate limits)
@@ -387,14 +438,116 @@ def discover(ctx: Context, query: str, language: str | None = None, where: str |
         from ml.serving.engine import reload_engine
 
         reload_engine()  # the next search embeds only the new entries
-    count = integer(k, "k")
+    return report
+
+
+# Input: ctx (Context), query (str), language (str | None), report (dict[str, Any]), count (int)
+# Output: list[dict[str, Any]]
+# Processing: The library's best entries for a query, those just added by an online search first (marked new).
+# Changed by: Claude Code
+# Date: 2026-12-14
+def ranked_after(ctx: Context, query: str, language: str | None, report: dict[str, Any], count: int) -> list[dict[str, Any]]:
     cards = ctx.library().search(query, language=language, k=count * 4)["data"]["recommendations"]
     urls = [a["url"] for a in report["added"] if a.get("url")]
     fresh = lambda card: any((card.get("source_url") or "").startswith(u) for u in urls)  # noqa: E731
     cards = sorted(cards, key=lambda card: not fresh(card))[:count]
     for card in cards:
         card["new"] = fresh(card)
-    if not report["added"]:
-        ctx.notes.append("nothing new was added: write the code yourself, or try other words or --where")
-    return {"query": query, "searched": report["searched"], "added": report["added"],
-            "refused": report["refused"][:5], "candidates": report["candidates"][:5], "recommendations": cards}
+    return cards
+
+
+# Input: found (dict[str, Any])
+# Output: dict[str, Any]
+# Processing: A function found by code search, as a short row: where, which function, licence, stars, package.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def brief(found: dict[str, Any]) -> dict[str, Any]:
+    row = {"function": found["function"]["name"], "repo": found["repo"], "path": found["path"], "url": found["url"],
+           "license": found["license"], "stars": found["stars"]}
+    if found.get("install"):
+        row["install"] = found["install"]
+    return row
+
+
+MAX_PIECES = 8
+"""Pieces one /compose plans at most (each is a few web searches; GitHub allows 10 code searches a minute)."""
+
+
+# Input: pieces (Any)
+# Output: list[str]
+# Processing: A project's pieces from a list or from text split on ";" or new lines.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def pieces_of(pieces: Any) -> list[str]:
+    items = pieces if isinstance(pieces, list) else re.split(r"[;\n]+", str(pieces or ""))
+    return [str(p).strip(" -*\t\"'") for p in items if str(p).strip(" -*\t\"'")]
+
+
+# Input: card (dict[str, Any]), piece (str)
+# Output: bool
+# Processing: Whether a library entry is about a piece: at least half the piece's subject words (isbn, not validate) are in its name or description (search scores alone cannot tell; they are not calibrated).
+# Changed by: Claude Code
+# Date: 2026-12-14
+def fits(card: dict[str, Any], piece: str) -> bool:
+    from ml.ingest.code_search import keywords, subject_of
+
+    words = [w[:5] for w in subject_of(keywords(piece)) or keywords(piece)]
+    text = f"{card.get('name', '')} {card.get('comments', '')}".lower().replace("_", " ")
+    return bool(words) and sum(w in text for w in words) * 2 >= len(words)
+
+
+# Input: ctx (Context), piece (str), language (str | None), report (dict[str, Any])
+# Output: dict[str, Any]
+# Processing: The plan for one piece, best way to reuse first: a Hugging Face model for an AI task, a package to install, a function just found online or a library entry that fits (inserted from the library), else write it; with the other options.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def plan_piece(ctx: Context, piece: str, language: str | None, report: dict[str, Any]) -> dict[str, Any]:
+    from ml.ingest.code_search import task_of
+
+    cards = ranked_after(ctx, piece, language, report, 3)
+    options: list[dict[str, Any]] = []
+    models = report["models"] if task_of(piece) else []
+    if models:
+        options.append(model_option(models[0]))
+    for package in report["packages"][:2]:
+        options.append({"how": "install", "package": package["package"], "install": package["install"],
+                        "about": package["about"], "license": package["license"], "url": package["url"]})
+    for card in cards:
+        if card.get("new") or fits(card, piece):
+            options.append({"how": "insert", "entry": card["block_id"], "name": card.get("name"),
+                            "license": card.get("license"), "credit": card.get("credit"),
+                            "from": card.get("source_permalink") or card.get("source_url"), "new": bool(card.get("new"))})
+    options += [model_option(m) for m in models[1:2]]
+    use = options[0] if options else {"how": "write", "why": "nothing reusable was found for this piece"}
+    return {"piece": piece, "use": use, "also": options[1:4], "found_online": [brief(f) for f in report["functions"][:2]]}
+
+
+# Input: model (dict[str, Any])
+# Output: dict[str, Any]
+# Processing: A Hugging Face model as a plan option.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def model_option(model: dict[str, Any]) -> dict[str, Any]:
+    return {"how": "model", "model": model["model"], "license": model["license"], "use": model["use"], "url": model["url"]}
+
+
+# Input: ctx (Context), pieces (Any), language (str | None)
+# Output: dict[str, Any]
+# Processing: Plan a project from reusable parts: for each piece (up to MAX_PIECES), look in the library and on the web (GitHub code and packages, Hugging Face) and say how to get it -- install, insert, use a model, or write it -- so a project is put together from existing code first.
+# Changed by: Claude Code
+# Date: 2026-12-14
+@operation("library.compose", command="/compose", mutates=False)
+def compose(ctx: Context, pieces: Any, language: str | None = None) -> dict[str, Any]:
+    """Plans a project from reusable code: each piece gets a package to install, a function to insert, a model, or 'write it'."""
+    items = pieces_of(pieces)
+    if not items:
+        raise OpError("INVALID_ARGS", 'name the pieces, separated by ";", e.g. /compose "validate an ISBN; send a reminder email"')
+    if len(items) > MAX_PIECES:
+        raise OpError("INVALID_ARGS", f"{len(items)} pieces is too many for one plan; give at most {MAX_PIECES}")
+    plan = [plan_piece(ctx, piece, language, online(piece, language, None)) for piece in items]
+    steps = []
+    for row in plan:
+        use = row["use"]
+        steps.append(use.get("install") or (f"/insert {use['entry']} --into <file>" if use["how"] == "insert" else "")
+                     or (f"use the model {use['model']}" if use["how"] == "model" else f"write: {row['piece']}"))
+    return {"plan": plan, "summary": dict(Counter(row["use"]["how"] for row in plan)), "steps": steps}

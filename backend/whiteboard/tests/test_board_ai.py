@@ -13,7 +13,7 @@ from whiteboard_helpers import project
 FILES = {
     "src/__init__.py": "",
     "src/billing/__init__.py": "",
-    "src/billing/charge.py": "def charge(amount):\n    return amount\n",
+    "src/billing/charge.py": "import stripe\n\n\ndef charge(amount):\n    return stripe.Charge.create(amount=amount)\n",
 }
 
 

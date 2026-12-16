@@ -26,6 +26,7 @@ from backend.whiteboard.ops import (  # noqa: F401
     overlay_propose,
     overlays,
     placement,
+    plo,
     sketch,
     project,
     readable,

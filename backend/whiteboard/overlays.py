@@ -23,8 +23,6 @@ from backend.whiteboard import codegen
 from backend.whiteboard.store import STATE_DIR
 
 PREMADE_PREFIX = "plovane.overlays."
-ADDED_LATER = ("api_requests",)
-"""Default overlays added after boards were first saved; loading an older board adds them."""
 MAX_ITEMS = 20
 AUTH_MARKERS = re.compile(
     r"login_required|requires_auth|auth_required|jwt_required|permission_required|"
@@ -32,11 +30,42 @@ AUTH_MARKERS = re.compile(
     re.IGNORECASE)
 
 
+# Input: overlays (dict[str, dict[str, Any]])
+# Output: dict[str, dict[str, Any]]
+# Processing: A board's overlays without the built-in ones it carries exactly as shipped (boards start with none now; those stay templates).
+# Changed by: Claude Code
+# Date: 2026-12-14
+def without_stock(overlays: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    stock = default_overlays()
+    kept = {oid: spec for oid, spec in overlays.items() if stock.get(oid) != spec}
+    for group in {spec.get("parent") for spec in kept.values()}:  # a kept overlay keeps its group
+        if group in overlays and group not in kept:
+            kept[group] = overlays[group]
+    return kept
+
+
+# Input: name (str)
+# Output: dict[str, dict[str, Any]]
+# Processing: One built-in overlay ready to add to a board (a group comes with everything in it; one inside a group brings its group), or {} when there is none by that name.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def stock_overlay(name: str) -> dict[str, dict[str, Any]]:
+    stock = default_overlays()
+    if name not in stock:
+        return {}
+    picked = {name: stock[name]}
+    picked |= {oid: spec for oid, spec in stock.items() if spec.get("parent") == name}
+    parent = stock[name].get("parent")
+    if parent in stock:
+        picked[parent] = stock[parent]
+    return picked
+
+
 # Input: none
 # Output: dict[str, dict[str, Any]]
-# Processing: The overlays every board starts with.
+# Processing: The built-in overlays (code analyzers): templates now, added to a board with /overlay from NAME.
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-12-14
 def default_overlays() -> dict[str, dict[str, Any]]:
     everywhere = {"1": "count", "2": "count", "3": "mark", "4": "mark", "5": "detail"}
     return {

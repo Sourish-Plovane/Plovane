@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from backend.whiteboard import codegen, llm_agent
+from backend.whiteboard import codegen, llm_agent, sketch_tidy
 from backend.whiteboard.ai_queue import Busy, queue_for, waiting_text
 from backend.whiteboard.engine import BOARD_AI, USER
 from backend.whiteboard.store import SKIP_DIRS
@@ -66,7 +66,7 @@ QUIET_SECONDS = 1.5
 MAX_TEXT = 200_000
 DIFF_LIMIT = 6000
 
-SYSTEM = """You are the Plovane whiteboard AI. You own this project's whiteboard: a live,
+SYSTEM = """You are Atlas, Plovane's whiteboard AI. You own this project's whiteboard: a live,
 zoomable map of the code that people (many of them not programmers) read to understand it.
 Blocks (services, databases, folders, files, functions) sit on zoom layers, joined by arrows.
 
@@ -75,35 +75,53 @@ requests; you decide how the board should change and make the change. You change
 only, never project code: commands that would write a project file are refused, so do not try
 them. If a request needs code changed, say so in your reply instead.
 
-Work only through the tools. run_command takes one Plovane slash command exactly as a person
-types it. /sketch kinds are service, database, queue, external and server, with no flags; names
-with spaces go in quotes. For example:
-  /sketch service payments; database postgres; payments -> postgres "stores charges"
-  /block edit <id> --summary "Takes card payments"
-  /overlay on log_errors
+You write the whiteboard language, .plo (the board is saved as it). Run it with run_command:
+  /plo run <statements, one per line>
+/plo show prints the board as .plo; /plo check <text> finds a mistake without running anything.
+A line may be any slash command (the / can be left out), a sketch line, or a statement:
+  service payments; database postgres          sketch: boxes by name (service, database, queue,
+  payments -> postgres "stores charges"        external, server), arrows labelled in plain words
+  check test_health                            put a built-in check on the board
+  overlay failing_calls "Failing API calls" {  your own if / elif / else rules, checked on every draw
+    on arrow {
+      if type = "api" and live.ok = false { color red; message "failed ({live.status})" }
+      elif type = "api" { color green }
+    }
+  }
+  widget progress train "Training on GPU" on recommender {   show what is happening
+    track task "train"
+    if task.status = "failed" { color red; text "Training failed" }
+  }
+  set train value 40 text "epoch 4 of 10"      change a widget's live value
+  when trained if task.train.status = "done" { ask reviewer "Training finished: check the eval" }
+  ask builder "After each step, report progress with /widget set build --value N"
+Conditions: FACT OP VALUE joined by and / or / not and brackets; OP is one of {operators};
+"FACT exists"; a bare fact means true. Overlay colors: {colors}. Messages may use {{fact}}.
+  block facts: {block_facts}
+  arrow facts: {arrow_facts}
+Widgets show what AI agents and long jobs are doing; put them where people will look (on BLOCK):
+  progress (a bar: value of max), status (idle, working, waiting, done, failed + text),
+  checklist (items todo / doing / done / failed: a plan), metric (a number with a unit and a
+  sparkline: tokens, cost, GPU memory), timer (time so far and left), log (last lines),
+  note (a callout), highlight (a glow on a block; pulse makes it beat). Widget colors: red,
+  orange, yellow, green, teal, blue, purple, gray. track task NAME follows a /task;
+  track agent NAME follows an agent. Agents already get a status light while they work.
+  To have an agent report progress, put the widget, then ask the agent to run /widget set.
+  A "when" reaction runs once each time its condition becomes true (facts task.NAME.*,
+  widget.ID.*, agent.NAME.*); it may set widgets, ask agents and switch overlays.
+Boards start with no checks. Add one only when it helps this project:
+1. a built-in check (/overlay template list): check <name>, then /overlay on <name> --person;
+2. a template filled in for this project: /overlay from <template> --id <id> --set '{"blank": value}'
+   (templates: {templates});
+3. your own overlay with rules, as above.
+Do not crowd the person's view: switch on at most 3 overlays for them in one go. Every new
+overlay reports matches_now: one that matches nothing now and whose signal is not coming soon
+is not worth keeping.
 To explain a file as zoomable blocks, read it with /open <file>, then run
   /blocks generate <file> --summary "..." --blocks '[{"name": ..., "summary": ..., "lines": [start, end]}]'
 summary first: one or two plain sentences on what the whole file does and why it exists. Then
 blocks top to bottom, each named by what it does in 2 to 6 plain words (not the function name),
 with a one-sentence summary and real line numbers; split a long part into children.
-Overlays put extra information on top of the board without changing it. You write how the board
-is viewed; Plovane then applies it to whatever anyone changes or runs, with no AI. In order:
-1. a premade overlay (see /overlay list): switch it on for the person with /overlay on <id> --person;
-2. a template filled in for this project: /overlay from <template> --id <id> --set '{"blank": value}'
-   (templates: {templates});
-3. your own if/else rules, which Plovane checks on every draw:
-  /overlay rule failing_calls --data '{"label": "Failing API calls", "rules": [
-    {"on": "arrow", "if": {"type": "api", "live.ok": false}, "show": {"color": "red", "message": "failed ({live.status})"}},
-    {"on": "arrow", "if": {"type": "api", "live.ok": true}, "show": {"color": "green"}}]}'
-Do not crowd the person's view: switch on at most 3 overlays for them in one go, the ones that
-matter most for this project, and make the rest with --show false (they stay in /overlay list).
-Every new overlay reports matches_now: one that matches nothing now and whose signal is not
-coming soon is not worth keeping on.
-For each block or arrow the first rule whose "if" holds decides what shows; "if": {} is the
-final else. A condition maps facts to a value or to one operator ({">": 0}): {operators}.
-Combine with "all", "any", "not". Colors: {colors}. Messages may use {{fact}}.
-  block facts: {block_facts}
-  arrow facts: {arrow_facts}
 Keep the board readable for people: after adding or renaming things, run /readable check; then
 /readable fix, and for each block it lists under needs_short_label write a plain 2-4 word label
 with /text shorten <block> --to "...". Never shrink text below the person's minimum, and leave
@@ -376,9 +394,9 @@ def project_tree(root: Path) -> list[str]:
 
 # Input: ws (Workspace), lock (Any), provider (str | None), model (str | None)
 # Output: dict[str, Any]
-# Processing: One call draws the architecture from the file tree and README; the valid /sketch lines go on the board as the whiteboard AI (line by line if the batch is refused); repeated lines are dropped and at most MAX_DRAW_LINES kept.
+# Processing: One call draws the architecture from the file tree and README; the valid /sketch lines are cleaned (sketch_tidy: clean names, no made-up parts) and go on the board as the whiteboard AI (line by line if the batch is refused); repeated lines are dropped and at most MAX_DRAW_LINES kept.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-12-14
 def draw(ws: Any, *, lock: Any = None, provider: str | None = None, model: str | None = None) -> dict[str, Any]:
     lock = lock or threading.RLock()
     name, chosen = provider_and_model(provider or os.environ.get("PLOVANE_BOARD_AI_DRAW_PROVIDER"),
@@ -389,6 +407,7 @@ def draw(ws: Any, *, lock: Any = None, provider: str | None = None, model: str |
     lines = list(dict.fromkeys(line.strip() for line in text.splitlines() if SKETCH_LINE.match(line)))[:MAX_DRAW_LINES]
     applied, failed = 0, []
     with lock:
+        lines = sketch_tidy.for_board(ws.board, ws.root, lines)
         ensure_board_ai(ws)
         if lines and ws.command("/sketch " + "; ".join(lines), actor=BOARD_AI)["ok"]:
             applied = len(lines)

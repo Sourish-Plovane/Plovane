@@ -42,12 +42,13 @@ MODES = {"none": 0, "read": 1, "read-write": 2}
 
 # Input: before (dict[str, Any]), after (dict[str, Any]), files (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: What an operation changed: blocks, arrows, endpoints, agents and files.
+# Processing: What an operation changed: blocks, arrows, endpoints, agents, overlays, widgets, reactions and files.
 # Changed by: Claude Code
-# Date: 2026-11-14
+# Date: 2026-12-14
 def summarise(before: dict[str, Any], after: dict[str, Any], files: dict[str, Any]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
-    for key in ("blocks", "arrows", "endpoints", "agents", "overlays", "roles", "views"):  # agents: grants show live and undo (#71)
+    for key in ("blocks", "arrows", "endpoints", "agents", "overlays", "roles", "views", "widgets",
+                "reactions"):  # agents: grants show live and undo (#71)
         old, new = before.get(key, {}), after.get(key, {})
         added = sorted(set(new) - set(old))
         removed = sorted(set(old) - set(new))
@@ -371,13 +372,14 @@ DRAWING_OPS = frozenset({
     "theme", "view.layout",
     "arrow.detail", "block.pin", "block.unpin", "flow.import", "flow.make", "overlay.from_template", "overlay.rule",
     "project.refresh", "readable.fix", "text.color", "text.shorten", "text.size", "text.weight", "text.wrap",
+    "block.put", "arrow.put", "endpoint.put", "layer.put", "overlay.builtin",  # .plo statements Atlas writes
 })
 """Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
 AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
 agent's own view (/role use, /overlay on|off) is not here: it changes only what that agent sees."""
 
 
-LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.insert", "library.browse",
+LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.compose", "library.insert", "library.browse",
                              "library.show", "library.palette"})
 """Searching or using the library: an agent runs one of these before it creates a file."""
 LIBRARY_FIRST_SECONDS = 1800

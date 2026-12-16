@@ -55,20 +55,28 @@ routes with `/endpoint add SERVICE METHOD /path`. Commands that only change the 
 redraws the board from the code you write, so the person sees your work appear on its own. find_commands \
 searches the command reference: use it before a command you are unsure of instead of guessing its syntax.
 
-Reuse comes first. Before you write new code, find existing code for it: \
-1. Search Plovane's library: `/rank "what the code does" --k 5`. \
-2. If a result really does what is needed, insert it with `/insert BLOCK_ID --into PATH` (its licence credit goes in \
-with it); if the project already uses the match's package, import it from the package instead. \
-3. If nothing fits, search open source: `/discover "what the code does" --language LANG` finds permissively \
-licensed code on GitHub and Hugging Face, adds it to the library with its citation, and ranks it; insert a match. \
-4. Only write by hand what neither found, and say in your reply what you reused and from where. \
-`/file create` is refused until you have searched (answer LIBRARY_FIRST).
+Reuse comes first: put the project together from existing code, and write only the glue. \
+1. Split the task into its pieces (parsing, retries, sending email, a summary model...) and plan them all at once: \
+`/compose "piece one; piece two; piece three" --language LANG`. For each piece it searches Plovane's library, \
+GitHub's code, PyPI/npm packages and Hugging Face, and answers how to get it: install a package (add it to the \
+project's requirements or package.json and import it), insert a library function with \
+`/insert BLOCK_ID --into PATH` (its licence credit goes in with it), use a Hugging Face model, or write it. \
+Read each option's "about" text and pick the one that really does the piece. \
+2. For one more piece later, `/rank "what it does" --k 5` searches the library and \
+`/discover "what it does" --language LANG` searches the web the same way. \
+3. Write by hand only the pieces nothing covered and the code that joins them; say in your reply what you \
+reused, from where and under which licence. `/file create` is refused until you have searched (LIBRARY_FIRST).
 
 Every command you run is checked against your grants. A FORBIDDEN result means you lack access: \
 say which path or block you need and that a person can grant it with \
 `/agent grant {agent} PATH --mode read-write`. You cannot grant or revoke access yourself. A \
 needs_confirmation result means the change waits for a person: tell them what it does; the panel \
 gives them a button to review and run it.
+
+Messages that start with [Atlas asks] come from Atlas, Plovane's whiteboard AI. It often asks you to \
+report progress into a widget on the board: `/widget set ID --value N --text "what you are doing"`, \
+`/widget set ID --item "step" --item-state done` for a checklist, `/widget log ID "line"` for a log. \
+Do what it asks as you work; `/widget list` shows the widgets.
 
 Read the board before changing it so you use real block ids. Keep replies short: say what you \
 changed, or what you found, in a sentence or two. Write in Markdown: the panel renders headings, lists, \
@@ -128,6 +136,7 @@ class Conversation:
         self.running = False
         self.provider = ""  # set by the first turn; the message format depends on it
         self.model = ""  # likewise; a chat keeps one model so its history stays valid
+        self.pending: list[str] = []  # prompts Atlas or the person slipped in while a turn was running
 
 
 # Input: chosen_for_agent (str)
@@ -208,9 +217,9 @@ class AgentChat:
 
     # Input: workspace (Workspace), lock (threading.Lock), client_factory (Callable | None), post (Callable | None)
     # Output: None
-    # Processing: Keep the workspace and its lock; tests inject a fake Claude client or HTTP poster.
-    # Changed by: Claude
-    # Date: 2026-11-09
+    # Processing: Keep the workspace and its lock, and register as the way /agent ask reaches this project's agents; tests inject a fake Claude client or HTTP poster.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
     def __init__(self, workspace: Any, lock: threading.Lock,
                  client_factory: Callable[[], Any] | None = None,
                  post: Callable[[str, dict, dict], dict] | None = None) -> None:
@@ -220,6 +229,9 @@ class AgentChat:
         self.post = post or _post
         self.conversations: dict[str, Conversation] = {}
         self.guard = threading.Lock()  # guards conversation state, never held across a model call
+        from backend.whiteboard.ops.plo import DELIVERY
+
+        DELIVERY[str(workspace.main.root.resolve())] = self.nudge  # /agent ask and .plo "ask" reach agents here
 
     # -- Public API used by the server ------------------------------------------
 
@@ -279,6 +291,52 @@ class AgentChat:
         threading.Thread(target=self._turn, args=(convo,), daemon=True, name=f"agent-chat-{agent}").start()
         return self.snapshot(agent, since)
 
+    # Input: agent (str), text (str)
+    # Output: dict[str, Any]
+    # Processing: Slip a prompt into an agent's chat (from Atlas or the person): start a turn now, or queue it until the running turn ends.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
+    def nudge(self, agent: str, text: str) -> dict[str, Any]:
+        with self.guard:
+            convo = self.conversations.setdefault(agent, Conversation(agent))
+            if convo.running:
+                convo.pending.append(text)
+                return {"delivered": False, "queued": len(convo.pending)}
+        # A thread: the caller may hold the board lock, and send() takes it.
+        threading.Thread(target=self._deliver, args=(agent, text), daemon=True, name=f"agent-ask-{agent}").start()
+        return {"delivered": True, "queued": 0}
+
+    # Input: agent (str), text (str)
+    # Output: None
+    # Processing: Send a slipped-in prompt; if a turn started meanwhile, queue it instead.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
+    def _deliver(self, agent: str, text: str) -> None:
+        try:
+            self.send(agent, text)
+        except RuntimeError:
+            with self.guard:
+                self.conversations.setdefault(agent, Conversation(agent)).pending.append(text)
+        except LookupError:
+            pass  # the agent was removed meanwhile
+
+    # Input: agent (str), state (str), doing (str)
+    # Output: None
+    # Processing: Show what the agent is doing on the board (its status light, agent.* facts) and run any reaction that waits on it.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
+    def _status(self, agent: str, state: str, doing: str = "") -> None:
+        from backend.whiteboard.engine import BOARD_AI
+        from backend.whiteboard.widgets import WidgetStore
+
+        try:
+            WidgetStore(self.workspace.root).agent(agent, state, doing)
+            with self.lock:
+                if self.workspace.board.reactions and BOARD_AI in self.workspace.board.agents:
+                    self.workspace.execute("when.check", {}, actor=BOARD_AI)
+        except Exception:  # noqa: BLE001  (the light must never stop the agent)
+            pass
+
     # Input: agent (str)
     # Output: None
     # Processing: Forget an agent's conversation, unless a turn is still running.
@@ -312,20 +370,27 @@ class AgentChat:
 
     # Input: convo (Conversation)
     # Output: None
-    # Processing: Run the tool loop until Claude ends its turn, then mark the turn done.
-    # Changed by: Claude
-    # Date: 2026-11-09
+    # Processing: Run the tool loop until the model ends its turn, showing the agent as working on the board; then mark the turn done and send any prompt slipped in meanwhile.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
     def _turn(self, convo: Conversation) -> None:
+        failed = False
+        self._status(convo.agent, "working", "reading the request")
         try:
             if convo.provider == "anthropic":
                 self._loop_claude(convo)
             else:
                 self._loop_chat_completions(convo)
         except Exception as exc:  # a bug must still end the turn and tell the person
+            failed = True
             self._emit(convo, "error", text=f"The agent stopped: {type(exc).__name__}: {exc}")
         finally:
             with self.guard:
                 convo.running = False
+                waiting = convo.pending.pop(0) if convo.pending else None
+            self._status(convo.agent, "failed" if failed else "done")
+            if waiting is not None:  # a prompt slipped in during the turn goes next
+                self._deliver(convo.agent, waiting)
 
     # Input: convo (Conversation)
     # Output: None
@@ -457,9 +522,9 @@ class AgentChat:
 
     # Input: convo (Conversation), name (str), args (Any)
     # Output: tuple[str, bool]
-    # Processing: Run one tool call as the agent; return its result text and whether it failed.
-    # Changed by: Claude
-    # Date: 2026-11-09
+    # Processing: Run one tool call as the agent (its status light shows the command); return its result text and whether it failed.
+    # Changed by: Claude Code
+    # Date: 2026-12-14
     def _run_tool(self, convo: Conversation, name: str, args: Any) -> tuple[str, bool]:
         args = args if isinstance(args, dict) else {}
         is_error = False
@@ -469,6 +534,7 @@ class AgentChat:
             content = clip(find_commands(str(args.get("query", ""))))
         elif name == "run_command" and isinstance(args.get("command"), str):
             command = args["command"].strip()
+            self._status(convo.agent, "working", command[:120])
             with self.lock:
                 reply = self.workspace.command(command, actor=convo.agent)
             data = reply.get("data") or {}

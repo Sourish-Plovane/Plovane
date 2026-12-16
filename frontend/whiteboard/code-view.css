@@ -53,7 +53,7 @@ Date: 2026-11-14
     flex:1;
 }
 .fd-title b {
-    font-family:Manrope,sans-serif;
+    font-family:var(--font-ui);
     font-size:16px;
     letter-spacing:-.2px;
 }
@@ -191,7 +191,7 @@ Date: 2026-11-14
 }
 .fd-loading { padding:40px; text-align:center; color:var(--fd-muted); }
 .fd-code-grid {
-    font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+    font-family:var(--font-mono);
     font-size:12px;
     line-height:1.65;
 }
@@ -220,7 +220,7 @@ Date: 2026-11-14
     gap:6px;
     align-items:flex-start;
     padding:1px 12px 1px 0;
-    font-family:'DM Sans',sans-serif;
+    font-family:var(--font-ui);
     font-size:11px;
     line-height:1.4;
     color:#6a5bd6;
@@ -353,7 +353,7 @@ body[data-theme="dark"] .block-node.is-frame { box-shadow:0 0 0 1px #3a3654, 0 1
 /* Editor (#65): a transparent textarea over the coloured code. Both use exactly the same metrics. */
 .cp-body.edit { padding:0; }
 .cp-editor {
-    --ed-font:12.5px/1.7 'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+    --ed-font:12.5px/1.7 var(--font-mono);
     display:flex;
     min-height:100%;
 }

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -66,19 +67,22 @@ CJK = re.compile(r"[^\x00-\x7f]{2,}")
 
 # Input: root (Path)
 # Output: dict[str, Any]
-# Processing: What the checker knows about a project: the words of each source and config file (camel-case split, lower-cased) and of its path, the files' text (for names in Chinese and other scripts without spaces), and the words of its docs.
+# Processing: What the checker knows about a project: the words of each source and config file (camel-case split, lower-cased) and of its path, the files' text (for names in Chinese and other scripts without spaces), and the words of its docs. Skipped folders (node_modules, .git) are never walked.
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-14
 def facts(root: Path) -> dict[str, Any]:
     from backend.whiteboard.codegen import language_of
 
     files: dict[str, set[str]] = {}
     texts: dict[str, str] = {}
     docs: list[str] = []
-    for path in sorted(root.rglob("*"), key=lambda p: (len(p.parts), str(p))):
+    found = []
+    for folder, dirs, names in os.walk(root):  # skipped folders (node_modules, .git) are never entered
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        found.extend(Path(folder) / n for n in names if not n.startswith(".") or n == ".env.example")
+    for path in sorted(found, key=lambda p: (len(p.parts), str(p))):
         rel = path.relative_to(root)
-        if not path.is_file() or any(part in SKIP_DIRS or part.startswith(".") and part != ".env.example"
-                                     for part in rel.parts):
+        if not path.is_file():
             continue
         name = path.name.lower()
         is_doc = name.endswith((".md", ".mdx", ".rst"))

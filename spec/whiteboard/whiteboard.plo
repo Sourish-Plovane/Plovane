@@ -1,19 +1,56 @@
-{
- "format": "plovane-whiteboard",
- "version": 1,
- "commands": [
-  "/overlay put unvalidated_db_writes --data '{\"appearance\":{\"1\":\"count\",\"3\":\"mark\"},\"author\":\"usr_sourish\",\"channel\":\"badge\",\"created_by\":\"ai\",\"define_tags\":{\"db_write\":{\"engine\":\"semgrep\",\"language\":\"python\",\"pattern\":\"$CURSOR.execute(...)\"}},\"label\":\"Unvalidated database writes\",\"match\":{\"node_type\":\"endpoint\",\"not_reaches\":{\"tag\":\"input_validation\",\"via\":\"calls\"},\"reaches\":{\"tag\":\"db_write\",\"via\":\"calls\"}},\"parent\":\"cyber_security\",\"priority\":80,\"source\":\"custom\",\"style\":{\"badge\":\"unvalidated write\",\"color\":\"orange\"}}'",
-  "/role put qa --data '{\"default_level\":2,\"label\":\"QA\",\"overlays\":[\"test_health\",\"unvalidated_db_writes\"]}'",
-  "/block put agent-claude --kind agent --name claude --layer 0 --at 40,40 --size 120x60 --preset agent",
-  "/block put payments --kind service --name payments --layer 1 --at 120,80 --size 200x100 --path services/payments --preset service --meta '{\"language\":\"python\"}'",
-  "/block put src --kind folder --name src --layer 2 --at 40,40 --size 260x372 --path src --preset folder",
-  "/block put tests --kind folder --name tests --layer 2 --at 324,40 --size 220x140 --path tests --preset folder",
-  "/block put src-orders --kind folder --name orders --layer 2 --at 20,48 --size 220x140 --parent src --path src/orders --preset folder",
-  "/block put src-payments --kind folder --name payments --layer 2 --at 20,212 --size 220x140 --parent src --path src/payments --preset folder",
-  "/block put test-place-py --kind file --name test_place.py --layer 3 --at 20,48 --size 160x60 --parent tests --path tests/test_place.py --preset file --meta '{\"language\":\"python\",\"summary\":\"Defines test_place\",\"summary_by\":\"parser\",\"summary_hash\":\"e4e0d02fed25\"}'",
-  "/block put charge-py --kind file --name charge.py --layer 3 --at 20,48 --size 160x60 --parent src-payments --path src/payments/charge.py --preset file --meta '{\"language\":\"python\",\"summary\":\"Defines charge and cleanup\",\"summary_by\":\"parser\",\"summary_hash\":\"b2e5ac446530\"}'",
-  "/block put place-py --kind file --name place.py --layer 3 --at 20,48 --size 160x60 --parent src-orders --path src/orders/place.py --preset file --meta '{\"language\":\"python\",\"summary\":\"Defines place\",\"summary_by\":\"parser\",\"summary_hash\":\"915acbbd7a13\"}'",
-  "/endpoint put 'payments:POST /charge' --status built --handler services/payments/routes.py",
-  "/agent put claude --block agent-claude --grants '[{\"mode\":\"read-write\",\"path\":\"src/payments\"}]'"
- ]
+plo 2
+# An example whiteboard in Plovane's whiteboard language (see plo.md).
+# Atlas, the whiteboard AI, writes files like this; so can you.
+
+# Board
+project describe "A small shop: an orders API, a payments service and a recommender trained on a GPU."
+
+# Checks (built-in overlays)
+check cyber_security
+check test_health
+
+# Overlays
+overlay failing_calls "Failing API calls" by plovane {
+  on arrow {
+    if type = "api" and live.ok = false { color red; message "last call failed ({live.status})" }
+    elif type = "api" { color green; message "working" }
+  }
+}
+overlay risky_writes "Unchecked database writes" by user channel badge {
+  on block if kind = "file" and code.calls contains "execute" and not code.handles_errors { color orange; badge "unchecked write" }
+}
+
+# Roles
+role qa "QA" level 2 overlays test_health, failing_calls
+
+# Drawing
+block api service "Orders API" layer 1 at 80,80 size 200x100
+block payments service "Payments" layer 1 at 380,80 size 200x100
+block recommender service "Recommender" layer 1 at 80,260 size 200x100
+block db database "Postgres" layer 1 at 380,260 size 160x100
+endpoint "payments:POST /charge" status built
+arrow api-payments api -> payments api endpoint "payments:POST /charge"
+arrow api-db api -> db database
+
+# Widgets
+widget progress train "Training the recommender" on recommender color blue {
+  track task "train"
+  if task.status = "failed" { color red; text "Training failed" }
+  elif percent >= 90 { color green }
+}
+widget status trainer-light "Trainer" on recommender {
+  track agent "trainer"
+}
+widget checklist plan "Plan" items ["schema", "orders API", "payments", "tests"]
+widget metric gpu "GPU memory" on recommender unit "GB" max 24 {
+  if value > 20 { color orange; text "close to full" }
+}
+widget log build "Build log"
+widget note hint "Atlas" text "Payments has no tests yet" color yellow on payments
+widget highlight focus on payments color purple pulse
+
+# Reactions
+when trained if task.train.status = "done" {
+  set plan item "tests" doing
+  ask trainer "Training finished: run the evaluation and report the score with /widget set gpu --value N"
 }

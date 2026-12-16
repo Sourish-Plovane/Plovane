@@ -1,14 +1,14 @@
 /* Sections at the top of a project, and arrows routed through the gaps (sections.js). */
 .wb-section { position:absolute; z-index:0; box-sizing:border-box; border-radius:18px; border:1.5px solid color-mix(in srgb, var(--accent) 16%, var(--line)); background:color-mix(in srgb, var(--accent-soft) 30%, #fff); }
 .wb-section.arch { background:color-mix(in srgb, #59a682 7%, #fff); border-color:color-mix(in srgb, #59a682 28%, var(--line)); }
-.wb-section > header { display:flex; align-items:baseline; gap:.6em; padding:.55em .9em 0; font-family:Manrope, sans-serif; overflow:hidden; white-space:nowrap; }
+.wb-section > header { display:flex; align-items:baseline; gap:.6em; padding:.55em .9em 0; font-family:var(--font-ui); overflow:hidden; white-space:nowrap; }
 .wb-section > header b { font-weight:800; color:var(--ink); }
 .wb-section > header small { font-size:.55em; color:var(--muted); overflow:hidden; text-overflow:ellipsis; }
 .wb-section > header[data-section-go] { cursor:zoom-in; }
 .wb-section > header[data-section-go]:hover b { color:var(--accent); }
 
 /* Architecture cards: big enough to read without zooming in. */
-.arch-card { display:flex; flex-direction:column; justify-content:center; gap:.25em; padding:0 .8em; box-sizing:border-box; font-family:Manrope, sans-serif; cursor:pointer; }
+.arch-card { display:flex; flex-direction:column; justify-content:center; gap:.25em; padding:0 .8em; box-sizing:border-box; font-family:var(--font-ui); cursor:pointer; }
 .arch-card > header { display:flex; align-items:flex-start; gap:.4em; padding:0; overflow:hidden; white-space:nowrap; }
 .arch-card .nest-name, .section-card .nest-name { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.15; }
 .arch-card .nest-name { font-weight:800; color:var(--ink); overflow:hidden; text-overflow:ellipsis; }
@@ -18,7 +18,7 @@
 .arch-card.service-card, .arch-card.server-card { border-left:4px solid var(--accent); }
 
 /* Folder and file cards inside a section: the name is what you read from afar. */
-.section-card { display:flex; flex-direction:column; gap:.3em; padding:.6em .8em; box-sizing:border-box; font-family:Manrope, sans-serif; overflow:hidden; }
+.section-card { display:flex; flex-direction:column; gap:.3em; padding:.6em .8em; box-sizing:border-box; font-family:var(--font-ui); overflow:hidden; }
 .section-card > header { display:flex; align-items:flex-start; gap:.4em; padding:0; overflow:hidden; white-space:nowrap; }
 .section-card .nest-name { font-weight:800; color:var(--ink); overflow:hidden; text-overflow:ellipsis; }
 .section-card .nest-name i { font-style:normal; font-weight:600; color:var(--muted); }
@@ -32,7 +32,7 @@
 .canvas-world > .connections { z-index:3; }
 .connections path.routed { stroke-width:2; stroke-linejoin:round; transition:opacity .15s, stroke-width .15s; }
 .connections path.routed.import { stroke-width:1.4; }
-.connections text.wb-label, .connections text.wb-halo { font-family:Manrope, sans-serif; font-weight:700; transition:opacity .15s; }
+.connections text.wb-label, .connections text.wb-halo { font-family:var(--font-ui); font-weight:700; transition:opacity .15s; }
 .connections text.wb-label { fill:#3f4555; stroke:none; }
 .connections text.wb-halo { fill:#fff; stroke:#fff; stroke-width:4px; stroke-linejoin:round; pointer-events:none; }
 .connections.wb-focus text.wb-halo { opacity:.15; }
@@ -43,7 +43,7 @@
 .connections text.wb-has-detail { pointer-events:auto; cursor:pointer; }
 ol.wb-steps { list-style:none; padding:0; margin:.6em 0; display:grid; gap:.45em; }
 ol.wb-steps .wb-step { display:flex; flex-direction:column; align-items:flex-start; gap:.15em; width:100%; text-align:left; padding:.6em .8em; }
-ol.wb-steps .wb-step small { color:var(--muted); font-family:ui-monospace, Menlo, monospace; font-size:.8em; }
+ol.wb-steps .wb-step small { color:var(--muted); font-family:var(--font-mono); font-size:.8em; }
 .connections.wb-focus [data-source] { opacity:.15; }
 .connections.wb-focus path.wb-quiet { opacity:0; }
 .connections.wb-focus path.wb-quiet.wb-lit { opacity:1; }

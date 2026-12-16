@@ -1,19 +1,32 @@
-"""Whiteboard files (#72): every whiteboard is a .plo file full of commands.
+"""Whiteboard files (#72): every whiteboard is a .plo file, written in Plovane's whiteboard language.
 
     whiteboard.plo                   the main whiteboard; it also holds the project's agents and access
     designs/payments.plo             another whiteboard: its own drawing, opened in its own tab
 
 The engine rewrites a whiteboard's .plo after every change, and rebuilds the
 board from it when the file changes under it (``git pull``, a teammate, a
-hand edit). A .plo file is JSON inside, so it stays readable and diffable::
+hand edit, Atlas). The language is described in backend/whiteboard/plo.py and
+spec/whiteboard/plo.md; a file reads like this::
 
-    {"format": "plovane-whiteboard", "version": 1,
-     "commands": ["/theme dark", "/block put auth --kind service --name auth ...", ...]}
+    plo 2
 
-Running the commands on a new board rebuilds the saved one. Most lines are
-"put" commands (``/block put``, ``/arrow put``, ``/endpoint put``,
-``/agent put``, ``/layer put``, ``/template put``). Each one restores a single
-thing exactly and changes only the board, never the project's files.
+    # Checks (built-in overlays)
+    check leaked_secrets
+
+    # Drawing
+    block api service "Orders API" layer 1 at 120,80 size 200x100
+    block db database "Postgres" layer 1 at 420,80 size 160x80
+    arrow api-to-db api -> db calls
+
+    # Widgets
+    widget progress train "Training on GPU" on api {
+      track task "train"
+      if task.status = "failed" { color red }
+    }
+
+Loading runs the file's statements on a new board. A file may only run what
+changes the board (LOADABLE), never project files, so opening a file someone
+sent you can only change the drawing.
 
     /boards                          every whiteboard in the project
     /board new designs/payments      a new, empty whiteboard (designs/payments.plo)
@@ -22,9 +35,8 @@ thing exactly and changes only the board, never the project's files.
     /board load designs/copy.plo     replace this whiteboard with that file's (confirms)
     /board load                      rebuild this whiteboard from its own .plo (confirms)
 
-Agents belong to the whole project, so only whiteboard.plo carries
-``/agent put`` lines; every other whiteboard shares them. People only:
-loading and the put commands restore access, so agents cannot run them.
+Agents belong to the whole project, so only whiteboard.plo carries ``agent``
+lines; every other whiteboard shares them.
 """
 
 from __future__ import annotations
@@ -42,15 +54,14 @@ from backend.whiteboard.model import (
 from backend.whiteboard.registry import OpError, integer, items, operation, pair, span
 from backend.whiteboard.store import BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, now
 
-FORMAT = "plovane-whiteboard"
-FILE_VERSION = 1
 EXTENSION = BOARD_EXTENSION
 DEFAULT_FILE = MAIN_BOARD
 
 LOADABLE = frozenset({
     "block.put", "arrow.put", "endpoint.put", "agent.put", "layer.put", "template.put", "layer.remove",
     "layer.rename", "preset.define", "theme", "grid", "place", "size", "style", "block.rename",
-    "project.describe", "overlay.put", "overlay.remove", "role.put", "role.remove",
+    "project.describe", "overlay.put", "overlay.remove", "overlay.rule", "overlay.builtin", "role.put",
+    "role.remove", "widget.put", "when.put", "sketch",
 })
 """What a whiteboard file may run. None of these touch project files, so
 opening a file someone sent you can only change the board."""
@@ -111,140 +122,24 @@ def parent_first(board: Board) -> list[Block]:
 
 
 # Input: board (Board), agents (bool)
-# Output: list[str]
-# Processing: The commands that rebuild this board on a new one, in a fixed order; agents only for the main whiteboard.
-# Changed by: Claude Code
-# Date: 2026-11-15
-def board_commands(board: Board, agents: bool = True) -> list[str]:
-    lines: list[str] = []
-    view = board.view
-    if view.get("theme", "light") != "light":
-        lines.append(f"/theme {view['theme']}")
-    grid = view.get("grid") or {}
-    if grid and (grid.get("size") != 20 or grid.get("snap") is not True):
-        lines.append(f"/grid {num(grid.get('size', 20))} --snap {'on' if grid.get('snap') else 'off'}")
-    if view.get("about"):
-        lines.append(f"/project describe {text(view['about'])}")
-
-    defaults = {n: Layer(n, name, lo, hi, list(shows)) for n, name, lo, hi, shows in DEFAULT_LAYERS}
-    for n, layer in sorted(board.layers.items()):
-        if defaults.get(n) != layer:
-            show = f" --show {text(','.join(layer.shows))}" if layer.shows else ""
-            lines.append(f"/layer put {n} --name {text(layer.name)} "
-                         f"--zoom {num(layer.zoom_min)}-{num(layer.zoom_max)}{show}")
-    lines += [f"/layer remove {n}" for n in sorted(defaults) if n not in board.layers]
-
-    for name, style in sorted(board.presets.items()):
-        if DEFAULT_PRESETS.get(name) != style and style:
-            flags = " ".join(f"--{key.replace('_', '-')} {text(num(v) if isinstance(v, (int, float)) else v)}"
-                             for key, v in sorted(style.items()))
-            lines.append(f"/preset define {text(name)} {flags}")
-
-    for name, template in sorted(board.templates.items()):
-        if not template.builtin:
-            line = f"/template put {text(name)}"
-            if template.description:
-                line += f" --description {text(template.description)}"
-            lines.append(line + f" --blocks {data(template.blocks)} --arrows {data(template.arrows)}")
-
-    lines += overlay_commands(board)
-
-    for b in parent_first(board):
-        line = (f"/block put {text(b.id)} --kind {b.kind} --name {text(b.name)} --layer {b.layer} "
-                f"--at {num(b.x)},{num(b.y)} --size {num(b.w)}x{num(b.h)}")
-        for key in ("parent", "path", "symbol"):
-            if getattr(b, key):
-                line += f" --{key} {text(getattr(b, key))}"
-        line += f" --preset {text(b.preset) if b.preset else 'none'}"
-        if b.status != "built":
-            line += f" --status {text(b.status)}"
-        if b.style:
-            line += f" --style {data(b.style)}"
-        if b.meta:
-            line += f" --meta {data(b.meta)}"
-        lines.append(line)
-
-    for e in sorted(board.endpoints.values(), key=lambda e: e.id):
-        line = f"/endpoint put {text(e.id)} --status {text(e.status)}"
-        for key in ("request", "response", "mock", "last_test"):
-            if getattr(e, key) is not None:
-                line += f" --{key.replace('_', '-')} {data(getattr(e, key))}"
-        if e.handler:
-            line += f" --handler {text(e.handler)}"
-        lines.append(line)
-
-    for a in sorted(board.arrows.values(), key=lambda a: a.id):
-        line = f"/arrow put {text(a.source)} -> {text(a.target)} --id {text(a.id)} --type {a.type}"
-        if a.endpoint:
-            line += f" --endpoint {text(a.endpoint)}"
-        if a.status != "built":
-            line += f" --status {text(a.status)}"
-        if a.style:
-            line += f" --style {data(a.style)}"
-        if a.meta:
-            line += f" --meta {data(a.meta)}"
-        lines.append(line)
-
-    if agents:
-        for agent in sorted(board.agents.values(), key=lambda a: a.name):
-            line = f"/agent put {text(agent.name)} --block {text(agent.block)}"
-            if agent.grants:
-                line += f" --grants {data(agent.grants)}"
-            if agent.regions:
-                line += f" --regions {data(agent.regions)}"
-            lines.append(line)
-    return lines
-
-
-# Input: board (Board)
-# Output: list[str]
-# Processing: Lines for overlays and roles that differ from the defaults, groups before what is inside them.
-# Changed by: Claude Code
-# Date: 2026-11-22
-def overlay_commands(board: Board) -> list[str]:
-    from backend.whiteboard.overlays import default_overlays, default_roles
-
-    lines: list[str] = []
-    stock, roles = default_overlays(), default_roles()
-    lines += [f"/overlay remove {text(oid)}" for oid in stock if oid not in board.overlays]
-    depth = {}
-    for oid in board.overlays:
-        seen, current, level = set(), board.overlays[oid].get("parent"), 0
-        while current and current in board.overlays and current not in seen:
-            seen.add(current)
-            current, level = board.overlays[current].get("parent"), level + 1
-        depth[oid] = level
-    for oid in sorted(board.overlays, key=lambda o: (depth[o], o)):
-        if stock.get(oid) != board.overlays[oid]:
-            lines.append(f"/overlay put {text(oid)} --data {data(board.overlays[oid])}")
-    lines += [f"/role remove {text(rid)}" for rid in roles if rid not in board.roles]
-    for rid in sorted(board.roles):
-        if roles.get(rid) != board.roles[rid]:
-            lines.append(f"/role put {text(rid)} --data {data(board.roles[rid])}")
-    return lines
-
-
-# Input: board (Board), project (str), stamp (bool), agents (bool)
-# Output: dict[str, Any]
-# Processing: The whole file: a header and the commands; copies carry when they were saved.
-# Changed by: Claude Code
-# Date: 2026-11-15
-def board_file(board: Board, project: str, *, stamp: bool = True, agents: bool = True) -> dict[str, Any]:
-    content: dict[str, Any] = {"format": FORMAT, "version": FILE_VERSION}
-    if stamp:  # copies say where and when; a whiteboard's own file stays the same on every clone
-        content["project"], content["saved_at"] = project, now()
-    content["commands"] = board_commands(board, agents)
-    return content
-
-
-# Input: board (Board), agents (bool)
 # Output: str
 # Processing: A whiteboard's own .plo text: no timestamp or folder name, so it only changes when the board does.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def render(board: Board, agents: bool = True) -> str:
-    content = board_file(board, "", stamp=False, agents=agents)
-    return json.dumps(content, indent=1, ensure_ascii=False) + "\n"
+    from backend.whiteboard import plo
+
+    return plo.render(board, agents)
+
+
+# Input: board (Board), project (str), agents (bool)
+# Output: str
+# Processing: A copy of the board to send or keep: its .plo text with a comment saying where and when it was saved.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def board_file(board: Board, project: str, *, agents: bool = True) -> str:
+    head, _, rest = render(board, agents).partition("\n")
+    return f"{head}\n# saved from {project} at {now()}\n{rest}"
 
 
 # -- Reading values back ------------------------------------------------------
@@ -283,52 +178,41 @@ def parsed(value: Any, name: str, kind: type | None = None) -> Any:
 
 
 # Input: content (Any)
-# Output: list[str]
-# Processing: The commands in a whiteboard file, after checking it is one.
+# Output: list[Statement]
+# Processing: The statements in a whiteboard file, after checking it is one.
 # Changed by: Claude Code
-# Date: 2026-11-15
-def file_commands(content: Any) -> list[str]:
-    if isinstance(content, str):
-        try:
-            content = json.loads(content)
-        except ValueError as exc:
-            raise OpError("INVALID_ARGS", f"not a whiteboard file: the JSON does not parse ({exc})") from None
-    if not isinstance(content, dict) or content.get("format") != FORMAT:
-        raise OpError("INVALID_ARGS", f'not a whiteboard file: it needs "format": "{FORMAT}"')
-    if int(content.get("version", 0)) > FILE_VERSION:
-        raise OpError("INVALID_ARGS", f"this file is version {content['version']}; this Plovane reads up to "
-                                      f"{FILE_VERSION}, so update Plovane first")
-    commands = content.get("commands")
-    if not isinstance(commands, list) or not all(isinstance(c, str) for c in commands):
-        raise OpError("INVALID_ARGS", 'a whiteboard file needs "commands": a list of command lines')
-    return [c for c in commands if c.strip() and not c.strip().startswith("#")]
+# Date: 2026-12-14
+def file_statements(content: Any) -> list[Any]:
+    from backend.whiteboard.plo import PloError, parse
+
+    try:
+        return parse(content if isinstance(content, str) else "")
+    except PloError as exc:
+        raise OpError("INVALID_ARGS", f"not a whiteboard file: {exc}") from None
 
 
 # Input: ctx (Context), content (Any), keep (Board | None)
 # Output: int
-# Processing: Replace the board with the one a file's commands build; keep what a file does not carry. Raises on a bad line.
+# Processing: Replace the board with the one a file's statements build; keep what a file does not carry. Raises on a bad line.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
     """Agents belong to the project: a whiteboard other than the main one keeps the
     project's agents and skips any ``/agent put`` lines."""
-    from backend.whiteboard.commands import parse
+    from backend.whiteboard.ops.plo import ops_in, run
 
     main = ctx.ws.is_main
-    lines = []
-    for number, line in enumerate(file_commands(content), start=1):
-        try:
-            op, args = parse(line)
-        except OpError as exc:
-            raise OpError(exc.code, f"line {number} ({line[:80]}): {exc.message}") from None
-        if op not in LOADABLE:
-            raise OpError("FORBIDDEN", f"line {number} runs {op}, which a whiteboard file may not run; "
+    statements = []
+    for item in file_statements(content):
+        bad = [op for op in ops_in([item]) if op not in LOADABLE]
+        if bad:
+            raise OpError("FORBIDDEN", f"line {item.line} runs {bad[0]}, which a whiteboard file may not run; "
                                        f"files may only use {sorted(LOADABLE)}")
-        if op == "agent.put" and not main:
-            ctx.notes.append(f"skipped line {number}: agents belong to the whole project, so only "
+        if item.op == "agent.put" and not main:
+            ctx.notes.append(f"skipped line {item.line}: agents belong to the whole project, so only "
                              f"{MAIN_BOARD} sets them")
             continue
-        lines.append((number, line, op, args))
+        statements.append(item)
     old = keep or ctx.board
     fresh = default_board()
     if not main:
@@ -338,12 +222,8 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
     fresh.view = {**{k: v for k, v in old.view.items() if k != "about"},  # the file says what the project is
                   "theme": fresh.view["theme"], "grid": fresh.view["grid"]}
     ctx.ws.board = fresh
-    for number, line, op, args in lines:
-        try:
-            ctx.execute(op, args)
-        except OpError as exc:
-            raise OpError(exc.code, f"line {number} ({line[:80]}) failed: {exc.message}") from None
-    return len(lines)
+    run(ctx, statements)
+    return len(statements)
 
 
 # -- Put commands: restore one thing exactly ---------------------------------
@@ -353,7 +233,7 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
 # Processing: Create or overwrite one block exactly as given; project files are not touched.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("block.put", command="/block put", agents=False)
+@operation("block.put", command="/block put")
 def put_block(ctx: Context, block: str, kind: str, name: str, layer: Any, at: Any = "0,0", size: Any = None,
               parent: str | None = None, path: str | None = None, symbol: str | None = None,
               preset: str | None = None, status: str = "built", style: Any = None,
@@ -384,7 +264,7 @@ def put_block(ctx: Context, block: str, kind: str, name: str, layer: Any, at: An
 # Processing: Create or overwrite one arrow exactly as given; no code is written.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("arrow.put", command="/arrow put", agents=False)
+@operation("arrow.put", command="/arrow put")
 def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, type: str = "calls",
               endpoint: str | None = None, status: str = "built", style: Any = None,
               meta: Any = None) -> dict[str, Any]:
@@ -408,8 +288,7 @@ def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, typ
 # Processing: Create or overwrite one endpoint exactly as given; no handler code is written.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("endpoint.put", command="/endpoint put",
-           agents=False)
+@operation("endpoint.put", command="/endpoint put")
 def put_endpoint(ctx: Context, endpoint: str, status: str = "planned", request: Any = None, response: Any = None,
                  mock: Any = None, last_test: Any = None, handler: str | None = None) -> dict[str, Any]:
     """Restores one endpoint exactly (whiteboard files); does not write handlers."""
@@ -463,7 +342,7 @@ def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions:
 # Processing: Create or overwrite one layer exactly as given.
 # Changed by: Claude Code
 # Date: 2026-11-15
-@operation("layer.put", command="/layer put", agents=False)
+@operation("layer.put", command="/layer put")
 def put_layer(ctx: Context, number: Any, zoom: Any, name: str | None = None, show: Any = None) -> dict[str, Any]:
     """Restores one layer exactly (whiteboard files)."""
     ctx.require(None)
@@ -543,9 +422,9 @@ def list_boards(ctx: Context) -> dict[str, Any]:
 
 # Input: ctx (Context), path (str), content (Any)
 # Output: dict[str, Any]
-# Processing: Create a new whiteboard file: empty, or from a whiteboard file's content.
+# Processing: Create a new whiteboard file: empty ("plo 2"), or from a whiteboard file's text.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 @operation("board.new", command="/board new", agents=False)
 def new_board(ctx: Context, path: str, content: Any = None) -> dict[str, Any]:
     """Creates a new whiteboard (.plo file) to open in its own tab."""
@@ -556,10 +435,12 @@ def new_board(ctx: Context, path: str, content: Any = None) -> dict[str, Any]:
     if ctx.fs.exists(rel):
         raise OpError("CONFLICT", f"{rel} already exists; open it instead")
     if content is None:
-        text_out = json.dumps({"format": FORMAT, "version": FILE_VERSION, "commands": []}, indent=1) + "\n"
+        from backend.whiteboard.plo import HEADER
+
+        text_out = HEADER + "\n"
     else:
-        file_commands(content)  # refuse anything that is not a whiteboard file
-        text_out = content if isinstance(content, str) else json.dumps(content, indent=1, ensure_ascii=False) + "\n"
+        file_statements(content)  # refuse anything that is not a whiteboard file
+        text_out = str(content).rstrip("\n") + "\n"
     ctx.fs.allow_plo = True
     try:
         ctx.fs.write(rel, text_out)
@@ -570,9 +451,9 @@ def new_board(ctx: Context, path: str, content: Any = None) -> dict[str, Any]:
 
 # Input: ctx (Context), path (str | None)
 # Output: dict[str, Any]
-# Processing: Rewrite this whiteboard's own .plo, or save a copy of it as another .plo.
+# Processing: Rewrite this whiteboard's own .plo, or save a copy of it as another .plo; says how many lines it wrote.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 @operation("board.save", command="/board save",
            mutates=False, agents=False)
 def save(ctx: Context, path: str | None = None) -> dict[str, Any]:
@@ -584,27 +465,27 @@ def save(ctx: Context, path: str | None = None) -> dict[str, Any]:
         if not ctx.dry_run:
             ctx.ws.plo_error = None
             ctx.ws.save(force=True)
-        return {"saved": rel, "commands": len(board_commands(ctx.board, ctx.ws.is_main))}
+        return {"saved": rel, "lines": render(ctx.board, ctx.ws.is_main).count("\n")}
     if rel == MAIN_BOARD:
         raise OpError("CONFLICT", f"{MAIN_BOARD} is the main whiteboard; open it to change it")
     content = board_file(ctx.board, ctx.root.name, agents=ctx.ws.is_main)  # only the main one owns agents
     ctx.fs.allow_plo = True
     try:
-        ctx.fs.write(rel, json.dumps(content, indent=1, ensure_ascii=False) + "\n")
+        ctx.fs.write(rel, content)
     finally:
         ctx.fs.allow_plo = False
-    return {"saved": rel, "commands": len(content["commands"])}
+    return {"saved": rel, "lines": content.count("\n")}
 
 
 # Input: ctx (Context), path (str | None), content (Any)
 # Output: dict[str, Any]
-# Processing: Replace this whiteboard with the one a .plo file's commands build, all or nothing.
+# Processing: Replace this whiteboard with the one a .plo file's statements build, all or nothing.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 @operation("board.load", command="/board load",
            confirm=True, agents=False)
 def load(ctx: Context, path: str | None = None, content: Any = None) -> dict[str, Any]:
-    """Replaces the whiteboard with a saved .plo file of commands."""
+    """Replaces the whiteboard with a saved .plo file."""
     ctx.require(None)
     if content is None:
         rel = project_file(ctx, path or ctx.ws.board_file)

@@ -79,12 +79,15 @@ Use list_commands to see every command with an example before guessing syntax, a
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
-/context gives the code as background context. Reuse comes first: before writing new code,
-search Plovane's library with /rank "what it does" --k 5 and insert a real match with
-/insert BLOCK_ID --into PATH (its licence credit goes in with it). If nothing fits, run
-/discover "what it does" --language LANG: it finds permissively licensed code on GitHub and
-Hugging Face, adds it to the library with its citation, and ranks it; insert a match. Write by
-hand only what neither found. /file create is refused until you have searched (LIBRARY_FIRST).
+/context gives the code as background context. Reuse comes first: put the project together from
+existing code and write only the glue. Split the task into pieces and plan them all with
+/compose "piece one; piece two" --language LANG: for each piece it searches Plovane's library,
+GitHub's code, PyPI/npm packages and Hugging Face, and says how to get it (install a package,
+/insert BLOCK_ID --into PATH a library function with its licence credit, use a model, or write it).
+For one more piece, /rank "what it does" searches the library and /discover "what it does" the web.
+Write by hand only what nothing covered. /file create is refused until you have searched (LIBRARY_FIRST).
+To show your progress on the board, set a widget: /widget set ID --value N --text "what you are doing"
+(/widget list shows them; Atlas, the whiteboard AI, may have put one up for you).
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [

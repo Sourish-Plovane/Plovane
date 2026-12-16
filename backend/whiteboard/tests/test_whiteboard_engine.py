@@ -21,9 +21,9 @@ from whiteboard_helpers import fails, ok, project
 def test_every_sheet_command_is_parsed_and_registered():
     import backend.whiteboard.ops  # noqa: F401
 
-    assert len(COMMANDS) == 175
+    assert len(COMMANDS) == 189
     assert {c.op for c in COMMANDS} == set(OPERATIONS)
-    assert len(OPERATIONS) == 171
+    assert len(OPERATIONS) == 185
     # No operation is offered to outside AI tools over MCP: only Plovane changes the whiteboard.
     assert not any(hasattr(spec, "tool") or hasattr(spec, "group") for spec in OPERATIONS.values())
 

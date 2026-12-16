@@ -212,7 +212,7 @@
 @keyframes ss-rise { from { transform:translateY(8px); opacity:.6; } to { transform:none; opacity:1; } }
 .ss-card header { display:flex; align-items:center; gap:12px; }
 .ss-card header > div { flex:1; min-width:0; }
-.ss-card h2 { margin:0; font-family:Manrope, sans-serif; font-size:18px; letter-spacing:-.3px; }
+.ss-card h2 { margin:0; font-family:var(--font-ui); font-size:18px; letter-spacing:-.3px; }
 .ss-card header p { margin:2px 0 0; color:#8a919d; font-size:13px; }
 .ss-badge, .ss-avatar {
     --hue:262;

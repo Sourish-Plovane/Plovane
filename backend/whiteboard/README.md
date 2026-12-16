@@ -493,43 +493,80 @@ click the bundle, and it splits into numbered arrows. Click a number to open
 that request. `/overlay arrows` lists them.
 
 Each person and agent has their own view (a role plus what they switched on
-or off). Views stay local and are never written to the shared `.plo`. Overlay
-and role definitions that differ from the defaults travel in the `.plo` as
-`/overlay put` and `/role put` lines (people only). The board reply carries
+or off). Views stay local and are never written to the shared `.plo`. Boards
+start with no overlays. The built-in checks are templates: `/overlay on NAME`,
+the **＋ Checks** button in the overlay bar, or a `check NAME` line in the `.plo`
+puts one on the board. Overlays and roles travel in the `.plo` as `check`,
+`overlay` and `role` statements. The board reply carries
 `overlays`: the definitions, roles, the caller's view, which overlays are on,
 and per-block results with rolled-up counts. In the desktop app, the
 **◫ Overlays** button in the top bar opens the panel.
 
 ## Whiteboard files (.plo)
 
-A whiteboard is a **`.plo`** file in the project: JSON whose `commands` list
-holds slash commands. Running them on an empty board rebuilds it exactly.
+A whiteboard is a **`.plo`** file in the project, written in Plovane's
+whiteboard language (described in
+[spec/whiteboard/plo.md](../../spec/whiteboard/plo.md)). Running the file on an
+empty board rebuilds the board exactly.
 `whiteboard.plo` in the project root is the main whiteboard. Every other
 `.plo` in the project is another whiteboard, its own drawing. The page always
 opens on the main whiteboard; the others stay hidden until you click the arrow
 beside its tab.
 
-```json
-{"format": "plovane-whiteboard", "version": 1,
- "commands": [
-  "/theme dark",
-  "/block put auth --kind service --name auth --layer 1 --at 400,100 --size 200x100 --preset service",
-  "/arrow put checkout -> auth --id checkout-to-auth --type api",
-  "/agent put claude --block agent-claude --grants '[{\"mode\":\"read\",\"path\":\"src\"}]'"
- ]}
 ```
+plo 2
+
+# Board
+theme dark
+
+# Checks (built-in overlays)
+check test_health
+
+# Drawing
+block auth service "auth" layer 1 at 400,100 size 200x100 preset service
+arrow checkout-to-auth checkout -> auth api
+
+# Widgets
+widget progress train "Training on GPU" on auth {
+  track task "train"
+  if task.status = "failed" { color red }
+}
+
+# Agents
+agent claude block agent-claude grants [{"mode": "read", "path": "src"}]
+```
+
+Atlas, Plovane's whiteboard AI, writes this language with `/plo run`. It uses
+it to draw, add checks with `if` / `elif` / `else` rules, and put up widgets
+that show what agents and long jobs are doing:
+- progress bars;
+- status lights;
+- checklists;
+- metrics;
+- timers;
+- logs;
+- notes;
+- highlights.
+
+The language also has `when` reactions, which run once each time a condition
+becomes true, and `ask AGENT "prompt"`, which slips a prompt into an agent's
+chat. `/plo show` prints a whiteboard as `.plo`. `/plo check` finds a mistake
+without running anything. Files from before the language were JSON; convert
+them once with `python -m backend.whiteboard.plo upgrade FILE.plo`.
 
 - **It is the board.** Every change rewrites the whiteboard's `.plo`, one
   command per line and always in the same order, so a Git diff shows exactly
   what moved. Commit it with the code. When the file changes under the
   whiteboard (`git pull`, a teammate, a hand edit), the board is rebuilt from
   it and open tabs redraw. Hand edits work, but the next change rewrites the
-  file in its usual form, without your comments.
+  file in its usual form, without your comments. Widgets' live values (a
+  progress bar's value, a log's lines) sit beside the board in
+  `.plovane/widgets.json`, so the file doesn't change on every tick.
 - **A broken file is left alone.** If a `.plo` can't be read (a merge conflict,
-  bad JSON, a bad line), the whiteboard keeps showing its last good state,
+  a bad line), the whiteboard keeps showing its last good state,
   says why, and doesn't touch the file. Fix the file, or run `/board save` to
   write the current board over it.
-- **Agents belong to the project.** Only `whiteboard.plo` has `/agent put`
+- **Agents belong to the project.** Only `whiteboard.plo` has `agent`
   lines. Every other whiteboard shares those agents and their access, and
   `/agent` commands run on any tab change the project's agents.
 - **Separate drawings.** Each whiteboard has its own blocks, arrows, layout and
@@ -561,12 +598,17 @@ From a terminal: `plovane wb "/block add service pay" --board designs/payments.p
 runs a command on that whiteboard. Without `--board` it uses the main
 whiteboard.
 
-What a file may run is limited to the put commands (`/block put`,
-`/arrow put`, `/endpoint put`, `/agent put`, `/layer put`, `/template put`)
-plus `/style`, `/place`, `/size`, `/theme`, `/grid`, `/preset define`,
-`/layer rename`, `/layer remove` and `/block rename`. None of these touch
-project files, so a whiteboard someone sends you can't change your code.
-Loading and the put commands are for people only, because they restore access.
+What a file may hold is limited to the drawing:
+- `block`, `arrow`, `endpoint`, `layer` and `agent` statements;
+- `check`, `overlay` and `role`;
+- `widget` and `when`;
+- sketch lines;
+- `/style`, `/place`, `/size`, `/theme`, `/grid`, `/preset define`,
+  `/template put`, `/layer rename`, `/layer remove` and `/block rename`.
+
+None of these touch project files, so a whiteboard someone sends you can't
+change your code. A file can't hold `ask`, `set` or `if`. Loading is for people
+only, because `agent` lines restore access.
 
 **Moving an existing project over:** the first time a project with a
 `.plovane/board.json` opens, `whiteboard.plo` is written from it.
@@ -783,7 +825,7 @@ command answers `needs_confirmation` first.
 | `/diagram` | `diagram.draw` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
 | `/context` | `code.context` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
 | `/overlay template list` | `overlay.templates` |  | Lists the premade overlay templates the whiteboard AI fills in for a project (blanks and defaults). | `/overlay template list` |
-| `/overlay from` | `overlay.from_template` |  | Makes an overlay from a premade template, with its blanks filled in for this project (--set '{...}'). | `/overlay from area --id payments --set '{"path": "src/billing/*", "label": "Payments"}'` |
+| `/overlay from` | `overlay.from_template` |  | Makes an overlay from a template (a built-in check, or a premade rule template with its blanks filled in for this project, --set '{...}'). | `/overlay from area --id payments --set '{"path": "src/billing/*", "label": "Payments"}'` |
 | `/overlay rule` | `overlay.rule` |  | Writes an overlay as if/else rules (e.g. an arrow turns red when its API call fails) and shows it to the person. | `/overlay rule failing_calls --data '{"label": "Failing API calls", "rules": [{"on": "arrow", "if": {"live.ok": false}, "show": {"color": "red"}}]}'` |
 | `/overlay propose` | `overlay.propose` |  | Asks a lightweight LLM to propose an overlay for the whiteboard; people only. | `/overlay propose "files hit hardest by log errors"` |
 | `/role put` | `role.put` |  | Defines or replaces one role (used by .plo files); people only. | `/role put qa --data '{"label": "QA", "overlays": ["test_health"], "default_level": 2}'` |
@@ -875,7 +917,8 @@ command answers `needs_confirmation` first.
 | `/agent show` | `agent.show` |  | Highlights what an agent can see and change. | `/agent show test-writer` |
 | `/agent log` | `agent.log` |  | Shows everything an agent has done. | `/agent log test-writer --last 20` |
 | `/rank` | `library.rank` |  | Searches the verified library for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
-| `/discover` | `library.discover` |  | Searches GitHub and Hugging Face for reusable code the library lacks, adds it with its licence and source, and ranks it. | `/discover "calculate a daily streak" --language python` |
+| `/discover` | `library.discover` |  | Searches GitHub's code, package registries and Hugging Face for what the library lacks: packages to install, functions to insert (added with licence and source) and models. | `/discover "calculate a daily streak" --language python` |
+| `/compose` | `library.compose` |  | Plans a project from reusable code: each piece gets a package to install, a function to insert, a model, or 'write it'. | `/compose "validate an ISBN; retry failed requests; summarise reviews" --language python` |
 | `/insert` | `library.insert` |  | Inserts a library entry as a block, copying the exact tested code. | `/insert hf_0412 --into data/` |
 | `/palette` | `library.palette` |  | Opens a palette of verified blocks for a category. | `/palette ui-components` |
 | `/library show` | `library.show` |  | Shows one verified function's code, licence and source. | `/library show ramda_ramda:curryN` |
@@ -905,7 +948,7 @@ command answers `needs_confirmation` first.
 | `/boards` | `board.list` |  | Lists the project's whiteboards (.plo files). | `/boards` |
 | `/board new` | `board.new` |  | Creates a new whiteboard (.plo file) to open in its own tab. | `/board new designs/payments` |
 | `/board save` | `board.save` |  | Saves the whiteboard to its .plo file, or a copy to another one. | `/board save  or  /board save designs/copy` |
-| `/board load` | `board.load` | yes | Replaces the whiteboard with a saved .plo file of commands. | `/board load  or  /board load designs/copy.plo` |
+| `/board load` | `board.load` | yes | Replaces the whiteboard with a saved .plo file. | `/board load  or  /board load designs/copy.plo` |
 | `/block put` | `block.put` |  | Restores one block exactly (whiteboard files); does not create files. | `/block put auth --kind service --name auth --layer 1 --at 100,80 --size 200x100` |
 | `/arrow put` | `arrow.put` |  | Restores one arrow exactly (whiteboard files); does not write code. | `/arrow put checkout -> auth --type api` |
 | `/endpoint put` | `endpoint.put` |  | Restores one endpoint exactly (whiteboard files); does not write handlers. | `/endpoint put 'auth:POST /login' --status built` |
@@ -933,5 +976,18 @@ command answers `needs_confirmation` first.
 | `/task update` | `task.update` |  | Updates a task (progress like 40%, a message, a new estimate, or --at the block it is now about). | `/task update "Train whiteboard model" --progress 40% --message "epoch 2 of 3"` |
 | `/task done` | `task.done` |  | Marks a task done (or --failed); its time teaches the estimate for the next task of that kind. | `/task done "Train whiteboard model"  or  --failed` |
 | `/task list` | `task.list` |  | Lists the tasks on the temporary display and how long each has left. | `/task list` |
+| `/plo run` | `plo.run` |  | Runs .plo statements: drawing, overlays with if/elif/else rules, widgets, reactions, ask (Atlas writes these). | `/plo run widget progress train "Training" --  or several lines; see backend/whiteboard/plo.py` |
+| `/plo check` | `plo.check` |  | Reads .plo text and says what is wrong with it, without running it. | `/plo check set train value 40` |
+| `/plo show` | `plo.show` |  | Shows this whiteboard as .plo text: the drawing, checks, overlays, widgets and reactions. | `/plo show` |
+| `/widget put` | `widget.put` |  | Puts a widget on the board: progress, status, checklist, metric, timer, log, note or highlight (--track task:NAME). | `/widget put train --kind progress --label "Training on GPU" --on recommender --track task:train` |
+| `/widget set` | `widget.set` |  | Sets a widget's live value, text, state or color (agents report progress with this), or ticks a checklist item. | `/widget set train --value 40 --text "epoch 4 of 10"` |
+| `/widget log` | `widget.log` |  | Adds a line to a log widget (the last 40 lines are kept). | `/widget log build "tests passed"` |
+| `/widget remove` | `widget.remove` |  | Removes a widget from the board. | `/widget remove train` |
+| `/widget list` | `widget.list` |  | Lists the widgets on the board and what each shows now. | `/widget list` |
+| `/when put` | `when.put` |  | Puts a reaction: when a condition becomes true (a task finishes, a widget passes 90%), run .plo statements once. | `/when put trained --data '{"if": {"task.train.status": "done"}, "do": "ask reviewer \"check the eval\""}'` |
+| `/when remove` | `when.remove` |  | Removes a reaction. | `/when remove trained` |
+| `/when check` | `when.check` |  | Checks the reactions now and runs those whose condition just became true. | `/when check` |
+| `/overlay builtin` | `overlay.builtin` |  | Puts a built-in check on the board (a .plo 'check NAME' line); /overlay on shows it. | `/overlay builtin leaked_secrets` |
+| `/agent ask` | `agent.ask` |  | Asks an agent something in its chat (Atlas uses it to ask for progress updates); queued if it is busy. | `/agent ask trainer "report progress with /widget set train --value N after each epoch"` |
 | `/pages` | `frontend.pages` |  | Lists the app's pages, the file behind each, and the links between them. | `/pages` |
 | `/frontend` | `frontend.run` |  | Starts or stops the app's dev server (npm run dev, or a static server for HTML pages). | `/frontend start  or  /frontend stop` |
