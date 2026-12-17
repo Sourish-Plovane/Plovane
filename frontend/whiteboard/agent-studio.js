@@ -175,7 +175,7 @@
   function renderBubbles() {
     const list = agents()
     const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a)])) + selected
-    if (key === lastKey) return
+    if (key === lastKey) return fitBubbles()
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
       const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
@@ -188,7 +188,53 @@
         <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button>
       </div>`
     }).join('')
+    fitBubbles()
   }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Nudge each agent bubble into a clear spot: inside the board, below its toolbar, off the minimap and
+   *   zoom controls, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function fitBubbles() {
+    const v = viewport.getBoundingClientRect()
+    if (!v.width || !v.height) return
+    const pad = 10, hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+    const keepOut = ['.canvas-toolbar', '.ex-bar', '.minimap', '.zoom-controls', '.widget-strip', '.canvas-hint']
+      .map(sel => viewport.querySelector(sel) || viewport.parentElement?.querySelector(sel))
+      .filter(el => el && (watched.has(el) || (watched.add(el), fitWatch.observe(el), true)) && el.offsetParent)
+      .map(el => { const r = el.getBoundingClientRect(); return { x: r.left - v.left - 6, y: r.top - v.top - 6, w: r.width + 12, h: r.height + 12 } })
+      .filter(r => r.w > 12 && r.h > 12)
+    // Bars across the whole board near its top (the tab row, the view bar) push everything below them.
+    const top = Math.max(pad, ...keepOut.filter(r => r.y < 140 && r.w > v.width * .6).map(r => r.y + r.h))
+    const placed = []
+    layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
+      // Layout offsets ignore the transform, so a bubble still easing to its last spot is measured from its saved one.
+      const home = { x: b.offsetLeft, y: b.offsetTop }, box = { ...home, w: b.offsetWidth, h: b.offsetHeight }
+      const clamp = () => { box.x = Math.min(Math.max(pad, box.x), v.width - box.w - pad); box.y = Math.min(Math.max(top, box.y), v.height - box.h - pad) }
+      clamp()
+      for (let tries = 0; tries < 12; tries++) {
+        const block = [...keepOut, ...placed].find(o => hit(box, o))
+        if (!block) break
+        const left = block.x - box.w - 6, below = block.y + block.h + 6
+        if (left >= pad && tries % 2 === 0) box.x = left
+        else if (below + box.h <= v.height - pad) box.y = below
+        else box.x = Math.max(pad, left)
+        clamp()
+      }
+      placed.push({ ...box, x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 })
+      const dx = Math.round(box.x - home.x), dy = Math.round(box.y - home.y)
+      b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
+    })
+  }
+  // Re-fit when the board resizes or a bar it avoids appears, hides or changes size.
+  let fitQueued = false
+  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBubbles() }) } }
+  const fitWatch = new ResizeObserver(fitSoon), watched = new WeakSet()
+  fitWatch.observe(viewport)
 
   // Highlight the cards an agent can reach while you hover or select it.
   function showReach(name) {
@@ -221,6 +267,7 @@
     const move = ev => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
       moved = true
+      bubble.style.transform = ''
       bubble.classList.add('dragging')
       bubble.style.left = `${((ev.clientX - offset.x - v.left) / v.width * 100).toFixed(2)}%`
       bubble.style.top = `${((ev.clientY - offset.y - v.top) / v.height * 100).toFixed(2)}%`
