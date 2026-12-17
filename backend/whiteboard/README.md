@@ -991,8 +991,8 @@ command answers `needs_confirmation` first.
 | `/notes` | `notes.list` |  | Shows the latest handoff notes from the agents on this project. | `/notes --last 10` |
 | `/planes` | `context.show` |  | Shows the agent memory: planes, contexts and their memory, the overlaps they share and the sends. | `/planes` |
 | `/planes save` | `context.save` |  | Saves the context file (.plovane/context.plc) from edited text; people only. | `/planes save plc 1 ...` |
-| `/remember` | `context.remember` |  | Saves a fact to your context's memory (--with CONTEXT saves it in the overlap you share with that context). | `/remember "dates are ISO 8601 strings" --with web` |
-| `/recall` | `context.recall` |  | Shows your context's memory and the memory of the overlaps it shares with other contexts. | `/recall --last 10` |
+| `/remember` | `context.remember` |  | Saves a fact to your context's memory (--in PARTITION files it in a partition, --priority 1-9 says how important | `/remember "dates are ISO 8601 strings" --in decisions --priority 2` |
+| `/recall` | `context.recall` |  | Shows your context's memory (the project structure apart), and the memory of the overlaps it shares. | `/recall --last 10` |
 | `/send` | `context.send` |  | Sends an item from your context to another context (on any plane): it lands in that context's memory. | `/send web "the API now has /loans"` |
 | `/plane add` | `context.plane` |  | Adds a plane: a separate memory space (a drive, a department) with the people who use it. People only. | `/plane add research --label "Research drive" --people sam` |
 | `/context new` | `context.add` |  | Adds a context (a square of memory) to a plane; --agents moves agents into it. People only. | `/context new web --plane main --label "The web page" --agents agent-1 --at 300,60` |
@@ -1003,6 +1003,7 @@ command answers `needs_confirmation` first.
 | `/context forget` | `context.forget` |  | Forgets one memory item from a context or overlap (kept in .plovane/context-trimmed.jsonl). People only. | `/context forget web 2` |
 | `/context apart` | `context.apart` |  | Settles an overlap dragged apart: --keep CONTEXT, both or drop decides where its memory goes. People only. | `/context apart backend+web --keep both` |
 | `/context edit` | `context.edit` |  | Renames a plane, context or overlap, or sets what a context is about. People only. | `/context edit web --label "Web page"` |
+| `/context partition` | `context.partition` |  | Adds, changes or removes a partition of a context's memory: --priority 1-9, --keep-last N, --clear-after 2d, | `/context partition web scratch --priority 8 --keep-last 20 --clear-after 2d` |
 | `/widget remove` | `widget.remove` |  | Removes a widget from the board. | `/widget remove train` |
 | `/widget list` | `widget.list` |  | Lists the widgets on the board and what each shows now. | `/widget list` |
 | `/when put` | `when.put` |  | Puts a reaction: when a condition becomes true (a task finishes, a widget passes 90%), run .plo statements once. | `/when put trained --data '{"if": {"task.train.status": "done"}, "do": "ask reviewer \"check the eval\""}'` |

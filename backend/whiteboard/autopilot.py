@@ -403,6 +403,8 @@ class Autopilot:
                         model["sends"].append({"from": source, "to": target, "label": "handoff"})
             job.say(f"Split into {len(used)} contexts: {', '.join(used)}.")
         plc.sync_shared(model)
+        plc.arrange(model)  # Atlas fits each area to its memory and keeps the overlaps it just made
+        plc.sync_shared(model)
         plc.save(self.workspace.root, model)
 
     # Input: command (str)

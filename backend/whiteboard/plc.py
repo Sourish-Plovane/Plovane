@@ -7,13 +7,13 @@ comment; indentation shows what belongs to what.
     plc 1
     plane main "Main memory"                  # a plane: one memory space (a drive, a department)
       people sourish                          # who has access to it
-      context backend "Server and payments" at 40,60
+      context backend "Server and payments" area 2,3 to 12,12
         about "Owns the API, the database and payments"
         agents pilot-1, agent-2               # the agents working in this context
         files services, bookswap
         budget 6000                           # trimmed to this many tokens (oldest memory goes first)
         memory "charge() is now capture(); callers updated" by agent-2
-      context web "The web page" at 200,90
+      context web "The web page" area 10,5 to 18,13
         agents agent-1
         memory "the page needs a /loans endpoint" from backend
 
@@ -23,12 +23,17 @@ comment; indentation shows what belongs to what.
     send backend -> web "API changes"
     show memory, sends
 
-A context is a square on its plane; the more memory it holds, the bigger it is (side_of). Two contexts whose squares
+A plane is a map of memory, cell by cell (each cell holds CELL_TOKENS tokens; the cells are never shown as numbers).
+A context owns an area of that map, ``area X1,Y1 to X2,Y2`` in cells: that is the memory it may use, and its memory
+fills the area in order. Atlas keeps the map (arrange): each area is sized to what its context really holds plus a
+little room to grow, so only usable memory is mapped, and areas are packed so nothing overlaps by accident. A budget
+pins an area's size; trimming shrinks it, oldest memory first. Two contexts whose squares
 overlap share what sits in the overlap: a ``shared`` block, saved once, that the agents of both read. Dragging a
 square onto another makes that overlap; dragging it away asks where the shared memory goes. An agent works in one
 context and reads its memory and the shared memory of every overlap it is part of; nothing else.
 
-Planes are separate memory spaces: most projects need one. A company with several memory stores, or a person who
+Planes are separate memory spaces, stacked one behind another (the 3D view travels through them): most projects need
+one; two memory stores, or a separate product that data moves to, may use more. A company with several memory stores, or a person who
 likes things organised, uses several, each with the people who have access. Contexts on different planes never
 overlap; a ``send`` carries an item from one context to another, on the same plane or another, and it lands in the
 target's memory marked with where it came from.
@@ -41,6 +46,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +61,23 @@ MAX_ITEMS = 200
 SHOWN_MEMORY = 40
 """Memory items an agent's prompt carries per context or overlap."""
 SHOW_CHOICES = ("memory", "sends", "people", "files", "3d")
-MIN_SIDE = 150
+CELL = 22.0
+"""Whiteboard units per memory cell."""
+CELL_TOKENS = 4
+"""Tokens one memory cell holds."""
+MIN_CELLS = 7
+"""Side of an empty context's area, in cells."""
+HEADROOM = 1.3
+"""Room to grow Atlas leaves in an area: it is sized to what the context holds times this."""
+STRUCTURE = "structure"
+"""The permanent partition Atlas keeps in every context: the project's structure, which is never cleared."""
+DEFAULT_PRIORITY = 5
+"""Priority of memory in no partition (1 is the most important)."""
+_DURATION = re.compile(r"^(\d+)\s*(m|h|d|w)$")
+_SECONDS = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
+GAP_CELLS = 2
+"""Cells Atlas leaves between areas that do not share memory."""
+MIN_SIDE = MIN_CELLS * CELL
 """Side of an empty context's square, in whiteboard units."""
 PLANE_GAP = 120
 """Space between planes laid side by side."""
@@ -156,12 +178,14 @@ def new_plane(pid: str, label: str = "") -> dict[str, Any]:
 
 # Input: cid (str), plane (str), label (str), at (tuple[float, float])
 # Output: dict[str, Any]
-# Processing: A new, empty context on a plane.
+# Processing: A new, empty context on a plane: an area of the smallest size whose corner is nearest the point at (whiteboard units).
 # Changed by: Claude Code
 # Date: 2026-12-16
-def new_context(cid: str, plane: str, label: str = "", at: tuple[float, float] = (40.0, 60.0)) -> dict[str, Any]:
-    return {"id": cid, "plane": plane, "label": label or cid, "about": "", "at": [float(at[0]), float(at[1])],
-            "agents": [], "files": [], "budget": None, "memory": []}
+def new_context(cid: str, plane: str, label: str = "", at: tuple[float, float] = (44.0, 66.0)) -> dict[str, Any]:
+    x, y = round(float(at[0]) / CELL), round(float(at[1]) / CELL)
+    return {"id": cid, "plane": plane, "label": label or cid, "about": "",
+            "area": [x, y, x + MIN_CELLS, y + MIN_CELLS], "agents": [], "files": [], "budget": None,
+            "partitions": [], "memory": []}
 
 
 # Input: parts (list[tuple[str, str]])
@@ -172,9 +196,44 @@ def new_context(cid: str, plane: str, label: str = "", at: tuple[float, float] =
 def memory_item(parts: list[tuple[str, str]]) -> dict[str, Any]:
     item: dict[str, Any] = {"text": parts[0][1][:MAX_ITEM]}
     for i in range(1, len(parts) - 1, 2):
-        if parts[i][1] in ("by", "from"):
-            item[parts[i][1]] = parts[i + 1][1]
+        key, value = parts[i][1], parts[i + 1][1]
+        if key in ("by", "from", "in", "at"):
+            item[key] = value
+        elif key == "priority" and value.isdigit():
+            item["priority"] = int(value)
     return item
+
+
+# Input: parts (list[tuple[str, str]]), number (int)
+# Output: dict[str, Any]
+# Processing: A partition from the words after "partition": NAME "Label" and its rules: permanent, priority N, keep last N, clear after 2d.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def partition_of_line(parts: list[tuple[str, str]], number: int) -> dict[str, Any]:
+    if not parts or not valid_id(parts[0][1]):
+        raise PlcError(f'line {number}: write partition NAME "Label" [permanent] [priority N] [keep last N] [clear after 2d]')
+    found = {"id": parts[0][1], "label": parts[0][1], "permanent": False, "priority": DEFAULT_PRIORITY,
+             "keep_last": None, "clear_after": None}
+    words = [t for _, t in parts[1:]]
+    if len(parts) > 1 and parts[1][0] == "string":
+        found["label"], words = parts[1][1], words[1:]
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if word == "permanent":
+            found["permanent"], i = True, i + 1
+        elif word == "priority" and i + 1 < len(words) and words[i + 1].isdigit():
+            found["priority"], i = int(words[i + 1]), i + 2
+        elif words[i:i + 2] == ["keep", "last"] and i + 2 < len(words) and words[i + 2].isdigit():
+            found["keep_last"], i = int(words[i + 2]), i + 3
+        elif words[i:i + 2] == ["clear", "after"] and i + 2 < len(words) and _DURATION.match(words[i + 2]):
+            found["clear_after"], i = words[i + 2], i + 3
+        else:
+            raise PlcError(f"line {number}: a partition takes permanent, priority N, keep last N or clear after 2d "
+                           f"(not {word!r})")
+    if found["permanent"] and (found["keep_last"] or found["clear_after"]):
+        raise PlcError(f"line {number}: a permanent partition is never cleared, so it takes no clearing rule")
+    return found
 
 
 # Input: text (str)
@@ -233,18 +292,28 @@ def parse(text: str) -> dict[str, Any]:
                 plane["people"] += [p for p in names(rest) if p not in plane["people"]]
                 continue
             if not rest:
-                raise PlcError(f"line {number}: write context NAME \"Label\" at X,Y")
+                raise PlcError(f"line {number}: write context NAME \"Label\" area X1,Y1 to X2,Y2")
             cid = rest[0][1]
             if not valid_id(cid) or cid in model["contexts"]:
                 raise PlcError(f"line {number}: context {cid!r} is not a usable name or is named twice")
             label = rest[1][1] if len(rest) > 1 and rest[1][0] == "string" else ""
-            at = (40.0, 60.0)
-            if any(t == "at" for _, t in rest):
+            at = (44.0, 66.0)
+            area = None
+            if any(t == "area" for _, t in rest):
+                found = re.search(r"\barea\s+(-?\d+)\s*,\s*(-?\d+)\s+to\s+(-?\d+)\s*,\s*(-?\d+)", raw)
+                if not found:
+                    raise PlcError(f"line {number}: write area X1,Y1 to X2,Y2 (cells), e.g. area 2,3 to 12,12")
+                area = [int(v) for v in found.groups()]
+                if area[2] <= area[0] or area[3] <= area[1]:
+                    raise PlcError(f"line {number}: an area runs from its top-left corner to its bottom-right one")
+            elif any(t == "at" for _, t in rest):  # the first files placed squares by point
                 spot = re.search(r"\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)", raw)
                 if not spot:
-                    raise PlcError(f"line {number}: write at X,Y, e.g. at 40,60")
+                    raise PlcError(f"line {number}: write area X1,Y1 to X2,Y2, e.g. area 2,3 to 12,12")
                 at = (float(spot.group(1)), float(spot.group(2)))
             model["contexts"][cid] = new_context(cid, plane["id"], label, at)
+            if area:
+                model["contexts"][cid]["area"] = area
             node = model["contexts"][cid]
             continue
         if node is None:
@@ -256,10 +325,18 @@ def parse(text: str) -> dict[str, Any]:
             target["about"] = rest[0][1]
         elif head == "budget" and rest and rest[0][1].isdigit() and "budget" in target:
             target["budget"] = int(rest[0][1])
+        elif head == "partition" and "partitions" in target:
+            part = partition_of_line(rest, number)
+            if any(x["id"] == part["id"] for x in target["partitions"]):
+                raise PlcError(f"line {number}: partition {part['id']} is named twice in this context")
+            target["partitions"].append(part)
         elif head == "memory" and rest and rest[0][0] == "string":
-            target["memory"].append(memory_item(rest))
+            item = memory_item(rest)
+            if item.get("in") and not any(x["id"] == item["in"] for x in target.get("partitions", [])):
+                raise PlcError(f"line {number}: no partition {item['in']} here (write the partition line first)")
+            target["memory"].append(item)
         else:
-            raise PlcError(f"line {number}: expected about, agents, files, budget or memory (got {head!r})")
+            raise PlcError(f"line {number}: expected about, agents, files, budget, partition or memory (got {head!r})")
     for key, number in shared_lines.items():
         missing = [c for c in model["shared"][key]["between"] if c not in model["contexts"]]
         if missing:
@@ -287,8 +364,13 @@ def parse(text: str) -> dict[str, Any]:
 # Date: 2026-12-16
 def render(model: dict[str, Any]) -> str:
     lines = [f"plc {VERSION}",
-             "# Agent memory: contexts (squares, sized by what they hold) on planes (memory spaces).",
-             "# Where two contexts overlap they share the memory in the shared block, saved once."]
+             "# Agent memory, kept by Atlas. A plane is a map of memory; each context owns an area of it (in cells,",
+             "# sized to what it holds). Where two areas overlap, the memory there is shared: saved once, read by both.",
+             "# Partitions split a context's memory: priority 1 sits first and is cleared last; a permanent partition",
+             "# (the project structure) is never cleared; keep last N and clear after 2d clear the rest."]
+    who = [(a, cid) for cid, ctx in model["contexts"].items() for a in ctx["agents"]]
+    if who:
+        lines += ["#", "# Who works where:"] + [f"#   {a} -> {cid}" for a, cid in who]
 
     # Input: item (dict[str, Any]), pad (str)
     # Output: str
@@ -296,8 +378,20 @@ def render(model: dict[str, Any]) -> str:
     # Changed by: Claude Code
     # Date: 2026-12-16
     def memory_line(item: dict[str, Any], pad: str) -> str:
-        tail = "".join(f" {k} {item[k]}" for k in ("by", "from") if item.get(k))
+        tail = "".join(f" {k} {item[k]}" for k in ("in", "priority", "by", "from", "at") if item.get(k))
         return f"{pad}memory {quote(item['text'])}{tail}"
+
+    # Input: part (dict[str, Any])
+    # Output: str
+    # Processing: One partition line with its rules.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def partition_line(part: dict[str, Any]) -> str:
+        rules = (" permanent" if part["permanent"] else "") + f" priority {part['priority']}"
+        rules += f" keep last {part['keep_last']}" if part.get("keep_last") else ""
+        rules += f" clear after {part['clear_after']}" if part.get("clear_after") else ""
+        label = f" {quote(part['label'])}" if part["label"] != part["id"] else ""
+        return f"    partition {part['id']}{label}{rules}"
 
     for plane in model["planes"].values():
         lines += ["", f"plane {plane['id']}" + (f" {quote(plane['label'])}" if plane["label"] != plane["id"] else "")]
@@ -307,8 +401,8 @@ def render(model: dict[str, Any]) -> str:
             if ctx["plane"] != plane["id"]:
                 continue
             label = f" {quote(ctx['label'])}" if ctx["label"] != ctx["id"] else ""
-            x, y = (round(v) for v in ctx["at"])
-            lines.append(f"  context {ctx['id']}{label} at {x},{y}")
+            x1, y1, x2, y2 = ctx["area"]
+            lines.append(f"  context {ctx['id']}{label} area {x1},{y1} to {x2},{y2}")
             if ctx["about"]:
                 lines.append(f"    about {quote(ctx['about'])}")
             for key in ("agents", "files"):
@@ -316,6 +410,7 @@ def render(model: dict[str, Any]) -> str:
                     lines.append(f"    {key} {', '.join(ctx[key])}")
             if ctx.get("budget"):
                 lines.append(f"    budget {ctx['budget']}")
+            lines += [partition_line(part) for part in ctx["partitions"]]
             lines += [memory_line(m, "    ") for m in ctx["memory"]]
     for key in sorted(model["shared"]):
         block = model["shared"][key]
@@ -353,11 +448,11 @@ def memory_tokens(memory: list[dict[str, Any]]) -> int:
 
 # Input: tokens (int)
 # Output: float
-# Processing: The side of a context's square for how much it holds: area grows with tokens, so twice the memory is twice the area.
+# Processing: The width of the area that holds this many tokens, in whiteboard units.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def side_of(tokens: int) -> float:
-    return round(MIN_SIDE + 9.0 * math.sqrt(max(0, tokens)), 1)
+    return round(cells_for(tokens)[0] * CELL, 1)
 
 
 # Input: model (dict[str, Any]), cid (str)
@@ -376,9 +471,84 @@ def context_tokens(model: dict[str, Any], cid: str) -> int:
 # Changed by: Claude Code
 # Date: 2026-12-16
 def rect_of(model: dict[str, Any], cid: str) -> tuple[float, float, float, float]:
-    ctx = model["contexts"][cid]
-    side = side_of(context_tokens(model, cid))
-    return ctx["at"][0], ctx["at"][1], side, side
+    x1, y1, x2, y2 = model["contexts"][cid]["area"]
+    return x1 * CELL, y1 * CELL, (x2 - x1) * CELL, (y2 - y1) * CELL
+
+
+# Input: tokens (int)
+# Output: tuple[int, int]
+# Processing: The area, in cells (width, height), that holds this many tokens: close to square, never under MIN_CELLS a side.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def cells_for(tokens: int) -> tuple[int, int]:
+    count = max(MIN_CELLS * MIN_CELLS, math.ceil(max(0, tokens) / CELL_TOKENS))
+    width = math.ceil(math.sqrt(count))
+    return width, math.ceil(count / width)
+
+
+# Input: model (dict[str, Any]), cid (str)
+# Output: int
+# Processing: Tokens a context's area can hold.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def capacity(model: dict[str, Any], cid: str) -> int:
+    x1, y1, x2, y2 = model["contexts"][cid]["area"]
+    return (x2 - x1) * (y2 - y1) * CELL_TOKENS
+
+
+# Input: model (dict[str, Any]), cid (str)
+# Output: tuple[int, int]
+# Processing: The size Atlas gives a context's area: its budget when it has one, else what it holds (with the shared memory it reads) plus room to grow.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def fitted(model: dict[str, Any], cid: str) -> tuple[int, int]:
+    budget = model["contexts"][cid].get("budget")
+    if budget:
+        return cells_for(int(budget))
+    shared = sum(memory_tokens(model["shared"][k]["memory"]) for k in shared_of(model, cid))
+    return cells_for(math.ceil((context_tokens(model, cid) + shared) * HEADROOM))
+
+
+# Input: a (list[int]), b (list[int])
+# Output: bool
+# Processing: Whether two areas (x1, y1, x2, y2 in cells) share any cell.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def _touch(a: list[int], b: list[int]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+# Input: model (dict[str, Any])
+# Output: None
+# Processing: Atlas keeps the memory map: each area takes its fitted size from its top-left corner (only usable memory is mapped), an area that would land on one it shares no memory with moves right past it, and an area still overlapping the one it shares memory with keeps an overlap big enough for that memory (one pulled apart is left for the person to settle).
+# Changed by: Claude Code
+# Date: 2026-12-16
+def arrange(model: dict[str, Any]) -> None:
+    for pid in model["planes"]:
+        ids = sorted((c for c, v in model["contexts"].items() if v["plane"] == pid),
+                     key=lambda c: (model["contexts"][c]["area"][1], model["contexts"][c]["area"][0]))
+        placed: list[str] = []
+        for cid in ids:
+            area = model["contexts"][cid]["area"]
+            width, height = fitted(model, cid)
+            x, y = area[0], area[1]
+            partners = [p for p in placed if pair(cid, p) in model["shared"]
+                        and _touch([x, y, x + width, y + height], model["contexts"][p]["area"])]
+            if partners:
+                other = model["contexts"][partners[0]]["area"]
+                need = math.ceil(memory_tokens(model["shared"][pair(cid, partners[0])]["memory"]) / CELL_TOKENS)
+                rows = max(1, min(height, other[3] - max(y, other[1])))
+                overlap = max(2, min(width - 1, other[2] - other[0] - 1, math.ceil(need / rows) + 1))
+                x = other[2] - overlap
+                y = min(max(y, other[1] - height + 2), other[3] - 2)
+            for _ in range(4 * len(ids) + 4):
+                box = [x, y, x + width, y + height]
+                hit = next((p for p in placed if p not in partners and _touch(box, model["contexts"][p]["area"])), None)
+                if hit is None:
+                    break
+                x = model["contexts"][hit]["area"][2] + GAP_CELLS
+            model["contexts"][cid]["area"] = [x, y, x + width, y + height]
+            placed.append(cid)
 
 
 # Input: a (tuple), b (tuple)
@@ -435,6 +605,148 @@ def sync_shared(model: dict[str, Any]) -> dict[str, Any]:
     return {"made": made, "dropped": dropped, "apart": apart}
 
 
+# -- Partitions -------------------------------------------------------------------------------------------------
+
+# Input: ctx (dict[str, Any]), name (str | None)
+# Output: dict[str, Any] | None
+# Processing: A context's partition by name, or None (memory in no partition).
+# Changed by: Claude Code
+# Date: 2026-12-16
+def partition(ctx: dict[str, Any], name: str | None) -> dict[str, Any] | None:
+    return next((x for x in ctx.get("partitions", []) if x["id"] == name), None) if name else None
+
+
+# Input: ctx (dict[str, Any]), item (dict[str, Any])
+# Output: bool
+# Processing: Whether an item sits in a permanent partition, so nothing may clear it.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def is_permanent(ctx: dict[str, Any], item: dict[str, Any]) -> bool:
+    part = partition(ctx, item.get("in"))
+    return bool(part and part["permanent"])
+
+
+# Input: ctx (dict[str, Any]), item (dict[str, Any])
+# Output: int
+# Processing: How important an item is (1 is most): its own priority, else its partition's, else the default.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def priority_of(ctx: dict[str, Any], item: dict[str, Any]) -> int:
+    part = partition(ctx, item.get("in"))
+    return int(item.get("priority") or (part["priority"] if part else DEFAULT_PRIORITY))
+
+
+# Input: ctx (dict[str, Any])
+# Output: list[int]
+# Processing: Indexes of the items that may be cleared, least important first: lowest priority, then oldest.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def clear_order(ctx: dict[str, Any]) -> list[int]:
+    loose = [i for i, m in enumerate(ctx["memory"]) if not is_permanent(ctx, m)]
+    return sorted(loose, key=lambda i: (-priority_of(ctx, ctx["memory"][i]), i))
+
+
+# Input: ctx (dict[str, Any])
+# Output: list[dict[str, Any]]
+# Processing: A context's memory in reading order: most important first, permanent before the rest, and newest first within a priority.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def by_priority(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    order = sorted(range(len(ctx["memory"])),
+                   key=lambda i: (not is_permanent(ctx, ctx["memory"][i]), priority_of(ctx, ctx["memory"][i]), -i))
+    return [ctx["memory"][i] for i in order]
+
+
+# Input: text (str)
+# Output: float
+# Processing: Seconds in a duration such as 2d, 6h, 30m or 1w.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def seconds_in(text: str) -> float:
+    found = _DURATION.match(text)
+    return int(found.group(1)) * _SECONDS[found.group(2)] if found else 0.0
+
+
+# Input: stamp (str | None)
+# Output: float | None
+# Processing: An ISO time as a Unix time, or None when it is missing or unreadable.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def when(stamp: str | None) -> float | None:
+    try:
+        moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+
+
+# Input: model (dict[str, Any]), now (float | None)
+# Output: list[dict[str, Any]]
+# Processing: Run every partition's clearing rules (keep last N, clear after 2d) and return what was cleared; permanent partitions are never touched.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def apply_rules(model: dict[str, Any], now: float | None = None) -> list[dict[str, Any]]:
+    now = datetime.now(timezone.utc).timestamp() if now is None else now
+    cleared: list[dict[str, Any]] = []
+    for cid, ctx in model["contexts"].items():
+        drop: set[int] = set()
+        for part in ctx.get("partitions", []):
+            if part["permanent"]:
+                continue
+            mine = [i for i, m in enumerate(ctx["memory"]) if m.get("in") == part["id"]]
+            if part.get("clear_after"):
+                limit = seconds_in(part["clear_after"])
+                drop |= {i for i in mine if (when(ctx["memory"][i].get("at")) or now) < now - limit}
+            if part.get("keep_last"):
+                drop |= set([i for i in mine if i not in drop][:-part["keep_last"]])
+        cleared += [{**ctx["memory"][i], "context": cid} for i in sorted(drop)]
+        ctx["memory"] = [m for i, m in enumerate(ctx["memory"]) if i not in drop]
+    return cleared
+
+
+# Input: model (dict[str, Any]), summary (list[str] | None)
+# Output: bool
+# Processing: Give every context the permanent project-structure partition (priority 1) and, when a summary is given, replace its memory with it; returns whether anything changed.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def ensure_structure(model: dict[str, Any], summary: list[str] | None = None) -> bool:
+    changed = False
+    for ctx in model["contexts"].values():
+        parts = ctx.setdefault("partitions", [])
+        if not partition(ctx, STRUCTURE):
+            parts.insert(0, {"id": STRUCTURE, "label": "Project structure", "permanent": True, "priority": 1,
+                             "keep_last": None, "clear_after": None})
+            changed = True
+        if summary is None:
+            continue
+        old = [m["text"] for m in ctx["memory"] if m.get("in") == STRUCTURE]
+        new = [line[:MAX_ITEM] for line in summary if line.strip()]
+        if old != new:
+            rest = [m for m in ctx["memory"] if m.get("in") != STRUCTURE]
+            ctx["memory"] = [{"text": line, "in": STRUCTURE, "by": "atlas"} for line in new] + rest
+            changed = True
+    return changed
+
+
+# Input: blocks (list[dict[str, Any]]), edges (list[dict[str, Any]]), limit (int)
+# Output: list[str]
+# Processing: The project's structure in a few plain lines, from the whiteboard's blocks and arrows: each part and what it connects to.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def structure_lines(blocks: list[dict[str, Any]], edges: list[dict[str, Any]], limit: int = 24) -> list[str]:
+    title = {b.get("id"): b.get("title") or b.get("id") for b in blocks if b.get("id")}
+    links: dict[str, list[str]] = {}
+    for edge in edges:
+        a, b = edge.get("from") or edge.get("source"), edge.get("to") or edge.get("target")
+        if a in title and b in title and title[b] not in links.setdefault(a, []):
+            links[a].append(title[b])
+    lines = []
+    for bid, name in title.items():
+        line = name + (" -> " + ", ".join(links[bid][:6]) if links.get(bid) else "")
+        lines.append(line)
+    return lines[:limit]
+
+
 # -- Loading and saving -----------------------------------------------------------------------------------------
 
 # Input: agents (list[str]), project (str)
@@ -447,6 +759,7 @@ def starter(agents: list[str], project: str = "project") -> dict[str, Any]:
     model["planes"]["main"] = new_plane("main", "Main memory")
     model["contexts"]["project"] = new_context("project", "main", project)
     model["contexts"]["project"]["agents"] = list(agents)
+    ensure_structure(model)
     return model
 
 
@@ -532,10 +845,15 @@ def system_parts(model: dict[str, Any] | None, agent: str) -> tuple[str, str]:
         lines.append(ctx["about"])
     if ctx["files"]:
         lines.append("Files: " + ", ".join(ctx["files"]))
-    memory = memory_lines(ctx["memory"])
-    lines += ["Memory:", *memory] if memory else []
+    ordered = by_priority(ctx)
+    fixed = [m for m in ordered if is_permanent(ctx, m)]
+    loose = [m for m in ordered if not is_permanent(ctx, m)][:SHOWN_MEMORY]
+    if fixed:
+        lines += ["Project structure (kept permanently):", *("- " + m["text"] for m in fixed)]
+    memory = memory_lines(loose[::-1], len(loose))
+    lines += ["Memory (most important last):", *memory] if memory else []
     others = [model["shared"][k]["between"] for k in shared_of(model, cid)]
-    lines.append('Save what this context should know with /remember "..."'
+    lines.append('Save what this context should know with /remember "..." (--in PARTITION --priority 1-9)'
                  + (" (add --with CONTEXT to save it in the overlap you share: "
                     + ", ".join(o[1] if o[0] == cid else o[0] for o in others) + ")" if others else "")
                  + "; read the latest with /recall.")
@@ -545,24 +863,40 @@ def system_parts(model: dict[str, Any] | None, agent: str) -> tuple[str, str]:
     return "\n".join(shared).strip(), "\n".join(lines)
 
 
-# Input: model (dict[str, Any]), where (str), text (str), by (str), sender (str | None)
+# Input: model (dict[str, Any]), where (str), text (str), by (str), sender (str | None), part (str | None), priority (int | None)
 # Output: dict[str, Any]
-# Processing: Save one memory item in a context or a shared block (a pair key), dropping the oldest past MAX_ITEMS and past the context's budget.
+# Processing: Save one memory item, stamped with the time, in a context or a shared block (a pair key), optionally in a partition and with a priority; past MAX_ITEMS or the budget the least important goes first.
 # Changed by: Claude Code
 # Date: 2026-12-16
-def remember(model: dict[str, Any], where: str, text: str, by: str, sender: str | None = None) -> dict[str, Any]:
+def remember(model: dict[str, Any], where: str, text: str, by: str, sender: str | None = None,
+             part: str | None = None, priority: int | None = None) -> dict[str, Any]:
     node = model["contexts"].get(where) or model["shared"].get(where)
     if node is None:
         raise PlcError(f"no context or overlap called {where}")
     item: dict[str, Any] = {"text": " ".join(str(text).split())[:MAX_ITEM]}
     if not item["text"]:
         raise PlcError('write what to remember, e.g. /remember "dates are ISO 8601"')
+    if part:
+        if not partition(node, part):
+            names_here = ", ".join(x["id"] for x in node.get("partitions", [])) or "none yet"
+            raise PlcError(f"no partition {part} in {where} (partitions: {names_here})")
+        if part == STRUCTURE:
+            raise PlcError("Atlas keeps the project structure from the whiteboard; save this in another partition")
+        item["in"] = part
+    if priority is not None:
+        if not 1 <= int(priority) <= 9:
+            raise PlcError("priority goes from 1 (most important) to 9")
+        item["priority"] = int(priority)
     if by:
         item["by"] = by
     if sender:
         item["from"] = sender
+    item["at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     node["memory"].append(item)
-    del node["memory"][:-MAX_ITEMS]
+    if len(node["memory"]) > MAX_ITEMS:
+        order = clear_order(node) if "partitions" in node else list(range(len(node["memory"])))
+        drop = set(order[:len(node["memory"]) - MAX_ITEMS])
+        node["memory"] = [m for i, m in enumerate(node["memory"]) if i not in drop]
     if where in model["contexts"] and model["contexts"][where].get("budget"):
         trim(model, where, model["contexts"][where]["budget"])
     return item
@@ -586,7 +920,7 @@ def send(model: dict[str, Any], source: str, target: str, text: str, by: str) ->
 
 # Input: model (dict[str, Any]), cid (str), budget (int | None)
 # Output: list[dict[str, Any]]
-# Processing: Trim a context to a token budget, oldest memory first, and keep the budget so later memory stays inside it; None lifts the budget. Returns what was cut.
+# Processing: Trim a context to a token budget, least important then oldest memory first (never permanent memory), and keep the budget so later memory stays inside it; None lifts the budget. Returns what was cut.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def trim(model: dict[str, Any], cid: str, budget: int | None) -> list[dict[str, Any]]:
@@ -595,8 +929,11 @@ def trim(model: dict[str, Any], cid: str, budget: int | None) -> list[dict[str, 
         raise PlcError(f"no context called {cid}")
     ctx["budget"] = int(budget) if budget else None
     cut: list[dict[str, Any]] = []
-    while ctx["budget"] and ctx["memory"] and context_tokens(model, cid) > ctx["budget"]:
-        cut.append(ctx["memory"].pop(0))
+    while ctx["budget"] and context_tokens(model, cid) > ctx["budget"]:
+        order = clear_order(ctx)
+        if not order:
+            break  # only permanent memory is left, and that is never cut
+        cut.append(ctx["memory"].pop(order[0]))
     return cut
 
 
@@ -629,7 +966,11 @@ def move_memory(model: dict[str, Any], source: str, index: int, target: str) -> 
     memory = nodes[source]["memory"]
     if not 0 <= index < len(memory):
         raise PlcError(f"{source} has no memory item {index}")
+    if is_permanent(nodes[source], memory[index]):
+        raise PlcError("that is the project structure, which stays put; Atlas keeps it up to date")
     item = memory.pop(index)
+    if not partition(nodes[target], item.get("in")):
+        item.pop("in", None)
     nodes[target]["memory"].append(item)
     return item
 
@@ -647,7 +988,7 @@ def resolve_apart(model: dict[str, Any], key: str, keep: str) -> None:
     if keep not in (a, b, "both", "drop"):
         raise PlcError(f"keep one of {a}, {b}, both or drop")
     for side in ((a, b) if keep == "both" else (keep,) if keep in (a, b) else ()):
-        model["contexts"][side]["memory"] += [dict(m) for m in block["memory"]]
+        model["contexts"][side]["memory"] += [{k: v for k, v in m.items() if k != "in"} for m in block["memory"]]
     del model["shared"][key]
 
 
@@ -679,6 +1020,7 @@ def graph(model: dict[str, Any], board_agents: list[str]) -> dict[str, Any]:
     for cid, ctx in model["contexts"].items():
         x, y, w, h = rect_of(model, cid)
         contexts.append({**ctx, "rect": [x, y, w, h], "tokens": context_tokens(model, cid),
+                         "capacity": capacity(model, cid), "at": [x, y],
                          "memory": [{**m, "tokens": tokens_in(m["text"])} for m in ctx["memory"]],
                          "budget_side": side_of(ctx["budget"]) if ctx.get("budget") else None})
     shared = []
@@ -688,6 +1030,8 @@ def graph(model: dict[str, Any], board_agents: list[str]) -> dict[str, Any]:
         shared.append({**block, "key": key, "rect": list(spots[key]) if key in spots else None,
                        "tokens": memory_tokens(block["memory"]),
                        "memory": [{**m, "tokens": tokens_in(m["text"])} for m in block["memory"]]})
-    return {"planes": [{**p, "frame": f} for p, f in zip(model["planes"].values(), plane_frames(model).values())],
+    return {"cell": CELL, "cell_tokens": CELL_TOKENS,
+            "planes": [{**p, "frame": f, "z": i} for i, (p, f) in
+                       enumerate(zip(model["planes"].values(), plane_frames(model).values()))],
             "contexts": contexts, "shared": shared, "sends": model["sends"],
             "unplaced": [a for a in board_agents if a not in placed], "show": model.get("show", [])}

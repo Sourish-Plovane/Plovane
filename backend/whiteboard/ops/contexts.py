@@ -48,18 +48,54 @@ def model_of(ctx: Context) -> tuple[dict[str, Any], bool]:
     except plc.PlcError as exc:
         raise OpError("INVALID_ARGS", f".plovane/{plc.FILE} could not be read: {exc}") from exc
     if model is None:
-        return plc.starter(board_agents(ctx), ctx.root.name), False
+        model = plc.starter(board_agents(ctx), ctx.root.name)
+        plc.ensure_structure(model, structure(ctx))
+        return model, False
     for key in plc.overlaps(model):
         model["shared"].setdefault(key, {"between": key.split("+"), "label": "", "memory": []})
+    plc.ensure_structure(model, structure(ctx))
     return model, True
+
+
+# Input: ctx (Context)
+# Output: list[str]
+# Processing: The project's structure from the whiteboard, for the permanent partition: the top-level parts (folders, services) and which parts each one's arrows reach.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def structure(ctx: Context) -> list[str]:
+    board = getattr(ctx, "board", None)
+    if board is None:
+        return []
+    blocks = board.blocks
+
+    # Input: bid (str)
+    # Output: str
+    # Processing: The top-level block a block sits in.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def top(bid: str) -> str:
+        seen = set()
+        while blocks[bid].parent in blocks and bid not in seen:
+            seen.add(bid)
+            bid = blocks[bid].parent
+        return bid
+
+    tops = [b for b in blocks.values() if b.parent not in blocks and b.kind not in ("agent", "note", "text", "sticky")]
+    named = [{"id": b.id, "title": b.name + (f" ({b.path})" if b.path and b.path != b.name else "")} for b in tops]
+    edges = [{"from": top(a.source), "to": top(a.target)} for a in board.arrows.values()
+             if a.source in blocks and a.target in blocks and top(a.source) != top(a.target)]
+    return plc.structure_lines(named, edges)
 
 
 # Input: ctx (Context), model (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: Save the model (a bad change becomes INVALID_ARGS) and return what the config whiteboard draws.
+# Processing: Run the partitions' clearing rules (what they clear goes to the archive), let Atlas fit and pack the areas, save the model (a bad change becomes INVALID_ARGS) and return what the config whiteboard draws.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def write(ctx: Context, model: dict[str, Any]) -> dict[str, Any]:
+    archive(ctx, plc.apply_rules(model), "rules", "cleared by a partition rule")
+    plc.arrange(model)  # Atlas keeps the map: areas sized to what they hold, packed clear of each other
+    plc.sync_shared(model)
     try:
         plc.save(ctx.root, model)
     except plc.PlcError as exc:
@@ -79,7 +115,8 @@ def archive(ctx: Context, items: list[dict[str, Any]], source: str, why: str) ->
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         for item in items:
-            handle.write(json.dumps({"at": time.time(), "from": source, "why": why, "by": ctx.actor, **item}) + "\n")
+            handle.write(json.dumps({**item, "at": time.time(), "from": item.get("context", source), "why": why,
+                                     "by": ctx.actor, "said_by": item.get("by")}) + "\n")
 
 
 # Input: ctx (Context), model (dict[str, Any]), name (str | None)
@@ -158,14 +195,16 @@ def save_text(ctx: Context, text: str) -> dict[str, Any]:
     return {"saved": f".plovane/{plc.FILE}", "text": plc.render(model), "graph": graph}
 
 
-# Input: ctx (Context), text (str), shared_with (str | None), context (str | None)
+# Input: ctx (Context), text (str), shared_with (str | None), context (str | None), partition (str | None), priority (Any)
 # Output: dict[str, Any]
-# Processing: Save a memory item in the actor's context, or in the overlap it shares with another context (saved once, read by both).
+# Processing: Save a memory item, optionally in a partition and with a priority, in the actor's context, or in the overlap it shares with another context (saved once, read by both).
 # Changed by: Claude Code
 # Date: 2026-12-16
 @operation("context.remember", command="/remember", mutates=False)
-def remember(ctx: Context, text: str, shared_with: str | None = None, context: str | None = None) -> dict[str, Any]:
-    """Saves a fact to your context's memory (--with CONTEXT saves it in the overlap you share with that context)."""
+def remember(ctx: Context, text: str, shared_with: str | None = None, context: str | None = None,
+             partition: str | None = None, priority: Any = None) -> dict[str, Any]:
+    """Saves a fact to your context's memory (--in PARTITION files it in a partition, --priority 1-9 says how important
+    it is, --with CONTEXT saves it in the overlap you share with that context)."""
     model, _ = model_of(ctx)
     cid = acting_context(ctx, model, context)
     where = cid
@@ -178,11 +217,14 @@ def remember(ctx: Context, text: str, shared_with: str | None = None, context: s
                                        f"{', '.join(reads) or 'nothing'}. /send carries an item to any context.")
         where = key
     try:
-        item = plc.remember(model, where, text, ctx.actor)
+        rank = int(str(priority)) if priority not in (None, "") else None
+        item = plc.remember(model, where, text, ctx.actor, part=partition, priority=rank)
+    except ValueError as exc:
+        raise OpError("INVALID_ARGS", "priority is a number from 1 (most important) to 9") from exc
     except plc.PlcError as exc:
         raise OpError("INVALID_ARGS", str(exc)) from exc
     write(ctx, model)
-    return {"remembered": item["text"], "in": where,
+    return {"remembered": item["text"], "in": where, "partition": item.get("in"),
             "read_by": model["shared"][where]["between"] if where in model["shared"] else [cid]}
 
 
@@ -193,12 +235,15 @@ def remember(ctx: Context, text: str, shared_with: str | None = None, context: s
 # Date: 2026-12-16
 @operation("context.recall", command="/recall", mutates=False)
 def recall(ctx: Context, context: str | None = None, last: Any = plc.SHOWN_MEMORY) -> dict[str, Any]:
-    """Shows your context's memory and the memory of the overlaps it shares with other contexts."""
+    """Shows your context's memory (the project structure apart), and the memory of the overlaps it shares."""
     model, _ = model_of(ctx)
     cid = acting_context(ctx, model, context)
     count = max(1, int(last)) if str(last).isdigit() else plc.SHOWN_MEMORY
-    return {"context": cid, "agents": model["contexts"][cid]["agents"],
-            "memory": model["contexts"][cid]["memory"][-count:],
+    node = model["contexts"][cid]
+    loose = [m for m in node["memory"] if not plc.is_permanent(node, m)]
+    return {"context": cid, "agents": node["agents"],
+            "structure": [m["text"] for m in node["memory"] if plc.is_permanent(node, m)],
+            "memory": loose[-count:],
             "shared": {key: model["shared"][key]["memory"][-count:] for key in plc.shared_of(model, cid)}}
 
 
@@ -329,7 +374,9 @@ def layout(ctx: Context, at: Any = None, planes: Any = None) -> dict[str, Any]:
         if cid not in model["contexts"]:
             raise OpError("NOT_FOUND", f"no context called {cid}")
         try:
-            model["contexts"][cid]["at"] = [round(float(spot[0]), 1), round(float(spot[1]), 1)]
+            area = model["contexts"][cid]["area"]
+            x, y = round(float(spot[0]) / plc.CELL), round(float(spot[1]) / plc.CELL)
+            model["contexts"][cid]["area"] = [x, y, x + area[2] - area[0], y + area[3] - area[1]]
         except (TypeError, ValueError, IndexError) as exc:
             raise OpError("INVALID_ARGS", "positions are [x, y]") from exc
     report = plc.sync_shared(model)
@@ -368,6 +415,9 @@ def forget(ctx: Context, source: str, index: Any) -> dict[str, Any]:
     model, _ = model_of(ctx)
     node = model["contexts"].get(source) or model["shared"].get(source)
     try:
+        if node and plc.is_permanent(node, node["memory"][int(index)]):
+            raise OpError("INVALID_ARGS", "that is the project structure, which is never cleared; "
+                                          "Atlas updates it when the whiteboard changes")
         item = node["memory"].pop(int(index)) if node else None
     except (IndexError, ValueError):
         item = None
@@ -394,6 +444,59 @@ def apart(ctx: Context, key: str, keep: str) -> dict[str, Any]:
     except plc.PlcError as exc:
         raise OpError("INVALID_ARGS", str(exc)) from exc
     return {"settled": key, "kept_in": keep, "graph": write(ctx, model)}
+
+
+# Input: ctx (Context), context (str), name (str), label (str | None), priority (Any), keep_last (Any), clear_after (str | None), permanent (Any), remove (Any)
+# Output: dict[str, Any]
+# Processing: People only: add, change or remove a partition of a context's memory and its rules (priority, keep last N, clear after 2d, permanent); removing one keeps its memory, unfiled.
+# Changed by: Claude Code
+# Date: 2026-12-16
+@operation("context.partition", command="/context partition", mutates=False, agents=False)
+def set_partition(ctx: Context, context: str, name: str, label: str | None = None, priority: Any = None,
+                  keep_last: Any = None, clear_after: str | None = None, permanent: Any = None,
+                  remove: Any = None) -> dict[str, Any]:
+    """Adds, changes or removes a partition of a context's memory: --priority 1-9, --keep-last N, --clear-after 2d,
+    --permanent (never cleared), --remove. People only."""
+    model, _ = model_of(ctx)
+    cid = acting_context(ctx, model, context)
+    node = model["contexts"][cid]
+    if name == plc.STRUCTURE:
+        raise OpError("INVALID_ARGS", "the project structure partition is Atlas's: it is permanent and comes first")
+    if not plc.valid_id(name):
+        raise OpError("INVALID_ARGS", "a partition name is letters, digits, '-', '_' or '.'")
+    found = plc.partition(node, name)
+    if remove not in (None, False, "", "false", "no"):
+        if not found:
+            raise OpError("NOT_FOUND", f"{cid} has no partition {name}")
+        node["partitions"].remove(found)
+        for item in node["memory"]:
+            if item.get("in") == name:
+                item.pop("in")
+        return {"removed": name, "context": cid, "graph": write(ctx, model)}
+    if not found:
+        found = {"id": name, "label": name, "permanent": False, "priority": plc.DEFAULT_PRIORITY,
+                 "keep_last": None, "clear_after": None}
+        node["partitions"].append(found)
+    try:
+        if label is not None:
+            found["label"] = " ".join(str(label).split())[:60] or name
+        if priority not in (None, ""):
+            found["priority"] = int(str(priority))
+            if not 1 <= found["priority"] <= 9:
+                raise ValueError
+        if keep_last not in (None, ""):
+            found["keep_last"] = int(str(keep_last)) or None
+        if clear_after not in (None, ""):
+            found["clear_after"] = None if str(clear_after) in ("0", "never") else str(clear_after).replace(" ", "")
+            if found["clear_after"] and not plc.seconds_in(found["clear_after"]):
+                raise OpError("INVALID_ARGS", "clear after takes a time like 30m, 6h, 2d or 1w (or never)")
+        if permanent is not None:
+            found["permanent"] = str(permanent).lower() not in ("false", "no", "0", "off")
+    except ValueError as exc:
+        raise OpError("INVALID_ARGS", "priority goes from 1 (most important) to 9; keep last takes a count") from exc
+    if found["permanent"] and (found["keep_last"] or found["clear_after"]):
+        raise OpError("INVALID_ARGS", "a permanent partition is never cleared, so it takes no keep last or clear after")
+    return {"partition": dict(found), "context": cid, "graph": write(ctx, model)}
 
 
 # Input: ctx (Context), target (str), label (str | None), about (str | None), people (Any)

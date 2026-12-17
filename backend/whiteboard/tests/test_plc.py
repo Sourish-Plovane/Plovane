@@ -12,18 +12,18 @@ from whiteboard_helpers import project
 SAMPLE = """plc 1
 plane main "Main memory"
   people sourish
-  context backend "Server and payments" at 40,60
+  context backend "Server and payments" area 2,3 to 10,11
     about "Owns the API"
     agents pilot-1, agent-2
     files services, bookswap
     memory "charge() is now capture()" by agent-2
-  context web "The web page" at 200,90
+  context web "The web page" area 8,5 to 15,12
     agents agent-1
     memory "the page needs /loans" from backend
 
 plane research "Research drive"
   people sam
-  context models at 0,0
+  context models area 0,0 to 7,7
 
 shared backend and web "The API both build against"
   memory "dates are ISO 8601 strings" by agent-1
@@ -43,7 +43,8 @@ show memory, sends, 3d
 def test_parse_and_round_trip():
     model = plc.parse(SAMPLE)
     assert model["contexts"]["backend"]["agents"] == ["pilot-1", "agent-2"]
-    assert model["contexts"]["backend"]["at"] == [40.0, 60.0] and model["contexts"]["models"]["plane"] == "research"
+    assert model["contexts"]["backend"]["area"] == [2, 3, 10, 11] and model["contexts"]["models"]["plane"] == "research"
+    assert "#   agent-1 -> web" in plc.render(model)  # the file says who works where
     assert model["contexts"]["web"]["memory"] == [{"text": "the page needs /loans", "from": "backend"}]
     assert model["shared"]["backend+web"]["memory"][0]["text"] == "dates are ISO 8601 strings"
     assert model["sends"][0] == {"from": "backend", "to": "web", "label": "API changes"}
@@ -66,31 +67,40 @@ def test_bad_files_name_the_problem():
         plc.parse("plane p\n  context a\nplane q\n  context b\nshared a and b\n")
     with pytest.raises(plc.PlcError, match="does not exist"):
         plc.parse("plane p\n  context a\nsend a -> nowhere\n")
-    with pytest.raises(plc.PlcError, match="at X,Y"):
-        plc.parse("plane p\n  context a at 5\n")
+    with pytest.raises(plc.PlcError, match="area X1,Y1 to X2,Y2"):
+        plc.parse("plane p\n  context a area 5\n")
+    with pytest.raises(plc.PlcError, match="top-left"):
+        plc.parse("plane p\n  context a area 5,5 to 2,2\n")
+    assert plc.parse("plane p\n  context a at 44,66\n")["contexts"]["a"]["area"][:2] == [2, 3]  # older files still open
 
 
 # Input: none
 # Output: None
-# Processing: Check squares grow with memory, overlapping squares get a shared block, and pulling them apart drops an empty block but keeps one with memory for the person to settle.
+# Processing: Check Atlas sizes areas to their memory, packs a growing area clear of contexts it shares nothing with, keeps a shared overlap, and that pulling an overlap apart drops an empty block but keeps one with memory for the person to settle.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def test_size_and_overlaps_follow_the_squares():
     model = plc.parse(SAMPLE)
+    model["contexts"]["docs"] = plc.new_context("docs", "main", "Docs", (16 * plc.CELL, 5 * plc.CELL))
     small = plc.rect_of(model, "models")[2]
     for i in range(30):
         plc.remember(model, "models", f"finding number {i} about the training data", "sam")
+        plc.remember(model, "web", f"web page detail number {i} worth keeping", "agent-1")
+    plc.arrange(model)
     assert plc.rect_of(model, "models")[2] > small * 1.5
-    assert set(plc.overlaps(model)) == {"backend+web"}
-    model["contexts"]["web"]["at"] = [900.0, 90.0]
+    assert plc.capacity(model, "models") >= plc.context_tokens(model, "models")  # only usable memory, but all of it
+    assert set(plc.overlaps(model)) == {"backend+web"}  # web grew: docs moved clear, the shared overlap stayed
+    model["contexts"]["web"]["area"] = [40, 4, 47, 11]
     report = plc.sync_shared(model)
     assert report["apart"] == ["backend+web"]  # it still holds the ISO dates fact
+    plc.arrange(model)
+    assert model["contexts"]["web"]["area"][0] >= 40  # Atlas leaves a pulled-apart pair for the person to settle
     plc.resolve_apart(model, "backend+web", "both")
     assert "backend+web" not in model["shared"]
     assert any("ISO 8601" in m["text"] for m in model["contexts"]["backend"]["memory"])
-    model["contexts"]["web"]["at"] = [60.0, 80.0]
+    model["contexts"]["web"]["area"] = [6, 4, 13, 11]
     assert plc.sync_shared(model)["made"] == ["backend+web"]
-    model["contexts"]["web"]["at"] = [900.0, 90.0]
+    model["contexts"]["web"]["area"] = [40, 4, 47, 11]
     assert plc.sync_shared(model)["dropped"] == ["backend+web"]  # empty: it just goes
 
 
@@ -123,7 +133,8 @@ def test_trim_and_send():
     plc.remember(model, "web", "newest " + "y" * 80, "agent-1")
     assert plc.context_tokens(model, "web") <= 200 and model["contexts"]["web"]["memory"][-1]["text"].startswith("newest")
     plc.send(model, "web", "models", "the page tracks clicks", "agent-1")
-    assert model["contexts"]["models"]["memory"][-1] == {"text": "the page tracks clicks", "by": "agent-1", "from": "web"}
+    landed = dict(model["contexts"]["models"]["memory"][-1])
+    assert landed.pop("at").endswith("Z") and landed == {"text": "the page tracks clicks", "by": "agent-1", "from": "web"}
     with pytest.raises(plc.PlcError):
         plc.send(model, "web", "web", "x", "agent-1")
 
@@ -152,7 +163,8 @@ def test_commands(tmp_path):
     assert [m["text"] for m in recall["memory"]] == ["use UTC everywhere", "the page needs /loans"]
     assert recall["shared"]["project+web"][0]["text"] == "routes return JSON"
     assert ws.execute("context.move", {"source": "project+web", "index": 0, "target": "web"})["ok"]
-    assert ws.execute("context.forget", {"source": "project", "index": 0})["ok"]
+    first = next(i for i, m in enumerate(plc.load(tmp_path)["contexts"]["project"]["memory"]) if not m.get("in"))
+    assert ws.execute("context.forget", {"source": "project", "index": first})["ok"]
     archived = (tmp_path / ".plovane" / plc.ARCHIVE).read_text().splitlines()
     assert json.loads(archived[-1])["text"] == "use UTC everywhere"
     denied = ws.command("/plane add rogue", actor="builder")
@@ -201,3 +213,39 @@ def test_hand_edited_overlap_gets_a_shared_block(tmp_path):
     model, _ = contexts.model_of(Ctx())
     assert "a+b" in model["shared"]
     assert [s["key"] for s in plc.graph(model, [])["shared"]] == ["a+b"]
+
+
+# Input: none
+# Output: None
+# Processing: Check partitions: the file round-trips their rules, trimming cuts the least important first and never the permanent project structure, and clearing rules (keep last N, clear after) drop only their own partition.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_partitions_keep_structure_and_clear_by_rule():
+    model = plc.parse(SAMPLE)
+    plc.ensure_structure(model, ["api (backend/) -> db", "web (web/)"])
+    web = model["contexts"]["web"]
+    web["partitions"].append({"id": "scratch", "label": "Scratch", "permanent": False, "priority": 8,
+                              "keep_last": 2, "clear_after": "2d"})
+    web["partitions"].append({"id": "decisions", "label": "decisions", "permanent": False, "priority": 2,
+                              "keep_last": None, "clear_after": None})
+    again = plc.parse(plc.render(model))
+    assert [p["id"] for p in again["contexts"]["web"]["partitions"]] == ["structure", "scratch", "decisions"]
+    assert again["contexts"]["web"]["partitions"][1]["clear_after"] == "2d"
+    for i in range(4):
+        plc.remember(model, "web", f"note {i}", "agent-1", part="scratch")
+    plc.remember(model, "web", "we chose Postgres", "agent-1", part="decisions")
+    web["memory"][-2]["at"] = "2026-01-01T00:00:00Z"  # an old scratch note
+    cleared = plc.apply_rules(model)
+    left = [m["text"] for m in web["memory"] if m.get("in") == "scratch"]
+    assert left == ["note 1", "note 2"] and {c["text"] for c in cleared} == {"note 0", "note 3"}
+    web["agents"] = ["agent-1"]
+    view = plc.system_parts(model, "agent-1")[1]
+    assert view.index("Project structure") < view.index("note 2") < view.index("we chose Postgres")  # most important last
+    plc.trim(model, "web", 1)  # a tiny budget cuts everything that may be cut, scratch before decisions
+    assert [m["in"] for m in web["memory"]] == ["structure", "structure"]
+    with pytest.raises(plc.PlcError):
+        plc.remember(model, "web", "x", "agent-1", part="structure")
+    with pytest.raises(plc.PlcError):
+        plc.move_memory(model, "web", 0, "models")
+    with pytest.raises(plc.PlcError):
+        plc.parse('plc 1\nplane main\ncontext a area 0,0 to 7,7\n    partition keep permanent clear after 2d\n')
