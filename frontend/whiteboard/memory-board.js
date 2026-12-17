@@ -318,9 +318,11 @@ Date: 2026-12-16
   const startGlide = () => { if (!state.animating) { state.animating = true; requestAnimationFrame(glide); } };
   // Input: factor (number), cx (number), cy (number)
   // Output: void
-  // Processing: Zoom by a factor around a point on screen, keeping that point under the pointer.
+  // Processing: Zoom by a factor around a point on screen, keeping that point under the pointer; never so far out that the planes shrink to a dot.
   function zoomAt(factor, cx, cy) {
-    const g = state.goal, s = clamp(g.s * factor, 0.12, 4);
+    // Zooming out stops a little past "everything fits" (still far enough for the overview detail level).
+    const least = clamp(Math.min((state.fitScale || 0.2) * 0.6, 0.45), 0.12, 0.45);
+    const g = state.goal, s = clamp(g.s * factor, least, 4);
     const wx = (cx - g.x) / g.s, wy = (cy - g.y) / g.s;
     state.goal = { s, x: cx - wx * s, y: cy - wy * s };
     startGlide();
@@ -335,6 +337,7 @@ Date: 2026-12-16
     const minX = Math.min(...fr.map(f => f.x)), minY = Math.min(...fr.map(f => f.y));
     const maxX = Math.max(...fr.map(f => f.x + f.w)), maxY = Math.max(...fr.map(f => f.y + f.h));
     const s = clamp(Math.min((box.width - right - 120) / (maxX - minX), (box.height - 140) / (maxY - minY)), 0.12, 1.6);
+    state.fitScale = s;
     state.goal = { s, x: (box.width - right - (maxX - minX) * s) / 2 - minX * s, y: (box.height - (maxY - minY) * s) / 2 - minY * s + 20 };
     if (animate) startGlide(); else { state.view = { ...state.goal }; applyView(); }
   }
