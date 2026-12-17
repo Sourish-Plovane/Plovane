@@ -525,7 +525,11 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 
 /* Autopilot: the switch in the bar, and Atlas's job card in the log (agent-chat.js, backend/whiteboard/autopilot.py). */
 .dc-autopilot { border-radius:999px; }
-.dc-autopilot.on { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.dc-autopilot.on, .dc-actions .dc-autopilot.on, .dc-actions .dc-autopilot.on:hover { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.dc-actions .dc-autopilot.on:hover { background:#4c3cc9; }
+/* With Autopilot on, the prompt says so: Atlas plans the work and the agents build it. */
+.dc-to.dc-to-pilot { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.dc-to.dc-to-pilot .dc-av { box-shadow:0 0 0 2px #fff6; }
 .ap-card { margin:6px 0; padding:8px 10px; border:1px solid var(--line); border-left:3px solid #5b4bdb; border-radius:8px; background:#fbfbfe; font-size:11.5px; }
 .ap-card header { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
 .ap-card header span { color:var(--muted); font-size:10.5px; }

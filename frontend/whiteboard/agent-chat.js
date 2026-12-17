@@ -335,12 +335,15 @@ Date: 2026-12-16
       to.className = 'dc-to dc-to-unknown';
       to.textContent = `No agent ${routed.unknown}`;
     } else if (routed) {
-      to.className = 'dc-to';
-      to.innerHTML = `${avatar(target)}<span>${esc(target === WHITEBOARD ? 'Atlas' : target)}</span>`;
+      const piloting = pilot.on && target === WHITEBOARD && !routed.prefixed;
+      to.className = piloting ? 'dc-to dc-to-pilot' : 'dc-to';
+      to.title = piloting ? 'Autopilot is on: Atlas plans what you describe and your agents build it' : '';
+      to.innerHTML = `${avatar(target)}<span>${piloting ? 'Autopilot' : esc(target === WHITEBOARD ? 'Atlas' : target)}</span>`;
     }
     const select = $('#provider-select');
     if (select) select.hidden = Boolean(routed && target && target !== WHITEBOARD);
-    input.placeholder = tabTarget() === WHITEBOARD ? placeholder : `Message ${tabTarget()}…  (/atlas or /name to switch, / for commands)`;
+    input.placeholder = tabTarget() !== WHITEBOARD ? `Message ${tabTarget()}…  (/atlas or /name to switch, / for commands)`
+      : pilot.on ? 'Describe what to build. Atlas plans it and your agents build it…' : placeholder;
   }
 
   // Input: none
@@ -813,7 +816,7 @@ Date: 2026-12-16
       pilot.on = !pilot.on;
       save('plovane-autopilot', pilot.on);
       if (pilot.on) { if (ui.active !== ALL && ui.active !== WHITEBOARD) show(WHITEBOARD); pilotPoll(); }
-      wb.toast(pilot.on ? 'Autopilot on: tell Atlas what to build.' : 'Autopilot off.');
+      wb.toast(pilot.on ? 'Autopilot on: describe what to build, and Atlas plans it for your agents.' : 'Autopilot off: messages go to Atlas, which only draws.');
       render();
       return;
     }
