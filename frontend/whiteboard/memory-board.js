@@ -72,7 +72,7 @@ Date: 2026-12-16
           <marker id="mb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mb-arrowhead"/></marker>
         </defs>
         <rect class="mb-bg" width="100%" height="100%" fill="url(#mb-dots)"/>
-        <g id="mb-world"><g id="mb-planes"></g><g id="mb-sends"></g><g id="mb-contexts"></g><g id="mb-shared"></g><g id="mb-preview"></g></g>
+        <g id="mb-world"><g id="mb-planes"></g><g id="mb-sends"></g><g id="mb-contexts"></g><g id="mb-shared"></g><g id="mb-handles"></g><g id="mb-preview"></g></g>
       </svg>
       <canvas id="mb-3d" class="mb-3d" hidden></canvas>
       <div class="mb-file" id="mb-file" hidden>
@@ -89,7 +89,7 @@ Date: 2026-12-16
     <div class="mb-dialog" id="mb-dialog" hidden></div>`;
   document.body.append(root);
   const svg = $('#mb-svg', root), world = $('#mb-world', root), stage = $('#mb-stage', root);
-  const layers = { planes: $('#mb-planes', root), sends: $('#mb-sends', root), contexts: $('#mb-contexts', root), shared: $('#mb-shared', root), preview: $('#mb-preview', root) };
+  const layers = { planes: $('#mb-planes', root), sends: $('#mb-sends', root), contexts: $('#mb-contexts', root), shared: $('#mb-shared', root), handles: $('#mb-handles', root), preview: $('#mb-preview', root) };
   const inspector = $('#mb-inspector', root), tip = $('#mb-tip', root), ghost = $('#mb-ghost', root);
 
   // -- Geometry ---------------------------------------------------------------------------------------------------
@@ -196,8 +196,14 @@ Date: 2026-12-16
         <text class="mb-ctx-name" x="${tx}" y="${y + 26}" data-full="${esc(c.label)}">${esc(c.label)}<title>${esc(c.label)}</title></text>
         <text class="mb-ctx-size" x="${x + w - 14}" y="${y + 26}" text-anchor="end">${fmt(c.tokens)} tok</text>
         <g class="mb-boxes">${boxes}</g>${agents}
-        <rect class="mb-handle" data-trim="${esc(c.id)}" x="${x + w - 16}" y="${y + h - 16}" width="14" height="14" rx="4"><title>Drag to trim (or grow its budget); double-click to lift the budget</title></rect>
       </g>`;
+    }).join('');
+    // Trim corners sit above every square and overlap, so a corner under a neighbour can still be grabbed.
+    layers.handles.innerHTML = g.contexts.map(c => {
+      const [x, y, w, h] = worldRect(c), selected = sel?.kind === 'context' && sel.id === c.id;
+      return `<g class="mb-handle${selected ? ' sel' : ''}" data-trim="${esc(c.id)}" style="--h:${hue(c.id)}" transform="translate(${x + w},${y + h})">
+        <rect x="-18" y="-18" width="22" height="22" rx="6"/><path d="M-12,-3 L-3,-12 M-7,-3 L-3,-7"/>
+        <title>Drag to shrink “${esc(c.label)}” (the oldest memory goes first); double-click to lift its budget</title></g>`;
     }).join('');
     layers.shared.innerHTML = shared.map(s => {
       const c = g.contexts.find(x => x.id === s.between[0]), f = state.frames[c.plane];
@@ -468,6 +474,7 @@ Date: 2026-12-16
       if (!d.newSide || Math.abs(d.newSide - d.side) < 3) return render();
       const budget = tokensFor(d.newSide);
       const c = state.graph.contexts.find(x => x.id === d.id);
+      if (!(await confirmTrim(c, budget))) return render();
       act(op('context.trim', { context: d.id, budget: Math.max(budget, 1) }), r => r.trimmed ? `Trimmed ${c.label}: ${r.trimmed} oldest item${r.trimmed === 1 ? '' : 's'} cut (kept in .plovane/context-trimmed.jsonl).` : `${c.label} can hold up to ${fmt(budget)} tokens.`);
     } else if (d.kind === 'memory') {
       const to = d.target?.id;
@@ -492,13 +499,43 @@ Date: 2026-12-16
       + (into && into !== d.plane ? (() => { const f = state.frames[into]; return `<rect class="mb-plane-live" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="22"/>`; })() : '');
     layers.shared.style.opacity = '0.25';
   }
+  // Input: c (object), budget (number)
+  // Output: number
+  // Processing: How many of a context's oldest memories a budget would cut, as the server trims them.
+  function cutCount(c, budget) {
+    let tokens = c.tokens, cut = 0;
+    while (tokens > budget && cut < c.memory.length) { tokens -= c.memory[cut].tokens + 4; cut++; }
+    return cut;
+  }
+
+  // Input: c (object), budget (number)
+  // Output: Promise<boolean>
+  // Processing: Before a trim that would cut more than two memories, ask, so one careless drag can't empty a context.
+  function confirmTrim(c, budget) {
+    const cut = cutCount(c, budget);
+    if (cut <= 2) return Promise.resolve(true);
+    const dialog = $('#mb-dialog', root), all = cut >= c.memory.length;
+    return new Promise(resolve => {
+      dialog.hidden = false;
+      dialog.innerHTML = `<div class="mb-card" role="dialog" aria-modal="true" aria-labelledby="mb-trim-title"><h3 id="mb-trim-title">Cut ${all ? `all ${cut}` : `${cut} of ${c.memory.length}`} memories from “${esc(c.label)}”?</h3>
+        <p>The oldest go first. The agents working here stop seeing them; a copy is kept in .plovane/context-trimmed.jsonl.</p>
+        <div class="mb-card-actions"><button data-trim-ok class="danger">Cut ${cut}</button><button data-trim-no data-cancel class="primary">Keep them</button></div></div>`;
+      $('[data-trim-no]', dialog).focus();
+      dialog.onclick = e => {
+        const ok = e.target.closest('[data-trim-ok]'), no = e.target.closest('[data-trim-no]');
+        if (!ok && !no) return;
+        dialog.hidden = true;
+        resolve(Boolean(ok));
+      };
+    });
+  }
+
   // Input: d (object)
   // Output: void
   // Processing: While a corner is dragged, show the new size, its token budget, and which memory boxes (oldest first) would be cut.
   function previewTrim(d) {
     const c = state.graph.contexts.find(x => x.id === d.id), budget = tokensFor(d.newSide);
-    let tokens = c.tokens, cut = 0;
-    while (tokens > budget && cut < c.memory.length) { tokens -= c.memory[cut].tokens + 4; cut++; }
+    const cut = cutCount(c, budget);
     const node = layers.contexts.querySelector(`[data-ctx="${CSS.escape(d.id)}"]`);
     $$('.mb-mem', node).forEach((m, i) => m.classList.toggle('cut', i < cut));
     const [x, y] = d.rect, s = d.newSide, grow = s > d.side;
@@ -653,15 +690,14 @@ Date: 2026-12-16
       act(op('context.move', { source: t.dataset.move, index: +t.dataset.index, target: t.value }), 'Moved.').then(() => select(null));
     } else if (t.dataset.trimRange) {
       const budget = tokensFor(+t.value), c = state.graph.contexts.find(x => x.id === t.dataset.trimRange);
-      act(op('context.trim', { context: c.id, budget: Math.max(1, budget) }), r => r.trimmed ? `Trimmed ${r.trimmed} oldest item${r.trimmed === 1 ? '' : 's'}.` : `${c.label} can hold up to ${fmt(budget)} tokens.`);
+      confirmTrim(c, budget).then(ok => ok ? act(op('context.trim', { context: c.id, budget: Math.max(1, budget) }), r => r.trimmed ? `Trimmed ${r.trimmed} oldest item${r.trimmed === 1 ? '' : 's'}.` : `${c.label} can hold up to ${fmt(budget)} tokens.`) : render());
     }
   });
   inspector.addEventListener('input', e => {
     const t = e.target;
     if (!t.dataset.trimRange) return;
     const c = state.graph.contexts.find(x => x.id === t.dataset.trimRange), budget = tokensFor(+t.value);
-    let tokens = c.tokens, cut = 0;
-    while (tokens > budget && cut < c.memory.length) { tokens -= c.memory[cut].tokens + 4; cut++; }
+    const cut = cutCount(c, budget);
     $('#mb-range-note', inspector).textContent = cut ? `${fmt(budget)} tokens: cuts the ${cut} oldest item${cut === 1 ? '' : 's'}.` : `Holds up to ${fmt(budget)} tokens.`;
     const node = layers.contexts.querySelector(`[data-ctx="${CSS.escape(c.id)}"]`);
     $$('.mb-mem', node).forEach((m, i) => m.classList.toggle('cut', i < cut));
@@ -735,7 +771,7 @@ Date: 2026-12-16
       dialog.hidden = false;
       dialog.innerHTML = `<div class="mb-card" role="dialog" aria-modal="true" aria-labelledby="mb-apart-title"><h3 id="mb-apart-title">“${esc(na)}” and “${esc(nb)}” no longer overlap</h3>
         <p>They shared ${block?.memory.length || 0} memor${block?.memory.length === 1 ? 'y' : 'ies'}. Where should ${block?.memory.length === 1 ? 'it' : 'they'} go?</p>
-        <div class="mb-card-actions"><button data-keep="${esc(a)}">Keep in ${esc(na)}</button><button data-keep="${esc(b)}">Keep in ${esc(nb)}</button><button data-keep="both" class="primary">Keep in both</button><button data-keep="drop" class="quiet">Forget</button></div></div>`;
+        <div class="mb-card-actions"><button data-keep="${esc(a)}">Keep in ${esc(na)}</button><button data-keep="${esc(b)}">Keep in ${esc(nb)}</button><button data-keep="both" data-cancel class="primary">Keep in both</button><button data-keep="drop" class="quiet">Forget</button></div></div>`;
       $('[data-keep="both"]', dialog).focus();
       dialog.onclick = async e => {
         const keep = e.target.closest('[data-keep]')?.dataset.keep;
@@ -958,7 +994,7 @@ Date: 2026-12-16
     const typing = e.target.closest?.('input,textarea,select,[contenteditable="true"]');
     if (e.key === 'Escape') {
       e.stopImmediatePropagation();
-      if (!$('#mb-dialog', root).hidden) return;
+      if (!$('#mb-dialog', root).hidden) return $('#mb-dialog [data-cancel]', root)?.click();  // Escape picks the safe answer
       if (typing) return e.target.blur();
       if (state.selected) return select(null);
       return close();
