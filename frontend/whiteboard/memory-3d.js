@@ -145,6 +145,7 @@ export function mount(host, scene, hooks = {}) {
       floor.userData = { plane: p.id, centre: new THREE.Vector3(0, -i * FLOOR_GAP, 0), w: p.w, h: p.h, bob: i * 1.7 };
       const glass = new THREE.Mesh(slab(p.w, p.h, 2.2, 0.35), new THREE.MeshPhysicalMaterial({
         color: 0xfffdf8, roughness: 0.35, metalness: 0, transparent: true, opacity: i === 0 ? 0.92 : 0.78, clearcoat: 0.6, clearcoatRoughness: 0.3 }));
+      glass.userData.pick = { kind: 'plane', id: p.id };
       floor.add(glass);
       const rim = new THREE.LineSegments(new THREE.EdgesGeometry(slab(p.w, p.h, 2.2, 0.35), 30), new THREE.LineBasicMaterial({ color: 0xc9bfae, transparent: true, opacity: 0.55 }));
       floor.add(rim);

@@ -312,3 +312,12 @@ body[data-theme="dark"] .ex-menu em, body[data-theme="dark"] .ex-menu button sma
 .ex-menu.wide button small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ex-menu:not(.wide) { min-width:230px; }
 .ex-menu:not(.wide) button { white-space:nowrap; }
+
+/* Overlays dropdown: presets first; single overlays behind ⋯ on bigger projects */
+.ex-menu-head { display:flex; align-items:center; justify-content:space-between; }
+.ex-menu-head em { padding-right:0; }
+.ex-menu .ex-dots { width:28px; height:24px; padding:0; text-align:center; border-radius:6px; color:var(--muted); font-size:15px; line-height:1; }
+.ex-menu .ex-dots.on { background:var(--accent-soft); color:var(--accent); }
+.ex-menu button b { display:block; font-weight:600; }
+.ex-menu button small { display:block; color:var(--muted); font-size:11.5px; }
+.ex-menu .ex-preset-memory b { color:var(--ink); }

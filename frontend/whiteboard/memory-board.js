@@ -67,7 +67,7 @@ Date: 2026-12-16
   const state = {
     open: false, mode: 'board', graph: null, text: '', exists: false,
     view: { x: 80, y: 90, s: 0.9 }, goal: { x: 80, y: 90, s: 0.9 }, frames: {},
-    selected: null, drag: null, polling: null, animating: false, lastSeen: '',
+    selected: null, drag: null, polling: null, animating: false, lastSeen: '', plane: null,
     three: { yaw: -0.65, pitch: 0.62, dist: 1500, spin: true, drag: null, t: 0, raf: 0 },
   };
 
@@ -80,14 +80,14 @@ Date: 2026-12-16
   root.setAttribute('aria-label', 'Agent memory: the config whiteboard');
   root.innerHTML = `
     <header class="mb-top">
-      <div class="mb-title"><span class="mb-logo">◫</span><div><b>Agent memory</b><small id="mb-sub">Contexts, overlaps and planes</small></div></div>
-      <div class="mb-seg" role="tablist">
-        <button role="tab" data-mode="board" class="on">Board</button><button role="tab" data-mode="3d">3D</button><button role="tab" data-mode="file">.plc file</button>
-      </div>
+      <div class="mb-title"><button class="mb-back" data-mb="planes" hidden title="Back to all planes">‹ All planes</button><span class="mb-logo">◫</span><div><b id="mb-heading">Agent memory</b><small id="mb-sub">Contexts, overlaps and planes</small></div></div>
+      <form class="mb-ask" id="mb-ask"><span>✦</span><input placeholder="Ask Atlas, e.g. “give the web agents their own context”" aria-label="Ask Atlas about memory" autocomplete="off"></form>
       <div class="mb-actions">
-        <button class="mb-btn" data-mb="add-context" title="A new context: a square of memory">+ Context</button>
-        <button class="mb-btn ghost" data-mb="add-plane" title="A new plane: a separate memory space">+ Plane</button>
-        <span class="mb-zoom"><button data-mb="zoom-out" aria-label="Zoom out">−</button><span id="mb-zoom">90%</span><button data-mb="zoom-in" aria-label="Zoom in">+</button><button data-mb="fit" title="Fit everything (0)">Fit</button></span>
+        <span class="mb-zoom"><button data-mb="zoom-out" aria-label="Zoom out">−</button><span id="mb-zoom">90%</span><button data-mb="zoom-in" aria-label="Zoom in">+</button><button data-mb="fit" title="Fit (0)">Fit</button></span>
+        <span class="mb-more-wrap"><button class="mb-more" data-mb="more" aria-label="More" aria-expanded="false" title="Do it by hand">⋯</button>
+          <span class="mb-more-menu" id="mb-more-menu" hidden role="menu">
+            <button role="menuitem" data-mb="add-context">+ New context</button><button role="menuitem" data-mb="add-plane">+ New plane</button><button role="menuitem" data-mode="file">Edit the .plc file</button>
+          </span></span>
         <button class="mb-close" data-mb="close" aria-label="Close (Esc)">×</button>
       </div>
     </header>
@@ -188,6 +188,14 @@ Date: 2026-12-16
     return out;
   };
 
+  // Input: files (string[])
+  // Output: string
+  // Processing: The part of the project a context works on, short: its top folders and files.
+  const partsOf = files => {
+    const tops = [...new Set(files.map(f => String(f).split('/')[0] + (String(f).includes('/') ? '/' : '')))];
+    return tops.slice(0, 3).join(', ') + (tops.length > 3 ? ` +${tops.length - 3}` : '');
+  };
+
   // Input: n (number), word (string)
   // Output: string
   // Processing: "1 context", "2 contexts".
@@ -207,7 +215,7 @@ Date: 2026-12-16
       const f = state.frames[p.id], tokens = g.contexts.filter(c => c.plane === p.id).reduce((n, c) => n + c.tokens, 0);
       // The plane is a map of memory cells; the cells show faintly, never their addresses.
       return `<defs><pattern id="mb-cells-${i}" width="${CELL}" height="${CELL}" patternUnits="userSpaceOnUse" patternTransform="translate(${f.x},${f.y})"><rect x="2" y="2" width="${CELL - 4}" height="${CELL - 4}" rx="4" class="mb-cell"/></pattern></defs>
-        <g class="mb-plane${sel?.kind === 'plane' && sel.id === p.id ? ' sel' : ''}" data-plane="${esc(p.id)}" style="--z:${i}">
+        <g class="mb-plane${sel?.kind === 'plane' && sel.id === p.id ? ' sel' : ''}${state.plane && state.plane !== p.id ? ' away' : ''}" data-plane="${esc(p.id)}" style="--z:${i}">
         <rect class="mb-plane-sheet" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="24"/>
         <text class="mb-plane-name" x="${f.x + 4}" y="${f.y - 38}">${esc(p.label)}</text>
         <text class="mb-plane-meta" x="${f.x + 4}" y="${f.y - 16}">${plural(g.contexts.filter(c => c.plane === p.id).length, 'context')} · ${fmt(tokens)} tokens${p.people?.length ? ' · ' + esc(p.people.join(', ')) : ''}</text></g>`;
@@ -218,16 +226,21 @@ Date: 2026-12-16
       const [x, y, w, h] = worldRect(c), hu = hue(c.id), selected = sel?.kind === 'context' && sel.id === c.id;
       const holes = holesFor(c.id);
       const loose = c.memory.filter(m => !isPermanent(c, m)).length;
-      const boxes = cellMap(c, [x, y, w, h], holes, c.id, hu) + (loose ? '' : emptyNote([x + 8, y + h - 74, w - 16, 66], c.memory.length));
+      // The note never covers tiles: it takes the empty rows under the last tile, else sits under the square, below the faces.
+      const rowsUsed = Math.max(0, ...cellsOf(c, [x, y, w, h], holes, hu).items.flatMap(it => it.cells.map(([r]) => r + 1)));
+      const roomBelow = h - rowsUsed * CELL - 8;
+      const noteRect = roomBelow >= 58 ? [x + 8, y + h - roomBelow, w - 16, roomBelow - 4] : [x - 2, y + h + (c.files?.length ? 40 : 20), Math.max(w, 240), 52];
+      const boxes = cellMap(c, [x, y, w, h], holes, c.id, hu) + (loose ? '' : emptyNote(noteRect, c.memory.length));
       const budget = c.budget_side ? `<rect class="mb-budget" x="${x}" y="${y}" width="${c.budget_side}" height="${c.budget_side}" rx="10"/>` : '';
       const ax = clearX(x + 12, y + h - 14, y + h + 14, holes);
       const agents = c.agents.map((a, i) => `<g class="mb-agent" data-agent="${esc(a)}" data-from="${esc(c.id)}" transform="translate(${ax + 12 + i * 28},${y + h})"><circle r="12" style="--h:${hue(a)}"/><text dy="4">${esc(initials(a))}</text><title>${esc(a)}: drag onto another context to move it</title></g>`).join('');
       const used = Math.min(100, Math.round(100 * c.tokens / Math.max(1, c.capacity || c.tokens)));
-      return `<g class="mb-ctx${selected ? ' sel' : ''}" data-ctx="${esc(c.id)}" style="--h:${hu}">
+      return `<g class="mb-ctx${selected ? ' sel' : ''}${state.plane && state.plane !== c.plane ? ' away' : ''}" data-ctx="${esc(c.id)}" style="--h:${hu}">
         ${budget}<rect class="mb-sq" x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/>
         <rect class="mb-free" x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="url(#mb-cells-${g.planes.findIndex(p => p.id === c.plane)})"/>
         <text class="mb-ctx-name" x="${x + 2}" y="${y - 10}" data-full="${esc(c.label)}">${esc(c.label)}<title>${esc(c.label)}</title></text>
         <text class="mb-ctx-size" x="${x + w - 2}" y="${y - 10}" text-anchor="end">${used}% full</text>
+        ${c.files?.length ? `<text class="mb-ctx-part" x="${x + 2}" y="${y + h + 30}">${esc(partsOf(c.files))}<title>Works on: ${esc(c.files.join(', '))}</title></text>` : ''}
         <g class="mb-boxes">${boxes}</g>${agents}
       </g>`;
     }).join('');
@@ -243,14 +256,14 @@ Date: 2026-12-16
       const [x, y, w, h] = [f.x + s.rect[0], f.y + s.rect[1], s.rect[2], s.rect[3]];
       const h1 = hue(s.between[0]), h2 = hue(s.between[1]), selected = sel?.kind === 'shared' && sel.id === s.key;
       const boxes = cellMap(s, [x, y, w, h], [], s.key, (h1 + h2) / 2);
-      return `<g class="mb-shared${selected ? ' sel' : ''}" data-shared="${esc(s.key)}" style="--h1:${h1};--h2:${h2}">
+      return `<g class="mb-shared${selected ? ' sel' : ''}${state.plane && state.plane !== c.plane ? ' away' : ''}" data-shared="${esc(s.key)}" style="--h1:${h1};--h2:${h2}">
         <rect class="mb-ov" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><rect class="mb-ov-hatch" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="url(#mb-hatch)"/>
         ${w > 60 ? `<text class="mb-ov-name" x="${x + w / 2}" y="${y - 6}" text-anchor="middle">${esc(s.label || 'shared')}</text>` : ''}
         <g class="mb-boxes">${boxes}</g><title>Shared by ${esc(s.between.join(' and '))}: saved once, read by both</title></g>`;
     }).join('');
     layers.sends.innerHTML = g.sends.map(s => {
       const a = g.contexts.find(c => c.id === s.from), b = g.contexts.find(c => c.id === s.to);
-      if (!a || !b) return '';
+      if (!a || !b || (state.plane && (a.plane !== state.plane || b.plane !== state.plane))) return '';
       const ra = worldRect(a), rb = worldRect(b);
       const p1 = [ra[0] + ra[2] / 2, ra[1] + ra[3] / 2], p2 = [rb[0] + rb[2] / 2, rb[1] + rb[3] / 2];
       const edge = (r, from) => { const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2, dx = from[0] - cx, dy = from[1] - cy, t = Math.min(Math.abs(r[2] / 2 / (dx || 1e-6)), Math.abs(r[3] / 2 / (dy || 1e-6))); return [cx + dx * t, cy + dy * t]; };
@@ -301,7 +314,7 @@ Date: 2026-12-16
   // Processing: What an empty context says: what memory is and how it fills, so the next step is obvious.
   function emptyNote(rect, structure = 0) {
     const [x, y, w, h] = rect;
-    if (w < 120 || h < 50) return '';
+    if (w < 120 || h < 40) return '';
     return `<foreignObject class="mb-empty" x="${x}" y="${y}" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">
       <b>${structure ? 'Only the project structure so far' : 'No memory yet'}</b><span>Agents save facts with <code>/remember</code>, or click the square to add one.</span></div></foreignObject>`;
   }
@@ -382,6 +395,26 @@ Date: 2026-12-16
   }
 
   // Input: none
+  // Output: void
+  // Processing: Show every plane, stacked in 3D (one plane opens straight in its 2D map).
+  function showPlanes() {
+    const planes = state.graph?.planes || [];
+    if (planes.length === 1) return showPlane(planes[0].id);
+    state.plane = null;
+    setMode('3d');
+  }
+  // Input: id (string), selectId (string | null)
+  // Output: void
+  // Processing: Go into one plane: its 2D address map, fitted, the other planes stepped back.
+  function showPlane(id, selectId = null) {
+    state.plane = id;
+    setMode('board');
+    render();
+    fit(true);
+    if (selectId) select({ kind: 'context', id: selectId });
+  }
+
+  // Input: none
   // Output: Promise<boolean>
   // Processing: Start the three.js view (loaded the first time 3D opens); false when WebGL is not available, so the drawn view is used.
   async function startGl() {
@@ -393,8 +426,9 @@ Date: 2026-12-16
       const host = $('#mb-gl', root);
       host.hidden = false;
       const gl = mod.mount(host, sceneOf(state.graph), { onPick: pick => {
-        setMode('board');
-        select(pick.kind === 'memory' && pick.index != null ? { kind: 'memory', owner: pick.owner, index: pick.index } : { kind: 'context', id: pick.id || pick.owner });
+        if (pick.kind === 'plane') return showPlane(pick.id);
+        const owner = pick.id || pick.owner, c = state.graph.contexts.find(x => x.id === owner) || state.graph.contexts.find(x => x.id === String(owner).split('+')[0]);
+        showPlane(c?.plane || state.graph.planes[0].id, c?.id);
       } });
       if (!gl.ok) throw gl.error || new Error('WebGL is not available');
       T.gl = gl;
@@ -413,7 +447,7 @@ Date: 2026-12-16
   function renderRail() {
     const rail = $('#mb-rail', root), g = state.graph;
     rail.hidden = state.mode !== '3d' || !state.three.gl;
-    rail.innerHTML = `<button data-fly="all" class="on">Everything</button>${g.planes.map((p, i) => `<button data-fly="${i}"><i style="--z:${i}"></i>${esc(p.label)}</button>`).join('')}`;
+    rail.innerHTML = `<small>Click a plane to open it</small>${g.planes.map((p, i) => `<button data-fly="${i}"><i style="--z:${i}"></i>${esc(p.label)}</button>`).join('')}`;
   }
 
   // -- View: pan and zoom -----------------------------------------------------------------------------------------
@@ -458,7 +492,7 @@ Date: 2026-12-16
   // Output: void
   // Processing: Fit every plane on screen.
   function fit(animate = true) {
-    const fr = Object.values(state.frames);
+    const fr = state.plane && state.frames[state.plane] ? [state.frames[state.plane]] : Object.values(state.frames);
     if (!fr.length) return;
     const box = stage.getBoundingClientRect(), right = inspector.classList.contains('open') ? 340 : 0;
     const minX = Math.min(...fr.map(f => f.x)), minY = Math.min(...fr.map(f => f.y)) - 60;
@@ -483,8 +517,8 @@ Date: 2026-12-16
       const c = g.contexts.find(x => x.id === s.between[0]), f = state.frames[c.plane];
       if (inside([f.x + s.rect[0], f.y + s.rect[1], s.rect[2], s.rect[3]])) return { kind: 'shared', id: s.key };
     }
-    for (const c of [...g.contexts].reverse()) if (c.id !== skip && inside(worldRect(c))) return { kind: 'context', id: c.id };
-    for (const [id, f] of Object.entries(state.frames)) if (inside([f.x, f.y, f.w, f.h])) return { kind: 'plane', id };
+    for (const c of [...g.contexts].reverse()) if (c.id !== skip && (!state.plane || c.plane === state.plane) && inside(worldRect(c))) return { kind: 'context', id: c.id };
+    for (const [id, f] of Object.entries(state.frames)) if ((!state.plane || id === state.plane) && inside([f.x, f.y, f.w, f.h])) return { kind: 'plane', id };
     return null;
   }
 
@@ -1069,7 +1103,9 @@ Date: 2026-12-16
   // Processing: Switch between the board, 3D and the .plc file.
   function setMode(mode) {
     state.mode = mode;
-    $$('.mb-seg button', root).forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $('.mb-back', root).hidden = mode === '3d' || (state.graph?.planes.length || 0) < 2 && mode === 'board';
+    const plane = state.graph?.planes.find(p => p.id === state.plane);
+    $('#mb-heading', root).textContent = mode === 'board' && plane ? plane.label : mode === 'file' ? 'The .plc file' : 'Agent memory';
     svg.style.display = mode === 'board' ? '' : 'none';
     canvas.hidden = mode !== '3d';
     $('#mb-file', root).hidden = mode !== 'file';
@@ -1094,7 +1130,10 @@ Date: 2026-12-16
     const b = e.target.closest('[data-fly]');
     if (!b || !state.three.gl) return;
     $$('#mb-rail button', root).forEach(x => x.classList.toggle('on', x === b));
-    if (b.dataset.fly === 'all') state.three.gl.overview(); else state.three.gl.flyTo(+b.dataset.fly);
+    if (b.dataset.fly === 'all') return state.three.gl.overview();
+    state.three.gl.flyTo(+b.dataset.fly);
+    const id = state.graph.planes[+b.dataset.fly]?.id;
+    setTimeout(() => { if (state.mode === '3d' && id) showPlane(id); }, reduced() ? 0 : 1000);
   });
   // Input: none
   // Output: Promise<void>
@@ -1108,6 +1147,7 @@ Date: 2026-12-16
     svg.classList.add('fresh');  // memory ripples in each time the board opens
     setTimeout(() => svg.classList.remove('fresh'), 1400);
     await load();
+    showPlanes();
     clearInterval(state.polling);
     state.polling = setInterval(() => { if (!document.hidden && !state.drag) load(true); }, 3000);
   }
@@ -1124,10 +1164,13 @@ Date: 2026-12-16
 
   root.addEventListener('click', async e => {
     const mode = e.target.closest('[data-mode]')?.dataset.mode;
-    if (mode) return setMode(mode);
+    if (mode) { $('#mb-more-menu', root).hidden = true; if (mode === 'file') $('.mb-back', root).hidden = false; return setMode(mode); }
     const action = e.target.closest('[data-mb]')?.dataset.mb;
     const box = stage.getBoundingClientRect();
+    if (action !== 'more') $('#mb-more-menu', root).hidden = true;
     if (action === 'close') close();
+    else if (action === 'planes') showPlanes();
+    else if (action === 'more') { const m = $('#mb-more-menu', root); m.hidden = !m.hidden; e.target.setAttribute('aria-expanded', String(!m.hidden)); }
     else if (action === 'zoom-in') zoomAt(1.25, box.width / 2, box.height / 2);
     else if (action === 'zoom-out') zoomAt(0.8, box.width / 2, box.height / 2);
     else if (action === 'fit') fit();
@@ -1145,6 +1188,18 @@ Date: 2026-12-16
       const result = await act(op('context.plane', { name: `plane-${n}`, label: `Plane ${n}` }), 'New plane: a separate memory space. Drag contexts onto it.');
       if (result) { select({ kind: 'plane', id: `plane-${n}` }); fit(); }
     }
+  });
+
+  // Most memory work is done by asking Atlas: the request goes to the prompt Atlas reads, and the map updates as it works.
+  $('#mb-ask', root).addEventListener('submit', e => {
+    e.preventDefault();
+    const input = $('input', e.target), text = input.value.trim(), prompt = document.getElementById('prompt-input'), send = document.getElementById('send-prompt');
+    if (!text || !prompt || !send) return;
+    prompt.value = `About the agents' memory (.plovane/context.plc): ${text}`;
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    send.click();
+    input.value = '';
+    wb.toast('Atlas is on it: the memory updates here as it works.');
   });
 
   document.addEventListener('keydown', e => {
@@ -1165,8 +1220,7 @@ Date: 2026-12-16
     else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected?.kind === 'memory') {
       const s = state.selected;
       act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(() => select(null));
-    } else if (['1', '2', '3'].includes(e.key)) setMode(['board', '3d', 'file'][+e.key - 1]);
-    else return;
+    } else return;
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
