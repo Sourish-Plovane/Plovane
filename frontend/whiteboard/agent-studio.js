@@ -172,16 +172,25 @@
   let selected = null
   let lastKey = ''
 
+  /**
+   * Input: none
+   * Output: Set<string>
+   * Processing: The agents working right now, from the board's automatic status widgets (one per busy agent).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  const workingNow = () => new Set((wb.board?.widgets || []).filter(w => w.auto && w.state === 'working' && String(w.id).startsWith('agent:')).map(w => w.label))
+
   function renderBubbles() {
-    const list = agents()
-    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a)])) + selected
+    const list = agents(), busy = workingNow()
+    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a), busy.has(a.name)])) + selected
     if (key === lastKey) return fitBubbles()
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
       const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
       const conn = connectionOf(a), via = conn.text
       const reach = (a.grants || []).length
-      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
+      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}${busy.has(a.name) ? ' working' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
