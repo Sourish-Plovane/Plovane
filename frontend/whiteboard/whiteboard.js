@@ -101,7 +101,14 @@ Date: 2026-11-14
    */
   function busy(label,delta){busyNow.set(label,(busyNow.get(label)||0)+delta);if(busyNow.get(label)<=0)busyNow.delete(label);let pill=$('#busy');if(!pill){pill=document.createElement('div');pill.id='busy';pill.className='busy-pill';pill.setAttribute('role','status');document.body.append(pill)}
     const labels=[...busyNow.keys()];pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc(labels[labels.length-1])}`}
-  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3200)}
+  /**
+   * Input: text (string), error (boolean)
+   * Output: void
+   * Processing: A short message under the toolbars, kept up long enough to read: longer messages and errors stay longer.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),Math.min(error?10000:7000,(error?3500:2600)+String(text).length*(error?45:30)))}
   function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function styleFor(b){return state.data?.block_styles?.[b.id]||{}}
   function savePreferences(){localStorage.setItem('plovane-whiteboard-preferences',JSON.stringify(preferences))}

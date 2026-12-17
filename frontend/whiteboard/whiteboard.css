@@ -1285,24 +1285,26 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .toast {
     position:fixed;
-    top:72px;
-    right:20px;
-    padding:10px 14px;
+    top:160px;
+    left:50%;
+    padding:10px 16px;
     background:#22242d;
     color:white;
-    border-radius:8px;
-    box-shadow:var(--shadow);
+    border-radius:10px;
+    box-shadow:0 12px 32px #1a1d2a33;
     z-index:30;
-    font-size:11px;
+    font-size:12.5px;
+    line-height:1.45;
     opacity:0;
-    transform:translateY(-5px);
-    transition:.2s;
+    transform:translate(-50%,-6px);
+    transition:opacity .2s ease, transform .2s ease;
     pointer-events:none;
-    max-width:430px;
+    max-width:min(560px, calc(100vw - 40px));
+    text-align:center;
 }
 .toast.show {
     opacity:1;
-    transform:translateY(0);
+    transform:translate(-50%,0);
 }
 .toast.error {
     background:#9c3c3c;
