@@ -186,6 +186,22 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
     color:var(--accent);
     font-weight:700;
 }
+.sign-in-btn {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-height:31px;
+    padding:0 11px;
+    border:1px solid #d9dce4;
+    border-radius:7px;
+    background:#fff;
+    color:#323743;
+    font-size:11px;
+    font-weight:600;
+    text-decoration:none;
+}
+.sign-in-btn:hover { background:var(--accent-soft); }
+.sign-in-btn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 .workspace {
     height:calc(100vh - 58px - var(--prompt-height));
     min-height:160px; /* small enough that the prompt box stays on screen in a short window */
