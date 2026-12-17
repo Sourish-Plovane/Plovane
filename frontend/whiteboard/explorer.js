@@ -111,8 +111,8 @@ Date: 2026-12-12
   /**
    * Input: s (object), view (object)
    * Output: string
-   * Processing: The Overlays dropdown, kept minimal because Atlas does most of the work: presets first (the setups, and
-   *             Agent memory: which agents know which parts of the project), then Ask Atlas. Switching single overlays by
+   * Processing: The Overlays dropdown, kept minimal because Atlas does most of the work: Agent memory first (which agents
+   *             know which parts of the project, always in sight), then the presets (the setups), then Ask Atlas. Switching single overlays by
    *             hand shows by itself only on a small project; otherwise it waits behind the ⋯ in the dropdown.
    * Changed by: Claude Code
    * Date: 2026-12-16
@@ -136,7 +136,7 @@ Date: 2026-12-12
       const add = missing.length ? `${missing.map(([id, name]) => `<button role="menuitem" data-ex-overlay="${esc(id)}">＋ ${esc(name)}</button>`).join('')}` : ''
       hand = `<em>Single overlays</em>${rows || '<small class="ex-empty">No overlays on this board yet.</small>'}${add}`
     }
-    return `<span class="ex-menu wide" role="menu">${head}${presets}${memory}${hand}<button class="ex-ask" data-ex-ask>✦ Ask Atlas to show something…</button></span>`
+    return `<span class="ex-menu wide" role="menu">${memory}${head}${presets}${hand}<button class="ex-ask" data-ex-ask>✦ Ask Atlas to show something…</button></span>`
   }
 
   /**
