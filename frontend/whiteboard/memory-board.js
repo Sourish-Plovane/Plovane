@@ -187,7 +187,7 @@ Date: 2026-12-16
     layers.contexts.innerHTML = g.contexts.map(c => {
       const [x, y, w, h] = worldRect(c), hu = hue(c.id), selected = sel?.kind === 'context' && sel.id === c.id;
       const inner = freeRect([x + 10, y + 40, w - 20, h - 74], holesFor(c.id));
-      const boxes = memoryBoxes(c.memory, inner, c.id, hu);
+      const boxes = c.memory.length ? memoryBoxes(c.memory, inner, c.id, hu) : emptyNote(inner);
       const budget = c.budget_side ? `<rect class="mb-budget" x="${x}" y="${y}" width="${c.budget_side}" height="${c.budget_side}" rx="14"/>` : '';
       const holes = holesFor(c.id), tx = clearX(x + 14, y + 6, y + 34, holes), ax = clearX(x + 10, y + h - 32, y + h - 4, holes);
       const agents = c.agents.map((a, i) => `<g class="mb-agent" data-agent="${esc(a)}" data-from="${esc(c.id)}" transform="translate(${ax + 12 + i * 30},${y + h - 18})"><circle r="12" style="--h:${hue(a)}"/><text dy="4">${esc(initials(a))}</text><title>${esc(a)}: drag onto another context to move it</title></g>`).join('');
@@ -255,6 +255,16 @@ Date: 2026-12-16
       while (n > 1 && name.getComputedTextLength() > room) { n--; name.firstChild.nodeValue = full.slice(0, n).trimEnd() + '…'; }
       if (tip) name.appendChild(tip);
     });
+  }
+
+  // Input: rect (number[])
+  // Output: string
+  // Processing: What an empty context says: what memory is and how it fills, so the next step is obvious.
+  function emptyNote(rect) {
+    const [x, y, w, h] = rect;
+    if (w < 120 || h < 60) return '';
+    return `<foreignObject class="mb-empty" x="${x}" y="${y}" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">
+      <b>No memory yet</b><span>Agents save facts here with <code>/remember</code>. Click the square to add one.</span></div></foreignObject>`;
   }
 
   // Input: memory (object[]), rect (number[]), owner (string), hu (number)

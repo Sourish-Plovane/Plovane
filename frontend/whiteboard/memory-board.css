@@ -201,3 +201,11 @@ body[data-theme="dark"] .mb-ov-name { fill:#ffd27a; }
   .mb, .mb-ctx, .mb-inspector { transition:none; }
   .mb-send path, .mb-plane-live, .mb-ov-live { animation:none; }
 }
+
+/* An empty context explains itself. */
+.mb-empty { pointer-events:none; }
+.mb-empty div { height:100%; overflow:hidden; display:flex; flex-direction:column; gap:3px; padding:4px 6px; color:var(--muted); font-size:9.5px; line-height:1.4; }
+.mb-empty b { color:hsl(var(--h),40%,32%); font-size:11px; }
+.mb-empty code { font:600 9px var(--font-mono, ui-monospace, monospace); padding:0 3px; border-radius:4px; background:hsla(var(--h),60%,60%,.15); }
+body[data-theme="dark"] .mb-empty b { color:hsl(var(--h),60%,80%); }
+.zoom-far .mb-empty span { display:none; }
