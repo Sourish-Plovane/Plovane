@@ -30,9 +30,35 @@ Date: 2026-12-16
   const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const fmt = n => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(Math.round(n)));
-  const MIN_SIDE = 150;  // mirrors plc.side_of
-  const sideOf = tokens => MIN_SIDE + 9 * Math.sqrt(Math.max(0, tokens));
-  const tokensFor = side => Math.max(0, Math.round(((side - MIN_SIDE) / 9) ** 2));
+  const CELL = 22, CELL_TOKENS = 4, MIN_CELLS = 7;  // mirror plc.CELL, plc.CELL_TOKENS, plc.MIN_CELLS
+  const MIN_SIDE = CELL * MIN_CELLS;
+  const STRUCTURE = 'structure';  // plc.STRUCTURE: the permanent project-structure partition
+  // Input: tokens (number)
+  // Output: number
+  // Processing: The side of the square that holds this many tokens (plc.side_of).
+  const sideOf = tokens => Math.ceil(Math.sqrt(Math.max(MIN_CELLS * MIN_CELLS, Math.ceil(Math.max(0, tokens) / CELL_TOKENS)))) * CELL;
+  // Input: side (number)
+  // Output: number
+  // Processing: The token budget a square of this side holds.
+  const tokensFor = side => Math.floor(side / CELL) ** 2 * CELL_TOKENS;
+  // Input: node (object), item (object)
+  // Output: object | null
+  // Processing: The partition a memory item is filed in, if any.
+  const partOf = (node, item) => (node.partitions || []).find(x => x.id === item.in) || null;
+  const isPermanent = (node, item) => !!partOf(node, item)?.permanent;
+  const priorityOf = (node, item) => +(item.priority || partOf(node, item)?.priority || 5);
+  // Input: node (object)
+  // Output: number[]
+  // Processing: Memory in address order: the permanent project structure first, then by priority, then as saved.
+  const fillOrder = node => node.memory.map((m, i) => i).sort((a, b) => {
+    const ma = node.memory[a], mb = node.memory[b];
+    return (isPermanent(node, mb) - isPermanent(node, ma)) || (priorityOf(node, ma) - priorityOf(node, mb)) || (a - b);
+  });
+  // Input: node (object)
+  // Output: number[]
+  // Processing: The items a trim cuts, in order: never permanent ones; least important, then oldest, first (plc.clear_order).
+  const clearOrder = node => node.memory.map((m, i) => i).filter(i => !isPermanent(node, node.memory[i]))
+    .sort((a, b) => (priorityOf(node, node.memory[b]) - priorityOf(node, node.memory[a])) || (a - b));
   const tokensIn = text => Math.max(1, Math.ceil(String(text).length / 4));
   const hue = id => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 17);
   const initials = name => String(name).split(/[-_\s]/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -72,7 +98,7 @@ Date: 2026-12-16
           <marker id="mb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mb-arrowhead"/></marker>
         </defs>
         <rect class="mb-bg" width="100%" height="100%" fill="url(#mb-dots)"/>
-        <g id="mb-world"><g id="mb-planes"></g><g id="mb-sends"></g><g id="mb-contexts"></g><g id="mb-shared"></g><g id="mb-handles"></g><g id="mb-preview"></g></g>
+        <g id="mb-world"><g id="mb-planes"></g><g id="mb-contexts"></g><g id="mb-shared"></g><g id="mb-sends"></g><g id="mb-handles"></g><g id="mb-preview"></g></g>
       </svg>
       <canvas id="mb-3d" class="mb-3d" hidden></canvas>
       <div class="mb-file" id="mb-file" hidden>
@@ -80,7 +106,7 @@ Date: 2026-12-16
         <textarea id="mb-text" spellcheck="false" aria-label="The .plc file"></textarea>
         <p class="mb-file-error" id="mb-file-error" hidden></p>
       </div>
-      <div class="mb-hint" id="mb-hint">Drag a square to move it · overlap two to share memory · drag a corner to trim · scroll to zoom in for detail</div>
+      <div class="mb-hint" id="mb-hint"><span class="mb-key keep"></span>Project structure, kept forever <span class="mb-key"></span>Memory <span class="mb-key free"></span>Free <span class="mb-hint-tip">· drag squares to move, overlap to share, pull a corner to trim</span></div>
       <div class="mb-tray" id="mb-tray" hidden></div>
       <div class="mb-ghost" id="mb-ghost" hidden></div>
       <div class="mb-tip" id="mb-tip" hidden></div>
@@ -98,6 +124,7 @@ Date: 2026-12-16
   // Output: object
   // Processing: Plane frames side by side, each wrapping its contexts (as plc.plane_frames does).
   const framesOf = graph => {
+    if (graph.planes.every(p => p.frame)) return Object.fromEntries(graph.planes.map(p => [p.id, p.frame]));
     const frames = {};
     let x = 0;
     for (const plane of graph.planes) {
@@ -173,28 +200,31 @@ Date: 2026-12-16
     if (!g) return;
     state.frames = framesOf(g);
     const sel = state.selected;
-    layers.planes.innerHTML = g.planes.map(p => {
+    layers.planes.innerHTML = g.planes.map((p, i) => {
       const f = state.frames[p.id], tokens = g.contexts.filter(c => c.plane === p.id).reduce((n, c) => n + c.tokens, 0);
-      const people = (p.people || []).map(n => `<span>${esc(n)}</span>`).join('');
-      return `<g class="mb-plane${sel?.kind === 'plane' && sel.id === p.id ? ' sel' : ''}" data-plane="${esc(p.id)}">
-        <rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="22"/>
-        <text class="mb-plane-name" x="${f.x + 22}" y="${f.y + 34}">${esc(p.label)}</text>
-        <text class="mb-plane-meta" x="${f.x + 22}" y="${f.y + 52}">${plural(g.contexts.filter(c => c.plane === p.id).length, 'context')} · ${fmt(tokens)} tokens${p.people?.length ? ' · ' + esc(p.people.join(', ')) : ''}</text>
-        ${people ? '' : ''}</g>`;
+      // The plane is a map of memory cells; the cells show faintly, never their addresses.
+      return `<defs><pattern id="mb-cells-${i}" width="${CELL}" height="${CELL}" patternUnits="userSpaceOnUse" patternTransform="translate(${f.x},${f.y})"><rect x="2" y="2" width="${CELL - 4}" height="${CELL - 4}" rx="4" class="mb-cell"/></pattern></defs>
+        <g class="mb-plane${sel?.kind === 'plane' && sel.id === p.id ? ' sel' : ''}" data-plane="${esc(p.id)}" style="--z:${i}">
+        <rect class="mb-plane-sheet" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="24"/>
+        <text class="mb-plane-name" x="${f.x + 4}" y="${f.y - 38}">${esc(p.label)}</text>
+        <text class="mb-plane-meta" x="${f.x + 4}" y="${f.y - 16}">${plural(g.contexts.filter(c => c.plane === p.id).length, 'context')} · ${fmt(tokens)} tokens${p.people?.length ? ' · ' + esc(p.people.join(', ')) : ''}</text></g>`;
     }).join('');
     const shared = g.shared.filter(s => s.rect);
     const holesFor = id => shared.filter(s => s.between.includes(id)).map(s => { const c = g.contexts.find(x => x.id === id); const f = state.frames[c.plane]; return [f.x + s.rect[0], f.y + s.rect[1], s.rect[2], s.rect[3]]; });
     layers.contexts.innerHTML = g.contexts.map(c => {
       const [x, y, w, h] = worldRect(c), hu = hue(c.id), selected = sel?.kind === 'context' && sel.id === c.id;
-      const inner = freeRect([x + 10, y + 40, w - 20, h - 74], holesFor(c.id));
-      const boxes = c.memory.length ? memoryBoxes(c.memory, inner, c.id, hu) : emptyNote(inner);
-      const budget = c.budget_side ? `<rect class="mb-budget" x="${x}" y="${y}" width="${c.budget_side}" height="${c.budget_side}" rx="14"/>` : '';
-      const holes = holesFor(c.id), tx = clearX(x + 14, y + 6, y + 34, holes), ax = clearX(x + 10, y + h - 32, y + h - 4, holes);
-      const agents = c.agents.map((a, i) => `<g class="mb-agent" data-agent="${esc(a)}" data-from="${esc(c.id)}" transform="translate(${ax + 12 + i * 30},${y + h - 18})"><circle r="12" style="--h:${hue(a)}"/><text dy="4">${esc(initials(a))}</text><title>${esc(a)}: drag onto another context to move it</title></g>`).join('');
+      const holes = holesFor(c.id);
+      const loose = c.memory.filter(m => !isPermanent(c, m)).length;
+      const boxes = cellMap(c, [x, y, w, h], holes, c.id, hu) + (loose ? '' : emptyNote([x + 8, y + h - 74, w - 16, 66], c.memory.length));
+      const budget = c.budget_side ? `<rect class="mb-budget" x="${x}" y="${y}" width="${c.budget_side}" height="${c.budget_side}" rx="10"/>` : '';
+      const ax = clearX(x + 12, y + h - 14, y + h + 14, holes);
+      const agents = c.agents.map((a, i) => `<g class="mb-agent" data-agent="${esc(a)}" data-from="${esc(c.id)}" transform="translate(${ax + 12 + i * 28},${y + h})"><circle r="12" style="--h:${hue(a)}"/><text dy="4">${esc(initials(a))}</text><title>${esc(a)}: drag onto another context to move it</title></g>`).join('');
+      const used = Math.min(100, Math.round(100 * c.tokens / Math.max(1, c.capacity || c.tokens)));
       return `<g class="mb-ctx${selected ? ' sel' : ''}" data-ctx="${esc(c.id)}" style="--h:${hu}">
-        ${budget}<rect class="mb-sq" x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>
-        <text class="mb-ctx-name" x="${tx}" y="${y + 26}" data-full="${esc(c.label)}">${esc(c.label)}<title>${esc(c.label)}</title></text>
-        <text class="mb-ctx-size" x="${x + w - 14}" y="${y + 26}" text-anchor="end">${fmt(c.tokens)} tok</text>
+        ${budget}<rect class="mb-sq" x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/>
+        <rect class="mb-free" x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="url(#mb-cells-${g.planes.findIndex(p => p.id === c.plane)})"/>
+        <text class="mb-ctx-name" x="${x + 2}" y="${y - 10}" data-full="${esc(c.label)}">${esc(c.label)}<title>${esc(c.label)}</title></text>
+        <text class="mb-ctx-size" x="${x + w - 2}" y="${y - 10}" text-anchor="end">${used}% full</text>
         <g class="mb-boxes">${boxes}</g>${agents}
       </g>`;
     }).join('');
@@ -203,16 +233,16 @@ Date: 2026-12-16
       const [x, y, w, h] = worldRect(c), selected = sel?.kind === 'context' && sel.id === c.id;
       return `<g class="mb-handle${selected ? ' sel' : ''}" data-trim="${esc(c.id)}" style="--h:${hue(c.id)}" transform="translate(${x + w},${y + h})">
         <rect x="-18" y="-18" width="22" height="22" rx="6"/><path d="M-12,-3 L-3,-12 M-7,-3 L-3,-7"/>
-        <title>Drag to shrink “${esc(c.label)}” (the oldest memory goes first); double-click to lift its budget</title></g>`;
+        <title>Drag to shrink “${esc(c.label)}” (least important memory goes first); double-click to lift its budget</title></g>`;
     }).join('');
     layers.shared.innerHTML = shared.map(s => {
       const c = g.contexts.find(x => x.id === s.between[0]), f = state.frames[c.plane];
       const [x, y, w, h] = [f.x + s.rect[0], f.y + s.rect[1], s.rect[2], s.rect[3]];
       const h1 = hue(s.between[0]), h2 = hue(s.between[1]), selected = sel?.kind === 'shared' && sel.id === s.key;
-      const boxes = memoryBoxes(s.memory, [x + 5, y + 22, w - 10, h - 27], s.key, (h1 + h2) / 2);
+      const boxes = cellMap(s, [x, y, w, h], [], s.key, (h1 + h2) / 2);
       return `<g class="mb-shared${selected ? ' sel' : ''}" data-shared="${esc(s.key)}" style="--h1:${h1};--h2:${h2}">
         <rect class="mb-ov" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><rect class="mb-ov-hatch" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="url(#mb-hatch)"/>
-        ${w > 46 && h > 18 ? `<text class="mb-ov-name" x="${x + 6}" y="${y + 15}">${esc(s.label || 'shared')}${s.memory.length ? ` · ${s.memory.length}` : ''}</text>` : ''}
+        ${w > 60 ? `<text class="mb-ov-name" x="${x + w / 2}" y="${y - 6}" text-anchor="middle">${esc(s.label || 'shared')}</text>` : ''}
         <g class="mb-boxes">${boxes}</g><title>Shared by ${esc(s.between.join(' and '))}: saved once, read by both</title></g>`;
     }).join('');
     layers.sends.innerHTML = g.sends.map(s => {
@@ -254,7 +284,7 @@ Date: 2026-12-16
       const name = g.querySelector('.mb-ctx-name'), size = g.querySelector('.mb-ctx-size'), sq = g.querySelector('.mb-sq');
       if (!name || !size || !sq) return;
       const full = name.dataset.full, tip = name.querySelector('title');
-      const room = +sq.getAttribute('x') + +sq.getAttribute('width') - +name.getAttribute('x') - size.getComputedTextLength() - 28;
+      const room = +sq.getAttribute('x') + +sq.getAttribute('width') - +name.getAttribute('x') - size.getComputedTextLength() - 14;
       name.firstChild.nodeValue = full;
       if (name.getComputedTextLength() <= room) return;
       let n = full.length;
@@ -266,27 +296,46 @@ Date: 2026-12-16
   // Input: rect (number[])
   // Output: string
   // Processing: What an empty context says: what memory is and how it fills, so the next step is obvious.
-  function emptyNote(rect) {
+  function emptyNote(rect, structure = 0) {
     const [x, y, w, h] = rect;
-    if (w < 120 || h < 60) return '';
+    if (w < 120 || h < 50) return '';
     return `<foreignObject class="mb-empty" x="${x}" y="${y}" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">
-      <b>No memory yet</b><span>Agents save facts here with <code>/remember</code>. Click the square to add one.</span></div></foreignObject>`;
+      <b>${structure ? 'Only the project structure so far' : 'No memory yet'}</b><span>Agents save facts with <code>/remember</code>, or click the square to add one.</span></div></foreignObject>`;
   }
 
-  // Input: memory (object[]), rect (number[]), owner (string), hu (number)
+  // Input: node (object), rect (number[]), holes (number[][]), owner (string), hu (number)
   // Output: string
-  // Processing: One box per memory item, sized by its tokens, laid out as a treemap; the words show when zoomed in.
-  function memoryBoxes(memory, rect, owner, hu) {
-    if (!memory.length || rect[2] < 8 || rect[3] < 8) return '';
-    const places = treemap(memory.map(m => m.tokens + 4), rect);
-    return memory.map((m, i) => {
-      const r = places[i];
-      if (!r || r[2] < 2 || r[3] < 2) return '';
-      const [x, y, w, h] = [r[0] + 1.5, r[1] + 1.5, Math.max(1, r[2] - 3), Math.max(1, r[3] - 3)];
+  // Processing: The memory as an address map: the area's cells (minus overlaps, which hold shared memory) filled in
+  //   address order, each item taking one cell per few tokens, drawn as rounded runs row by row; the permanent project
+  //   structure comes first in a warm colour, each partition in its own hue, and free cells stay faint.
+  function cellMap(node, rect, holes, owner, hu) {
+    const [x0, y0, w, h] = rect, cols = Math.round(w / CELL), rows = Math.round(h / CELL);
+    const inHole = (cx, cy) => holes.some(([hx, hy, hw, hh]) => cx > hx && cx < hx + hw && cy > hy && cy < hy + hh);
+    const free = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+      if (!inHole(x0 + q * CELL + CELL / 2, y0 + r * CELL + CELL / 2)) free.push([r, q]);
+    }
+    let at = 0, out = '';
+    const order = fillOrder({ partitions: node.partitions || [], memory: node.memory });
+    order.forEach((i, rank) => {
+      const m = node.memory[i];
+      const need = Math.max(1, Math.ceil((m.tokens + 4) / CELL_TOKENS));
+      const cells = free.slice(at, at + need);
+      at += need;
+      if (!cells.length) return;
+      const part = partOf(node, m), permanent = !!part?.permanent;
+      const tint = permanent ? 38 : part ? hue(part.id) : hu;
+      const runs = [];
+      for (const [r, q] of cells) {
+        const last = runs[runs.length - 1];
+        if (last && last.r === r && last.q + last.n === q) last.n++; else runs.push({ r, q, n: 1 });
+      }
       const selected = state.selected?.kind === 'memory' && state.selected.owner === owner && state.selected.index === i;
-      const words = w > 34 && h > 16 ? `<foreignObject class="mb-words" x="${x}" y="${y}" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${esc(m.text)}${m.from ? `<i>from ${esc(m.from)}</i>` : ''}</div></foreignObject>` : '';
-      return `<g class="mb-mem${selected ? ' sel' : ''}${m.from ? ' sent' : ''}" data-owner="${esc(owner)}" data-index="${i}" style="--mh:${hu}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>${words}<title>${esc(m.text)}${m.by ? ` (by ${esc(m.by)})` : ''}</title></g>`;
-    }).join('');
+      const tiles = runs.map(run => `<rect x="${x0 + run.q * CELL + 2}" y="${y0 + run.r * CELL + 2}" width="${run.n * CELL - 4}" height="${CELL - 4}" rx="5"/>`).join('');
+      out += `<g class="mb-mem${permanent ? ' keep' : ''}${selected ? ' sel' : ''}${m.from ? ' sent' : ''}" data-owner="${esc(owner)}" data-index="${i}" style="--mh:${tint};--d:${Math.min(rank, 40) * 18}ms">${tiles}</g>`;
+    });
+    if (at > free.length) out += `<g class="mb-over"><rect x="${x0 + w - 46}" y="${y0 + h - 22}" width="40" height="18" rx="9"/><text x="${x0 + w - 26}" y="${y0 + h - 9}" text-anchor="middle">full</text><title>More memory than room: Atlas grows the area on the next save</title></g>`;
+    return out;
   }
 
   // -- View: pan and zoom -----------------------------------------------------------------------------------------
@@ -334,7 +383,7 @@ Date: 2026-12-16
     const fr = Object.values(state.frames);
     if (!fr.length) return;
     const box = stage.getBoundingClientRect(), right = inspector.classList.contains('open') ? 340 : 0;
-    const minX = Math.min(...fr.map(f => f.x)), minY = Math.min(...fr.map(f => f.y));
+    const minX = Math.min(...fr.map(f => f.x)), minY = Math.min(...fr.map(f => f.y)) - 60;
     const maxX = Math.max(...fr.map(f => f.x + f.w)), maxY = Math.max(...fr.map(f => f.y + f.h));
     const s = clamp(Math.min((box.width - right - 120) / (maxX - minX), (box.height - 140) / (maxY - minY)), 0.12, 1.6);
     state.fitScale = s;
@@ -478,7 +527,7 @@ Date: 2026-12-16
       const budget = tokensFor(d.newSide);
       const c = state.graph.contexts.find(x => x.id === d.id);
       if (!(await confirmTrim(c, budget))) return render();
-      act(op('context.trim', { context: d.id, budget: Math.max(budget, 1) }), r => r.trimmed ? `Trimmed ${c.label}: ${r.trimmed} oldest item${r.trimmed === 1 ? '' : 's'} cut (kept in .plovane/context-trimmed.jsonl).` : `${c.label} can hold up to ${fmt(budget)} tokens.`);
+      act(op('context.trim', { context: d.id, budget: Math.max(budget, 1) }), r => r.trimmed ? `Trimmed ${c.label}: ${r.trimmed} item${r.trimmed === 1 ? '' : 's'} cut (kept in .plovane/context-trimmed.jsonl).` : `${c.label} can hold up to ${fmt(budget)} tokens.`);
     } else if (d.kind === 'memory') {
       const to = d.target?.id;
       if (!to || to === d.owner) return render();
@@ -506,10 +555,18 @@ Date: 2026-12-16
   // Output: number
   // Processing: How many of a context's oldest memories a budget would cut, as the server trims them.
   function cutCount(c, budget) {
-    let tokens = c.tokens, cut = 0;
-    while (tokens > budget && cut < c.memory.length) { tokens -= c.memory[cut].tokens + 4; cut++; }
+    return cutSet(c, budget).size;
+  }
+  // Input: c (object), budget (number)
+  // Output: Set<number>
+  // Processing: Which memories a budget would cut, in the server's order (never the project structure).
+  function cutSet(c, budget) {
+    let tokens = c.tokens;
+    const cut = new Set();
+    for (const i of clearOrder(c)) { if (tokens <= budget) break; tokens -= c.memory[i].tokens + 4; cut.add(i); }
     return cut;
   }
+  const markCut = (c, cut) => $$('.mb-mem', layers.contexts.querySelector(`[data-ctx="${CSS.escape(c.id)}"]`)).forEach(m => m.classList.toggle('cut', cut.has(+m.dataset.index)));
 
   // Input: c (object), budget (number)
   // Output: Promise<boolean>
@@ -521,7 +578,7 @@ Date: 2026-12-16
     return new Promise(resolve => {
       dialog.hidden = false;
       dialog.innerHTML = `<div class="mb-card" role="dialog" aria-modal="true" aria-labelledby="mb-trim-title"><h3 id="mb-trim-title">Cut ${all ? `all ${cut}` : `${cut} of ${c.memory.length}`} memories from “${esc(c.label)}”?</h3>
-        <p>The oldest go first. The agents working here stop seeing them; a copy is kept in .plovane/context-trimmed.jsonl.</p>
+        <p>The least important go first, then the oldest; the project structure is never cut. The agents here stop seeing them; a copy is kept in .plovane/context-trimmed.jsonl.</p>
         <div class="mb-card-actions"><button data-trim-ok class="danger">Cut ${cut}</button><button data-trim-no data-cancel class="primary">Keep them</button></div></div>`;
       $('[data-trim-no]', dialog).focus();
       dialog.onclick = e => {
@@ -538,12 +595,11 @@ Date: 2026-12-16
   // Processing: While a corner is dragged, show the new size, its token budget, and which memory boxes (oldest first) would be cut.
   function previewTrim(d) {
     const c = state.graph.contexts.find(x => x.id === d.id), budget = tokensFor(d.newSide);
-    const cut = cutCount(c, budget);
-    const node = layers.contexts.querySelector(`[data-ctx="${CSS.escape(d.id)}"]`);
-    $$('.mb-mem', node).forEach((m, i) => m.classList.toggle('cut', i < cut));
+    const set = cutSet(c, budget), cut = set.size;
+    markCut(c, set);
     const [x, y] = d.rect, s = d.newSide, grow = s > d.side;
     layers.preview.innerHTML = `<rect class="mb-trim-live${grow ? ' grow' : ''}" x="${x}" y="${y}" width="${s}" height="${s}" rx="14"/>
-      <g class="mb-trim-tag" transform="translate(${x + s + 10},${y + s - 8})"><rect x="0" y="-16" width="${grow ? 150 : 178}" height="24" rx="12"/><text x="12" y="1">${grow ? `holds up to ${fmt(budget)} tokens` : `${fmt(budget)} tokens · cuts ${cut} oldest`}</text></g>`;
+      <g class="mb-trim-tag" transform="translate(${x + s + 10},${y + s - 8})"><rect x="0" y="-16" width="${grow ? 150 : 178}" height="24" rx="12"/><text x="12" y="1">${grow ? `holds up to ${fmt(budget)} tokens` : `${fmt(budget)} tokens · cuts ${cut}`}</text></g>`;
   }
   const clearPreview = () => { layers.preview.innerHTML = ''; layers.shared.style.opacity = ''; $$('.mb-mem.cut', root).forEach(m => m.classList.remove('cut')); };
   // Input: e (PointerEvent), d (object)
@@ -566,6 +622,7 @@ Date: 2026-12-16
     const node = t.kind === 'shared' ? layers.shared.querySelector(`[data-shared="${CSS.escape(t.id)}"]`) : layers.contexts.querySelector(`[data-ctx="${CSS.escape(t.id)}"]`);
     node?.classList.add('mb-drop');
   };
+  const nodeOf = owner => state.graph.contexts.find(c => c.id === owner) || state.graph.shared.find(s => s.key === owner);
   const memoryAt = (owner, index) => (state.graph.contexts.find(c => c.id === owner) || state.graph.shared.find(s => s.key === owner))?.memory[index];
 
   // Input: e (PointerEvent)
@@ -573,9 +630,10 @@ Date: 2026-12-16
   // Processing: A small label for what is under the pointer, when zoomed out too far to read it.
   function hover(e) {
     const mem = e.target.closest('.mb-mem');
-    if (mem && state.view.s < 1.3) {
-      const m = memoryAt(mem.dataset.owner, +mem.dataset.index);
-      if (m) { showTip(e, `${m.text}${m.by ? ` — ${m.by}` : ''}`); return; }
+    if (mem) {
+      const m = memoryAt(mem.dataset.owner, +mem.dataset.index), node = nodeOf(mem.dataset.owner);
+      const part = m && node ? partOf(node, m) : null;
+      if (m) { showTip(e, `${part ? `${part.label}${part.permanent ? ' · kept forever' : ''}\n` : ''}${m.text}${m.by ? ` — ${m.by}` : ''}`); return; }
     }
     hideTip();
   }
@@ -627,7 +685,8 @@ Date: 2026-12-16
     const open = !!s && state.mode === 'board';
     inspector.classList.toggle('open', open);
     if (!open) { inspector.innerHTML = ''; return; }
-    const memList = (memory, owner) => memory.length ? `<ol class="mb-memlist">${memory.map((m, i) => `<li data-owner="${esc(owner)}" data-index="${i}" class="${s.kind === 'memory' && s.owner === owner && s.index === i ? 'sel' : ''}"><p>${esc(m.text)}</p><small>${m.by ? esc(m.by) : ''}${m.from ? ` · from ${esc(m.from)}` : ''} · ${m.tokens} tok</small><button data-forget aria-label="Forget">×</button></li>`).join('')}</ol>` : '<p class="mb-empty">Nothing saved here yet.</p>';
+    const memList = (memory, owner, node = { memory }) => memory.length ? `<ol class="mb-memlist">${fillOrder({ partitions: node.partitions || [], memory }).map(i => { const m = memory[i], part = partOf(node, m), keep = !!part?.permanent; return `<li data-owner="${esc(owner)}" data-index="${i}" class="${keep ? 'keep ' : ''}${s.kind === 'memory' && s.owner === owner && s.index === i ? 'sel' : ''}" style="--mh:${keep ? 38 : part ? hue(part.id) : hue(owner)}"><p>${esc(m.text)}</p><small>${part ? `${esc(part.label)} · ` : ''}${m.by ? esc(m.by) : ''}${m.from ? ` · from ${esc(m.from)}` : ''}</small>${keep ? '<span class="mb-lock" title="The project structure is never cleared; Atlas keeps it up to date">kept</span>' : '<button data-forget aria-label="Forget">×</button>'}</li>`; }).join('')}</ol>` : '<p class="mb-empty">Nothing saved here yet.</p>';
+    const partList = c => (c.partitions || []).length ? `<section><h4>Partitions</h4><ul class="mb-parts">${c.partitions.map(pt => `<li style="--mh:${pt.permanent ? 38 : hue(pt.id)}"><span class="mb-pdot"></span><b>${esc(pt.label)}</b><small>${pt.permanent ? 'never cleared' : [`priority ${pt.priority}`, pt.keep_last ? `keeps last ${pt.keep_last}` : '', pt.clear_after ? `clears after ${pt.clear_after}` : ''].filter(Boolean).join(' · ')}</small><em>${c.memory.filter(m => m.in === pt.id).length}</em></li>`).join('')}</ul></section>` : '';
     const addMem = (owner, args) => `<form class="mb-add" data-add='${esc(JSON.stringify(args))}'><input placeholder="Add memory…" aria-label="Add memory to ${esc(owner)}"><button>Save</button></form>`;
     let html = '';
     if (s.kind === 'context') {
@@ -638,16 +697,17 @@ Date: 2026-12-16
       const maxSide = Math.max(c.rect[2] * 1.5, sideOf(c.tokens) + 120);
       html = `<header class="mb-ins-head" style="--h:${hue(c.id)}"><span class="mb-swatch"></span><div><small>Context on ${esc(g.planes.find(p => p.id === c.plane)?.label || c.plane)}</small>
           <label class="mb-field"><input value="${esc(c.label)}" data-edit="${esc(c.id)}" data-key="label" aria-label="Name"></label></div></header>
-        <div class="mb-stats"><span><b>${fmt(c.tokens)}</b> tokens</span><span><b>${c.memory.length}</b> memories</span><span><b>${c.agents.length}</b> agents</span></div>
+        <div class="mb-stats"><span><b>${fmt(c.tokens)}</b> of ${fmt(c.capacity || c.tokens)} tokens</span><span><b>${c.memory.length}</b> memories</span><span><b>${c.agents.length}</b> agents</span></div>
         <label class="mb-field block"><span>What it's about</span><textarea rows="2" data-edit="${esc(c.id)}" data-key="about" placeholder="One line on what this context knows">${esc(c.about || '')}</textarea></label>
         <section><h4>Agents</h4><div class="mb-chips">${c.agents.map(a => `<span class="mb-chip" style="--h:${hue(a)}">${esc(a)}</span>`).join('') || '<span class="mb-empty">No agents yet.</span>'}</div>
           ${agentOptions ? `<select data-join="${esc(c.id)}"><option value="">Move an agent here…</option>${agentOptions}</select>` : ''}</section>
         <section><h4>Size <small>${c.budget ? `budget ${fmt(c.budget)} tokens` : 'no budget'}</small></h4>
           <input type="range" class="mb-range" min="${MIN_SIDE}" max="${Math.round(maxSide)}" value="${Math.round(c.budget_side || c.rect[2])}" data-trim-range="${esc(c.id)}" aria-label="Trim">
-          <p class="mb-range-note" id="mb-range-note">Drag to trim; the oldest memory goes first.</p></section>
+          <p class="mb-range-note" id="mb-range-note">Drag to trim: the least important memory goes first; the project structure stays.</p></section>
         ${overlaps.length ? `<section><h4>Shares memory with</h4>${overlaps.map(o => `<button class="mb-link" data-select-shared="${esc(o.key)}">${esc(o.between.find(b => b !== c.id))}${o.label ? ` — ${esc(o.label)}` : ''} <small>${o.memory.length} items</small></button>`).join('')}</section>` : ''}
         ${c.files?.length ? `<section><h4>Files</h4><p class="mb-files">${c.files.map(esc).join(', ')}</p></section>` : ''}
-        <section><h4>Memory <small>oldest first</small></h4>${memList(c.memory, c.id)}${addMem(c.id, { context: c.id })}</section>`;
+        ${partList(c)}
+        <section><h4>Memory <small>in the order agents read it</small></h4>${memList(c.memory, c.id, c)}${addMem(c.id, { context: c.id })}</section>`;
     } else if (s.kind === 'shared') {
       const o = g.shared.find(x => x.key === s.id);
       if (!o) { state.selected = null; return renderInspector(); }
@@ -672,7 +732,7 @@ Date: 2026-12-16
         <blockquote class="mb-quote">${esc(m.text)}</blockquote>
         <p class="mb-explain">${m.by ? `Saved by <b>${esc(m.by)}</b>. ` : ''}${m.from ? `Sent from <b>${esc(m.from)}</b>. ` : ''}${isShared ? 'Read by the agents of both contexts.' : 'Read by the agents in this context.'}</p>
         <label class="mb-field block"><span>Move to</span><select data-move="${esc(s.owner)}" data-index="${s.index}"><option value="">Choose a context or overlap…</option>${targets.map(t => `<option value="${esc(t)}">${esc(t.replace('+', ' ∩ '))}</option>`).join('')}</select></label>
-        <button class="mb-danger" data-forget-sel>Forget this</button>`;
+        ${(() => { const node = nodeOf(s.owner); return node && isPermanent(node, m) ? '<p class="mb-explain">Part of the project structure: kept forever, and Atlas updates it when the whiteboard changes.</p>' : '<button class="mb-danger" data-forget-sel>Forget this</button>'; })()}`;
     } else if (s.kind === 'agent') {
       const where = g.contexts.find(c => c.agents.includes(s.id));
       html = `<header class="mb-ins-head" style="--h:${hue(s.id)}"><span class="mb-swatch round"></span><div><small>Agent</small><b>${esc(s.id)}</b></div></header>
@@ -693,17 +753,16 @@ Date: 2026-12-16
       act(op('context.move', { source: t.dataset.move, index: +t.dataset.index, target: t.value }), 'Moved.').then(() => select(null));
     } else if (t.dataset.trimRange) {
       const budget = tokensFor(+t.value), c = state.graph.contexts.find(x => x.id === t.dataset.trimRange);
-      confirmTrim(c, budget).then(ok => ok ? act(op('context.trim', { context: c.id, budget: Math.max(1, budget) }), r => r.trimmed ? `Trimmed ${r.trimmed} oldest item${r.trimmed === 1 ? '' : 's'}.` : `${c.label} can hold up to ${fmt(budget)} tokens.`) : render());
+      confirmTrim(c, budget).then(ok => ok ? act(op('context.trim', { context: c.id, budget: Math.max(1, budget) }), r => r.trimmed ? `Trimmed ${r.trimmed} item${r.trimmed === 1 ? '' : 's'}.` : `${c.label} can hold up to ${fmt(budget)} tokens.`) : render());
     }
   });
   inspector.addEventListener('input', e => {
     const t = e.target;
     if (!t.dataset.trimRange) return;
     const c = state.graph.contexts.find(x => x.id === t.dataset.trimRange), budget = tokensFor(+t.value);
-    const cut = cutCount(c, budget);
-    $('#mb-range-note', inspector).textContent = cut ? `${fmt(budget)} tokens: cuts the ${cut} oldest item${cut === 1 ? '' : 's'}.` : `Holds up to ${fmt(budget)} tokens.`;
-    const node = layers.contexts.querySelector(`[data-ctx="${CSS.escape(c.id)}"]`);
-    $$('.mb-mem', node).forEach((m, i) => m.classList.toggle('cut', i < cut));
+    const set = cutSet(c, budget), cut = set.size;
+    $('#mb-range-note', inspector).textContent = cut ? `${fmt(budget)} tokens: cuts ${cut} item${cut === 1 ? '' : 's'}, least important first.` : `Holds up to ${fmt(budget)} tokens.`;
+    markCut(c, set);
   });
   inspector.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input[data-edit]')) e.target.blur(); });
   inspector.addEventListener('submit', e => {
@@ -952,6 +1011,8 @@ Date: 2026-12-16
     root.hidden = false;
     document.body.classList.add('memory-open');
     requestAnimationFrame(() => root.classList.add('shown'));
+    svg.classList.add('fresh');  // memory ripples in each time the board opens
+    setTimeout(() => svg.classList.remove('fresh'), 1400);
     await load();
     clearInterval(state.polling);
     state.polling = setInterval(() => { if (!document.hidden && !state.drag) load(true); }, 3000);

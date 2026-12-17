@@ -42,9 +42,13 @@ body[data-theme="dark"] .mb { --bg:#111319; --ink:#e9eaf2; --muted:#9a9fb8; --li
 .mb-3d:active { cursor:grabbing; }
 
 /* Planes */
-.mb-plane rect { fill:rgba(255,255,255,.55); stroke:rgba(110,115,150,.28); stroke-width:calc(1.2px * var(--inv, 1)); }
-body[data-theme="dark"] .mb-plane rect { fill:rgba(255,255,255,.025); }
-.mb-plane.sel rect { stroke:var(--accent); stroke-width:calc(2px * var(--inv, 1)); }
+.mb-plane-sheet { fill:#fffdf9; stroke:rgba(120,110,95,.16); stroke-width:calc(1px * var(--inv, 1)); filter:drop-shadow(0 18px 40px rgba(60,50,30,.07)); }
+body[data-theme="dark"] .mb-plane-sheet { fill:#16181f; stroke:rgba(255,255,255,.06); }
+.mb-plane-grid { pointer-events:none; }
+.mb-cell { fill:none; stroke:rgba(120,110,95,.11); stroke-width:.8; }
+body[data-theme="dark"] .mb-cell { stroke:rgba(255,255,255,.05); }
+.zoom-far .mb-plane-grid { display:none; }
+.mb-plane.sel .mb-plane-sheet { stroke:var(--accent); stroke-width:calc(2px * var(--inv, 1)); }
 .mb-plane-name { font-weight:700; fill:var(--ink); font-size:max(18px, calc(13px * var(--inv, 1))); letter-spacing:-.01em; }
 .mb-plane-meta { fill:var(--muted); font-size:max(12px, calc(10px * var(--inv, 1))); }
 .zoom-far .mb-plane-meta { display:none; }
@@ -214,3 +218,56 @@ body[data-theme="dark"] .mb-ov-name { fill:#ffd27a; }
 .mb-empty code { font:600 9px var(--font-mono, ui-monospace, monospace); padding:0 3px; border-radius:4px; background:hsla(var(--h),60%,60%,.15); }
 body[data-theme="dark"] .mb-empty b { color:hsl(var(--h),60%,80%); }
 .zoom-far .mb-empty span { display:none; }
+
+/* -- The address map (cellMap): memory fills cells in order, like a drive; the warm cells are the project structure -- */
+.mb { --bg:#f5f3ee; --accent:#c96442; }
+body[data-theme="dark"] .mb { --bg:#0f1015; --accent:#e08a66; }
+.mb-sq { fill:hsla(var(--h),40%,98%,.75); stroke:hsla(var(--h),35%,55%,.45); stroke-width:calc(1.2px * var(--inv, 1)); filter:drop-shadow(0 6px 14px rgba(40,35,25,.06)); }
+body[data-theme="dark"] .mb-sq { fill:hsla(var(--h),20%,14%,.85); }
+.mb-ctx:hover .mb-sq { fill:hsla(var(--h),50%,97%,.95); stroke:hsla(var(--h),40%,50%,.7); }
+.mb-ctx.sel .mb-sq { stroke:hsl(var(--h),45%,48%); stroke-width:calc(2px * var(--inv, 1)); }
+.zoom-far .mb-sq { fill:hsla(var(--h),55%,70%,.35); }
+.mb-ctx-name { font-weight:620; fill:var(--ink); font-size:max(14px, calc(11px * var(--inv, 1))); letter-spacing:-.01em; }
+body[data-theme="dark"] .mb-ctx-name { fill:var(--ink); }
+.mb-ctx-size { fill:var(--muted); font-size:max(11px, calc(9px * var(--inv, 1))); }
+.mb-plane-name { font-size:max(17px, calc(13px * var(--inv, 1))); font-weight:680; }
+.mb-mem rect { fill:hsl(var(--mh),60%,71%); stroke:none; transform-box:fill-box; transform-origin:center; transition:fill .15s; }
+.mb-svg.fresh .mb-mem rect { animation:mb-tile-in .42s cubic-bezier(.2,.9,.3,1.25) both; animation-delay:var(--d, 0ms); }
+.mb-mem.keep rect { fill:hsl(36,88%,64%); }
+body[data-theme="dark"] .mb-mem rect { fill:hsl(var(--mh),45%,48%); }
+body[data-theme="dark"] .mb-mem.keep rect { fill:hsl(36,75%,52%); }
+.mb-mem:hover rect { fill:hsl(var(--mh),68%,62%); }
+.mb-mem.keep:hover rect { fill:hsl(36,92%,56%); }
+.mb-mem.sel rect { stroke:var(--ink); stroke-width:1.6; }
+.mb-mem.sent rect { stroke:hsl(var(--mh),50%,40%); stroke-dasharray:3 2; stroke-width:1; }
+.mb-mem.cut rect { fill:rgba(220,70,60,.28); stroke:#d64a3a; stroke-dasharray:3 2; stroke-width:1; }
+.mb-mem { cursor:grab; }
+.mb-mem.keep { cursor:default; }
+@keyframes mb-tile-in { from { opacity:0; transform:scale(.4); } to { opacity:1; transform:none; } }
+.mb-over rect { fill:#d64a3a; }
+.mb-over text { fill:#fff; font:600 10px var(--font-ui, system-ui); }
+.mb-ov { fill:hsla(calc((var(--h1) + var(--h2)) / 2),50%,92%,.6); stroke:hsla(calc((var(--h1) + var(--h2)) / 2),40%,45%,.55); stroke-width:calc(1.4px * var(--inv, 1)); stroke-dasharray:5 4; }
+.mb-ov-hatch { opacity:.35; pointer-events:none; }
+.mb-ov-name { fill:var(--muted); font-size:max(11px, calc(9px * var(--inv, 1))); font-weight:600; }
+.mb-agent circle { stroke:var(--panel); stroke-width:2.5; filter:drop-shadow(0 3px 6px rgba(0,0,0,.16)); }
+.mb-empty div { font-size:11.5px; }
+/* Legend in the hint bar */
+.mb-hint { display:flex; align-items:center; gap:6px; }
+.mb-key { display:inline-block; width:12px; height:12px; border-radius:3px; background:hsl(220,55%,72%); margin-left:6px; }
+.mb-key.keep { background:hsl(36,88%,64%); margin-left:0; }
+.mb-key.free { background:none; border:1px solid rgba(120,110,95,.35); }
+/* Inspector: partitions and the memory list in reading order */
+.mb-parts { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.mb-parts li { display:grid; grid-template-columns:12px 1fr auto; align-items:center; column-gap:8px; padding:8px 10px; border-radius:10px; background:rgba(127,127,127,.06); }
+.mb-parts li small { grid-column:2; color:var(--muted); font-size:11.5px; }
+.mb-parts li em { grid-row:1 / span 2; grid-column:3; font-style:normal; color:var(--muted); font-variant-numeric:tabular-nums; }
+.mb-pdot { width:10px; height:10px; border-radius:3px; background:hsl(var(--mh),60%,68%); grid-row:1 / span 2; }
+.mb-memlist li { border-left:3px solid hsl(var(--mh),60%,68%); }
+.mb-memlist li.keep { background:hsla(36,90%,60%,.08); }
+.mb-lock { position:absolute; top:8px; right:8px; font-size:10.5px; font-weight:600; color:hsl(36,70%,38%); background:hsla(36,90%,60%,.18); padding:1px 7px; border-radius:999px; }
+@media (prefers-reduced-motion:reduce) { .mb-mem rect { animation:none; } }
+.mb-free { pointer-events:none; }
+.zoom-far .mb-free { display:none; }
+.mb-send { pointer-events:none; }
+.mb-tray { left:auto; right:16px; transform:none; }
+@media (max-width:1200px) { .mb-hint-tip { display:none; } }
