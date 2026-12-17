@@ -57,11 +57,15 @@ Date: 2026-12-16
   const ui = {
     tabs: saved('plovane-chat-tabs', []).filter(t => typeof t === 'string'),  // agent tabs, in order
     active: saved('plovane-chat-active', ALL),
-    open: saved('plovane-chat-open', true),
+    open: saved('plovane-chat-open', null),  // null: open once there is a conversation to show
     place: ['bottom', 'left', 'right'].includes(saved('plovane-chat-place', 'bottom')) ? saved('plovane-chat-place', 'bottom') : 'bottom',
     height: saved('plovane-chat-height', 230),  // at the bottom
     width: saved('plovane-chat-width', 380),    // at a side
   };
+  // Input: none
+  // Output: boolean
+  // Processing: Whether the chat panel is open: as the person last left it, or, before they choose, once any conversation has messages, so a new board gets the room.
+  const isOpen = () => ui.open ?? [...convos.values()].some(c => c.events && c.events.length);
   const BAR = 40;  // the tab bar's height, all that shows of a collapsed chat at the bottom
   // One conversation per agent, plus the whiteboard AI's (kept in this browser).
   const convos = new Map();
@@ -348,11 +352,11 @@ Date: 2026-12-16
     renderHead();
     renderLog();
     renderTarget();
-    root.classList.toggle('collapsed', !ui.open);
+    root.classList.toggle('collapsed', !isOpen());
     const auto = $('.dc-autopilot', root);
     auto.setAttribute('aria-pressed', String(pilot.on));
     auto.classList.toggle('on', pilot.on);
-    $('.dc-toggle', root).setAttribute('aria-expanded', String(ui.open));
+    $('.dc-toggle', root).setAttribute('aria-expanded', String(isOpen()));
     $('.dc-toggle', root).textContent = ui.place === 'bottom' ? '⌄' : ui.place === 'left' ? '‹' : '›';
     const place = $('.dc-place', root);
     place.textContent = ui.place === 'bottom' ? '◧ Side' : '⬓ Bottom';
@@ -390,8 +394,8 @@ Date: 2026-12-16
     const room = innerHeight - 58 - prompt - MIN_BOARD;
     const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
-    style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${ui.open ? height : BAR}px` : '0px');
-    style.setProperty('--chat-w', `${ui.open ? width : 52}px`);
+    style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${isOpen() ? height : BAR}px` : '0px');
+    style.setProperty('--chat-w', `${isOpen() ? width : 52}px`);
   }
 
   // Input: place (string)
@@ -798,7 +802,7 @@ Date: 2026-12-16
     const tab = e.target.closest('[data-tab]');
     if (tab) { show(tab.dataset.tab); return; }
     const member = e.target.closest('.dc-member');
-    if (member) { if (!ui.open) { ui.open = true; render(); } address(member.dataset.agent); return; }
+    if (member) { if (!isOpen()) { ui.open = true; render(); } address(member.dataset.agent); return; }
     const run = e.target.closest('[data-dc-run]');
     if (run) { wb.runCommand(run.dataset.dcRun); return; }
     const plan = e.target.closest('[data-dc-plan]');
@@ -813,7 +817,7 @@ Date: 2026-12-16
       render();
       return;
     }
-    if (action === 'toggle') { ui.open = !ui.open; save('plovane-chat-open', ui.open); render(); }
+    if (action === 'toggle') { ui.open = !isOpen(); save('plovane-chat-open', ui.open); render(); }
     else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
     else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);
     else if (action === 'grant') wb.runCommand(`/agent grant ${wb.quoteArg(ui.active)} . --mode read-write`);
