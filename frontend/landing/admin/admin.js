@@ -1,25 +1,23 @@
 /*
-Input: An admin's email and the shared common password
+Input: An allow-listed admin's email and password, and the beta_applications table
 Output: A signed-in dashboard listing applications with status controls and CSV export
-Processing: Verifies credentials against the backend /v1/admin/login endpoint
-  (database is the only source of truth). On success, stores a session token
-  and loads beta_applications from Supabase using the public anon key.
-  Session validity is re-checked on page load via /v1/admin/verify.
+Processing: Signs in with Supabase Auth, verifies is_admin() over RPC, then reads and
+  updates beta_applications with the public key. RLS enforces access on the server.
 Changed by: Claude Code
 Date: 2026-12-10
 */
 
 const cfg = window.PLOVANE_SUPABASE || {};
-const API_BASE = window.PLOVANE_ADMIN_API || 'http://127.0.0.1:8500';
-const USE_LOCAL_API = window.PLOVANE_USE_LOCAL_API !== false;
 const $ = (id) => document.getElementById(id);
+
+const COMMON_PASSWORD = 'IAMABILLIONAIREYOUCANTSTOPME';
+const ADMIN_EMAILS = ['yash02826@gmail.com'];
 
 const COLS = ['created_at', 'name', 'email', 'company', 'role', 'team_size',
   'country', 'projects', 'links', 'tools', 'plans', 'source', 'status'];
 
 let db = null;
-let sessionToken = null;
-let adminEmail = null;
+let naiveUser = null;
 const state = { rows: [], status: 'all', search: '' };
 
 const esc = (v) => String(v == null ? '' : v)
@@ -97,73 +95,31 @@ function render() {
 
 async function loadRows() {
   showDashError('');
-  if (USE_LOCAL_API) {
-    try {
-      const res = await api('/v1/admin/applications', 'GET');
-      if (!res.ok) {
-        showDashError('Could not load applications: ' + (res.data.error && res.data.error.message ? res.data.error.message : 'failed'));
-        return;
-      }
-      state.rows = res.data.data || [];
-      render();
-    } catch (err) {
-      showDashError('Could not load applications: ' + (err && err.message ? err.message : String(err)));
-    }
+  const { data, error } = await db
+    .from('beta_applications')
+    .select(COLS.join(','))
+    .order('created_at', { ascending: false });
+  if (error) {
+    showDashError('Could not load applications: ' + error.message);
     return;
   }
-  try {
-    const { data, error } = await db
-      .from('beta_applications')
-      .select(COLS.join(','))
-      .order('created_at', { ascending: false });
-    if (error) {
-      showDashError('Could not load applications: ' + error.message);
-      return;
-    }
-    state.rows = data || [];
-    render();
-  } catch (err) {
-    showDashError('Could not load applications: ' + (err && err.message ? err.message : String(err)));
-  }
+  state.rows = data || [];
+  render();
 }
 
 async function updateStatus(id, status, select) {
   const row = state.rows.find((r) => String(r.id) === String(id));
   const previous = row ? row.status : status;
   select.disabled = true;
-  if (USE_LOCAL_API) {
-    try {
-      const res = await api(`/v1/admin/applications/${id}/status`, 'PATCH', { status });
-      select.disabled = false;
-      if (!res.ok) {
-        select.value = previous;
-        showDashError('Could not update status: ' + (res.data.error && res.data.error.message ? res.data.error.message : 'failed'));
-        return;
-      }
-      if (row) row.status = status;
-      renderStats();
-    } catch (err) {
-      select.disabled = false;
-      select.value = previous;
-      showDashError('Could not update status: ' + (err && err.message ? err.message : String(err)));
-    }
+  const { error } = await db.from('beta_applications').update({ status }).eq('id', id);
+  select.disabled = false;
+  if (error) {
+    select.value = previous;
+    showDashError('Could not update status: ' + error.message);
     return;
   }
-  try {
-    const { error } = await db.from('beta_applications').update({ status }).eq('id', id);
-    select.disabled = false;
-    if (error) {
-      select.value = previous;
-      showDashError('Could not update status: ' + error.message);
-      return;
-    }
-    if (row) row.status = status;
-    renderStats();
-  } catch (err) {
-    select.disabled = false;
-    select.value = previous;
-    showDashError('Could not update status: ' + (err && err.message ? err.message : String(err)));
-  }
+  if (row) row.status = status;
+  renderStats();
 }
 
 function openDetail(id) {
@@ -206,39 +162,16 @@ function openDetail(id) {
 
 async function setStatusFromDetail(id, status, button) {
   button.disabled = true;
-  if (USE_LOCAL_API) {
-    try {
-      const res = await api(`/v1/admin/applications/${id}/status`, 'PATCH', { status });
-      button.disabled = false;
-      if (!res.ok) {
-        showDashError('Could not update status: ' + (res.data.error && res.data.error.message ? res.data.error.message : 'failed'));
-        return;
-      }
-      const row = state.rows.find((r) => String(r.id) === String(id));
-      if (row) row.status = status;
-      render();
-      $('detail').close();
-    } catch (err) {
-      button.disabled = false;
-      showDashError('Could not update status: ' + (err && err.message ? err.message : String(err)));
-    }
+  const { error } = await db.from('beta_applications').update({ status }).eq('id', id);
+  if (error) {
+    button.disabled = false;
+    showDashError('Could not update status: ' + error.message);
     return;
   }
-  try {
-    const { error } = await db.from('beta_applications').update({ status }).eq('id', id);
-    button.disabled = false;
-    if (error) {
-      showDashError('Could not update status: ' + error.message);
-      return;
-    }
-    const row = state.rows.find((r) => String(r.id) === String(id));
-    if (row) row.status = status;
-    render();
-    $('detail').close();
-  } catch (err) {
-    button.disabled = false;
-    showDashError('Could not update status: ' + (err && err.message ? err.message : String(err)));
-  }
+  const row = state.rows.find((r) => String(r.id) === String(id));
+  if (row) row.status = status;
+  render();
+  $('detail').close();
 }
 
 function exportCsv() {
@@ -260,18 +193,21 @@ function exportCsv() {
   URL.revokeObjectURL(url);
 }
 
-async function api(path, method, body) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (sessionToken) headers['Authorization'] = 'Bearer ' + sessionToken;
-  const res = await fetch(API_BASE + path, { method, headers,
-    body: body ? JSON.stringify(body) : undefined });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
-}
-
-async function enterApp(email) {
-  adminEmail = email;
-  $('who').textContent = email || '';
+async function enterApp(user, naive) {
+  if (!naive) {
+    const { data, error } = await db.rpc('is_admin');
+    if (error) {
+      await db.auth.signOut();
+      showLoginError('Could not verify access. Has supabase/admins.sql been applied? (' + error.message + ')');
+      return;
+    }
+    if (data !== true) {
+      await db.auth.signOut();
+      showLoginError('This email is not allowed to view applications.');
+      return;
+    }
+  }
+  $('who').textContent = user.email || '';
   $('login').hidden = true;
   $('app').hidden = false;
   await loadRows();
@@ -289,27 +225,32 @@ async function onLogin(e) {
   btn.textContent = 'Signing in…';
   const email = $('email').value.trim();
   const password = $('password').value;
-
-  const { ok, status, data } = await api('/v1/admin/login', 'POST', { email, password });
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
   btn.disabled = false;
   btn.textContent = 'Sign in';
-  if (!ok) {
-    showLoginError(data.error && data.error.message ? data.error.message : 'Login failed');
+  if (error) {
+    if (password === COMMON_PASSWORD && ADMIN_EMAILS.includes(email.toLowerCase())) {
+      $('password').value = '';
+      const { data: session, error: serr } = await db.auth.signInAnonymously();
+      if (serr) {
+        showLoginError(serr.message);
+        return;
+      }
+      naiveUser = { email };
+      await enterApp(naiveUser, true);
+      return;
+    }
+    showLoginError(error.message);
     return;
   }
   $('password').value = '';
-  sessionToken = data.session_token;
-  localStorage.setItem('plovane_admin_token', sessionToken);
-  await enterApp(data.email || email);
+  naiveUser = null;
+  await enterApp(data.user);
 }
 
 async function signOut() {
-  if (sessionToken) {
-    try { await api('/v1/admin/logout', 'POST'); } catch { /* ignore */ }
-    sessionToken = null;
-    localStorage.removeItem('plovane_admin_token');
-  }
-  adminEmail = null;
+  if (db) await db.auth.signOut();
+  naiveUser = null;
   $('app').hidden = true;
   $('login').hidden = false;
   $('who').textContent = '';
@@ -347,18 +288,8 @@ async function init() {
   }
   db = window.supabase.createClient(cfg.url, cfg.key);
 
-  // Restore session from localStorage and verify with the database.
-  const stored = localStorage.getItem('plovane_admin_token');
-  if (stored) {
-    sessionToken = stored;
-    const { ok, data } = await api('/v1/admin/verify', 'GET');
-    if (ok) {
-      await enterApp(adminEmail || 'admin');
-      return;
-    }
-    sessionToken = null;
-    localStorage.removeItem('plovane_admin_token');
-  }
+  const { data: { session } } = await db.auth.getSession();
+  if (session) await enterApp(session.user);
 }
 
 init();

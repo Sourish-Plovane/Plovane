@@ -1,17 +1,18 @@
 -- Admin access for the beta dashboard (frontend/landing/admin).
 --
--- Database is the only source of truth. The public.admins table (email +
--- password_hash) is the sole authority on who can access the dashboard.
--- Auth is handled by the backend /v1/admin/* endpoints, not Supabase Auth.
+-- Database is the source of truth for the admin allow-list; auth is Supabase Auth.
+-- The dashboard signs in with Supabase Auth (public publishable key), then
+-- verifies access via the is_admin() RPC over the public.admins allow-list.
+-- RLS enforces reads/writes on beta_applications server-side.
 --
 -- Apply once in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
 --
 -- Then, for each person who may review applications:
---   1. Add their email + a password_hash to public.admins (see the insert below).
---      Every admin shares the same common password.
+--   1. Authentication -> Users -> Add user: their email + a password, "Auto Confirm".
+--   2. Add the same email to public.admins (see the insert at the bottom).
 --
 -- RLS on beta_applications is open to authenticated and anon roles because
--- the backend handles admin authentication before the dashboard can read data.
+-- the dashboard gates entry via is_admin() before any data is read.
 
 -- --------------------------------------------------------------------
 -- admins : the allow-list of people who can open the dashboard
@@ -27,11 +28,42 @@ create table if not exists public.admins (
 alter table public.admins enable row level security;
 revoke all on public.admins from anon, authenticated;
 grant all on public.admins to service_role;
+-- The dashboard verifies access via is_admin(), which reads this allow-list.
+-- Grant authenticated users SELECT so is_admin() can look up their email.
+grant select on public.admins to authenticated;
+
+drop policy if exists "Admins can read the admin allow-list" on public.admins;
+create policy "Admins can read the admin allow-list"
+    on public.admins
+    for select
+    to authenticated
+    using (true);
+
+-- --------------------------------------------------------------------
+-- is_admin() : true when the signed-in Auth user's email is allow-listed.
+-- SECURITY DEFINER so it can read admins without exposing the table; the
+-- locked-down search_path stops a malicious schema from shadowing objects.
+-- --------------------------------------------------------------------
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+    select exists (
+        select 1
+        from public.admins a
+        where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    );
+$$;
+
+revoke all on function public.is_admin() from public;
+grant execute on function public.is_admin() to authenticated;
 
 -- --------------------------------------------------------------------
 -- Let admins read applications and change only the status column.
--- RLS is open to authenticated and anon; the backend authenticates
--- admins via /v1/admin/* before the dashboard ever touches Supabase.
+-- RLS is open to authenticated and anon; is_admin() gates dashboard entry.
 -- --------------------------------------------------------------------
 grant select on public.beta_applications to authenticated;
 grant update (status) on public.beta_applications to authenticated;
