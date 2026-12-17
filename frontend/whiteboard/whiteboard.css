@@ -1927,3 +1927,12 @@ body.relax .toast, body.relax #toast, body.relax .selection-popup, body.relax .c
 @media (prefers-reduced-motion: reduce) { body.relax .relax-exit { transition:none; } }
 body.relax .studio-palette, body.relax .minimap, body.relax .zoom-controls, body.relax .focus-bar, body.relax .busy-pill { display:none !important; }
 body.relax .agent-layer, body.relax .widget-strip, body.relax .block-tray, body.relax .ex-bar { display:none !important; }
+
+/* The top bar's agents: a compact stack of faces matching their bubbles on the board. */
+.agent-strip { gap:0 !important; padding:4px 8px 6px 4px; overflow:visible !important; }
+.agent-face { position:relative; width:28px; height:28px; margin-left:-6px; border-radius:50%; border:2px solid var(--panel, #fff); background:linear-gradient(135deg, hsl(var(--hue) 75% 64%), hsl(var(--hue) 65% 48%)); color:#fff; font:700 10.5px var(--font-ui); cursor:pointer; transition:transform .15s ease, box-shadow .15s ease; }
+.agent-face:first-child { margin-left:0; }
+.agent-face:hover, .agent-face:focus-visible { transform:translateY(-2px); z-index:1; box-shadow:0 4px 10px #26324a33; }
+.agent-face.none { filter:saturate(.35); opacity:.75; }
+.agent-face i { position:absolute; right:-5px; bottom:-4px; min-width:14px; height:14px; padding:0 2px; border-radius:7px; background:var(--panel, #fff); color:#5b6170; font:normal 9px/14px var(--font-ui); box-shadow:0 0 0 1px #26324a1f; }
+.agent-face i:empty { display:none; }

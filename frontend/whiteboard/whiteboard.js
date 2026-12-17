@@ -296,15 +296,17 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: The top bar's list of agents connected to this whiteboard, with where each may work.
+   * Processing: The top bar's agents connected to this whiteboard: one small face each, in the colour of its bubble, marked with what it may do.
    * Changed by: Claude Code
-   * Date: 2026-11-14
+   * Date: 2026-12-16
    */
   function renderAgentStrip(){const host=$('#agent-strip');if(!host)return;const agents=(state.data?.board||state.data||{}).agents||{},names=Object.keys(agents).sort();
     if(!names.length){host.innerHTML='<span class="agent-strip-empty" title="Add one with: plovane agent add claude --access read-write">No agents</span>';return}
     host.innerHTML=names.map(name=>{const a=agents[name],grants=(a.grants||[]).filter(g=>g.mode!=='none'),rw=grants.some(g=>g.mode==='read-write')||(a.regions||[]).some(r=>r.mode==='read-write'),any=grants.length||(a.regions||[]).length;
       const where=[...grants.map(g=>`${g.mode} ${g.path==='.'||!g.path?'whole project':g.path}`),...(a.regions||[]).map(r=>`${r.mode} region on layer ${r.layer??'any'}`)].join('\n')||'no access yet';
-      return `<button class="agent-chip ${any?(rw?'rw':'ro'):'none'}" style="--hue:${agentHue(name)}" data-action="agent-access" data-agent="${esc(name)}" title="${esc(name)}\n${esc(where)}">${any?(rw?'✎':'👁'):'○'} ${esc(name)}</button>`}).join('')}
+      const studio=window.PlovaneStudio,hue=studio?.hueOf?studio.hueOf(name):agentHue(name),ini=studio?.initials?studio.initials(name):name.slice(0,2).toUpperCase();
+      const access=any?(rw?'can read and change files':'can read files'):'has no access yet';
+      return `<button class="agent-face ${any?(rw?'rw':'ro'):'none'}" style="--hue:${hue}" data-action="agent-access" data-agent="${esc(name)}" title="${esc(name)} ${access}\n${esc(where)}\nClick to change" aria-label="${esc(name)}: ${access}">${esc(ini)}<i aria-hidden="true">${any?(rw?'✎':'👁'):''}</i></button>`}).join('')}
   /**
    * Input: b (object), r (object)
    * Output: string
