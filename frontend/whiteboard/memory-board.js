@@ -396,10 +396,12 @@ Date: 2026-12-16
 
   // Input: none
   // Output: void
-  // Processing: Show every plane, stacked in 3D (one plane opens straight in its 2D map).
-  function showPlanes() {
+  // Input: force3d (boolean)
+  // Processing: Show every plane, stacked in 3D. On opening, a single plane goes straight to its 2D map; the
+  //             "3D view" button (force3d) always shows the 3D one, even for one plane.
+  function showPlanes(force3d = false) {
     const planes = state.graph?.planes || [];
-    if (planes.length === 1) return showPlane(planes[0].id);
+    if (planes.length === 1 && !force3d) return showPlane(planes[0].id);
     state.plane = null;
     setMode('3d');
   }
@@ -510,11 +512,11 @@ Date: 2026-12-16
     const least = clamp(Math.min((state.fitScale || 0.2) * 0.6, 0.45), 0.12, 0.45);
     const g = state.goal, s = clamp(g.s * factor, least, 4);
     // Keep zooming out at the edge (a few wheel turns) and you rise out of the layer into the 3D stack.
-    if (factor < 1 && g.s <= least * 1.01 && state.mode === 'board' && (state.graph?.planes.length || 0) > 1) {
+    if (factor < 1 && g.s <= least * 1.01 && state.mode === 'board') {
       const now = performance.now();
       state.outPush = now - (state.outAt || 0) < 700 ? (state.outPush || 0) + 1 : 1;
       state.outAt = now;
-      if (state.outPush >= 4) { state.outPush = 0; return showPlanes(); }
+      if (state.outPush >= 4) { state.outPush = 0; return showPlanes(true); }
     }
     const wx = (cx - g.x) / g.s, wy = (cy - g.y) / g.s;
     state.goal = { s, x: cx - wx * s, y: cy - wy * s };
@@ -1135,7 +1137,8 @@ Date: 2026-12-16
   // Processing: Switch between the board, 3D and the .plc file.
   function setMode(mode) {
     state.mode = mode;
-    $('.mb-back', root).hidden = mode === '3d' || (state.graph?.planes.length || 0) < 2 && mode === 'board';
+    $('.mb-back', root).hidden = mode === '3d';
+    $('.mb-back', root).textContent = (state.graph?.planes.length || 0) > 1 ? '‹ All planes' : '‹ 3D view';
     const plane = state.graph?.planes.find(p => p.id === state.plane);
     const several = (state.graph?.planes.length || 0) > 1;
     $('#mb-heading', root).textContent = mode === 'board' && plane ? plane.label : mode === 'board' && several ? 'All layers' : mode === 'file' ? 'The .plc file' : 'Agent memory';
@@ -1204,7 +1207,7 @@ Date: 2026-12-16
     const box = stage.getBoundingClientRect();
     if (action !== 'more') $('#mb-more-menu', root).hidden = true;
     if (action === 'close') close();
-    else if (action === 'planes') showPlanes();
+    else if (action === 'planes') showPlanes(true);
     else if (action === 'more') { const m = $('#mb-more-menu', root); m.hidden = !m.hidden; e.target.setAttribute('aria-expanded', String(!m.hidden)); }
     else if (action === 'zoom-in') zoomAt(1.25, box.width / 2, box.height / 2);
     else if (action === 'zoom-out') zoomAt(0.8, box.width / 2, box.height / 2);
