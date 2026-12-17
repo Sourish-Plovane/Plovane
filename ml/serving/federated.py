@@ -105,7 +105,7 @@ def adopted_ids(engine) -> set[str]:
 
 # Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), brief (bool), online (bool), own_lines (int | None), user (str | None), engine (Any | None)
 # Output: dict[str, Any]
-# Processing: Search the library and the live sources at once, merge them by fit, apply the promotion rule, and add advice (use, check or write).
+# Processing: Search the library and the live sources at once, merge them by fit, apply the promotion rule, and add advice (use, check or write); a brief reply carries only the advised result.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def search(query: str, *, language: str | None = None, k: int = 3, dependencies: list[str] | None = None,
@@ -141,12 +141,17 @@ def search(query: str, *, language: str | None = None, k: int = 3, dependencies:
     extra = {c["block_id"]: c for c in cards}
     for row in out_data.get("recommendations", []):
         card = extra.get(row.get("id") or row.get("block_id")) or {}
-        for key in ("from", "stars", "exposure", "adopters", "new", "unchecked"):
+        for key in ("from", "exposure", "adopters", "new") if brief else ("from", "stars", "exposure", "adopters", "new", "unchecked"):
             if card.get(key) is not None:
                 row[key] = card[key]
+    if brief:  # the reader pays for every token: send what the advice acts on, not what it ruled out
+        recs = out_data.get("recommendations", [])
+        out_data["recommendations"] = [r for r in recs if r.get("id") == advice.get("id")] if advice.get("id") else []
+        if out.get("error") is None:
+            out.pop("error", None)
     if live:
         out_data["live"] = {
-            "asked": live.get("asked", []),
+            **({} if brief else {"asked": live.get("asked", [])}),
             **({"install_instead": [p["install"] for p in live.get("packages", [])[:2]]} if live.get("packages") else {}),
             **({"models": [{"model": m["model"], "use": m["use"], "license": m["license"]}
                            for m in live.get("models", [])[:2]]} if live.get("models") else {}),

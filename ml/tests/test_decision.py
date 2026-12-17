@@ -71,3 +71,37 @@ def test_advice_keeps_rank_order():
     first = {"name": "format_bytes", "block_id": "a:format_bytes", "fit": "strong", "description": "Format bytes.", "lines": 12}
     longer = {"name": "bytes2human", "block_id": "b:bytes2human", "fit": "strong", "description": "Bytes to human.", "lines": 40}
     assert decide("format bytes as human readable size", [first, longer])["id"] == "a:format_bytes"
+
+
+class _Engine:
+    """A stand-in engine with two library results and no live sources."""
+    entries = []
+    pipeline = None
+
+    # Input: query (str), **kw
+    # Output: dict
+    # Processing: Return one strong and one weak card, like the library would.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def search(self, query, **kw):
+        return {"ok": True, "error": None, "data": {"recommendations": [
+            {"block_id": "lib:retry_call", "name": "retry_call", "signature": "(f, tries)", "comments": "Retry a call.",
+             "license": "MIT", "fit": "strong"},
+            {"block_id": "lib:other", "name": "other", "signature": "()", "comments": "Unrelated.", "license": "MIT",
+             "fit": "weak"}]}}
+
+
+# Input: monkeypatch
+# Output: None
+# Processing: A brief reply carries only the advised result (none when the advice is to write it), and no null error.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_brief_reply_carries_only_the_advised_result(monkeypatch):
+    from ml.serving import federated
+
+    monkeypatch.setenv("PLOVANE_LIVE", "0")
+    out = federated.search("retry a call", engine=_Engine(), user="t")
+    assert [r["id"] for r in out["data"]["recommendations"]] == [out["data"]["advice"]["id"]] == ["lib:retry_call"]
+    assert "error" not in out
+    full = federated.search("retry a call", engine=_Engine(), user="t", brief=False)
+    assert len(full["data"]["recommendations"]) == 2
