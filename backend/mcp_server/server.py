@@ -2,7 +2,7 @@
 
     python -m backend.mcp_server
 
-Basic tools: search_helpers, find_helpers_in_file, get_helper,
+Basic tools: search_helpers, use_helper, outline_code, read_lines, read_symbol, find_helpers_in_file, get_helper,
 list_categories, model_status. Complex tools: rerank_candidates,
 check_file_against_library, recommend_for_file, explain_ranking,
 batch_search. Library tools: list_library_sources, discover_library_sources,
@@ -28,11 +28,34 @@ Plovane's code library: verified, licence-checked helper functions and templates
 GitHub, GitLab, Hugging Face, PyPI and npm, each cited (source link at a pinned commit,
 copyright holder, licence).
 
-Before writing a small, general-purpose function (retrying a call, validating input, parsing,
-formatting, slugs, ids, dates), search the library with search_helpers, passing the project's
-language and its installed packages as dependencies. When a result's package is already
-installed, import it from the package instead of copying the code. When you copy a result,
-keep its attribution comment (get_helper returns it as attribution_header) and its licence.
+Before writing a general-purpose function that would take you more than about 15 lines
+(retrying with backoff, debouncing, parsing a format, validating input, deep merging), search
+the library with search_helpers, passing the project's language and its installed packages as
+dependencies. Write one-liners and tiny functions yourself: a search costs more than they do.
+Each result is one line: id, name(signature) and summary, licence, and a fit: strong (use it),
+possible (check the signature) or weak (nothing fits: write it yourself and do not search again
+for it). Each search also looks live at GitHub code (any language, popular repositories first), package
+registries and Hugging Face. Live code comes marked from: github and unchecked (treat it as a possible fit);
+using it adds it to the library with its citation. data.live.install_instead names packages that already do
+it. Every reply ends with advice: "use", "check" or "write". It weighs how likely the
+best result is right against what writing the code yourself costs. Follow it, and take a result only when
+you have no better idea: if you know a short way to write it, pass own_lines (how long yours would be)
+and the advice measures the library against that. When a result says 'installed', import it from that package. Otherwise call use_helper(id, path): it writes the
+helper into your file with its attribution comment and licence, so you never type the code out.
+Writing a CI workflow, Dockerfile or config file? Search with language "yaml", "dockerfile" or
+"toml" and use_helper the template into the file (replace any fill_in placeholders it reports).
+Planning several functions? batch_search them in one call. Pass with_code=True only to read the
+code before choosing.
+
+To find code in a project, call outline_code on the folder or file (signatures and line ranges,
+no bodies) and then read_lines for the part you need, instead of reading whole files. When you
+already know the function's name (a stack trace, the task), call read_symbol(path, name) instead:
+one call, just that function.
+
+After you write a function that looks reusable, call suggest_reusable_code(path). For a chunk the person
+wants to keep, save_to_my_library(path, name) saves it privately (only they find it in later searches), then
+ask them the question its reply gives: whether to publish it to the Plovane library. Call
+publish_to_library only when they say yes, with the licence they choose. Never publish without asking.
 
 This server does not edit the whiteboard: Plovane updates it on its own as the code changes."""
 
@@ -56,24 +79,111 @@ def _source(path: str | None, code: str | None, filename: str | None) -> tuple[s
 # -- Basic ---------------------------------------------------------------------
 
 
-# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool)
+# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), with_code (bool)
 # Output: dict[str, Any]
-# Processing: MCP tool: search the library with the full B06 pipeline.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: MCP tool: search the library with the full B06 pipeline; brief by default.
+# Changed by: Claude Code
+# Date: 2026-12-15
 @mcp.tool()
 def search_helpers(
-    query: str, language: str | None = None, k: int = 5,
+    query: str, language: str | None = None, k: int = 3,
     dependencies: list[str] | None = None, drop_in_only: bool = False,
+    with_code: bool = False, own_lines: int | None = None,
 ) -> dict[str, Any]:
     """Search the helper library for code that does what `query` describes.
 
-    language: "python", "javascript", "typescript" or "cpp"; set it whenever
-    known. dependencies: packages the project already has. drop_in_only: only
-    code that needs nothing new installed. Returns the B06 envelope, best first.
+    language: "python", "javascript", "typescript", "cpp", "css", "html", or
+    "yaml" / "dockerfile" / "toml" for CI workflows and config templates; set it
+    whenever known (a TypeScript search also sees JavaScript code). dependencies: packages the project already has. drop_in_only: only
+    code that needs nothing new installed. Results come best first, without
+    code: each is {id, use: "name(signature) — summary", license, fit}. Pick one,
+    then call use_helper(id, path) to write it into your file, or get_helper
+    to read it. with_code=True returns the code too (about five times longer).
+    fit strong: use it (right 9 times in 10); possible: check the signature
+    first; weak: nothing fits, write it yourself.
+    Every search also looks live at GitHub code (any language, COBOL to CUDA,
+    licence-cleared, popular repositories first), package registries and
+    Hugging Face. Live code (ids starting live:) is marked from: github and
+    unchecked: check it like a possible fit; use_helper adds it to the library
+    with its citation. data.live.install_instead names packages that do it.
+    data.advice decides for you, weighing how likely the best result is right
+    against what writing it yourself costs: do "use" (use_helper(id)), "check"
+    (get_helper(id), keep it only if it beats what you would write) or "write"
+    (write it yourself). If you already know how to write it, pass own_lines
+    (how long yours would be): a short idea of your own wins unless the
+    library's is nearly certain.
     """
-    return get_engine().search(query, language=language, k=k,
-                               dependencies=dependencies, drop_in_only=drop_in_only)
+    from ml.serving import federated
+
+    return federated.search(query, language=language, k=k, dependencies=dependencies,
+                            drop_in_only=drop_in_only, brief=not with_code, own_lines=own_lines)
+
+
+# Input: block_id (str), path (str), create (bool)
+# Output: dict[str, Any]
+# Processing: MCP tool: write one helper, attribution first, into a file.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@mcp.tool()
+def use_helper(block_id: str, path: str, create: bool = True) -> dict[str, Any]:
+    """Write a library helper into a file, so you do not have to type it.
+
+    Appends the helper (with its attribution comment and licence line) to the
+    end of `path`; for Python its imports go up with the file's imports. Does
+    nothing if the file already defines that name. Returns the name and
+    signature to call. Prefer this to copying code from get_helper. A live
+    result (id live:...) is added to the library first, with its citation.
+    """
+    from ml.serving import federated
+
+    return federated.use(block_id, path, create=create)
+
+
+# Input: path (str)
+# Output: dict[str, Any]
+# Processing: MCP tool: the chunks of a file worth saving to the person's own library.
+# Changed by: Claude Code
+# Date: 2026-12-16
+@mcp.tool()
+def suggest_reusable_code(path: str) -> dict[str, Any]:
+    """Name the functions in a file that look worth keeping for reuse: at least
+    6 lines, standalone, not in the library, not saved yet. Offer them to the
+    person; save one with save_to_my_library(path, name)."""
+    from ml.serving import personal
+
+    file = Path(path).expanduser()
+    return {"file": str(file), "suggestions": personal.suggest_reusable(file.read_text(errors="replace"), str(file),
+                                                                        get_engine())}
+
+
+# Input: path (str), name (str), description (str | None)
+# Output: dict[str, Any]
+# Processing: MCP tool: save one function to the person's private library.
+# Changed by: Claude Code
+# Date: 2026-12-16
+@mcp.tool()
+def save_to_my_library(path: str, name: str, description: str | None = None) -> dict[str, Any]:
+    """Save function `name` from `path` to the person's own library, private to
+    them: their later searches find it, nobody else's do. The reply's `ask` is
+    the question to put to them next: publish it to the Plovane library?"""
+    from ml.serving import personal
+
+    return personal.save(path, name, description=description)
+
+
+# Input: entry (str), license (str)
+# Output: dict[str, Any]
+# Processing: MCP tool: queue a saved entry for the public library, once the person agrees.
+# Changed by: Claude Code
+# Date: 2026-12-16
+@mcp.tool()
+def publish_to_library(entry: str, license: str = "MIT") -> dict[str, Any]:
+    """Publish an entry from the person's own library to the Plovane library,
+    under the licence they chose. Only after they said yes. It is verified
+    (tests, not a duplicate) before it joins."""
+    from ml.serving import personal
+
+    return personal.publish(entry, license)
 
 
 # Input: path (str | None), code (str | None), filename (str | None), helpers_only (bool)
@@ -109,8 +219,56 @@ def find_helpers_in_file(
 @mcp.tool()
 def get_helper(block_id: str) -> dict[str, Any]:
     """Fetch one library entry in full, code included, by its block_id
-    (e.g. "axios_axios:combineURLs")."""
-    return get_engine().get(block_id)
+    (e.g. "axios_axios:combineURLs"), or a live result by its live: id."""
+    from ml.serving import federated
+
+    return federated.get(block_id)
+
+
+# Input: path (str), max_files (int), as_json (bool)
+# Output: dict[str, Any]
+# Processing: MCP tool: signatures, first doc lines and line ranges of a file or folder.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@mcp.tool()
+def outline_code(path: str, max_files: int = 200, as_json: bool = False) -> dict[str, Any]:
+    """Outline a source file or folder: every class and function as one line,
+    "start-end signature  # first doc line", members indented, no bodies.
+    Read this instead of whole files to find where something is, then
+    read_lines for just that range. Python, JavaScript, TypeScript, C++, CUDA.
+    as_json=True returns the same as structured JSON."""
+    from ml.serving.outline import outline_tree
+
+    return outline_tree(path, max_files=max_files, text=not as_json)
+
+
+# Input: path (str), start (int), end (int)
+# Output: dict[str, Any]
+# Processing: MCP tool: just the lines asked for from one file.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@mcp.tool()
+def read_lines(path: str, start: int, end: int) -> dict[str, Any]:
+    """Read lines start..end of a file (1-based, inclusive), e.g. one
+    function's range from outline_code."""
+    from ml.serving.outline import read_lines as read
+
+    return read(path, start, end)
+
+
+# Input: path (str), name (str)
+# Output: dict[str, Any]
+# Processing: MCP tool: one definition's code by name, or the names it could have meant.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@mcp.tool()
+def read_symbol(path: str, name: str) -> dict[str, Any]:
+    """Read one function, method or class by name from a file: "parse",
+    "Parser.parse" or "Parser::parse". Cheaper than reading the file when
+    you know what you are looking for; an unknown name returns did_you_mean."""
+    from ml.serving.outline import read_symbol as read
+
+    return read(path, name)
 
 
 # Input: language (str | None)
@@ -204,15 +362,28 @@ def explain_ranking(query: str, language: str | None = None, k: int = 5) -> dict
     return get_engine().explain(query, language=language, k=k)
 
 
-# Input: queries (list[str]), language (str | None), k (int)
+# Input: queries (list[str]), language (str | None), k (int), dependencies (list[str] | None), with_code (bool)
 # Output: dict[str, Any]
 # Processing: MCP tool: several library searches in one call.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-15
 @mcp.tool()
-def batch_search(queries: list[str], language: str | None = None, k: int = 3) -> dict[str, Any]:
-    """Run several library searches in one call, e.g. one per step of a plan."""
-    return get_engine().batch(queries, language=language, k=k)
+def batch_search(
+    queries: list[str], language: str | None = None, k: int = 3,
+    dependencies: list[str] | None = None, with_code: bool = False,
+    own_lines: list[int | None] | None = None,
+) -> dict[str, Any]:
+    """Run several library searches in one call, e.g. one per step of a plan.
+    own_lines: for each query, how long your own version would be (or null);
+    each result carries advice (use, check or write), as in search_helpers.
+    Brief results (no code) unless with_code=True; take one with use_helper."""
+    from ml.serving import federated
+
+    return {"results": [
+        {"query": q, **federated.search(q, language=language, k=k, dependencies=dependencies,
+                                        brief=not with_code,
+                                        own_lines=(own_lines or [])[i] if i < len(own_lines or []) else None)["data"]}
+        for i, q in enumerate(queries)]}
 
 
 # -- External models -----------------------------------------------------------

@@ -1,0 +1,71 @@
+"""The use / check / write decision weighed on each search."""
+
+from ml.serving.decision import decide, p_right
+
+BIG = "\n".join(f"    line_{i} = compute({i})" for i in range(25))
+TINY = "def add(a, b):\n    return a + b\n"
+
+
+# Input: none
+# Output: None
+# Processing: A strong, sizeable, on-topic result is used; a tiny one is cheaper to write.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_strong_results_are_used_unless_tiny():
+    big = {"block_id": "x:retry_call", "name": "retry_call", "comments": "Retry a call with backoff.", "fit": "strong",
+           "code": BIG}
+    assert decide("retry a function with exponential backoff", [big])["do"] == "use"
+    tiny = {**big, "code": TINY}
+    assert decide("retry a function with exponential backoff", [tiny])["do"] == "write"
+
+
+# Input: none
+# Output: None
+# Processing: An uncertain result is checked first; a weak one, or one beaten by a short idea of the agent's own, is not used.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_uncertain_results_are_checked_and_own_ideas_win():
+    maybe = {"block_id": "x:partition", "name": "partition", "comments": "Split an iterable into chunks.",
+             "fit": "possible", "code": BIG}
+    assert decide("split a list into chunks", [maybe])["do"] == "check"
+    assert decide("split a list into chunks", [maybe], own_lines=3)["do"] == "write"
+    weak = {**maybe, "fit": "weak"}
+    assert decide("split a list into chunks", [weak])["do"] == "write"
+    assert decide("anything", [])["do"] == "write"
+
+
+# Input: none
+# Output: None
+# Processing: The chance of being right falls with no shared words and for unchecked GitHub finds, and rises for an exact rare name.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_p_right_signals():
+    card = {"name": "make_str", "comments": "Converts a value into a valid string.", "fit": "possible"}
+    assert p_right("slugify a string", card) < p_right("convert a value to a string", card)
+    assert p_right("debounce a function", {"name": "debounce", "fit": "possible"}) >= 0.9
+    assert p_right("debounce a function", {"name": "debounce", "fit": "strong", "from": "github"}) <= 0.45
+
+
+# Input: none
+# Output: None
+# Processing: A strong result that shares only a common word with the request is checked, not used; a rare shared word or its own name keeps "use".
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_common_words_only_is_checked():
+    counts = {"validate": 43, "isbn": 0, "ssn": 2, "retry": 6, "call": 50}
+    wrong = {"name": "fr_ssn", "fit": "strong", "description": "Validate a French social security number.", "lines": 30}
+    assert decide("validate an ISBN-13 number", [wrong], counts=counts)["do"] == "check"
+    assert decide("validate an ISBN-13 number", [wrong])["do"] == "use"  # without counts nothing changes
+    right = {"name": "retry_call", "fit": "strong", "description": "Retry a call with backoff.", "lines": 30}
+    assert decide("retry a function with exponential backoff", [right], counts=counts)["do"] == "use"
+
+
+# Input: none
+# Output: None
+# Processing: Between equally likely results the advice names the higher-ranked one, not the longest.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_advice_keeps_rank_order():
+    first = {"name": "format_bytes", "block_id": "a:format_bytes", "fit": "strong", "description": "Format bytes.", "lines": 12}
+    longer = {"name": "bytes2human", "block_id": "b:bytes2human", "fit": "strong", "description": "Bytes to human.", "lines": 40}
+    assert decide("format bytes as human readable size", [first, longer])["id"] == "a:format_bytes"

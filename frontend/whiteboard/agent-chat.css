@@ -522,3 +522,25 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 .chat-agent .dc-md pre { overflow:auto; max-width:100%; }
 .chat-agent .dc-md table { border-collapse:collapse; font-size:12px; }
 .chat-agent .dc-md th, .chat-agent .dc-md td { border:1px solid var(--border, #ddd); padding:2px 6px; }
+
+/* Autopilot: the switch in the bar, and Atlas's job card in the log (agent-chat.js, backend/whiteboard/autopilot.py). */
+.dc-autopilot { border-radius:999px; }
+.dc-autopilot.on { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.ap-card { margin:6px 0; padding:8px 10px; border:1px solid var(--line); border-left:3px solid #5b4bdb; border-radius:8px; background:#fbfbfe; font-size:11.5px; }
+.ap-card header { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
+.ap-card header span { color:var(--muted); font-size:10.5px; }
+.ap-card header button { margin-left:auto; font-size:10.5px; }
+.ap-card.ap-needs_you { border-left-color:#d98a00; }
+.ap-card.ap-failed { border-left-color:#c8402f; }
+.ap-card.ap-done { border-left-color:#2f9e5b; }
+.ap-task { color:var(--ink); margin-bottom:4px; }
+.ap-workers { list-style:none; margin:0 0 4px; padding:0; display:grid; gap:3px; }
+.ap-workers li { display:grid; grid-template-columns:auto auto 1fr; gap:2px 8px; align-items:baseline; }
+.ap-workers li small { grid-column:1 / -1; color:var(--muted); }
+.ap-workers li span { color:var(--muted); font-size:10.5px; }
+.ap-working span { color:#5b4bdb !important; }
+.ap-done span { color:#2f9e5b !important; }
+.ap-blocked span { color:#d98a00 !important; }
+.ap-card p { margin:3px 0; }
+.ap-ask { margin-top:5px; padding:6px 8px; border-radius:6px; background:#fff6e5; color:#7a4d00; }
+.ap-ask small { display:block; color:#9a7a40; }

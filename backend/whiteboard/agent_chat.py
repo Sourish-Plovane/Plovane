@@ -49,7 +49,8 @@ them, and API endpoints. People talk to you from the whiteboard's prompt panel.
 
 You act only through your tools. read_board shows the current board and your grants. \
 run_command runs one Plovane slash command as you. You write code; you never draw. Read the code with \
-`/context`, create files with `/file create PATH`, write them with `/file save PATH --content "..."`, and add API \
+`/context`; to read one part, `/outline PATH` lists functions with line ranges and `/symbol PATH NAME` returns \
+just one function (Class.method works), which costs far less than a whole file. Create files with `/file create PATH`, write them with `/file save PATH --content "..."`, and add API \
 routes with `/endpoint add SERVICE METHOD /path`. Commands that only change the drawing (/sketch, /block add, \
 /connect, /place, /layout, /style, /overlay define and the like) are refused for agents: Plovane's whiteboard AI \
 redraws the board from the code you write, so the person sees your work appear on its own. find_commands \
@@ -62,10 +63,18 @@ GitHub's code, PyPI/npm packages and Hugging Face, and answers how to get it: in
 project's requirements or package.json and import it), insert a library function with \
 `/insert BLOCK_ID --into PATH` (its licence credit goes in with it), use a Hugging Face model, or write it. \
 Read each option's "about" text and pick the one that really does the piece. \
-2. For one more piece later, `/rank "what it does" --k 5` searches the library and \
-`/discover "what it does" --language LANG` searches the web the same way. \
+2. For one more piece later, `/rank "what it does" --k 5` searches the library and, at the same time, \
+GitHub's code in any language, package registries and Hugging Face; `/insert` a live result (id live:...) \
+and it joins the library with its citation. \
 3. Write by hand only the pieces nothing covered and the code that joins them; say in your reply what you \
 reused, from where and under which licence. `/file create` is refused until you have searched (LIBRARY_FIRST).
+4. Each `/rank` reply ends with advice (use, check or write), weighing how likely the best result is right \
+against what writing it yourself costs. Decide by yourself, without asking the person which function to use: \
+take a ranked result only when you have no better idea, and add `--own-lines N` when you already know a short \
+way to write it.
+5. When you wrote a function that looks reusable (6+ lines, stands alone), `/save` it to the person's own \
+library (private), then ask them whether to publish it (`/publish ID --license MIT`). Never publish without \
+their yes.
 
 Every command you run is checked against your grants. A FORBIDDEN result means you lack access: \
 say which path or block you need and that a person can grant it with \
@@ -137,6 +146,7 @@ class Conversation:
         self.provider = ""  # set by the first turn; the message format depends on it
         self.model = ""  # likewise; a chat keeps one model so its history stays valid
         self.pending: list[str] = []  # prompts Atlas or the person slipped in while a turn was running
+        self.brief = ""  # autopilot: the team's shared brief, the same for every worker so it is cached once
 
 
 # Input: chosen_for_agent (str)
@@ -245,6 +255,30 @@ class AgentChat:
 
         return instructions_for(self.workspace.board, agent)
 
+    # Input: convo (Conversation)
+    # Output: str | list[dict[str, Any]]
+    # Processing: The system prompt, shared parts first so the model provider caches them once. An agent on a context plane (.plovane/context.plc) gets the rules and its subcontexts (the same for every plane sharing them), then its plane's context and any autopilot team brief (the same for every agent on the plane), then its own name and instructions. An agent on no plane and no autopilot job gets the plain prompt.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def _system(self, convo: Conversation) -> str | list[dict[str, Any]]:
+        from backend.whiteboard import plc
+
+        try:
+            shared_context, plane_context = plc.system_parts(plc.load(self.workspace.root), convo.agent)
+        except (plc.PlcError, OSError):
+            shared_context, plane_context = "", ""  # a broken context file must not stop the agent
+        if not convo.brief and not plane_context:
+            return SYSTEM.format(agent=convo.agent) + self._instructions(convo.agent)
+        rules = SYSTEM.replace("You are {agent}, an AI agent", "You are an AI agent").replace("{agent}", "YOUR_NAME")
+        first = rules + ("\n\n# Shared subcontexts (memory saved once, read by every plane they join)\n"
+                         + shared_context if shared_context else "")
+        second = "\n\n".join(part for part in (
+            "# Your context plane\n" + plane_context if plane_context else "",
+            "# Team brief (shared by every agent on this job)\n" + convo.brief if convo.brief else "") if part)
+        blocks = [{"type": "text", "text": first, "cache_control": {"type": "ephemeral"}},
+                  {"type": "text", "text": second, "cache_control": {"type": "ephemeral"}}]
+        return blocks + [{"type": "text", "text": f"Your name is {convo.agent}." + self._instructions(convo.agent)}]
+
     # Input: agent (str), since (int)
     # Output: dict[str, Any]
     # Processing: The agent's grants, whether a turn is running, and events from ``since`` on.
@@ -264,12 +298,12 @@ class AgentChat:
                     "running": bool(convo and convo.running), "events": events,
                     "next": len(convo.events) if convo else 0}
 
-    # Input: agent (str), text (str)
+    # Input: agent (str), text (str), brief (str | None)
     # Output: dict[str, Any]
-    # Processing: Record the person's message and start a turn on a background thread.
-    # Changed by: Claude
-    # Date: 2026-11-09
-    def send(self, agent: str, text: str) -> dict[str, Any]:
+    # Processing: Record the person's message (and, for an autopilot worker, its team brief) and start a turn on a background thread.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def send(self, agent: str, text: str, brief: str | None = None) -> dict[str, Any]:
         with self.lock:
             self.workspace.sync()
             record = self.workspace.board.agents.get(agent)
@@ -285,6 +319,8 @@ class AgentChat:
                 raise RuntimeError(f"this chat used {convo.provider}; start a new chat to switch to {name}")
             convo.provider = name
             convo.model = convo.model or model
+            if brief is not None:
+                convo.brief = brief
             convo.running = True
             convo.messages.append({"role": "user", "content": text})
             self._event(convo, "user", text=text)
@@ -407,7 +443,7 @@ class AgentChat:
                                             "ANTHROPIC_API_KEY or DEEPSEEK_API_KEY exported in the same "
                                             f"terminal, or run `ant auth login`. ({exc})")
             return
-        system = SYSTEM.format(agent=convo.agent) + self._instructions(convo.agent)
+        system = self._system(convo)
         for _ in range(MAX_STEPS):
             try:
                 response = client.beta.messages.create(
@@ -473,7 +509,8 @@ class AgentChat:
             return
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
-        system = {"role": "system", "content": SYSTEM.format(agent=convo.agent) + self._instructions(convo.agent)}
+        built = self._system(convo)
+        system = {"role": "system", "content": built if isinstance(built, str) else "\n\n".join(b["text"] for b in built)}
         limit = "max_completion_tokens" if name == "openai" else "max_tokens"
         for _ in range(MAX_STEPS):
             try:

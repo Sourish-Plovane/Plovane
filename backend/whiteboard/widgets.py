@@ -10,6 +10,8 @@ undo history and no .plo rewrite for every tick of a progress bar.
     status      a light: idle, working, waiting, done or failed, with a line of text
     checklist   a plan: items that are todo, doing, done or failed
     metric      one number with a unit and a sparkline of its recent values (tokens, cost, GPU use)
+    chart       a line, area, bar or pie chart of points (set ID point N adds one)
+    animation   a block or arrow that pulses, glows, shakes, bounces, spins, blinks or flows
     timer       time so far and time left (from a task, or started when it is put)
     log         the last lines something wrote
     note        a callout with text
@@ -318,11 +320,18 @@ class Facts:
                 shown["text"] = agent["doing"] or (f"on {agent['file']}" if agent.get("file") else agent["state"])
         live = self.store["values"].get(wid, {})
         for name in ("label", "on", "color", "value", "max", "unit", "state", "text", "icon", "items", "pulse",
-                     "lines", "history"):
+                     "lines", "history", "points", "labels", "style", "effect", "seconds"):
             if name in live:
                 shown[name] = live[name]
         if "items" in shown:
             shown["items"] = [normal_item(i) for i in shown["items"]]
+        if shown.get("kind") == "chart" and shown.get("value") is None and shown.get("points"):
+            shown["value"] = shown["points"][-1]
+        if shown.get("kind") == "animation":
+            started = live.get("started")
+            seconds = shown.get("seconds")
+            shown["running"] = not (seconds and started and time.time() - started > seconds)
+            shown["ends_at"] = started + seconds if seconds and started else None
         if shown.get("kind") == "timer" and "left" not in shown:
             started = live.get("started") or spec.get("started")
             shown["elapsed"] = round(time.time() - started) if started else None

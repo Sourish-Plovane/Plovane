@@ -17,6 +17,7 @@ from typing import Any
 
 from ml.ingest.extract import extract
 from ml.ingest.find_helpers import find_helpers
+from ml.serving.reuse import PLACEHOLDER
 from backend.whiteboard import codegen, sandbox
 from backend.whiteboard.refactor import symbols
 from backend.whiteboard.engine import Context
@@ -52,35 +53,57 @@ def code_of(ctx: Context, target: str) -> tuple[str, str, Block | None]:
     raise OpError("INVALID_ARGS", f"{block.id} is a {block.kind}; give a file or function block")
 
 
-# Input: ctx (Context), query (str), k (Any), language (str | None), category (str | None)
+# Input: ctx (Context), query (str), k (Any), language (str | None), category (str | None), own_lines (Any)
 # Output: dict[str, Any]
-# Processing: Search the verified library and return ranked slim cards.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Search the library and the live sources (GitHub code, registries, Hugging Face) together and return ranked slim cards; advice says use, check or write it yourself.
+# Changed by: Claude Code
+# Date: 2026-12-16
 @operation("library.rank", command="/rank", mutates=False)
 def rank(ctx: Context, query: str, k: Any = 5, language: str | None = None,
-         category: str | None = None) -> dict[str, Any]:
-    """Searches the verified library for a task and returns ranked slim cards."""
+         category: str | None = None, own_lines: Any = None) -> dict[str, Any]:
+    """Searches the library and live sources for a task and returns ranked slim cards."""
+    from ml.serving import federated
+
     engine = ctx.library()
     count = integer(k, "k")
     wanted = count * 3 if category else count
-    found = engine.search(query, language=language, k=wanted)["data"]
+    found = federated.search(query, language=language, k=wanted, brief=False, engine=engine,
+                             own_lines=integer(own_lines, "own lines") if own_lines else None)["data"]
     cards = found["recommendations"]
     if category:
         cards = [c for c in cards if engine.by_id.get(c["block_id"]) and
                  engine.by_id[c["block_id"]].category == category][:count]
-    return {"query": query, "query_id": found["query_id"], "recommendations": cards,
-            "scores_calibrated": found.get("cutoff_enforced", False)}
+    reply = {"query": query, "query_id": found.get("query_id"), "recommendations": cards,
+             "scores_calibrated": found.get("cutoff_enforced", False), "advice": found["advice"]}
+    if found.get("live"):
+        reply["live"] = found["live"]
+    return reply
 
 
 # Input: ctx (Context), entry (str), into (str)
 # Output: dict[str, Any]
-# Processing: Copy a library entry's exact code into the project as a block.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Copy a library entry's exact code into the project as a block; live code is adopted into the library first.
+# Changed by: Claude Code
+# Date: 2026-12-16
 @operation("library.insert", command="/insert")
 def insert(ctx: Context, entry: str, into: str) -> dict[str, Any]:
     """Inserts a library entry as a block, copying the exact tested code."""
+    adopted = None
+    if entry.startswith("live:"):
+        # Code found live joins the library the first time it is used, with its citation, and the use is counted.
+        from ml.serving import sources
+
+        adopted = sources.adopt(entry)
+        if not adopted.get("ok"):
+            raise OpError("NOT_FOUND", adopted["error"])
+        entry = adopted["entry"]
+    else:
+        from ml.serving.federated import adopted_ids
+
+        if entry in adopted_ids(ctx.library()):
+            from ml.serving.adoption import record_use
+
+            adopted = record_use(entry)
     found = ctx.library().get(entry)
     if "error" in found:
         raise OpError("NOT_FOUND", f"{found['error']}; similar: {found.get('did_you_mean', [])}")
@@ -105,8 +128,14 @@ def insert(ctx: Context, entry: str, into: str) -> dict[str, Any]:
         owner = ctx.board.block_for_path(destination)
         block = ctx.new_block("function", found["name"], parent=owner.id if owner else None, symbol=found["name"],
                               meta={"file": destination, "library": found["block_id"], "license": found["license"]})
-        return {"block": block.id, "file": destination, "entry": found["block_id"]}
-    path = f"{destination}/{found['name']}.{EXTENSION.get(language, 'txt')}".lstrip("/")
+        return with_adoption({"block": block.id, "file": destination, "entry": found["block_id"]}, adopted)
+    if found.get("type") == "template":
+        # A whole-file template: INTO names the file to write (.github/workflows/ci.yml), or the folder for it.
+        filename = os.path.basename(found["name"])
+        named = "." in os.path.basename(destination) or os.path.basename(destination).lower() == "dockerfile"
+        path = destination if named else f"{destination}/{filename}".lstrip("/")
+    else:
+        path = f"{destination}/{found['name']}.{EXTENSION.get(language, 'txt')}".lstrip("/")
     ctx.require(path)
     if ctx.fs.exists(path):
         raise OpError("CONFLICT", f"{path} already exists")
@@ -114,7 +143,22 @@ def insert(ctx: Context, entry: str, into: str) -> dict[str, Any]:
     parent = ensure_folder_block(ctx, os.path.dirname(path))
     block = ctx.new_block("file", os.path.basename(path), parent=parent, path=path,
                           meta={"language": language, "library": found["block_id"], "license": found["license"]})
-    return {"block": block.id, "file": path, "entry": found["block_id"], "license": found["license"]}
+    reply = {"block": block.id, "file": path, "entry": found["block_id"], "license": found["license"]}
+    placeholders = sorted(set(PLACEHOLDER.findall(found["code"])))
+    if placeholders:
+        reply["fill_in"] = placeholders  # a starter template's blanks, e.g. $default-branch -> main
+    return with_adoption(reply, adopted)
+
+
+# Input: reply (dict[str, Any]), adopted (dict[str, Any] | None)
+# Output: dict[str, Any]
+# Processing: Add to an insert's reply how many people have used the adopted entry and whether everyone is shown it yet.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def with_adoption(reply: dict[str, Any], adopted: dict[str, Any] | None) -> dict[str, Any]:
+    if adopted:
+        reply["adopted"] = {k: adopted[k] for k in ("adopters", "promoted") if k in adopted}
+    return reply
 
 
 # Input: ctx (Context), category (str | None), language (str | None), limit (Any)
@@ -232,18 +276,18 @@ def suggest(ctx: Context, target: str) -> dict[str, Any]:
 
 # Input: ctx (Context), block (str), private (Any), public (Any)
 # Output: dict[str, Any]
-# Processing: Check a block (standalone, not a duplicate, tests pass) and queue it for the library.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Save a block's standalone helpers to the person's own library (private); reply with the question to ask, whether to publish. --public also publishes, once its tests pass.
+# Changed by: Claude Code
+# Date: 2026-12-16
 @operation("library.save", command="/save")
 def save(ctx: Context, block: str, private: Any = False, public: Any = False) -> dict[str, Any]:
-    """Saves a block to the library after naming, tests, and verification."""
+    """Saves a block to your own library; asks whether to publish it to the Plovane library."""
     from backend.whiteboard.registry import flag
+    from ml.serving import personal
 
     if flag(private) and flag(public):
         raise OpError("INVALID_ARGS", "choose --private or --public")
     code, file, owner = code_of(ctx, block)
-    language = codegen.language_of(file)
     checks: dict[str, Any] = {}
     helpers = find_helpers(code, file)
     checks["standalone"] = bool(helpers["helpers"]) and not helpers["near_helpers"]
@@ -254,25 +298,64 @@ def save(ctx: Context, block: str, private: Any = False, public: Any = False) ->
     checks["not_duplicate"] = not duplicates
     if duplicates:
         checks["duplicates"] = {f["name"]: f["best_match"]["block_id"] for f in duplicates}
-    tests = sandbox.run_affected(ctx.root, {file: ctx.fs.read(file)})
-    checks["tests"] = tests["passed"]
+    if not (checks["standalone"] and checks["not_duplicate"]):
+        return {"saved": False, "checks": checks}
+    saved = [personal.save(file, h["name"], source=code) for h in helpers["helpers"]]
+    ids = [s["id"] for s in saved if s.get("saved")] + [s["already"] for s in saved if s.get("already")]
+    reply: dict[str, Any] = {"saved": True, "visibility": "private", "entries": ids, "checks": checks}
+    if not flag(public):
+        names = ", ".join(h["name"] for h in helpers["helpers"])
+        reply["ask"] = (f"Saved {names} to your library (only you can see it). Publish to the Plovane library "
+                        f"so others can reuse it? It is checked first, and you choose the licence.")
+        reply["publish"] = [f"/publish {i} --license MIT" for i in ids]
+        return reply
+    return {**reply, **publish_checked(ctx, ids, file, "MIT")}
+
+
+# Input: ctx (Context), ids (list[str]), file (str), license (str)
+# Output: dict[str, Any]
+# Processing: Run the tests that cover a file and, when they pass, queue its saved entries for the public library.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def publish_checked(ctx: Context, ids: list[str], file: str, license: str) -> dict[str, Any]:
+    from ml.serving import personal
+
+    tests = sandbox.run_affected(ctx.root, {file: ctx.fs.read(file)}) if ctx.fs.exists(file) else {"passed": None}
+    checks: dict[str, Any] = {"tests": tests["passed"]}
     if tests["passed"] is None:
         checks["tests_note"] = "no tests cover this code; the library only admits tested code"
     elif tests["passed"] is False:
-        checks["tests_output"] = tests["output"][-1500:]
-    ok = checks["standalone"] and checks["not_duplicate"] and tests["passed"] is True
-    if not ok:
-        return {"saved": False, "checks": checks}
-    submission = {"submitted_at": now(), "visibility": "public" if flag(public) else "private",
-                  "language": language, "file": file, "block": owner.id if owner else None,
-                  "functions": [h["name"] for h in helpers["helpers"]], "code": code,
-                  "status": "pending_verification"}
+        checks["tests_output"] = tests.get("output", "")[-1500:]
+    if tests["passed"] is not True:
+        return {"published": False, "publish_checks": checks}
+    queued = [personal.publish(i, license) for i in ids]
     ctx.ws.store.ensure()
     with ctx.ws.store.submissions.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(submission) + "\n")
+        for i, q in zip(ids, queued):
+            if q.get("queued"):
+                handle.write(json.dumps({"submitted_at": now(), "entry": i, "file": file, "license": license,
+                                         "visibility": "public", "status": "pending_verification"}) + "\n")
     ctx.notes.append("queued for verification (B12-B14); it joins the library once verified")
-    return {"saved": True, "status": "pending_verification", "checks": checks,
-            "visibility": submission["visibility"]}
+    return {"published": all(q.get("queued") for q in queued), "status": "pending_verification",
+            "publish_checks": checks, "license": license}
+
+
+# Input: ctx (Context), entry (str), license (str)
+# Output: dict[str, Any]
+# Processing: Publish an entry from the person's own library to the Plovane library, under the licence they chose.
+# Changed by: Claude Code
+# Date: 2026-12-16
+@operation("library.publish", command="/publish")
+def publish(ctx: Context, entry: str, license: str = "MIT") -> dict[str, Any]:
+    """Publishes one of your saved entries to the Plovane library, once its tests pass."""
+    from ml.serving import personal
+
+    row = next((r for r in personal.records() if r["id"] == entry), None)
+    if row is None:
+        raise OpError("NOT_FOUND", f"{entry} is not in your library; /save it first")
+    path = row.get("source_path") or ""
+    rel = os.path.relpath(path, ctx.root) if os.path.isabs(path) else path
+    return publish_checked(ctx, [entry], rel, license)
 
 
 # Input: ctx (Context), block (str)

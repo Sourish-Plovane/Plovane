@@ -261,6 +261,12 @@ class Board:
     their live values sit beside the board in .plovane/widgets.json (widgets.py)."""
     reactions: dict[str, dict[str, Any]] = field(default_factory=dict)
     """The .plo file's "when" reactions: {"if": condition, "do": plo text}, keyed by id."""
+    bases: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The board's own bases (bases.py): which diagram a sheet draws on top and what goes under it, keyed by id."""
+    setups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The board's own setups: a base with overlays on it, keyed by id (built-in ones are in bases.py)."""
+    links: list[str] = field(default_factory=list)
+    """Other .plo files linked into this one (/plo link); what they define carries "from": the file."""
     view: dict[str, Any] = field(default_factory=dict)
     alerts: list[dict[str, Any]] = field(default_factory=list)
     compiles: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -308,6 +314,9 @@ class Board:
             views=dict(data.get("views", {})),
             widgets=dict(data.get("widgets", {})),
             reactions=dict(data.get("reactions", {})),
+            bases=dict(data.get("bases", {})),
+            setups=dict(data.get("setups", {})),
+            links=list(data.get("links", [])),
             view=dict(data.get("view", {})),
             alerts=list(data.get("alerts", [])),
             compiles=dict(data.get("compiles", {})),

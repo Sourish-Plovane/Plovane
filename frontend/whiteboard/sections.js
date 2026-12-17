@@ -12,6 +12,7 @@
   const OWN_SECTION = 6 // a top-level folder with at least this many files under it gets its own section
   const SPREAD_TO = 5   // a section with fewer cards opens its biggest folder card into the cards inside it
   const MAX_CARDS = 12  // ...but never into more cards than this
+  const MAX_PARTS = 24  // a "what each part does" section explains at most this many files
 
   // ---------------------------------------------------------------------------- layout -----
 
@@ -61,34 +62,55 @@
   function layout(kids, frame, inner, h, edges) {
     const pad = frame.w * 0.022, gap = frame.w * 0.028, headH = frame.w * 0.034, W = frame.w - 2 * pad
     const cardW = frame.w * 0.125, cardH = frame.w * 0.058 // a card's name stays readable at the overview zoom
-    const files = b => { const kids = h.childrenOf(b.id); return kids.length ? kids.reduce((n, k) => n + files(k), 0) : 1 }
-    const arch = kids.filter(b => ARCH.has(b.kind))
-    const folders = kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION)
-    const rest = kids.filter(b => !arch.includes(b) && !folders.includes(b))
+    // The base says what this sheet draws: the diagram on top (or not), and under it what each part does, the folders, or nothing.
+    const wbApi = window.PlovaneWhiteboard, B = wbApi?.board?.bases
+    const onFiles = wbApi?.plo === (wbApi?.FILE_EXPLORER || 'whiteboards/files.plo')
+    const base = onFiles || !B ? { top: 'flow', bottom: 'folders' } : (B.view?.spec || { top: 'flow', bottom: 'parts' })
+    const hidden = new Set(onFiles ? [] : (B?.hidden || []))
+    const kidsOf = id => h.childrenOf(id).filter(k => !hidden.has(k.id))
+    kids = kids.filter(b => !hidden.has(b.id))
+    const files = b => { const kids = kidsOf(b.id); return kids.length ? kids.reduce((n, k) => n + files(k), 0) : 1 }
+    const arch = base.top === 'none' ? [] : kids.filter(b => ARCH.has(b.kind))
+    const folders = base.bottom === 'folders' ? kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION) : []
+    const rest = base.bottom === 'folders' ? kids.filter(b => !ARCH.has(b.kind) && !folders.includes(b)) : []
     // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to MAX_CARDS).
     const spread = f => {
-      let cards = h.childrenOf(f.id)
+      let cards = kidsOf(f.id)
       for (let guard = 0; cards.length < SPREAD_TO && guard < 4; guard++) {
-        const big = cards.filter(c => c.kind === 'folder' && h.childrenOf(c.id).length).sort((a, b) => files(b) - files(a))[0]
-        if (!big || cards.length - 1 + h.childrenOf(big.id).length > MAX_CARDS) break
+        const big = cards.filter(c => c.kind === 'folder' && kidsOf(c.id).length).sort((a, b) => files(b) - files(a))[0]
+        if (!big || cards.length - 1 + kidsOf(big.id).length > MAX_CARDS) break
         const at = cards.indexOf(big)
-        cards = [...cards.slice(0, at), ...h.childrenOf(big.id), ...cards.slice(at + 1)]
+        cards = [...cards.slice(0, at), ...kidsOf(big.id), ...cards.slice(at + 1)]
       }
       return cards
     }
     const archSection = arch.length ? { id: 'section-architecture', title: 'How it fits together', sub: 'The main parts and what talks to what', cards: arch, arch: true } : null
     const code = folders.map(f => ({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || f.path || '', cards: spread(f), folder: f }))
     if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: rest })
+    if (base.bottom === 'parts') {
+      // What each part does: every file under each top folder, each with the sentence that says what it is for.
+      const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
+      const tops = kids.filter(b => !ARCH.has(b.kind))
+      for (const f of tops.filter(b => b.kind === 'folder')) {
+        const all = filesUnder(f)
+        if (all.length) code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards: all.slice(0, MAX_PARTS), more: all.length - Math.min(all.length, MAX_PARTS), parts: true, folder: f })
+      }
+      const loose = tops.filter(b => b.kind !== 'folder')
+      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: loose, parts: true })
+    }
 
     const sections = [...(archSection ? [archSection] : []), ...code]
     const cg = gap * 1.1
     // Input: s (object)
     // Output: number
     // Processing: The width a section would like: enough columns for its cards to come out a little wider than tall overall.
+    const partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
+    const archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
     const natural = s => {
       if (s.arch) { const n = tiers(s.cards, edges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
+      const cw0 = s.parts ? partW : cardW
       const cols = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2))))
-      return cols * cardW + (cols - 1) * cg + 2 * pad
+      return cols * cw0 + (cols - 1) * cg + 2 * pad
     }
     // Input: s (object), width (number)
     // Output: object (where each card goes inside the section, relative to its top-left, and the height)
@@ -98,14 +120,15 @@
       if (s.arch) {
         const cols = tiers(s.cards, edges), n = cols.length, rows = Math.max(...cols.map(c => c.length))
         const cw = Math.min(cardW * 1.05, body / (n + (n - 1) * 0.45)), colGap = n > 1 ? Math.min(cw * 0.9, (body - n * cw) / (n - 1)) : 0
-        const ch = cardH, rowGap = cg * 0.8, left = pad + (body - (n * cw + (n - 1) * colGap)) / 2
+        const ch = archH, rowGap = cg * 0.8, left = pad + (body - (n * cw + (n - 1) * colGap)) / 2
         cols.forEach((col, c) => col.forEach((b, r) => spots.push({ b, x: left + c * (cw + colGap), y: top + (rows - col.length) * (ch + rowGap) / 2 + r * (ch + rowGap), w: cw, h: ch })))
         return { spots, height: top + rows * ch + (rows - 1) * rowGap + pad }
       }
-      const cols = Math.max(1, Math.min(s.cards.length, Math.floor((body + cg) / (cardW * 0.8 + cg))))
+      const cw0 = s.parts ? partW : cardW, ch0 = s.parts ? partH : cardH
+      const cols = Math.max(1, Math.min(s.cards.length, Math.floor((body + cg) / (cw0 * 0.8 + cg))))
       const cw = (body - cg * (cols - 1)) / cols, rows = Math.ceil(s.cards.length / cols)
-      s.cards.forEach((b, j) => spots.push({ b, x: pad + (j % cols) * (cw + cg), y: top + Math.floor(j / cols) * (cardH + cg), w: cw, h: cardH }))
-      return { spots, height: top + rows * cardH + (rows - 1) * cg + pad }
+      s.cards.forEach((b, j) => spots.push({ b, x: pad + (j % cols) * (cw + cg), y: top + Math.floor(j / cols) * (ch0 + cg), w: cw, h: ch0 }))
+      return { spots, height: top + rows * ch0 + (rows - 1) * cg + pad }
     }
     const view = document.getElementById('canvas-viewport')
     const aspect = Math.max(1.2, Math.min(3, ((view?.clientWidth || 1400) - 80) / Math.max(200, (view?.clientHeight || 700) - 120)))
@@ -126,7 +149,7 @@
         return out
       })
       // Cards squeezed too narrow to read rule a plan out (architecture names are longer, so they need more room).
-      const crowd = laid.flat().some(o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : 0.75))) ? 1 : 0
+      const crowd = laid.flat().some(o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))) ? 1 : 0
       const score = Math.abs(Math.log((frame.w / total) / aspect)) + crowd * 10
       if (!plan || score < plan.score) plan = { laid, score }
     }
@@ -139,7 +162,7 @@
         o.spots.forEach(sp => {
           const rect = { x: x + sp.x, y: y + sp.y, w: sp.w, h: sp.h }
           cards.push({ id: sp.b.id, rect })
-          html += o.s.arch ? archCard(sp.b, rect, h) : sectionCard(sp.b, rect, h, o.s.folder)
+          html += o.s.arch ? archCard(sp.b, rect, h) : o.s.parts ? partCard(sp.b, rect, h, o.s.folder) : sectionCard(sp.b, rect, h, o.s.folder)
         })
         headers.push({ x, y, w: o.width, h: headH })
         frames.push({ s: o.s, x, top: y, width: o.width, height: o.height })
@@ -150,7 +173,7 @@
     const framesHTML = frames.map(({ s, x, top, width, height }) => {
       const go = s.folder ? ` data-section-go="${h.esc(s.folder.id)}" title="Zoom into ${h.esc(s.title)}"` : ''
       return `<section class="wb-section ${s.arch ? 'arch' : ''}" data-section="${h.esc(s.id)}" style="left:${x}px;top:${top}px;width:${width}px;height:${height}px">
-        <header style="height:${headH}px;font-size:${headH * 0.5}px"${go}><b>${s.arch ? '◇' : s.folder ? '▰' : '▤'} ${h.esc(s.title)}</b><small>${h.esc(s.sub)}${s.arch ? '' : ` · ${s.cards.length} shown · point at a card to see what it uses`}</small></header></section>`
+        <header style="height:${headH}px;font-size:${headH * 0.5}px"${go}><b>${s.arch ? '◇' : s.folder ? '▰' : '▤'} ${h.esc(s.title)}</b><small>${h.esc(s.sub)}${s.arch ? ' · click an arrow to see the steps it goes through' : s.parts ? ` · ${s.cards.length} part${s.cards.length === 1 ? '' : 's'}${s.more ? `, ${s.more} more inside` : ''} · click one to read its code` : ` · ${s.cards.length} shown · point at a card to see what it uses`}</small></header></section>`
     }).join('')
     return { html: framesHTML + html, cards, headers, height: y + pad * 0.2 }
   }
@@ -166,7 +189,41 @@
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b), kind = { external: 'outside system', server: 'server', service: 'service', database: 'database', queue: 'queue' }[b.kind] || b.kind
     return `<article class="nest-card ${h.esc(b.kind)}-card arch-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.24, r.w * 0.09)}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
-      <small>${h.esc(kind)}${sub && sub !== b.kind ? ` · ${h.esc(sub)}` : ''}</small></article>`
+      <small>${h.esc(kind)}${sub && sub !== b.kind ? ` · ${h.esc(sub)}` : ''}</small>${doesHTML(b, h)}</article>`
+  }
+
+  /**
+   * Input: b (object), h (object)
+   * Output: string
+   * Processing: What a part of the diagram does, from its labelled arrows: "sends email → smtp", at most three lines.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function doesHTML(b, h) {
+    const board = window.PlovaneWhiteboard?.board?.board
+    if (!board) return ''
+    const named = id => board.blocks?.[id]?.name || id
+    const lines = Object.values(board.arrows || {}).filter(a => a.source === b.id && (a.style?.label || a.endpoint))
+      .map(a => `${a.style?.label || a.endpoint} → ${named(a.target)}`)
+    if (!lines.length) return ''
+    return `<ul class="arch-does">${lines.slice(0, 3).map(l => `<li>${h.esc(l)}</li>`).join('')}${lines.length > 3 ? `<li class="more">+${lines.length - 3} more</li>` : ''}</ul>`
+  }
+
+  /**
+   * Input: b (object), r (object), h (object), folder (object | undefined)
+   * Output: string
+   * Processing: A card for one file in "what each part does": its name and folder, the sentence that says what it is for, and its language, with overlay marks and widgets.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function partCard(b, r, h, folder) {
+    const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b)
+    const rel = folder && b.path && folder.path && b.path.startsWith(folder.path + '/') ? b.path.slice(folder.path.length + 1) : (b.path || b.name || '')
+    const where = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
+    const does = sub && sub !== b.path && sub !== b.kind ? sub : 'Not described yet.'
+    return `<article class="nest-card ${h.esc(b.kind)}-card part-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.13, r.w * 0.065)}px">
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
+      <p class="part-does">${h.esc(does)}</p><small>${h.esc(b.meta?.language || b.kind)}</small></article>`
   }
 
   /**

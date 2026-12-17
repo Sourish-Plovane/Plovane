@@ -48,3 +48,26 @@ def test_watcher_syncs_when_files_are_added(tmp_path):
     (tmp_path / "src" / "new.py").write_text("x = 1\n")
     assert watcher.check() and calls == [1]
     assert not watcher.check()
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check undo and redo keep working on the main whiteboard after the File explorer is made and synced, and that a redraw from the code never takes away what the person can redo.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_undo_and_redo_survive_the_file_explorer(tmp_path):
+    pytest.importorskip("flask")
+    from backend.whiteboard.server import create_app
+
+    ws = project(tmp_path, {"src/app.py": "print('hi')\n"})
+    app = create_app(ws)
+    app.config["plovane_watch"] = False
+    client = app.test_client()
+    assert ws.execute("block.add", {"kind": "service", "name": "one", "layer": 1})["ok"]
+    client.post("/api/v1/whiteboard/explorer")  # makes whiteboards/files.plo, then keeps changing it
+    assert client.post("/api/v1/whiteboard/undo", json={}).get_json()["ok"]
+    assert "one" not in ws.board.blocks
+    (tmp_path / "src/app.py").write_text("print('changed')\n")
+    client.post("/api/v1/whiteboard/explorer")  # an empty board would redraw here, wiping the redo
+    assert client.post("/api/v1/whiteboard/redo", json={}).get_json()["ok"]
+    assert "one" in ws.board.blocks

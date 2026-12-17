@@ -372,7 +372,7 @@ DRAWING_OPS = frozenset({
     "theme", "view.layout",
     "arrow.detail", "block.pin", "block.unpin", "flow.import", "flow.make", "overlay.from_template", "overlay.rule",
     "project.refresh", "readable.fix", "text.color", "text.shorten", "text.size", "text.weight", "text.wrap",
-    "block.put", "arrow.put", "endpoint.put", "layer.put", "overlay.builtin",  # .plo statements Atlas writes
+    "block.put", "arrow.put", "endpoint.put", "layer.put", "overlay.builtin", "base.put", "setup.put",  # .plo statements Atlas writes
 })
 """Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
 AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
@@ -651,7 +651,7 @@ class Workspace:
     def check_actor(self, spec: OpSpec, actor: str) -> None:
         if actor == USER:
             return
-        if actor not in self.board.agents:
+        if actor not in self.board.agents and actor != BOARD_AI:  # Atlas is built in: reactions run as it on any board
             raise OpError("FORBIDDEN", f"unknown agent {actor!r}; a person adds it with /agent add")
         if not spec.agents:
             raise OpError("FORBIDDEN", f"{spec.command} changes access and only a person may run it")

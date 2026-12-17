@@ -61,15 +61,21 @@ def folder_stamp(root: Path) -> tuple:
 
 # Input: workspace (Workspace)
 # Output: bool
-# Processing: Create the File explorer whiteboard file if the project has none yet; True when it was made.
+# Processing: Create the File explorer whiteboard file if the project has none yet, keeping it out of the person's undo history (the File explorer keeps changing that file, which would block every undo after it); True when it was made.
 # Changed by: Claude Code
-# Date: 2026-12-10
+# Date: 2026-12-16
 def ensure_board(workspace: Any) -> bool:
     if (workspace.root / FILE_EXPLORER).is_file():
         return False
     reply = workspace.execute("board.new", {"path": FILE_EXPLORER}, actor=USER)
     if not reply["ok"] and reply["error"]["code"] != "CONFLICT":
         raise RuntimeError(reply["error"]["message"])
+    with workspace.store.locked():
+        history = workspace.store.load_history()
+        if history["undo"] and history["undo"][-1]["op"] == "board.new" and \
+                history["undo"][-1]["args"].get("path") == FILE_EXPLORER:
+            history["undo"].pop()
+            workspace.store.save_history(history)
     return True
 
 

@@ -42,6 +42,10 @@ Statements:
     set WIDGET value 42 text "epoch 3"     change a widget's live value
     set WIDGET item "tests" done           tick a checklist item (todo, doing, done, failed)
     log WIDGET "line"                      add a line to a log widget
+    set CHART point 1.1                    add a point to a chart
+    animate BLOCK glow [for 5 seconds]     move a block (pulse glow shake bounce spin blink)
+    animate A -> B flow                    move an arrow (flow glow pulse blink)
+    stop animating BLOCK | A -> B          stop it
     ask AGENT "prompt"                     slip a prompt into an agent's chat (Atlas and people)
     remove widget ID | remove when ID
 
@@ -64,15 +68,28 @@ HEADER = f"plo {VERSION}"
 CONDITION_OPS = ("=", "!=", ">", ">=", "<", "<=", "in", "contains", "matches", "regex")
 WORD_OPS = ("in", "contains", "matches", "regex")
 KEYWORDS = ("block", "arrow", "endpoint", "layer", "agent", "check", "overlay", "role", "widget", "when",
-            "set", "log", "ask", "remove", "if")
+            "set", "log", "ask", "remove", "if", "base", "setup", "link", "grid", "about", "preset", "template",
+            "animate", "stop")
+OWN_WORDS = ("grid", "about", "preset", "template")
+"""Statements whose first word a command also starts with: the statement wins unless the next word makes a command."""
+REMOVABLE = {"widget": "widget", "when": "when", "layer": "number", "role": "role", "overlay": "overlay",
+             "base": "base", "setup": "setup"}
+"""What remove takes (remove layer 3, remove role cyber, ...) and the argument each one names."""
 SKETCH_WORDS = ("service", "server", "database", "queue", "external")
-RESERVED = ("if", "elif", "else", "and", "or", "not", "true", "false", "null", "exists", "on", "by", "data",
+RESERVED = ("if", "elif", "else", "and", "or", "not", "true", "false", "null", "exists", "on", "by", "data", "is",
+            "always", "otherwise",
             *WORD_OPS)
-WIDGET_KINDS = ("progress", "status", "checklist", "metric", "timer", "log", "note", "highlight")
+WIDGET_KINDS = ("progress", "status", "checklist", "metric", "timer", "log", "note", "highlight", "chart",
+                "animation")
+CHART_STYLES = ("line", "area", "bar", "pie")
+ANIMATION_EFFECTS = ("pulse", "glow", "shake", "bounce", "spin", "blink", "flow")
+"""flow runs dashes along an arrow; the others move a block (glow and pulse work on arrows too)."""
+MAX_POINTS = 200
 WIDGET_STATES = ("idle", "working", "waiting", "done", "failed")
 ITEM_STATES = ("todo", "doing", "done", "failed")
 WIDGET_COLORS = ("red", "orange", "yellow", "green", "teal", "blue", "purple", "gray")
-WIDGET_PROPS = ("label", "on", "color", "value", "max", "unit", "state", "text", "icon", "items", "pulse")
+WIDGET_PROPS = ("label", "on", "color", "value", "max", "unit", "state", "text", "icon", "items", "pulse",
+                "style", "points", "labels", "effect", "arrow", "seconds")
 """What a widget statement, a widget's if-branch and ``set`` may change."""
 SHOW_KEYS = ("color", "badge", "message")
 BARE = re.compile(r"[A-Za-z_@][\w.\-/@]*\Z")
@@ -392,7 +409,7 @@ def negation(lx: Lexer) -> dict[str, Any]:
     if token.text == "not":
         lx.next()
         return {"not": negation(lx)}
-    if token.text == "true":  # always
+    if token.text in ("true", "always"):
         lx.next()
         return {}
     if token.text == "(":
@@ -404,13 +421,15 @@ def negation(lx: Lexer) -> dict[str, Any]:
         raise PloError(f"a condition starts with a fact such as live.fails or task.status, found {token.text!r}",
                        token.line)
     lx.next()
-    fact = token.text.lower()
+    fact = token.text.lower().replace("-", "_")  # widget.eta-train.percent names the widget eta-train
     if not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+)*", fact):
         raise PloError(f"{token.text!r} is not a fact name (lowercase words joined by dots)", token.line)
     op = lx.peek()
     if op.text == "exists":
         lx.next()
         return {fact: {"exists": True}}
+    if op.text == "is":
+        return english_comparison(lx, fact)
     if op.kind == "op" or op.text in WORD_OPS:
         lx.next()
         name = "=" if op.text == "==" else op.text
@@ -419,6 +438,40 @@ def negation(lx: Lexer) -> dict[str, Any]:
             raise PloError("'in' takes a list, e.g. state in [working, waiting]", op.line)
         return {fact: value} if name == "=" and not isinstance(value, (dict, list)) else {fact: {name: value}}
     return {fact: True}  # a bare fact means it is true
+
+
+ENGLISH_OPS = {("above",): ">", ("more", "than"): ">", ("below",): "<", ("less", "than"): "<",
+               ("at", "least"): ">=", ("at", "most"): "<=", ("one", "of"): "in"}
+"""After "is": the words for each comparison (x is at least 5, x is one of [a, b])."""
+OP_WORDS = {">": "is above", "<": "is below", ">=": "is at least", "<=": "is at most", "in": "is one of",
+            "!=": "is not"}
+
+
+# Input: lx (Lexer), fact (str)
+# Output: dict[str, Any]
+# Processing: FACT is [not] VALUE, FACT is above / below / at least / at most N, FACT is [not] one of [list], FACT is [not] set.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def english_comparison(lx: Lexer, fact: str) -> dict[str, Any]:
+    line = lx.next().line  # "is"
+    negate = lx.peek().text == "not"
+    if negate:
+        lx.next()
+    if lx.peek().text == "set":  # x is set: the fact is there at all
+        lx.next()
+        return {"not": {fact: {"exists": True}}} if negate else {fact: {"exists": True}}
+    op = "="
+    for words, name in ENGLISH_OPS.items():
+        if lx.peek().text == words[0]:
+            for expected in words:
+                lx.expect(expected)
+            op = name
+            break
+    value = literal(lx)
+    if op == "in" and not isinstance(value, list):
+        raise PloError("'is one of' takes a list, e.g. state is one of [working, waiting]", line)
+    found = {fact: value} if op == "=" and not isinstance(value, (dict, list)) else {fact: {op: value}}
+    return {"not": found} if negate else found
 
 
 # Input: value (Any)
@@ -434,7 +487,7 @@ def lit(value: Any) -> str:
     if isinstance(value, (int, float)):
         return str(int(value)) if float(value).is_integer() and not isinstance(value, float) else repr(value)
     if isinstance(value, list):
-        return "[" + ", ".join(lit(v) for v in value) + "]"
+        return "[" + ", ".join(word(v) if isinstance(v, str) else lit(v) for v in value) + "]"  # [working, done]
     if isinstance(value, dict):
         return json.dumps(value, separators=(", ", ": "), ensure_ascii=False)
     return json.dumps(str(value), ensure_ascii=False)
@@ -457,20 +510,24 @@ def condition_text(cond: dict[str, Any], inside: str = "") -> str:
             inner = next(iter(value.items())) if isinstance(value, dict) and len(value) == 1 else None
             if inner and inner[0] not in ("all", "any", "not") and not isinstance(inner[1], (dict, list)) \
                     and inner[1] is not True:
-                parts.append(f"{inner[0]} != {lit(inner[1])}")  # not x = y reads as x != y
+                parts.append(f"{inner[0]} is not {lit(inner[1])}")
+            elif inner and isinstance(inner[1], dict) and len(inner[1]) == 1 \
+                    and next(iter(inner[1])) in ("exists", "in"):  # x is not set, x is not one of [...]
+                op, operand = next(iter(inner[1].items()))
+                parts.append(f"{inner[0]} is not set" if op == "exists" else f"{inner[0]} is not one of {lit(operand)}")
             else:
                 parts.append("not " + condition_text(value, "not"))
         elif isinstance(value, dict):
             op, operand = next(iter(value.items()))
             if op == "exists":
-                parts.append(f"{key} exists" if operand else f"not {key} exists")
+                parts.append(f"{key} is set" if operand else f"{key} is not set")
             else:
-                parts.append(f"{key} {op} {lit(operand)}")
+                parts.append(f"{key} {OP_WORDS.get(op, op)} {lit(operand)}")
         elif value is True:
             parts.append(key)
         else:
-            parts.append(f"{key} = {lit(value)}")
-    text = " and ".join(parts) if parts else "true"
+            parts.append(f"{key} is {lit(value)}")
+    text = " and ".join(parts) if parts else "always"
     return f"({text})" if inside == "not" and len(parts) > 1 else text
 
 
@@ -516,17 +573,32 @@ def chain(lx: Lexer, allowed: tuple[str, ...]) -> list[dict[str, Any]]:
         rules.append({"if": cond if not earlier else {"all": [{"not": c} for c in earlier] + [cond]},
                       "set": values})
         earlier.append(cond)
-        if following(lx) in ("elif", "else"):
-            lx.gaps()
-        if lx.peek().text == "elif":
-            lx.next()
+        nxt = branch_word(lx)
+        if nxt == "elif":
             continue
-        if lx.peek().text == "else":
-            lx.next()
+        if nxt == "else":
             values = settings(lx, allowed)
             rules.append({"if": {"not": earlier[0]} if len(earlier) == 1 else {"not": {"any": earlier}},
                           "set": values})
         return rules
+
+
+# Input: lx (Lexer)
+# Output: str | None
+# Processing: Take what continues an if: "otherwise if" (or elif) gives elif, "otherwise" (or else) gives else, anything else None and nothing taken.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def branch_word(lx: Lexer) -> str | None:
+    if following(lx) not in ("elif", "else", "otherwise"):
+        return None
+    lx.gaps()
+    word = lx.next().text
+    if word == "otherwise":
+        if lx.peek().text == "if":
+            lx.next()
+            return "elif"
+        return "else"
+    return word
 
 
 # Input: lx (Lexer)
@@ -587,7 +659,9 @@ ENDPOINT_PROPS = {"status": "word", "handler": "text", "request": "json", "respo
                   "last-test": "json"}
 OVERLAY_PROPS = {"by": "word", "channel": "word", "priority": "number", "appearance": "json", "style": "json"}
 WIDGET_FLAGS = {"on": "word", "color": "word", "value": "number", "max": "number", "unit": "text",
-                "state": "word", "text": "text", "icon": "text", "items": "list", "pulse": "flag", "by": "word"}
+                "state": "word", "text": "text", "icon": "text", "items": "list", "pulse": "flag", "by": "word",
+                "style": "word", "points": "list", "labels": "list", "effect": "word", "arrow": "text",
+                "seconds": "number"}
 
 
 # Input: lx (Lexer), line (int)
@@ -687,6 +761,45 @@ def role_statement(lx: Lexer, line: int) -> Statement:
 
 # Input: lx (Lexer), line (int)
 # Output: Statement
+# Processing: base ID "Label" [top flow|none] [bottom parts|folders|none] [about "..."] [hide CONDITION] as /base put.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def base_statement(lx: Lexer, line: int) -> Statement:
+    bid = lx.name("a base id")
+    if lx.peek().text == "data":
+        lx.next()
+        return Statement(line, "base.put", {"base": bid, "data": lx.json()})
+    data: dict[str, Any] = {"label": lx.name("the base's label in quotes")}
+    while not lx.ended():
+        token = lx.next()
+        if token.text == "hide":
+            data["hide"] = condition(lx)
+        elif token.text in ("top", "bottom", "about"):
+            data["description" if token.text == "about" else token.text] = literal(lx)
+        else:
+            raise PloError(f"unexpected {token.text!r}; a base takes top, bottom, about and hide", token.line)
+    return Statement(line, "base.put", {"base": bid, "data": data})
+
+
+# Input: lx (Lexer), line (int)
+# Output: Statement
+# Processing: setup ID "Label" base B [overlays a, b] [focus a] [level N] [about "..."] as /setup put.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def setup_statement(lx: Lexer, line: int) -> Statement:
+    sid = lx.name("a setup id")
+    if lx.peek().text == "data":
+        lx.next()
+        return Statement(line, "setup.put", {"setup": sid, "data": lx.json()})
+    data: dict[str, Any] = {"label": lx.name("the setup's label in quotes")}
+    props = properties(lx, {"base": "word", "overlays": "list", "focus": "list", "level": "number", "about": "text"})
+    if "about" in props:
+        props["description"] = props.pop("about")
+    return Statement(line, "setup.put", {"setup": sid, "data": {**data, **props}})
+
+
+# Input: lx (Lexer), line (int)
+# Output: Statement
 # Processing: widget KIND ID ["Label"] [props] [{ track ...; props; if ... }] as /widget put.
 # Changed by: Claude Code
 # Date: 2026-12-14
@@ -726,6 +839,59 @@ def widget_statement(lx: Lexer, line: int) -> Statement:
     return Statement(line, "widget.put", {"widget": wid, "data": spec})
 
 
+# Input: target (str), arrow (str | None)
+# Output: str
+# Processing: The widget id an animate statement uses, so stop animating finds it again.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def animation_id(target: str, arrow: str | None = None) -> str:
+    raw = f"anim-{target}" + (f"--{arrow}" if arrow else "")
+    return re.sub(r"[^\w.\-@]", "-", raw)[:60]
+
+
+# Input: lx (Lexer)
+# Output: tuple[str, str | None]
+# Processing: What an animation moves: a block, or an arrow written BLOCK -> BLOCK.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def animation_target(lx: Lexer) -> tuple[str, str | None]:
+    target = lx.name("a block, or an arrow as A -> B")
+    if lx.peek().kind == "arrow":
+        lx.next()
+        return target, lx.name("the arrow's other end")
+    return target, None
+
+
+# Input: lx (Lexer), line (int)
+# Output: Statement
+# Processing: animate BLOCK EFFECT [for N seconds] [color C] (or animate A -> B flow) as /widget put of an animation.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def animate_statement(lx: Lexer, line: int) -> Statement:
+    target, arrow = animation_target(lx)
+    effect = lx.name("an effect") if not lx.ended() else ("flow" if arrow else "pulse")
+    if effect not in ANIMATION_EFFECTS:
+        raise PloError(f"{effect!r} is not an effect; use one of {', '.join(ANIMATION_EFFECTS)}", line)
+    spec: dict[str, Any] = {"kind": "animation", "effect": effect}
+    if arrow:
+        spec["arrow"] = f"{target} -> {arrow}"
+    else:
+        spec["on"] = target
+    while not lx.ended():
+        token = lx.next()
+        if token.text == "for":
+            spec["seconds"] = literal(lx)
+            if not lx.ended() and lx.peek().text in ("seconds", "second", "s"):
+                lx.next()
+        elif token.text == "forever":
+            spec.pop("seconds", None)
+        elif token.text == "color":
+            spec["color"] = lx.name("a color")
+        else:
+            raise PloError(f"unexpected {token.text!r}; animate takes for N seconds, forever or color C", token.line)
+    return Statement(line, "widget.put", {"widget": animation_id(target, arrow), "data": spec})
+
+
 # Input: lx (Lexer), line (int)
 # Output: Statement
 # Processing: set WIDGET NAME VALUE ... (or set WIDGET item "x" STATE) as /widget set.
@@ -738,7 +904,7 @@ def set_statement(lx: Lexer, line: int) -> Statement:
         item = lx.name("the item's text")
         state = lx.name("todo, doing, done or failed") if not lx.ended() else "done"
         return Statement(line, "widget.set", {"widget": wid, "item": item, "item_state": state})
-    values = properties(lx, {k: v for k, v in WIDGET_FLAGS.items() if k not in ("by",)})
+    values = properties(lx, {**{k: v for k, v in WIDGET_FLAGS.items() if k not in ("by",)}, "point": "number"})
     if not values:
         raise PloError("set takes what to change, e.g. set train value 40 text \"epoch 4\"", line)
     return Statement(line, "widget.set", {"widget": wid, **values})
@@ -759,16 +925,23 @@ def statement(lx: Lexer, in_body: bool) -> Statement | None:
         return None
     line = token.line
     raw = lx.look_raw(in_body)
-    words = raw.lstrip("/").split()
+    words = raw.split()
     first = words[0] if words else ""
+    if raw.startswith("/"):
+        example = raw[1:].split(" --")[0].strip() or 'widget progress build "Build"'
+        raise PloError(f"plo has no / commands; write it as a statement without the slash, e.g. {example}", line)
+    if re.search(r"(^|\s)--[A-Za-z]", re.sub(r'"(?:[^"\\]|\\.)*"', '""', raw)):
+        raise PloError("plo has no --flags; write NAME VALUE instead, e.g. grid 20 snap on", line)
     is_phrase = any(" ".join(words[:n]) in BY_PHRASE for n in (1, 2, 3))
+    if first in OWN_WORDS and " ".join(words[:2]) not in BY_PHRASE:
+        is_phrase = False
     if first == "widget" and words[1:2] and words[1] in WIDGET_KINDS:
         is_phrase = False  # "widget log build" is a log widget, not /widget log
     if raw.startswith("/") or is_phrase or (first not in KEYWORDS and "->" not in raw
                                              and first not in SKETCH_WORDS):
         text, line = lx.raw(in_body)
         try:
-            op, args = parse_command(text)
+            op, args = parse_command(text, english=True)
         except OpError as exc:
             raise PloError(exc.message, line) from None
         return Statement(line, op, args, text)
@@ -800,6 +973,19 @@ def statement(lx: Lexer, in_body: bool) -> Statement | None:
         return role_statement(lx, line)
     if first == "widget":
         return widget_statement(lx, line)
+    if first == "base":
+        return base_statement(lx, line)
+    if first == "setup":
+        return setup_statement(lx, line)
+    if first == "link":
+        return Statement(line, "plo.link", {"file": lx.name("a .plo file in quotes")})
+    if first == "animate":
+        return animate_statement(lx, line)
+    if first == "stop":
+        if lx.name("animating") != "animating":
+            raise PloError("stop takes animating and what moves, e.g. stop animating model", line)
+        target, arrow = animation_target(lx)
+        return Statement(line, "widget.remove", {"widget": animation_id(target, arrow)})
     if first == "set":
         return set_statement(lx, line)
     if first == "log":
@@ -807,10 +993,29 @@ def statement(lx: Lexer, in_body: bool) -> Statement | None:
     if first == "ask":
         return Statement(line, "agent.ask", {"agent": lx.name("an agent"), "text": lx.name("the prompt")})
     if first == "remove":
-        what = lx.name("widget or when")
-        if what not in ("widget", "when"):
-            raise PloError("remove takes widget ID or when ID (overlays: overlay remove ID)", line)
-        return Statement(line, f"{what}.remove", {what: lx.name(f"the {what}'s id")})
+        what = lx.name("what to remove")
+        if what not in REMOVABLE:
+            raise PloError(f"remove takes {', '.join(REMOVABLE)} and an id, e.g. remove widget build", line)
+        return Statement(line, f"{what}.remove", {REMOVABLE[what]: lx.name(f"the {what}'s id")})
+    if first == "grid":
+        args: dict[str, Any] = {"size": lx.name("a grid size")}
+        args.update(properties(lx, {"snap": "word"}))
+        return Statement(line, "grid", args)
+    if first == "about":
+        return Statement(line, "project.describe", {"text": lx.name("what the project is, in quotes")})
+    if first == "preset":
+        args = {"name": lx.name("a preset name")}
+        while not lx.ended():
+            key = lx.next().text.replace("-", "_")
+            args[key] = literal(lx)
+        return Statement(line, "preset.define", args)
+    if first == "template":
+        args = {"template": lx.name("a template name")}
+        props = properties(lx, {"about": "text", "blocks": "json", "arrows": "json"})
+        if "about" in props:
+            args["description"] = props.pop("about")
+        args.update({k: json.dumps(v) for k, v in props.items()})
+        return Statement(line, "template.put", args)
     if first == "when":
         wid = lx.name("an id for this reaction")
         lx.expect("if")
@@ -823,11 +1028,10 @@ def statement(lx: Lexer, in_body: bool) -> Statement | None:
     while True:
         cond = condition(lx)
         branches.append((cond, body(lx)))
-        nxt = following(lx)
-        if nxt not in ("elif", "else"):
+        nxt = branch_word(lx)
+        if nxt is None:
             break
-        lx.gaps()
-        if lx.next().text == "else":
+        if nxt == "else":
             branches.append((None, body(lx)))
             break
     return Statement(line, "plo.if", {}, branches=branches)
@@ -971,7 +1175,8 @@ def chains(rules: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
 # Changed by: Claude Code
 # Date: 2026-12-14
 def chain_lines(parts: list[tuple[str, dict[str, Any], dict[str, Any]]], indent: str) -> list[str]:
-    return [f"{indent}{'else' if kind == 'else' else f'{kind} {condition_text(cond)}'} {{ {settings_text(values)} }}"
+    heads = {"if": "if", "elif": "otherwise if", "else": "otherwise"}
+    return [f"{indent}{heads[kind]}{'' if kind == 'else' else ' ' + condition_text(cond)} {{ {settings_text(values)} }}"
             for kind, cond, values in parts]
 
 
@@ -1007,12 +1212,74 @@ def overlay_text(oid: str, spec: dict[str, Any]) -> list[str]:
     return lines + ["}"]
 
 
+# Input: bid (str), spec (dict[str, Any])
+# Output: str
+# Processing: A base definition as a base statement (data JSON when it carries more than a base statement can say).
+# Changed by: Claude Code
+# Date: 2026-12-15
+def base_text(bid: str, spec: dict[str, Any]) -> str:
+    if set(spec) - {"label", "top", "bottom", "description", "hide"}:
+        return f"base {word(bid, 'base')} data {jtext(spec)}"
+    line = f"base {word(bid, 'base')} {lit(spec['label'])} top {word(spec.get('top', 'flow'))} " \
+           f"bottom {word(spec.get('bottom', 'parts'))}"
+    if spec.get("description"):
+        line += f" about {lit(spec['description'])}"
+    if spec.get("hide"):
+        line += f" hide {condition_text(spec['hide'])}"
+    return line
+
+
+# Input: sid (str), spec (dict[str, Any])
+# Output: str
+# Processing: A setup definition as a setup statement.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def setup_text(sid: str, spec: dict[str, Any]) -> str:
+    if set(spec) - {"label", "base", "overlays", "focus", "level", "description"}:
+        return f"setup {word(sid, 'setup')} data {jtext(spec)}"
+    line = f"setup {word(sid, 'setup')} {lit(spec['label'])} base {word(spec.get('base', 'code'))}"
+    for key in ("overlays", "focus"):
+        if spec.get(key):
+            line += f" {key} " + ", ".join(word(o) for o in spec[key])
+    if spec.get("level", 1) != 1:
+        line += f" level {num(spec['level'])}"
+    if spec.get("description"):
+        line += f" about {lit(spec['description'])}"
+    return line
+
+
+# Input: board (Board)
+# Output: Board
+# Processing: A copy of the board without what linked .plo files define (those stay in their own files).
+# Changed by: Claude Code
+# Date: 2026-12-15
+def local_part(board: Any) -> Any:
+    from dataclasses import replace
+
+    if not board.links:
+        return board
+    own = {part: {k: v for k, v in getattr(board, part).items() if not v.get("from")}
+           for part in ("overlays", "roles", "bases", "setups", "widgets", "reactions")}
+    return replace(board, **own)
+
+
 # Input: wid (str), spec (dict[str, Any])
 # Output: list[str]
 # Processing: A widget definition as a widget statement.
 # Changed by: Claude Code
 # Date: 2026-12-14
 def widget_text(wid: str, spec: dict[str, Any]) -> list[str]:
+    if spec.get("kind") == "animation" and not spec.get("rules") and not spec.get("track") \
+            and set(spec) <= {"kind", "effect", "on", "arrow", "seconds", "color", "by"}:
+        source, _, other = (spec.get("arrow") or "").partition(" -> ")
+        target, arrow = (source, other) if spec.get("arrow") else (spec.get("on"), None)
+        if target and wid == animation_id(target, arrow):
+            line = f"animate {word(target)}" + (f" -> {word(arrow)}" if arrow else "") + f" {spec['effect']}"
+            if spec.get("seconds"):
+                line += f" for {lit(spec['seconds'])} seconds"
+            if spec.get("color"):
+                line += f" color {spec['color']}"
+            return [line]
     head = f"widget {spec['kind']} {word(wid, 'widget')}"
     if spec.get("label"):
         head += f" {lit(spec['label'])}"
@@ -1024,7 +1291,7 @@ def widget_text(wid: str, spec: dict[str, Any]) -> list[str]:
             elif key == "items":
                 head += " items " + lit([i["text"] if isinstance(i, dict) and i.get("state") == "todo" else i
                                          for i in value])
-            elif key in ("on", "color", "state", "by"):
+            elif key in ("on", "color", "state", "by", "style", "effect"):
                 head += f" {key} {word(value)}"
             else:
                 head += f" {key} {lit(value)}"
@@ -1047,6 +1314,7 @@ def render(board: Any, agents: bool = True) -> str:
     from backend.whiteboard.overlays import default_overlays, default_roles
 
     out = [HEADER]
+    board = local_part(board)  # what linked files define is written as a link line, not copied in
 
     # Input: title (str), lines (list[str])
     # Output: None
@@ -1055,7 +1323,9 @@ def render(board: Any, agents: bool = True) -> str:
     # Date: 2026-12-14
     def section(title: str, lines: list[str]) -> None:
         if lines:
-            out.extend(["", f"# {title}", *lines])
+            parts.append((title, lines))
+
+    parts: list[tuple[str, list[str]]] = []
 
     view = board.view
     settings_lines = []
@@ -1063,27 +1333,27 @@ def render(board: Any, agents: bool = True) -> str:
         settings_lines.append(f"theme {view['theme']}")
     grid = view.get("grid") or {}
     if grid and (grid.get("size") != 20 or grid.get("snap") is not True):
-        settings_lines.append(f"grid {num(grid.get('size', 20))} --snap {'on' if grid.get('snap') else 'off'}")
+        settings_lines.append(f"grid {num(grid.get('size', 20))} snap {'on' if grid.get('snap') else 'off'}")
     if view.get("about"):
-        settings_lines.append(f"project describe {text(view['about'])}")
+        settings_lines.append(f"about {lit(view['about'])}")
     defaults = {n: Layer(n, name, lo, hi, list(shows)) for n, name, lo, hi, shows in DEFAULT_LAYERS}
     for n, layer in sorted(board.layers.items()):
         if defaults.get(n) != layer:
             show = f" show {lit(','.join(layer.shows))}" if layer.shows else ""
             settings_lines.append(f"layer {n} {lit(layer.name)} zoom {num(layer.zoom_min)}-{num(layer.zoom_max)}{show}")
-    settings_lines += [f"layer remove {n}" for n in sorted(defaults) if n not in board.layers]
+    settings_lines += [f"remove layer {n}" for n in sorted(defaults) if n not in board.layers]
     for name, style in sorted(board.presets.items()):
         if DEFAULT_PRESETS.get(name) != style and style:
-            flags = " ".join(f"--{key.replace('_', '-')} {text(num(v) if isinstance(v, (int, float)) else v)}"
-                             for key, v in sorted(style.items()))
-            settings_lines.append(f"preset define {text(name)} {flags}")
+            pairs = " ".join(f"{key.replace('_', '-')} {lit(v)}" for key, v in sorted(style.items()))
+            settings_lines.append(f"preset {word(name)} {pairs}")
     for name, template in sorted(board.templates.items()):
         if not template.builtin:
-            line = f"template put {text(name)}"
+            line = f"template {word(name)}"
             if template.description:
-                line += f" --description {text(template.description)}"
-            settings_lines.append(line + f" --blocks {data(template.blocks)} --arrows {data(template.arrows)}")
+                line += f" about {lit(template.description)}"
+            settings_lines.append(line + f" blocks {jtext(template.blocks)} arrows {jtext(template.arrows)}")
     section("Board", settings_lines)
+    section("Linked files", [f"link {lit(name)}" for name in board.links])
 
     stock = default_overlays()
     depth: dict[str, int] = {}
@@ -1110,7 +1380,7 @@ def render(board: Any, agents: bool = True) -> str:
     section("Checks (built-in overlays)", checks)
     section("Overlays", custom)
     roles = default_roles()
-    role_lines = [f"role remove {word(rid)}" for rid in roles if rid not in board.roles]
+    role_lines = [f"remove role {word(rid)}" for rid in roles if rid not in board.roles]
     for rid in sorted(board.roles):
         spec = board.roles[rid]
         if roles.get(rid) == spec:
@@ -1125,6 +1395,8 @@ def render(board: Any, agents: bool = True) -> str:
         else:
             role_lines.append(f"role {word(rid, 'role')} data {jtext(spec)}")
     section("Roles", role_lines)
+    section("Bases and setups", [*(base_text(bid, board.bases[bid]) for bid in sorted(board.bases)),
+                                 *(setup_text(sid, board.setups[sid]) for sid in sorted(board.setups))])
 
     drawing = []
     for b in parent_first(board):
@@ -1190,6 +1462,11 @@ def render(board: Any, agents: bool = True) -> str:
                 line += f" regions {jtext(agent.regions)}"
             agent_lines.append(line)
         section("Agents", agent_lines)
+    # The drawing and agents go before the links: a linked file's widgets sit on these blocks, and its
+    # reactions ask these agents. The links go before checks, setups and widgets, which may use what they bring.
+    first = ("Board", "Drawing", "Agents", "Linked files")
+    for title, lines in sorted(parts, key=lambda p: first.index(p[0]) if p[0] in first else len(first)):
+        out.extend(["", f"# {title}", *lines])
     return "\n".join(out) + "\n"
 
 
@@ -1212,8 +1489,25 @@ def upgrade_text(old: str) -> str:
         words = str(command).split()
         if words[:2] == ["/overlay", "remove"] and len(words) > 2 and words[2].strip("'\"") in stock:
             continue
-        lines.append(str(command))
+        lines.append(english_command(str(command)))
     return "\n".join(lines) + "\n"
+
+
+# Input: command (str)
+# Output: str
+# Processing: An old slash command as a plo line: no slash, and NAME VALUE where it had --NAME VALUE.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def english_command(command: str) -> str:
+    import shlex
+
+    try:
+        tokens = shlex.split(command.strip().lstrip("/"))
+    except ValueError:
+        return command.strip().lstrip("/")
+    return " ".join(token[2:] if token.startswith("--") and len(token) > 2
+                    else token if BARE.match(token) or token in ("->", "-", ",") else lit(token)
+                    for token in tokens)
 
 
 # Input: argv (list[str] | None)

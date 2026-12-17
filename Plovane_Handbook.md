@@ -158,7 +158,7 @@ Owner totals: Nirmal owns 8 blocks (B03, B05, B07, B08, B09, B11, B13, B16), Sou
 | Library admission | `submission_id`, `code_block`, `verification` (`status`, `revision`); acknowledgement: `block_id`, `status` | §14 | — |
 | Contribution | `contribution_id`, `user_id`, `source` (manual_submission / completed_project), `code_blocks[]`; outcome adds `credit_outcome` | §15 | — |
 | Authentication | login and registration: `email`, `password`, `machine_id`; login response: `user_id`, `session_token`, `expires_at` | §8.3 | — |
-| Whiteboard file (`.plo`) | plo 2 text: `block`, `arrow`, `endpoint`, `check`, `overlay`, `role`, `widget`, `when` statements and board-only commands | §21, `spec/whiteboard/plo.md` | B01, B03, B04 |
+| Whiteboard file (`.plo`) | plo 2 text in English-like words (no `/`, no `--flags`): `block`, `arrow`, `endpoint`, `check`, `overlay`, `base`, `setup`, `link`, `role`, `widget`, `when` statements and board-only commands | §21, `spec/whiteboard/plo.md` | B01, B03, B04 |
 
 
 Status values and what they mean. The same word appears in several places, so check the context:
@@ -1740,6 +1740,13 @@ Atlas, the whiteboard AI, writes this language with `/plo run`. Boards start wit
 
 **Decision (14 December 2026):** plo 2 is a readable language rather than JSON. It keeps "each line restores one thing" and adds logic: `if` / `elif` / `else` rules, `when` reactions and `ask`. That lets Atlas write it directly.
 
+**Decision (15 December 2026):** the language reads like English. It has no `/` commands and no `--flags`: a setting is a name followed by its value. Conditions are written `is`, `is not`, `is above`, `is at least`, `is one of` and `is set`, and branches are `otherwise if` and `otherwise`. Three words describe what a person sees:
+- a **base** is the sheet: the diagram on top, and under it what each file does, or the folders;
+- an **overlay** is a filter that shows one aspect of the code; a *focused* overlay fades everything it is not about;
+- a **setup** is a premade base with overlays.
+
+Built-in bases: `code`, `overview`, `files`. Built-in setups: `developer`, `security`, `reviewer`, `newcomer`, `product`. Atlas assembles a setup by asking questions: the role, a follow-up for that role, then how much detail. Each question has options and accepts a typed answer (`/setup ask`). `link "file.plo"` pulls another file's overlays, bases and setups into a board (`/plo link`). The overlay bar is now a base picker, one Overlays dropdown and a ⋯ menu with View layer components. Code: `backend/whiteboard/bases.py`, `ops/bases.py`, `frontend/whiteboard/view-setup.js`.
+
 The full command reference for files (`/boards`, `/board new|save|load|make`) is in `backend/whiteboard/README.md`.
 
 #### 21.2 Two different kinds of "layer"
@@ -1826,7 +1833,7 @@ Each person and each agent has their own **view**: a role plus the overlays they
 - Switching overlays or roles is undoable and updates the board live.
 
 Two ways to use them:
-- **Desktop app:** the **◫ Overlays** button in the top bar (or the Overlays tab in the side bar) has a role picker and the overlay tree with on, off and mixed switches.
+- **Desktop app:** the view bar under the toolbar has the base picker (bases and setups), one Overlays dropdown (switch each overlay on or off, focus it, or add a built-in check) and a ⋯ menu with View layer components, "Set up my view with Atlas" and linking a .plo file. (The old top-bar Overlays button and side-bar tab were removed on 15 December 2026.)
 - **Commands:** `/overlay list`, `/overlay on|off <id>`, `/role list` and `/role use <id>`. Plovane's AI uses the same commands; outside AI tools have no whiteboard tools.
 
 **Overlays and purpose-built whiteboards.** `/board make structure|api|security|frontend` builds a separate whiteboard for one purpose. Overlays stack on any whiteboard, including those. Both stay: a purpose-built board is a separate drawing, while an overlay is extra information on whichever board you're looking at.

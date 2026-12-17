@@ -33,6 +33,10 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     GET  /api/v1/whiteboard/agents/<name>/chat     ?since=N, the chat with one agent
     POST /api/v1/whiteboard/agents/<name>/chat     {"message": "..."}, see agent_chat.py
     DELETE /api/v1/whiteboard/agents/<name>/chat   forget that chat
+    POST /api/v1/whiteboard/autopilot   person only: {"task": "..."}; Atlas plans, splits and coordinates agents
+    GET  /api/v1/whiteboard/autopilot[/<id>]       the latest job, or one job: plan, workers, Atlas's messages
+    POST /api/v1/whiteboard/autopilot/<id>/answer  person only: {"text": "..."}, answer Atlas's question
+    POST /api/v1/whiteboard/autopilot/<id>/stop    person only: stop the job
 
 Every /api/v1/ request carries ``Authorization: Bearer <token>`` (see
 auth.py): the person's token from .plovane/server.json or the served page,
@@ -151,13 +155,13 @@ def check_plan(text: str) -> tuple[str, list[str], str]:
     return summary, commands, ""
 
 
-# Input: workspace (Workspace), chat (AgentChat | None), person_token (str | None), lock (threading.RLock | None)
+# Input: workspace (Workspace), chat (AgentChat | None), person_token (str | None), lock (threading.RLock | None), autopilot (Autopilot | None)
 # Output: Flask
-# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; tests inject chat.
+# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; tests inject chat and autopilot.
 # Changed by: Claude Code
-# Date: 2026-11-14
+# Date: 2026-12-16
 def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_token: str | None = None,
-               lock: threading.RLock | None = None) -> Flask:
+               lock: threading.RLock | None = None, autopilot: Any = None) -> Flask:
     app = Flask("plovane-whiteboard")
     lock = lock or threading.RLock()  # one operation at a time: the board is shared state
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "whiteboard"
@@ -166,6 +170,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     """Prompts whose commands stopped to ask for confirmation, by run id."""
     chat = chat or AgentChat(workspace, lock)
     chat.lock = lock  # agent turns and HTTP requests must take the same board lock
+    from backend.whiteboard.autopilot import Autopilot
+
+    pilot = autopilot or Autopilot(workspace, lock, chat)
     auth = Auth(workspace.store.dir, person_token) if person_token else None
     bus = EventBus()
     workspace.listeners.append(bus.publish)
@@ -461,9 +468,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: None
-    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave) and the last redraw was long enough ago; without a working AI, draw the import arrows between the files instead.
+    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave), the last redraw was long enough ago and the person is not part-way through undoing (a redraw would wipe what they can redo); without a working AI, draw the import arrows between the files instead.
     # Changed by: Claude Code
-    # Date: 2026-12-12
+    # Date: 2026-12-16
     def redraw_from_code() -> None:
         drawn = workspace.board.view.get("diagram")
         # File and folder boxes appear when an agent writes code; they are not a drawing the person made.
@@ -471,6 +478,8 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         if (not drawn and not empty) or redraw["running"] or \
                 time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
             return  # drawn by hand (or by an agent's own sketches): leave it to them
+        if workspace.store.load_history()["redo"]:
+            return  # the person just undid something: redrawing now would take away their redo
         redraw["tried"] = time.time()
         redraw["running"] = True
 
@@ -513,6 +522,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         from backend.whiteboard.ops.arrows import arrow_record
         from backend.whiteboard.overlays import overlay_state
         from backend.whiteboard.widgets import view as widget_view
+        from backend.whiteboard.bases import state as bases_state
 
         with lock:
             target.sync()
@@ -531,6 +541,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "about": target.main.board.view.get("about", ""),  # what the whole project is
                 "overlays": overlay_state(target, current, actor()),  # overlay definitions, view and results
                 "widgets": widget_view(target, current),  # what each widget shows now, and agents' lights
+                "bases": bases_state(target, current, actor()),  # the bases, setups and links, and which ones this person uses
                 "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }
@@ -1221,6 +1232,60 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
+    # Processing: Start an autopilot job: Atlas plans the task, splits it across agents and coordinates them; person only.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/api/v1/whiteboard/autopilot")
+    def autopilot_start():
+        denied = person_only()
+        if denied:
+            return denied
+        try:
+            return send({"ok": True, "data": pilot.start(str(body().get("task") or "")), "error": None})
+        except ValueError as exc:
+            return fail("INVALID_ARGS", str(exc))
+        except RuntimeError as exc:
+            return fail("CONFLICT", str(exc))
+
+    # Input: job_id (str | None)
+    # Output: tuple
+    # Processing: One autopilot job's view, or the latest job's when no id is given.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.get("/api/v1/whiteboard/autopilot")
+    @app.get("/api/v1/whiteboard/autopilot/<job_id>")
+    def autopilot_status(job_id: str | None = None):
+        try:
+            return send({"ok": True, "data": pilot.status(job_id) if job_id else pilot.latest(), "error": None})
+        except LookupError as exc:
+            return fail("NOT_FOUND", str(exc))
+
+    # Input: job_id (str), action (str)
+    # Output: tuple
+    # Processing: Answer Atlas's question or stop a job; person only.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/api/v1/whiteboard/autopilot/<job_id>/<action>")
+    def autopilot_act(job_id: str, action: str):
+        denied = person_only()
+        if denied:
+            return denied
+        try:
+            if action == "answer":
+                text = body().get("text")
+                if not isinstance(text, str) or not text.strip():
+                    return fail("INVALID_ARGS", "text is required")
+                return send({"ok": True, "data": pilot.answer(job_id, text), "error": None})
+            if action == "stop":
+                return send({"ok": True, "data": pilot.stop(job_id), "error": None})
+            return fail("NOT_FOUND", f"no autopilot action {action!r}")
+        except LookupError as exc:
+            return fail("NOT_FOUND", str(exc))
+        except RuntimeError as exc:
+            return fail("CONFLICT", str(exc))
+
+    # Input: none
+    # Output: tuple
     # Processing: Liveness.
     # Changed by: Sourish
     # Date: 2026-10-22
@@ -1289,7 +1354,7 @@ def start_parent_watch(pid: int, state_dir: Path) -> threading.Thread:
 CODE_MIRRORS = frozenset({"agent", "file", "folder"})
 """Block kinds that are not a hand-made drawing: agents, and the boxes written code leaves on the board."""
 
-LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save",
+LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save", "library.publish",
                          "library.cite", "block.replace", "template.fill"})
 """Operations that need the code library's models loaded."""
 
@@ -1392,6 +1457,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--exit-with", type=int, default=None, metavar="PID",
                         help="stop when this process (the desktop app) is gone")
     args = parser.parse_args(argv)
+    try:  # `kill -USR1 <pid>` prints every thread's stack to the terminal, to see what a frozen server waits on
+        import faulthandler
+        import signal
+
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (AttributeError, ImportError, ValueError):  # Windows has no SIGUSR1
+        pass
     llm_agent.load_saved_keys()
     workspace = Workspace(args.project)
     token = new_token()

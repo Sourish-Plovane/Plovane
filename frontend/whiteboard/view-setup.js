@@ -1,0 +1,278 @@
+/*
+Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's bases and overlays
+Output: The "Atlas asks" card that assembles a setup from a few questions, the View layer components panel (every base,
+  setup, overlay and linked .plo file, with everything known about each), and linking a .plo file
+Processing: Asks /setup ask one question at a time (options, or a typed answer of your own), and runs /base use,
+  /setup use, /overlay on|off|focus and /plo link|unlink from the panel
+Changed by: Claude Code
+Date: 2026-12-15
+*/
+
+(() => {
+  const wb = window.PlovaneWhiteboard
+  if (!wb) return
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const ASKED_KEY = 'plovane-view-setup-asked'
+  const ask = { answers: {}, step: null, busy: false, invite: false }
+
+  /**
+   * Input: text (string)
+   * Output: Promise<object>
+   * Processing: Run one command and refresh the board; returns the command's result.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function command(text) {
+    const reply = await wb.request('command', { method: 'POST', body: JSON.stringify({ command: text }) })
+    if (reply?.error) throw new Error(reply.error.message || reply.error.code)
+    await wb.refresh()
+    return reply?.result || reply?.data?.result || {}
+  }
+
+  // -------------------------------------------------------------- Atlas asks -----
+
+  const card = document.createElement('section')
+  card.className = 'vs-ask'
+  card.hidden = true
+  card.setAttribute('role', 'dialog')
+  card.setAttribute('aria-label', 'Atlas asks how to set up your view')
+  ;(document.querySelector('.canvas-area') || document.body).append(card)
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Start (or restart) the questions.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function start() {
+    ask.answers = {}
+    ask.invite = false
+    localStorage.setItem(ASKED_KEY, '1')
+    await next()
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Send the answers so far; show the next question, or (all answered) say what Atlas put together.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function next() {
+    ask.busy = true; paint()
+    try {
+      const answers = JSON.stringify(ask.answers).replace(/'/g, "’")
+      ask.step = await command(`/setup ask --answers '${answers}'`)
+    } catch (e) { ask.step = { error: e.message } }
+    ask.busy = false; paint()
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Draw the card: the question with its options and a box for your own answer, or the result.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function paint() {
+    const step = ask.step
+    card.hidden = !step && !ask.busy && !ask.invite
+    card.classList.toggle('vs-invite', ask.invite && !step && !ask.busy)
+    if (card.hidden) return
+    if (card.classList.contains('vs-invite')) {
+      card.innerHTML = `<span class="vs-avatar">✦</span><span>Atlas can set up this view for you in three quick questions.</span>
+        <button data-vs-restart>Set up my view</button><button class="secondary" data-vs-close>Not now</button>`
+      return
+    }
+    const head = `<header><span class="vs-avatar">✦</span><b>Atlas asks</b><button class="vs-close" data-vs-close aria-label="Close">×</button></header>`
+    if (ask.busy && !step) { card.innerHTML = `${head}<p class="vs-q">Thinking…</p>`; return }
+    if (step.error) { card.innerHTML = `${head}<p class="vs-q">I couldn't set up your view: ${esc(step.error)}</p>`; return }
+    const notes = (step.notes || []).map(n => `<p class="vs-note">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</p>`).join('')
+    if (step.done) {
+      const s = step.setup, B = wb.board?.bases
+      const overlays = (s.overlays || []).map(id => wb.board?.overlays?.defs?.[id]?.label || id)
+      card.innerHTML = `${head}${notes}<p class="vs-q">Your view is set up: <b>${esc(s.label)}</b>.</p>
+        <ul class="vs-sum"><li>Base: <b>${esc(B?.bases?.[s.base]?.label || s.base)}</b></li>
+        <li>Overlays: ${overlays.length ? overlays.map(esc).join(', ') : 'none'}</li>
+        ${s.focus?.length ? `<li>Focused on: ${s.focus.map(id => esc(wb.board?.overlays?.defs?.[id]?.label || id)).join(', ')}</li>` : ''}</ul>
+        <footer><button class="secondary" data-vs-restart>Start again</button><button data-vs-close>Done</button></footer>`
+      return
+    }
+    const q = step.question, asked = Object.keys(ask.answers).length
+    card.innerHTML = `${head}<div class="vs-dots">${[0, 1, 2].map(i => `<i class="${i < asked ? 'done' : i === asked ? 'now' : ''}"></i>`).join('')}</div>${notes}
+      <p class="vs-q">${esc(q.question)}</p>
+      <div class="vs-options">${q.options.map((o, i) => `<button class="vs-option" data-vs-pick="${esc(o.id)}"><b>${i + 1}. ${esc(o.label)}</b><small>${esc(o.description)}</small></button>`).join('')}</div>
+      <form class="vs-other" data-vs-other><input name="other" placeholder="Other: type your own answer" autocomplete="off" aria-label="Your own answer"><button>Send</button></form>
+      ${asked ? '<footer><button class="secondary" data-vs-back>Back</button></footer>' : ''}`
+    card.querySelector('.vs-option')?.focus()
+  }
+
+  /**
+   * Input: value (string)
+   * Output: Promise<void>
+   * Processing: Record an answer to the question on screen and move on.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function answer(value) {
+    const q = ask.step?.question
+    if (!q || !String(value).trim()) return
+    ask.answers[q.id] = String(value).trim()
+    await next()
+  }
+
+  card.addEventListener('click', e => {
+    const t = e.target.closest('[data-vs-pick],[data-vs-close],[data-vs-restart],[data-vs-back]')
+    if (!t) return
+    if (t.dataset.vsPick) return answer(t.dataset.vsPick)
+    if (t.dataset.vsRestart !== undefined) return start()
+    if (t.dataset.vsBack !== undefined) {
+      const keys = Object.keys(ask.answers)
+      delete ask.answers[keys[keys.length - 1]]
+      return next()
+    }
+    ask.step = null; ask.invite = false; paint()
+  })
+  card.addEventListener('submit', e => {
+    e.preventDefault()
+    answer(e.target.elements.other.value)
+  })
+  card.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { ask.step = null; ask.invite = false; paint() }
+    const n = Number(e.key)
+    if (n && !e.target.closest('input')) card.querySelectorAll('.vs-option')[n - 1]?.click()
+  })
+
+  // ------------------------------------------------------ View layer components -----
+
+  /**
+   * Input: from (string | undefined), builtin (boolean)
+   * Output: string
+   * Processing: Where a definition comes from, in words.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  const origin = (from, builtin) => from ? `from ${esc(from)}` : builtin ? 'built in' : 'this board'
+
+  /**
+   * Input: none
+   * Output: string
+   * Processing: The panel's HTML: bases, setups, overlays (what each shows, how it is drawn, what it found, its .plo) and linked files.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function componentsHTML() {
+    const B = wb.board?.bases, s = wb.board?.overlays
+    if (!B || !s) return '<p>Layer components need the whiteboard server.</p>'
+    const view = B.view || {}
+    const where = { flow: 'the diagram of the parts and what talks to what', parts: 'what each file does', folders: 'the folders and files', none: 'nothing' }
+    const bases = Object.entries(B.bases).map(([id, b]) => `<tr class="${view.base === id ? 'current' : ''}">
+      <td><b>${esc(b.label)}</b><small>${esc(id)} · ${origin(b.from, B.builtin_bases.includes(id) && !wb.board.board?.bases?.[id])}</small></td>
+      <td>${esc(b.description || '')}<small>Top: ${where[b.top || 'flow']}. Under it: ${where[b.bottom || 'parts']}.${b.hide ? ' Hides some blocks.' : ''}</small></td>
+      <td>${view.base === id ? '<span class="vs-tag">Using</span>' : `<button data-vc-base="${esc(id)}">Use</button>`}</td></tr>`).join('')
+    const setups = Object.entries(B.setups).map(([id, x]) => `<tr class="${view.setup === id ? 'current' : ''}">
+      <td><b>${esc(x.label)}</b><small>${esc(id)} · ${origin(x.from, B.builtin_setups.includes(id) && !wb.board.board?.setups?.[id])}</small></td>
+      <td>${esc(x.description || '')}<small>Base: ${esc(B.bases[x.base]?.label || x.base)} · overlays: ${(x.overlays || []).map(o => esc(s.defs[o]?.label || o)).join(', ') || 'none'}${x.focus?.length ? ` · focus: ${x.focus.map(esc).join(', ')}` : ''} · starts at level ${x.level ?? 1}</small></td>
+      <td>${view.setup === id ? '<span class="vs-tag">Using</span>' : `<button data-vc-setup="${esc(id)}">Use</button>`}</td></tr>`).join('')
+    const channel = { fill: 'colours the block', border: 'outlines the block', badge: 'puts a badge on the block', chip: 'puts chips on the block', icon: 'puts an icon on the block', port: 'lists endpoints on the block', arrows: 'draws or colours arrows', line_highlight: 'highlights lines of code' }
+    const overlays = Object.entries(s.defs).map(([id, spec]) => {
+      const on = s.active.includes(id), group = spec.source === 'group', kids = Object.keys(s.defs).filter(k => s.defs[k].parent === id)
+      const r = s.results?.[id] || {}, hits = Object.values(r).filter(x => x?.own).length + Object.keys(s.arrows?.[id] || {}).length + (Array.isArray(r.arrows) ? r.arrows.length : 0)
+      const kind = group ? 'Group of checks' : spec.source === 'premade' ? 'Built-in check' : spec.rules ? 'Your own rules' : 'Pattern match'
+      const made = spec.author ? `made by ${spec.author === 'plovane' ? 'Atlas' : esc(spec.author)}` : ''
+      const about = spec.description || B.about_checks?.[id] || ''
+      const plo = B.plo?.[id] || ''
+      return `<details class="vc-overlay ${on ? 'on' : ''}"><summary><span class="vc-dot" style="--c:${esc(spec.style?.color || 'gray')}"></span><b>${esc(spec.label || id)}</b>
+        <small>${kind}${spec.parent ? ` · in ${esc(s.defs[spec.parent]?.label || spec.parent)}` : ''} · ${on ? (group ? 'on' : `on · found ${hits}`) : 'off'}${view.focus?.includes(id) ? ' · focused' : ''}</small>
+        <span class="vc-actions">${group ? '' : `<button data-vc-toggle="${esc(id)}">${on ? 'Turn off' : 'Turn on'}</button>`}${on && !group ? `<button class="secondary" data-vc-focus="${esc(id)}">${view.focus?.includes(id) ? 'Unfocus' : 'Focus'}</button>` : ''}</span></summary>
+        <dl><dt>What it shows</dt><dd>${esc(about || 'No description.')}</dd>
+        <dt>How it is drawn</dt><dd>${group ? `It holds ${kids.map(k => esc(s.defs[k]?.label || k)).join(', ')}.` : `It ${channel[spec.channel] || 'marks blocks'}${spec.style?.color ? ` in ${esc(spec.style.color)}` : ''}${spec.style?.badge ? ` labelled “${esc(spec.style.badge)}”` : ''}.`}</dd>
+        <dt>Where it comes from</dt><dd>${id} · ${origin(spec.from, spec.source === 'premade' || group)}${made ? ` · ${made}` : ''}</dd>
+        ${s.unavailable?.[id] ? `<dt>Problem</dt><dd class="vc-warn">${esc(s.unavailable[id])}</dd>` : ''}
+        ${plo ? `<dt>In .plo</dt><dd><pre>${esc(plo)}</pre></dd>` : ''}</dl></details>`
+    }).join('') || '<p class="vc-empty">No overlays on this board yet. Add a built-in check from the Overlays menu, or ask Atlas for one.</p>'
+    const links = (B.links || []).map(f => `<li><code>${esc(f)}</code> <button class="secondary" data-vc-unlink="${esc(f)}">Unlink</button></li>`).join('') || '<li class="vc-empty">No linked files.</li>'
+    return `<div class="vc">
+      <p class="vc-lead">A <b>base</b> is the sheet you look at. An <b>overlay</b> is a filter that shows one aspect of the code on it. A <b>setup</b> is a base with overlays, ready to use. All of them are written in the board's .plo file.</p>
+      <h3>Bases</h3><table>${bases}</table>
+      <h3>Setups</h3><table>${setups}</table>
+      <h3>Overlays</h3>${overlays}
+      <h3>Linked .plo files</h3><ul class="vc-links">${links}</ul>
+      <div class="modal-actions"><button class="secondary" data-vc-link>Link a .plo file…</button><button class="secondary" data-vc-ask>✦ Set up my view with Atlas…</button><button data-action="close-modal">Close</button></div></div>`
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Open (or redraw) the View layer components panel.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function components() {
+    wb.openModal('Layer components', componentsHTML(), 'BASES, SETUPS AND OVERLAYS')
+  }
+
+  /**
+   * Input: text (string)
+   * Output: Promise<void>
+   * Processing: Run a command from the panel, then redraw the panel with what changed.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function fromPanel(text) {
+    try { await command(text) } catch (e) { wb.toast(e.message, true) }
+    if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Ask for a .plo file in the project and link it.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  async function link() {
+    const file = window.prompt('Which .plo file in this project should this board link? (for example security.plo)', '')
+    if (!file || !file.trim()) return
+    try {
+      const result = await command(`/plo link "${file.trim().replace(/"/g, '')}"`)
+      const added = Object.values(result.added || {}).flat()
+      wb.toast(`Linked ${result.linked}${added.length ? `: ${added.join(', ')}` : ''}.`)
+    } catch (e) { wb.toast(e.message, true) }
+    if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-vc-base],[data-vc-setup],[data-vc-toggle],[data-vc-focus],[data-vc-unlink],[data-vc-link],[data-vc-ask]')
+    if (!t) return
+    const d = t.dataset, s = wb.board?.overlays, focus = wb.board?.bases?.view?.focus || []
+    if (d.vcBase) return fromPanel(`/base use ${d.vcBase}`)
+    if (d.vcSetup) return fromPanel(`/setup use ${d.vcSetup}`)
+    if (d.vcToggle) return fromPanel(`/overlay ${s?.active.includes(d.vcToggle) ? 'off' : 'on'} ${d.vcToggle}`)
+    if (d.vcFocus) return fromPanel(`/overlay focus ${d.vcFocus}${focus.includes(d.vcFocus) ? ' --off' : ''}`)
+    if (d.vcUnlink) return fromPanel(`/plo unlink "${d.vcUnlink}"`)
+    if (d.vcLink !== undefined) return link()
+    if (d.vcAsk !== undefined) { document.getElementById('modal')?.close(); return start() }
+  })
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The first time someone opens a board with blocks and no setup, show a one-line invite (not the full questions) to set up their view.
+   * Changed by: Claude Code
+   * Date: 2026-12-15
+   */
+  function maybeAskFirstTime() {
+    const B = wb.board?.bases
+    if (!B || localStorage.getItem(ASKED_KEY) || ask.step || ask.busy) return
+    if (B.view?.setup || Object.keys(B.view?.answers || {}).length) return
+    if (!Object.values(wb.board?.board?.blocks || {}).some(b => b.kind !== 'agent')) return
+    if (ask.invite) return
+    ask.invite = true
+    localStorage.setItem(ASKED_KEY, '1')
+    paint()
+  }
+
+  window.PlovaneViewSetup = { ask: start, components, link, afterRender: maybeAskFirstTime }
+})()

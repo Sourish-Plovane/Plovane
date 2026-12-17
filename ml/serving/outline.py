@@ -1,0 +1,467 @@
+"""A compact outline of code: what each function and class is, without its body.
+
+An agent looking for where something happens usually reads whole files. The
+outline gives every definition's signature, first doc line and line range,
+so the agent reads one outline and then only the lines it needs
+(``read_lines``). Python is parsed with ``ast``; every other language with
+declaration patterns, which is enough to locate code: JavaScript, TypeScript,
+C, C++, CUDA, Java, C#, Dart, Go, Rust, Kotlin, Swift, Scala, PHP (braces), and
+Ruby and Lua (``end``).
+"""
+
+from __future__ import annotations
+
+import ast
+import difflib
+import re
+from pathlib import Path
+from typing import Any
+
+LANGUAGES = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
+             ".cjs": "javascript", ".ts": "typescript", ".tsx": "typescript", ".cpp": "cpp", ".cc": "cpp",
+             ".cxx": "cpp", ".hpp": "cpp", ".h": "cpp", ".cu": "cuda", ".cuh": "cuda",
+             ".c": "c", ".java": "java", ".cs": "csharp", ".dart": "dart", ".go": "go", ".rs": "rust",
+             ".kt": "kotlin", ".kts": "kotlin", ".swift": "swift", ".scala": "scala", ".php": "php",
+             ".rb": "ruby", ".lua": "lua"}
+KEYWORD_LANGUAGES = {"go", "rust", "kotlin", "swift", "scala", "php", "ruby", "lua"}
+"""Languages that declare a function with a keyword (func, fn, fun, def, function)."""
+C_LIKE_LANGUAGES = {"c", "java", "csharp", "dart"}
+"""Languages that declare a function as ``type name(args) {``, like C."""
+END_LANGUAGES = {"ruby", "lua"}
+"""Languages whose blocks close with ``end`` rather than a brace."""
+
+
+# Input: path (str)
+# Output: str | None
+# Processing: The outline language for a file name, from its extension.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def language_for_path(path: str) -> str | None:
+    return LANGUAGES.get(Path(path).suffix.lower())
+
+SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv", ".next", "vendor"}
+BRACED = re.compile(
+    r"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:"
+    r"(?:async\s+)?function\s*\*?\s*(?P<fn>[A-Za-z_$][\w$]*)\s*(?P<fargs>\([^)]*\))"
+    r"|class\s+(?P<cls>[A-Za-z_$][\w$]*)"
+    r"|(?:const|let|var)\s+(?P<arrow>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?P<aargs>\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
+    r"|(?:interface|type)\s+(?P<type>[A-Za-z_$][\w$]*)"
+    r")", re.M)
+CPP = re.compile(
+    r"^(?P<indent>[ \t]*)(?:template\s*<[^>]*>\s*)?(?:(?:static|inline|virtual|constexpr|__global__|__device__|__host__)\s+)*"
+    r"(?:class|struct)\s+(?P<cls>\w+)(?![^;{]*;)"
+    r"|^(?P<indent2>[ \t]*)(?:(?:static|inline|virtual|constexpr|__global__|__device__|__host__|template\s*<[^>]*>)\s+)*"
+    r"[\w:<>,*&\s]+?\b(?P<fn>~?\w+(?:::\w+)*)\s*(?P<fargs>\([^;{}]*\))\s*(?:const\s*)?(?:noexcept\s*)?\{", re.M)
+CPP_NOT_FN = {"if", "for", "while", "switch", "return", "catch", "sizeof", "else", "new", "throw", "using",
+              "lock", "foreach", "synchronized", "fixed", "when", "case", "do", "try"}
+MODIFIERS = (r"(?:(?:pub(?:\([^)]*\))?|public|private|protected|internal|open|override|static|final|abstract|async|"
+             r"unsafe|const|extern(?:\s+\"C\")?|inline|suspend|operator|infix|tailrec|data|sealed|mutating|"
+             r"fileprivate|export|default|readonly|local|implicit|lazy|nonmutating|convenience|required|"
+             r"@\w+(?:\([^)\n]*\))?)\s+)*")
+KEYWORD = re.compile(
+    r"^(?P<indent>[ \t]*)" + MODIFIERS + r"(?:"
+    r"(?:func|fn|fun|function|def)\s+(?:\([^)]*\)\s*)?(?:<[^>(]*>\s*)?"
+    r"(?P<fn>(?:[\w<>?]+\.|self\.)?[A-Za-z_][\w]*[!?=]?)\s*(?:<[^>(]*>|\[[^\]\n]*\])?\s*(?P<fargs>\([^)]*\))?"
+    r"|(?P<kind>class|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|actor)\s+"
+    r"(?:<[^>]*>\s*)?(?P<cls>[A-Za-z_][\w:.]*)"
+    r"|type\s+(?P<type>[A-Za-z_]\w*)\s+(?:struct|interface)\b"
+    r")", re.M)
+"""Go, Rust, Kotlin, Swift, Scala, PHP, Ruby and Lua declarations (Go's receiver and Kotlin's receiver type allowed)."""
+C_LIKE = re.compile(
+    r"^(?P<indent>[ \t]*)(?:@\w+(?:\([^)\n]*\))?\s+)*"
+    r"(?:(?:public|private|protected|internal|static|final|abstract|synchronized|native|virtual|override|sealed|"
+    r"async|extern|inline|unsafe|partial|readonly|new|const|default|factory|external)\s+)*"
+    r"(?:(?P<kind>class|struct|interface|enum|record|mixin|extension)\s+(?P<cls>\w+)"
+    r"|(?:<[^>\n]+>\s+)?[\w.<>\[\],?*& \t]+?[ \t*&]\**(?P<fn>[A-Za-z_]\w*)\s*(?:<[^>(\n]*>)?\s*(?P<fargs>\([^;{}]*\))"
+    r"\s*(?:throws\s+[\w.,\s]+?)?\s*(?:where\s+[^{;]+)?(?:const\s*)?(?:async\s*)?\{)", re.M)
+"""C, Java, C# and Dart: a class, or a ``return-type name(args) {`` method on one line."""
+INDENT_LIMIT = {"csharp": 8, "scala": 4}
+"""How deep a declaration may sit and still be listed (C# methods sit inside a namespace and a class)."""
+
+
+# Input: node (ast.AST), source (str)
+# Output: str
+# Processing: A Python definition's signature line, decorators left out.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def py_signature(node: ast.AST, source: str) -> str:
+    if isinstance(node, ast.ClassDef):
+        bases = ", ".join(ast.unparse(b) for b in node.bases)
+        return f"class {node.name}({bases})" if bases else f"class {node.name}"
+    prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+    returns = f" -> {short_annotation(node.returns)}" if node.returns else ""
+    return clip(f"{prefix} {node.name}({compact_args(node.args)}){returns}")
+
+
+SIGNATURE_LIMIT = 160
+"""Longest signature an outline line shows; the rest is read with read_lines."""
+
+
+# Input: text (str), limit (int)
+# Output: str
+# Processing: The text cut to the limit with an ellipsis.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def clip(text: str, limit: int = SIGNATURE_LIMIT) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+# Input: node (ast.AST | None)
+# Output: str
+# Processing: An annotation without its Annotated[...] metadata (FastAPI-style Doc strings).
+# Changed by: Claude Code
+# Date: 2026-12-15
+def short_annotation(node: ast.AST | None) -> str:
+    if node is None:
+        return ""
+    if isinstance(node, ast.Subscript) and ast.unparse(node.value).split(".")[-1] == "Annotated":
+        inner = node.slice.elts[0] if isinstance(node.slice, ast.Tuple) and node.slice.elts else node.slice
+        return short_annotation(inner)
+    return ast.unparse(node)
+
+
+# Input: args (ast.arguments)
+# Output: str
+# Processing: A parameter list with short annotations and long defaults shown as ...
+# Changed by: Claude Code
+# Date: 2026-12-15
+def compact_args(args: ast.arguments) -> str:
+    # Input: arg (ast.arg), default (ast.AST | None)
+    # Output: str
+    # Processing: One parameter as name: type = default.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def one(arg: ast.arg, default: ast.AST | None) -> str:
+        text = arg.arg + (f": {short_annotation(arg.annotation)}" if arg.annotation else "")
+        if default is not None:
+            value = ast.unparse(default)
+            text += "=" + (value if len(value) <= 24 else "...")
+        return text
+
+    positional = args.posonlyargs + args.args
+    defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
+    parts = [one(a, d) for a, d in zip(positional, defaults)]
+    if args.posonlyargs:
+        parts.insert(len(args.posonlyargs), "/")
+    if args.vararg:
+        parts.append("*" + one(args.vararg, None))
+    elif args.kwonlyargs:
+        parts.append("*")
+    parts += [one(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults)]
+    if args.kwarg:
+        parts.append("**" + one(args.kwarg, None))
+    return ", ".join(parts)
+
+
+# Input: node (ast.AST)
+# Output: str
+# Processing: The first line of a definition's docstring, or nothing.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def first_doc_line(node: ast.AST) -> str:
+    doc = ast.get_docstring(node) or ""
+    return doc.strip().splitlines()[0][:120] if doc.strip() else ""
+
+
+# Input: source (str)
+# Output: list[dict[str, Any]]
+# Processing: Every class, function and method in a Python file, nested by class.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def outline_python(source: str) -> list[dict[str, Any]]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+
+    # Input: body (list[ast.stmt]), depth (int)
+    # Output: list[dict[str, Any]]
+    # Processing: Definitions in one body; a top-level class lists its members.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def walk(body, depth):
+        items = []
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                item = {"sig": py_signature(node, source), "lines": [node.lineno, node.end_lineno]}
+                doc = first_doc_line(node)
+                if doc:
+                    item["doc"] = doc
+                if isinstance(node, ast.ClassDef) and depth == 0:
+                    members = walk(node.body, depth + 1)
+                    if members:
+                        item["members"] = members
+                items.append(item)
+        return items
+
+    return walk(tree.body, 0)
+
+
+# Input: source (str), start (int)
+# Output: int
+# Processing: The line where the brace block opening at or after `start` closes.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def block_end(source: str, start: int) -> int:
+    depth = parens = 0
+    opened = False
+    i, n = start, len(source)
+    while i < n:
+        ch = source[i]
+        if ch in "\"'`":
+            close = source.find(ch, i + 1)
+            while close > 0 and source[close - 1] == "\\":
+                close = source.find(ch, close + 1)
+            newline = source.find("\n", i)
+            if close < 0 or (ch != "`" and 0 <= newline < close):
+                i += 1  # a lone apostrophe in JSX text, not a string
+                continue
+            i = close + 1
+            continue
+        if source.startswith("//", i):
+            i = source.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        if source.startswith("/*", i):
+            i = source.find("*/", i)
+            i = n if i < 0 else i + 2
+            continue
+        if ch == "(":
+            parens += 1
+        elif ch == ")":
+            parens = max(0, parens - 1)
+        elif ch == "{" and (parens == 0 or opened):
+            depth += 1
+            opened = True
+        elif ch == "}" and opened:
+            depth -= 1
+            if depth == 0:
+                after = source[i + 1:i + 200].lstrip()
+                if after.startswith(("{", "=>")) and parens == 0:
+                    opened = False  # that was a TypeScript type literal (`): { r: number } {`): the body follows
+                    i += 1
+                    continue
+                return source.count("\n", 0, i) + 1
+        elif ch == ";" and not opened and parens == 0:
+            break
+        i += 1
+    return source.count("\n", 0, start) + 1
+
+
+# Input: source (str), line (int)
+# Output: int
+# Processing: The line of the ``end`` that closes a Ruby or Lua block opened on `line` (same indent), or `line` itself.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def end_block(source: str, line: int) -> int:
+    lines = source.splitlines()
+    opening = lines[line - 1]
+    indent = len(opening) - len(opening.lstrip())
+    if re.search(r"\bend\b\s*$", opening.split("#")[0]) and opening.strip().startswith(("def ", "function ", "local function")):
+        return line  # one-line definition
+    for number in range(line, len(lines)):
+        text = lines[number]
+        stripped = text.strip()
+        if not stripped:
+            continue
+        here = len(text) - len(text.lstrip())
+        if here == indent and re.match(r"end\b", stripped):
+            return number + 1
+        if here < indent and not stripped.startswith(("#", "--")):
+            return number  # the block ended without its own end at this indent
+    return line
+
+
+# Input: source (str), language (str)
+# Output: list[dict[str, Any]]
+# Processing: Top-level and class-level declarations in a file of any language but Python.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
+    pattern = (CPP if language in ("cpp", "cuda") else KEYWORD if language in KEYWORD_LANGUAGES
+               else C_LIKE if language in C_LIKE_LANGUAGES else BRACED)
+    items = []
+    for m in pattern.finditer(source):
+        indent = m.group("indent") if m.group("indent") is not None else (m.groupdict().get("indent2") or "")
+        if len(indent.replace("\t", "    ")) > INDENT_LIMIT.get(language, 4):
+            continue
+        g = m.groupdict()
+        if g.get("cls"):
+            sig = f"{g.get('kind') or 'class'} {g['cls']}"
+        elif g.get("fn"):
+            if g["fn"] in CPP_NOT_FN and language not in KEYWORD_LANGUAGES:
+                continue
+            sig = f"{g['fn']}{' '.join((g.get('fargs') or '()').split())}"
+            if language in KEYWORD_LANGUAGES and "." in g["fn"]:
+                sig = sig.split(".", 1)[1]  # Kotlin's String.slug(), Ruby's self.call: the name is after the dot
+        elif g.get("arrow"):
+            sig = f"{g['arrow']} = {g.get('aargs') or '()'} =>"
+        elif g.get("type"):
+            sig = f"type {g['type']}"
+        else:
+            continue
+        line = source.count("\n", 0, m.start()) + 1
+        end = end_block(source, line) if language in END_LANGUAGES else block_end(source, m.start())
+        item = {"sig": sig[:160], "lines": [line, end]}
+        doc = leading_comment(source, m.start())
+        if doc:
+            item["doc"] = doc
+        items.append(item)
+    return items
+
+
+# Input: source (str), at (int)
+# Output: str
+# Processing: The first meaningful line of a comment directly above a declaration.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def leading_comment(source: str, at: int) -> str:
+    above = source[:at].rstrip().splitlines()[-12:]
+    lines = []
+    for line in reversed(above):
+        s = line.strip()
+        if s.startswith(("//", "*", "/*", "*/", "#", "--")) and not s.startswith(("#include", "#define", "#[", "#if")):
+            lines.append(s.lstrip("/*!#- ").strip())
+        else:
+            break
+    text = [re.sub(r"\s*\*+/\s*$", "", l) for l in reversed(lines) if l and not l.startswith("@")]
+    text = [l for l in text if l]
+    return text[0][:120] if text else ""
+
+
+# Input: path (str | Path)
+# Output: dict[str, Any]
+# Processing: The outline of one source file, or why there is none.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def outline_file(path: str | Path) -> dict[str, Any]:
+    file = Path(path).expanduser()
+    language = language_for_path(str(file))
+    if language is None:
+        return {"file": str(file), "error": "unsupported file type"}
+    source = file.read_text(errors="replace")
+    items = outline_python(source) if language == "python" else outline_braced(source, language)
+    out: dict[str, Any] = {"file": str(file), "language": language, "lines": source.count("\n") + 1,
+                           "items": items}
+    if language == "python":
+        try:
+            doc = ast.get_docstring(ast.parse(source))
+        except SyntaxError:
+            doc = None
+        if doc:
+            out["about"] = doc.strip().splitlines()[0][:160]
+    return out
+
+
+# Input: outline (dict[str, Any])
+# Output: str
+# Processing: An outline as plain lines, "start-end signature  # doc", members indented: far fewer tokens than JSON.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def outline_text(outline: dict[str, Any]) -> str:
+    head = f"{outline['file']} ({outline.get('lines', '?')} lines)"
+    if outline.get("about"):
+        head += f"  # {outline['about']}"
+    rows = [head]
+
+    # Input: item (dict[str, Any]), indent (str)
+    # Output: None
+    # Processing: Append one definition, then its members one level in.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def add(item: dict[str, Any], indent: str) -> None:
+        start, end = item["lines"]
+        row = f"{indent}{start}-{end} {item['sig']}"
+        if item.get("doc"):
+            row += f"  # {item['doc']}"
+        rows.append(row)
+        for member in item.get("members", []):
+            add(member, indent + "  ")
+
+    for item in outline.get("items", []):
+        add(item, "  ")
+    return "\n".join(rows)
+
+
+# Input: root (str | Path), max_files (int), text (bool)
+# Output: dict[str, Any]
+# Processing: Outlines of a folder's source files, skipping builds and dependencies; as plain lines when text.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def outline_tree(root: str | Path, *, max_files: int = 200, text: bool = False) -> dict[str, Any]:
+    base = Path(root).expanduser()
+    if base.is_file():
+        single = outline_file(base)
+        return {"outline": outline_text(single)} if text and "items" in single else single
+    files = []
+    for path in sorted(base.rglob("*")):
+        if not path.is_file() or language_for_path(str(path)) is None:
+            continue
+        if any(part in SKIP_DIRS or part.startswith(".") for part in path.relative_to(base).parts[:-1]):
+            continue
+        if path.name.endswith((".min.js", ".d.ts")) or path.stat().st_size > 400_000:
+            continue
+        entry = outline_file(path)
+        entry["file"] = str(path.relative_to(base))
+        files.append(entry)
+        if len(files) >= max_files:
+            break
+    truncated = len(files) >= max_files
+    if text:
+        body = "\n".join(outline_text(f) for f in files if "items" in f)
+        return {"root": str(base), "outline": body, "truncated": truncated}
+    return {"root": str(base), "files": files, "truncated": truncated}
+
+
+# Input: path (str | Path), start (int), end (int)
+# Output: dict[str, Any]
+# Processing: Just the lines asked for, numbered, so an agent reads one definition and not the file.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def read_lines(path: str | Path, start: int, end: int) -> dict[str, Any]:
+    file = Path(path).expanduser()
+    lines = file.read_text(errors="replace").splitlines()
+    start, end = max(1, start), min(len(lines), end)
+    return {"file": str(file), "start": start, "end": end, "code": "\n".join(lines[start - 1:end])}
+
+
+# Input: sig (str)
+# Output: str
+# Processing: The bare name a signature declares (def foo(...) -> foo, Class::run(...) -> run).
+# Changed by: Claude Code
+# Date: 2026-12-15
+def symbol_name(sig: str) -> str:
+    head = re.sub(r"^(async def|def|class|type|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|"
+                  r"actor|record|mixin)\s+", "", sig.strip())
+    head = re.split(r"[\s(<:=]", head.split("(")[0].split("::")[-1], maxsplit=1)[0]  # Class::run, not an argument's Self::Item
+    return head
+
+
+# Input: path (str | Path), name (str)
+# Output: dict[str, Any]
+# Processing: One definition's code by name (Class.method or Class::method for members), or the names it could have meant.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def read_symbol(path: str | Path, name: str) -> dict[str, Any]:
+    outline = outline_file(Path(path).expanduser())
+    wanted = re.split(r"\.|::", name.strip())
+    found, names = [], []
+    for item in outline.get("items", []):
+        owner = symbol_name(item["sig"])
+        names.append(owner)
+        if (len(wanted) == 1 and owner == wanted[0]) or \
+                (len(wanted) == 2 and f"{wanted[0]}::{wanted[1]}(" in item["sig"].replace(" ", "")):
+            found.append(item)
+        for member in item.get("members", []):
+            member_name = symbol_name(member["sig"])
+            names.append(f"{owner}.{member_name}")
+            if member_name == wanted[-1] and (len(wanted) == 1 or owner == wanted[0]):
+                found.append(member)
+    if not found:
+        close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
+        return {"error": f"no definition named {name!r} in {outline.get('file', path)}", "did_you_mean": close}
+    item = found[0]
+    reply = read_lines(path, *item["lines"])
+    if len(found) > 1:
+        reply["also_at"] = [f["lines"] for f in found[1:]]
+    return reply

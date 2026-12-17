@@ -378,7 +378,7 @@ def harvest_clones(
                 if language_for_path(rel) is None:
                     continue
                 try:
-                    units = extract(path.read_text(errors="replace"), rel)
+                    units = extract(path.read_text(errors="replace"), rel, bundle=True)
                 except Exception:
                     continue
                 for unit in units:

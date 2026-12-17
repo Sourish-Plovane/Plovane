@@ -24,7 +24,8 @@ from typing import Any, Callable
 
 from backend.whiteboard.engine import BOARD_AI, USER, Context
 from backend.whiteboard.plo import (
-    ITEM_STATES, WIDGET_COLORS, WIDGET_KINDS, WIDGET_PROPS, WIDGET_STATES, PloError, Statement, parse,
+    ANIMATION_EFFECTS, CHART_STYLES, ITEM_STATES, MAX_POINTS, WIDGET_COLORS, WIDGET_KINDS, WIDGET_PROPS,
+    WIDGET_STATES, PloError, Statement, parse,
 )
 from backend.whiteboard.registry import OpError, operation
 
@@ -191,9 +192,44 @@ def clean_setting(name: str, value: Any) -> Any:
         return [normal_item(v) for v in value][:40]
     if name == "pulse":
         return value not in (False, "false", "off", "no", 0)
+    if name == "style" and value not in CHART_STYLES:
+        raise OpError("INVALID_ARGS", f"a chart style is one of {list(CHART_STYLES)}")
+    if name == "effect" and value not in ANIMATION_EFFECTS:
+        raise OpError("INVALID_ARGS", f"an animation effect is one of {list(ANIMATION_EFFECTS)}")
+    if name == "seconds":
+        seconds = number(value, name)
+        if seconds < 0 or seconds > 3600:
+            raise OpError("INVALID_ARGS", "seconds is between 0 (forever) and 3600")
+        return seconds
+    if name in ("points", "labels"):
+        if isinstance(value, str):
+            value = [v.strip() for v in value.replace("|", ",").split(",") if v.strip()]
+        if not isinstance(value, list):
+            raise OpError("INVALID_ARGS", f"{name} is a list, e.g. {name} [1, 2, 3]")
+        if name == "points":
+            return [number(v, "a point") for v in value][-MAX_POINTS:]
+        return [str(v)[:40] for v in value][:MAX_POINTS]
+    if name == "arrow":
+        source, arrow, target = str(value).partition("->")
+        if not arrow or not source.strip() or not target.strip():
+            raise OpError("INVALID_ARGS", 'an arrow is written "SOURCE -> TARGET"')
+        return f"{source.strip()} -> {target.strip()}"
     if name in ("label", "text", "unit", "icon"):
         return str(value)[:MAX_TEXT if name == "text" else 60]
     return value
+
+
+# Input: ctx (Context), text (str)
+# Output: str
+# Processing: An arrow written "A -> B" with both ends as block ids, refusing arrows the board does not have.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def arrow_ref(ctx: Context, text: str) -> str:
+    source, _, target = text.partition(" -> ")
+    a, b = block_id(ctx, source), block_id(ctx, target)
+    if not any({arrow.source, arrow.target} == {a, b} for arrow in ctx.board.arrows.values()):
+        raise OpError("NOT_FOUND", f"no arrow between {source} and {target} to animate")
+    return f"{a} -> {b}"
 
 
 # Input: ctx (Context), widget, kind, data, label, on, color, value, max, unit, state, text, icon, items, pulse, track (Any)
@@ -250,6 +286,21 @@ def widget_put(ctx: Context, widget: str, kind: str | None = None, data: Any = N
         rule["set"] = {k: clean_setting(k, v) for k, v in sets.items()}
     if rules:
         clean["rules"] = [{"if": r.get("if", {}), "set": r["set"]} for r in rules]
+    if clean["kind"] == "animation":
+        if not clean.get("effect"):
+            raise OpError("INVALID_ARGS", f"an animation needs an effect: one of {list(ANIMATION_EFFECTS)}")
+        if bool(clean.get("on")) == bool(clean.get("arrow")):
+            raise OpError("INVALID_ARGS", "an animation moves one block (on BLOCK) or one arrow (arrow \"A -> B\")")
+        if clean.get("arrow"):
+            clean["arrow"] = arrow_ref(ctx, clean["arrow"])
+        elif clean["effect"] == "flow":
+            raise OpError("INVALID_ARGS", "flow runs along an arrow: animate A -> B flow")
+    if clean["kind"] == "chart":
+        clean.setdefault("style", "line")
+        if clean.get("labels") and clean.get("points") and clean["style"] in ("bar", "pie") \
+                and len(clean["labels"]) != len(clean["points"]):
+            raise OpError("INVALID_ARGS", f"{len(clean['labels'])} labels for {len(clean['points'])} points; "
+                                          "give one label per point")
     clean["by"] = str(spec.get("by") or ctx.actor)
     existing = ctx.board.widgets.get(wid)
     if existing is None and len(ctx.board.widgets) >= MAX_WIDGETS:
@@ -257,6 +308,8 @@ def widget_put(ctx: Context, widget: str, kind: str | None = None, data: Any = N
     ctx.board.widgets[wid] = clean
     if clean["kind"] == "timer" and existing is None and not ctx.dry_run:
         WidgetStore(ctx.ws.root).update(wid, {"started": time.time()}, ctx.actor)
+    if clean["kind"] == "animation" and not ctx.dry_run:
+        WidgetStore(ctx.ws.root).update(wid, {"started": time.time()}, ctx.actor)  # each animate starts it again
     return {"widget": wid, "replaced": existing is not None, "kind": clean["kind"]}
 
 
@@ -269,7 +322,8 @@ def widget_put(ctx: Context, widget: str, kind: str | None = None, data: Any = N
 def widget_set(ctx: Context, widget: str, value: Any = None, max: Any = None, text: Any = None,
                state: Any = None, color: Any = None, label: Any = None, unit: Any = None, icon: Any = None,
                items: Any = None, pulse: Any = None, on: Any = None, item: Any = None,
-               item_state: Any = None) -> dict[str, Any]:
+               item_state: Any = None, point: Any = None, points: Any = None, labels: Any = None,
+               style: Any = None, effect: Any = None, seconds: Any = None) -> dict[str, Any]:
     """Sets a widget's live value, text, state or color (agents report progress with this), or ticks a checklist item."""
     from backend.whiteboard.widgets import WidgetStore
 
@@ -285,8 +339,16 @@ def widget_set(ctx: Context, widget: str, value: Any = None, max: Any = None, te
         if not ctx.dry_run:
             store.item(wid, str(item), status, spec.get("items") or [], ctx.actor)
     given = {"value": value, "max": max, "text": text, "state": state, "color": color, "label": label,
-             "unit": unit, "icon": icon, "items": items, "pulse": pulse}
+             "unit": unit, "icon": icon, "items": items, "pulse": pulse, "points": points, "labels": labels,
+             "style": style, "effect": effect, "seconds": seconds}
     changes = {k: clean_setting(k, v) for k, v in given.items() if v is not None}
+    if point is not None:
+        from backend.whiteboard.registry import number
+
+        live = store.load()["values"].get(wid, {})
+        before = changes.get("points", live.get("points", spec.get("points") or []))
+        changes["points"] = (list(before) + [number(point, "point")])[-MAX_POINTS:]
+        changes.setdefault("value", changes["points"][-1])  # so rules and reactions can read the newest point
     if on is not None:
         changes["on"] = block_id(ctx, on)
     if not changes and item is None:

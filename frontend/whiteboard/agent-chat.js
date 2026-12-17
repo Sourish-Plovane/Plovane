@@ -3,7 +3,7 @@ Input: Prompts typed in the bottom panel, the board's agents, and server chat up
 Output: One tabbed chat in the bottom panel with every agent and the whiteboard AI
 Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current
 Changed by: Claude Code
-Date: 2026-12-12
+Date: 2026-12-16
 */
 
 /* The bottom chat: every agent and the whiteboard AI in one place.
@@ -20,11 +20,14 @@ Date: 2026-12-12
  *
  * Who a prompt goes to:
  *   /deepseek-2 add a retry to payments   that agent (also @deepseek-2 …)
- *   /whiteboard draw the payment flow     the whiteboard AI: it changes the drawing only, never code
+ *   /atlas draw the payment flow          Atlas, the whiteboard AI (/whiteboard works too): it changes the drawing only, never code
  *   plain text                            the open tab's agent; in All, the whiteboard AI
  *   any other /command                    runs as a command, as before
  * A real command wins over an agent with the same name: use @name for that agent.
  * /agent clone NAME --count N adds copies of an agent (same AI, model, instructions and access).
+ * ✦ Autopilot (top right): plain messages go to Atlas, which plans the work, splits big tasks across agents
+ *   (pilot-1, pilot-2...), keeps them in step with one shared brief and handoff notes, and asks you only when
+ *   something needs you. Server side: backend/whiteboard/autopilot.py.
  *
  * Server side: backend/whiteboard/agent_chat.py. Loaded after whiteboard.js and
  * agent-studio.js, whose window.PlovaneWhiteboard and window.PlovaneStudio we use.
@@ -66,6 +69,8 @@ Date: 2026-12-12
   whiteboard.events = saved('plovane-chat-whiteboard', []).slice(-80);
   whiteboard.next = whiteboard.events.length;
   let refreshTimer = null;
+  // Autopilot: plain messages go to Atlas, which plans, splits the work across agents and coordinates them.
+  const pilot = { on: saved('plovane-autopilot', false), job: null, timer: null };
 
   // -- Markup -------------------------------------------------------------------
   const root = document.createElement('section');
@@ -78,6 +83,7 @@ Date: 2026-12-12
       <div class="dc-tabs" role="tablist"></div>
       <button type="button" class="dc-add" data-dc="add-tab" title="Open a chat with an agent in a new tab" aria-label="Open a chat in a new tab">＋</button>
       <div class="dc-actions">
+        <button type="button" data-dc="autopilot" class="dc-autopilot" title="Autopilot: talk only to Atlas. It plans the work, splits it across agents and asks you only when something needs you." aria-pressed="false">✦ Autopilot</button>
         <button type="button" data-dc="clear" title="Forget this conversation">New chat</button>
         <button type="button" data-dc="place" class="dc-place" title="Move the chat"></button>
         <button type="button" data-dc="toggle" class="dc-toggle" title="Hide or show the chat" aria-expanded="true">⌄</button>
@@ -161,7 +167,7 @@ Date: 2026-12-12
     if (match) {
       const [, sign, word] = match;
       const rest = (match[3] || '').trim();
-      if (word.toLowerCase() === WHITEBOARD) return { to: WHITEBOARD, text: rest, prefixed: true };
+      if ([WHITEBOARD, 'atlas'].includes(word.toLowerCase())) return { to: WHITEBOARD, text: rest, prefixed: true };
       const agent = findAgent(word);
       if (agent && (sign === '@' || !isCommand(word))) return { to: agent, text: rest, prefixed: true };
       if (sign === '/') return null;
@@ -195,7 +201,7 @@ Date: 2026-12-12
   // Output: string
   // Processing: What an agent runs on, in a few words.
   function runsOn(name) {
-    if (name === WHITEBOARD) return `Atlas · ${PROVIDERS[$('#provider-select')?.value] || 'Claude'}`;
+    if (name === WHITEBOARD) return `Draws the board · ${PROVIDERS[$('#provider-select')?.value] || 'Claude'}`;
     const agent = agentMap()[name] || {};
     const c = convo(name);
     const provider = PROVIDERS[agent.provider || c.provider] || '';
@@ -236,7 +242,7 @@ Date: 2026-12-12
       return `<button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
         ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}${closable ? `<i class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</i>` : ''}</button>`;
     };
-    $('.dc-tabs', root).innerHTML = tab(ALL, 'All', false) + tab(WHITEBOARD, 'Whiteboard', false) +
+    $('.dc-tabs', root).innerHTML = tab(ALL, 'All', false) + tab(WHITEBOARD, 'Atlas', false) +
       ui.tabs.map(name => tab(name, name, true)).join('');
   }
 
@@ -249,7 +255,7 @@ Date: 2026-12-12
       const agent = agentMap()[name];
       const state = c.running ? 'Working…' : name !== WHITEBOARD && agent && !agent.connection ? 'Not set up' : runsOn(name);
       return `<button type="button" class="dc-member${tabTarget() === name ? ' current' : ''}${c.running ? ' busy' : ''}" data-agent="${esc(name)}" title="Click to message · double-click for its own tab · right-click for more">
-        ${avatar(name)}<span class="dc-member-text"><b>${esc(name === WHITEBOARD ? 'Whiteboard' : name)}</b><small>${esc(state)}</small></span></button>`;
+        ${avatar(name)}<span class="dc-member-text"><b>${esc(name === WHITEBOARD ? 'Atlas' : name)}</b><small>${esc(state)}</small></span></button>`;
     };
     const names = agentNames();
     $('.dc-roster', root).innerHTML = `<div class="dc-roster-head">In this chat <small>${names.length + 1}</small></div>` +
@@ -263,7 +269,7 @@ Date: 2026-12-12
   function renderHead() {
     const head = $('.dc-head', root);
     if (ui.active === ALL) {
-      head.innerHTML = '<span>Every conversation. Type <code>/name</code> to talk to one agent, <code>/whiteboard</code> to change the drawing, <code>/agent clone name</code> to copy one.</span>';
+      head.innerHTML = '<span>Every conversation. Type <code>/name</code> to talk to one agent, <code>/atlas</code> to change the drawing, <code>/agent clone name</code> to copy one.</span>';
       return;
     }
     if (ui.active === WHITEBOARD) {
@@ -297,11 +303,15 @@ Date: 2026-12-12
     const shown = visibleEvents();
     const labelled = ui.active === ALL;
     let html = shown.map(([name, e]) => eventHtml(name, e, labelled)).join('');
+    if (pilot.job && (ui.active === ALL || ui.active === WHITEBOARD)) html += pilotHtml(pilot.job);
     const busy = ui.active === ALL ? [...convos.values()].filter(c => c.running).map(c => c.name) : convo(ui.active).running ? [ui.active] : [];
     html += busy.map(name => `<div class="chat-working">${esc(name === WHITEBOARD ? 'Atlas' : name)} is working<span>…</span></div>`).join('');
+    if (!html && pilot.on && (ui.active === ALL || ui.active === WHITEBOARD)) {
+      html = '<div class="chat-empty"><b>Autopilot is on.</b> Describe what you want built. Atlas plans it, splits big tasks across agents, keeps them in step, and asks you only when something needs you.</div>';
+    }
     if (!html) {
       html = ui.active === ALL || ui.active === WHITEBOARD
-        ? '<div class="chat-empty">Describe what you want to see on the board and Atlas, the whiteboard AI, redraws it. To write code, type /name to ask one of your agents.</div>'
+        ? '<div class="chat-empty">Describe what you want to see on the board and Atlas redraws it. To write code, type /name to ask one of your agents.</div>'
         : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`;
     }
     log.innerHTML = html;
@@ -322,11 +332,11 @@ Date: 2026-12-12
       to.textContent = `No agent ${routed.unknown}`;
     } else if (routed) {
       to.className = 'dc-to';
-      to.innerHTML = `${avatar(target)}<span>${esc(target === WHITEBOARD ? 'Whiteboard' : target)}</span>`;
+      to.innerHTML = `${avatar(target)}<span>${esc(target === WHITEBOARD ? 'Atlas' : target)}</span>`;
     }
     const select = $('#provider-select');
     if (select) select.hidden = Boolean(routed && target && target !== WHITEBOARD);
-    input.placeholder = tabTarget() === WHITEBOARD ? placeholder : `Message ${tabTarget()}…  (/whiteboard or /name to switch, / for commands)`;
+    input.placeholder = tabTarget() === WHITEBOARD ? placeholder : `Message ${tabTarget()}…  (/atlas or /name to switch, / for commands)`;
   }
 
   // Input: none
@@ -339,6 +349,9 @@ Date: 2026-12-12
     renderLog();
     renderTarget();
     root.classList.toggle('collapsed', !ui.open);
+    const auto = $('.dc-autopilot', root);
+    auto.setAttribute('aria-pressed', String(pilot.on));
+    auto.classList.toggle('on', pilot.on);
     $('.dc-toggle', root).setAttribute('aria-expanded', String(ui.open));
     $('.dc-toggle', root).textContent = ui.place === 'bottom' ? '⌄' : ui.place === 'left' ? '‹' : '›';
     const place = $('.dc-place', root);
@@ -611,6 +624,64 @@ Date: 2026-12-12
     redraw();
   });
 
+  // -- Autopilot ----------------------------------------------------------------
+
+  const PILOT_STATES = { planning: 'Planning', running: 'Working', needs_you: 'Needs you', done: 'Done', failed: 'Stopped by an error', stopped: 'Stopped' };
+  const WORKER_STATES = { waiting: '○ waiting', working: '◐ working', done: '● done', blocked: '⚠ blocked' };
+
+  // Input: job (object)
+  // Output: string
+  // Processing: The autopilot card: the task, each agent with what it owns and its state, Atlas's messages, and the question waiting for the person.
+  function pilotHtml(job) {
+    const live = job.state === 'planning' || job.state === 'running';
+    const workers = (job.workers || []).map(w => `<li class="ap-${esc(w.state)}"><b>${esc(w.name)}</b><span>${esc(WORKER_STATES[w.state] || w.state)}</span>
+      <small>${esc(w.goal)} · ${esc((w.paths || []).map(p => p || 'whole project').join(', '))}${w.after && w.after.length ? ` · after ${esc(w.after.map(a => job.workers[a] && job.workers[a].name).join(', '))}` : ''}</small></li>`).join('');
+    const said = (job.messages || []).slice(-6).map(m => `<p>${format(m.text)}</p>`).join('');
+    const ask = job.state === 'needs_you' && job.question ? `<div class="ap-ask">Atlas asks: ${format(job.question.text)}<small>Type your answer below.</small></div>` : '';
+    return `<div class="ap-card ap-${esc(job.state)}"><header>${avatar(WHITEBOARD)}<b>Atlas · Autopilot</b><span>${esc(PILOT_STATES[job.state] || job.state)} · ${esc(job.seconds)} s</span>
+      ${live || job.state === 'needs_you' ? '<button type="button" data-ap-stop>Stop</button>' : ''}</header>
+      <div class="ap-task">${esc(job.task)}</div>${workers ? `<ul class="ap-workers">${workers}</ul>` : ''}${said}${ask}</div>`;
+  }
+
+  // Input: text (string)
+  // Output: Promise<void>
+  // Processing: A message while autopilot is on: the answer to Atlas's question, or a new job.
+  async function pilotSend(text) {
+    try {
+      const job = pilot.job;
+      const data = job && job.state === 'needs_you'
+        ? await wb.request(`autopilot/${job.id}/answer`, { method: 'POST', body: JSON.stringify({ text }) })
+        : await wb.request('autopilot', { method: 'POST', body: JSON.stringify({ task: text }) });
+      pilot.job = data;
+      pilotPoll();
+    } catch (error) { note(WHITEBOARD, error.message); }
+    redraw();
+  }
+
+  // Input: action (string)
+  // Output: Promise<void>
+  // Processing: Stop the running job.
+  async function pilotAct(action) {
+    if (!pilot.job) return;
+    try { pilot.job = await wb.request(`autopilot/${pilot.job.id}/${action}`, { method: 'POST', body: '{}' }); }
+    catch (error) { note(WHITEBOARD, error.message); }
+    redraw();
+  }
+
+  // Input: none
+  // Output: Promise<void>
+  // Processing: Fetch the latest job and keep polling while it is planning or running.
+  async function pilotPoll() {
+    clearTimeout(pilot.timer);
+    try {
+      const data = await wb.request(pilot.job ? `autopilot/${pilot.job.id}` : 'autopilot');
+      if (data) pilot.job = data;
+    } catch (_) { /* the next poll tries again */ }
+    redraw();
+    if (pilot.job && (pilot.job.state === 'planning' || pilot.job.state === 'running')) pilot.timer = setTimeout(pilotPoll, 1200);
+  }
+  if (pilot.on) setTimeout(pilotPoll, 0);
+
   // -- Sending ------------------------------------------------------------------
 
   // Input: event (Event)
@@ -620,6 +691,17 @@ Date: 2026-12-12
     const text = input.value.trim();
     if (!text) return;
     const routed = route(text);
+    if (pilot.on && routed && routed.to === WHITEBOARD && !routed.prefixed && routed.text) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      $('#autocomplete').hidden = true;
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      ui.open = true;
+      pilotSend(routed.text);
+      render();
+      return;
+    }
     if (!routed || (routed.to === WHITEBOARD && !routed.prefixed)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -721,7 +803,16 @@ Date: 2026-12-12
     if (run) { wb.runCommand(run.dataset.dcRun); return; }
     const plan = e.target.closest('[data-dc-plan]');
     if (plan) { wb.applyPlan(plan.dataset.dcPlan, true); return; }
+    if (e.target.closest('[data-ap-stop]')) { pilotAct('stop'); return; }
     const action = e.target.closest('[data-dc]')?.dataset.dc;
+    if (action === 'autopilot') {
+      pilot.on = !pilot.on;
+      save('plovane-autopilot', pilot.on);
+      if (pilot.on) { if (ui.active !== ALL && ui.active !== WHITEBOARD) show(WHITEBOARD); pilotPoll(); }
+      wb.toast(pilot.on ? 'Autopilot on: tell Atlas what to build.' : 'Autopilot off.');
+      render();
+      return;
+    }
     if (action === 'toggle') { ui.open = !ui.open; save('plovane-chat-open', ui.open); render(); }
     else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
     else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);

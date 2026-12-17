@@ -255,6 +255,8 @@ class SlimCard:
     score_is_calibrated: bool = False
     credit: str | None = None
     package: str | None = None
+    fit: str | None = None
+    """strong, possible or weak, from the cross-encoder's raw score (see fit_label); None without one."""
 
     # Input: candidate (Candidate), score (float), score_is_calibrated (bool)
     # Output: SlimCard
@@ -285,6 +287,7 @@ class SlimCard:
             score_is_calibrated=score_is_calibrated,
             credit=entry.credit,
             package=entry.package,
+            fit=fit_label(candidate.cross_encoder_score),
         )
 
     # Input: none
@@ -347,7 +350,26 @@ class SlimCard:
             block["credit"] = self.credit
         if self.package is not None:
             block["package"] = self.package
+        if self.fit is not None:
+            block["fit"] = self.fit
         return block
+
+
+FIT_STRONG = 4.0
+FIT_POSSIBLE = 0.0
+"""Cross-encoder raw-score cuts, measured 2026-12-16 on 150 gold queries: a top result scoring 4 or more
+was right 91% of the time (65% of queries), 0 to 4 about 60% (7%), below 0 about 5% (28%)."""
+
+
+# Input: score (float | None)
+# Output: str | None
+# Processing: How well a result fits the query, in a word an agent can act on: strong, possible or weak.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def fit_label(score: float | None) -> str | None:
+    if score is None:
+        return None
+    return "strong" if score >= FIT_STRONG else "possible" if score >= FIT_POSSIBLE else "weak"
 
 
 @dataclass(frozen=True)

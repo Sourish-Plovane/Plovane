@@ -63,6 +63,19 @@ def rerank_depth(device: str) -> int:
     return 100 if device != "cpu" else 20
 
 
+# Input: device (str)
+# Output: int
+# Processing: Tokens the cross-encoder reads per pair: 512 on GPU, 256 on CPU (half the time, same @1); PLOVANE_RERANK_TOKENS overrides.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def rerank_tokens(device: str) -> int:
+    """How many tokens the cross-encoder reads per query and candidate pair."""
+    override = os.environ.get("PLOVANE_RERANK_TOKENS")
+    if override:
+        return max(64, int(override))
+    return 512 if device != "cpu" else 256
+
+
 # Input: path (Path)
 # Output: str
 # Processing: Short SHA-256 of a file.
@@ -153,6 +166,50 @@ def entry_record(entry: Entry, *, full: bool = False) -> dict[str, Any]:
     return record
 
 
+BRIEF_SIGNATURE = 70
+"""Characters of a signature a brief result shows."""
+BRIEF_ABOUT = 90
+"""Characters of the one-line summary a brief result shows."""
+BRIEF_HOW = (  # the search_helpers tool description carries this; replies do not repeat it"fit strong: use it (right 9 times in 10); possible: check the signature first; weak: write it "
+             "yourself. use_helper(id, path) writes one into your file with its licence credit; an 'installed' "
+             "result is a package you already have: import it instead")
+
+
+# Input: text (str | None), limit (int)
+# Output: str
+# Processing: The first line of the text, whitespace collapsed, cut to the limit.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def one_line(text: str | None, limit: int) -> str:
+    line = " ".join((text or "").strip().splitlines()[0].split()) if (text or "").strip() else ""
+    return line if len(line) <= limit else line[: limit - 1] + "…"
+
+
+# Input: envelope (dict[str, Any]), dependencies (list[str] | None)
+# Output: dict[str, Any]
+# Processing: The search envelope cut to what an agent needs to choose: id, name(signature) and summary, licence; one shared how-to line.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def brief_envelope(envelope: dict[str, Any], dependencies: list[str] | None = None) -> dict[str, Any]:
+    data = envelope.get("data") or {}
+    have = {d.lower() for d in dependencies or ()}
+    recs = []
+    for rec in data.get("recommendations", []):
+        signature = " ".join((rec.get("signature") or "()").split())
+        about = one_line(rec.get("comments") or rec.get("description"), BRIEF_ABOUT)
+        row = {"id": rec["block_id"],
+               "use": f"{rec.get('name', '')}{one_line(signature, BRIEF_SIGNATURE)}" + (f" — {about}" if about else ""),
+               "license": rec.get("license")}
+        if rec.get("fit"):
+            row["fit"] = rec["fit"]
+        package = rec.get("package")
+        if package and package.lower() in have:
+            row["installed"] = package
+        recs.append(row)
+    out = {"recommendations": recs}  # what fit and use_helper mean is in the tool's instructions, said once
+    return {"ok": envelope.get("ok", True), "data": out, "error": envelope.get("error")}
+
+
 @dataclass
 class Engine:
     """Everything the tools need. Build with :meth:`load`, or pass pieces in
@@ -196,6 +253,9 @@ class Engine:
                 cross_encoder=CROSS_ENCODER_VERSION if self.cross_encoder is not None else "none"
             ),
         )
+        from ml.ranking.name_match import word_counts
+
+        self.pipeline.name_counts = word_counts(self.entries)
         self.library_index = LibraryIndex(self.entries)
         # Scoring flips the cross-encoder's train/eval mode, so calls must not
         # overlap (ml/serving/API.md).
@@ -224,6 +284,10 @@ class Engine:
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         entries = list(load_dataset(LIBRARY).entries)
+        known = {e.id for e in entries}
+        personal = personal_library()
+        if personal.exists():
+            entries += [e for e in load_dataset(personal).entries if e.id not in known]
         encoder = CodeBiEncoder(str(BASE_ENCODER), dimension=768).to(device)
         encoder.eval()
 
@@ -253,7 +317,10 @@ class Engine:
         elif CROSS_ENCODER.exists():
             from ml.ranking.cross_encoder import load_cross_encoder
 
-            cross_encoder = load_cross_encoder(CROSS_ENCODER, encoder_name=str(BASE_ENCODER), device=device)
+            cross_encoder = load_cross_encoder(
+                CROSS_ENCODER, encoder_name=str(BASE_ENCODER), device=device,
+                max_tokens=rerank_tokens(device),
+            )
         else:
             notes.append(
                 "trained cross-encoder not found: results use retrieval order (@1 52% instead "
@@ -264,18 +331,41 @@ class Engine:
             device=device, load_seconds=time.time() - started, notes=notes,
         )
 
+    # Input: records (list[dict[str, Any]])
+    # Output: Engine
+    # Processing: A new engine with these records added (embedded now), sharing this engine's models, so adding one entry costs no model reload.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def with_records(self, records: list[dict[str, Any]]) -> Engine:
+        from ml.ingest.dataset import entry_from_record
+
+        fresh = [e for e in (entry_from_record(r) for r in records) if e is not None and e.id not in self.by_id]
+        if fresh:
+            vectors = self.embedding_model.encode_entries(fresh)
+            for entry, vector in zip(fresh, vectors, strict=True):
+                entry.embedding = np.asarray(vector, dtype=np.float32)
+        return Engine(entries=self.entries + fresh, embedding_model=self.embedding_model,
+                      cross_encoder=self.cross_encoder, device=self.device, load_seconds=self.load_seconds,
+                      notes=self.notes)
+
     # -- Basic ------------------------------------------------------------------
 
-    # Input: query (str), language (str | None), k (int), dependencies (list[str]), drop_in_only (bool)
+    # Input: query (str), language (str | None), k (int), dependencies (list[str]), drop_in_only (bool), brief (bool), requester_id (str | None)
     # Output: dict[str, Any]
-    # Processing: Search the library with the full B06 pipeline.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Search the library with the full B06 pipeline (and the requester's private entries); brief drops code bodies.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
     def search(
         self, query: str, *, language: str | None = None, k: int = 5,
         dependencies: list[str] | None = None, drop_in_only: bool = False,
+        brief: bool = False, requester_id: str | None = None,
     ) -> dict[str, Any]:
-        """The §4.1 envelope that ml/serving/API.md documents."""
+        """The §4.1 envelope that ml/serving/API.md documents.
+
+        ``brief`` drops each result's code and keeps what an agent needs to
+        choose (name, signature, one line, score, licence): about a fifth of
+        the tokens. The chosen one is then fetched with :meth:`get` or put
+        straight into a file with :meth:`use`."""
         request = Request(
             query=query,
             project_context=ProjectContext(
@@ -284,9 +374,11 @@ class Engine:
             ),
             k=k,
             drop_in_only=drop_in_only,
+            requester_id=requester_id,  # their own private entries are searched too
         )
         response, _ = self.recommend(request)
-        return response.to_handbook_response()
+        envelope = response.to_handbook_response()
+        return brief_envelope(envelope, dependencies) if brief else envelope
 
     # Input: request (Request)
     # Output: tuple[Response, RecommendationLog]
@@ -310,6 +402,20 @@ class Engine:
             close = [i for i in self.by_id if block_id.lower() in i.lower()][:10]
             return {"error": f"no entry {block_id!r}", "did_you_mean": close}
         return entry_record(entry, full=True)
+
+    # Input: block_id (str), path (str), create (bool)
+    # Output: dict[str, Any]
+    # Processing: Write one entry, attribution first, into a file so the agent need not type it.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def use(self, block_id: str, path: str, *, create: bool = True) -> dict[str, Any]:
+        from ml.serving.reuse import insert_helper
+
+        entry = self.by_id.get(block_id)
+        if entry is None:
+            close = [i for i in self.by_id if block_id.lower() in i.lower()][:10]
+            return {"ok": False, "error": f"no entry {block_id!r}", "did_you_mean": close}
+        return insert_helper(entry, path, create=create)
 
     # Input: language (str | None)
     # Output: dict[str, Any]
@@ -336,6 +442,7 @@ class Engine:
             "cross_encoder": CROSS_ENCODER_VERSION if self.cross_encoder is not None else None,
             "device": self.device,
             "rerank_depth": self.pipeline.stage1_top_k if self.cross_encoder is not None else 0,
+            "rerank_tokens": self.cross_encoder.max_tokens if self.cross_encoder is not None else 0,
             "load_seconds": round(self.load_seconds, 1),
             "measured_accuracy": (
                 {"@1": 0.697, "@3": 0.883, "@10": 0.960} if self.cross_encoder is not None
@@ -525,18 +632,21 @@ class Engine:
             ),
         }
 
-    # Input: queries (list[str]), language (str | None), k (int)
+    # Input: queries (list[str]), language (str | None), k (int), brief (bool), dependencies (list[str] | None)
     # Output: dict[str, Any]
     # Processing: Several searches in one call.
-    # Changed by: Sourish
-    # Date: 2026-10-18
-    def batch(self, queries: list[str], *, language: str | None = None, k: int = 3) -> dict[str, Any]:
-        return {
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def batch(self, queries: list[str], *, language: str | None = None, k: int = 3,
+              brief: bool = False, dependencies: list[str] | None = None) -> dict[str, Any]:
+        out: dict[str, Any] = {
             "results": [
-                {"query": q, "recommendations": self.search(q, language=language, k=k)["data"]["recommendations"]}
+                {"query": q, "recommendations": self.search(
+                    q, language=language, k=k, brief=brief, dependencies=dependencies)["data"]["recommendations"]}
                 for q in queries
             ]
         }
+        return out
 
 
 _engine: Engine | None = None
@@ -577,4 +687,27 @@ def reload_engine() -> None:
         _engine = None
 
 
-__all__ = ["Engine", "get_engine", "library_vectors", "reload_engine", "set_engine"]
+# Input: none
+# Output: Path
+# Processing: This person's private library (PLOVANE_PERSONAL_LIBRARY, or personal_library.jsonl in their Plovane folder).
+# Changed by: Claude Code
+# Date: 2026-12-16
+def personal_library() -> Path:
+    from ml.serving.adoption import user_dir
+
+    return Path(os.environ.get("PLOVANE_PERSONAL_LIBRARY") or user_dir() / "personal_library.jsonl")
+
+
+# Input: records (list[dict[str, Any]])
+# Output: None
+# Processing: Add records to the shared engine in place of a reload, when it is loaded; otherwise the next load reads them from disk.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def add_to_engine(records: list[dict[str, Any]]) -> None:
+    global _engine
+    with _engine_lock:
+        if _engine is not None:
+            _engine = _engine.with_records(records)
+
+
+__all__ = ["Engine", "add_to_engine", "personal_library", "get_engine", "library_vectors", "reload_engine", "set_engine"]

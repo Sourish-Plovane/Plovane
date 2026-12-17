@@ -131,3 +131,58 @@ def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
         if outgoing:
             lines.append(f"It connects to: {', '.join(outgoing)}.")
     return {"target": target, "explanation": "\n".join(lines), "source": "structure"}
+
+
+# Input: ctx (Context), path (str | None)
+# Output: Path
+# Processing: A path inside the project, refusing anything outside it.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def inside_project(ctx: Context, path: str | None):
+    resolved = (ctx.root / (path or ".").strip().lstrip("/")).resolve()
+    if not resolved.is_relative_to(ctx.root.resolve()):
+        raise OpError("INVALID_ARGS", f"{path!r} is outside the project")
+    if not resolved.exists():
+        raise OpError("NOT_FOUND", f"no file or folder {path!r} in the project")
+    return resolved
+
+
+# Input: ctx (Context), path (str | None)
+# Output: dict[str, Any]
+# Processing: Every function and class in a file or folder with line ranges and no bodies, so agents read only what they need.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@operation("code.outline", command="/outline", mutates=False)
+def outline(ctx: Context, path: str | None = None) -> dict[str, Any]:
+    """Signatures and line ranges of a file or folder; then /symbol or /open for one part."""
+    from ml.serving.outline import outline_tree
+
+    ctx.require(None, "read")
+    found = inside_project(ctx, path)
+    reply = outline_tree(found, text=True)
+    reply["outline"] = reply.get("outline", "").replace(str(ctx.root.resolve()) + "/", "")
+    if "root" in reply:
+        reply["root"] = found.relative_to(ctx.root.resolve()).as_posix() or "."
+    return reply
+
+
+# Input: ctx (Context), path (str), name (str)
+# Output: dict[str, Any]
+# Processing: One function, method or class by name, instead of the whole file.
+# Changed by: Claude Code
+# Date: 2026-12-15
+@operation("code.symbol", command="/symbol", mutates=False)
+def symbol(ctx: Context, path: str, name: str) -> dict[str, Any]:
+    """One definition's code by name (Class.method works); unknown names return did_you_mean."""
+    from ml.serving.outline import read_symbol
+
+    ctx.require(None, "read")
+    found = inside_project(ctx, path)
+    if not found.is_file():
+        raise OpError("INVALID_ARGS", f"{path!r} is a folder; give a file")
+    reply = read_symbol(found, name)
+    if "error" in reply:
+        raise OpError("NOT_FOUND", reply["error"] + (
+            f"; did you mean {', '.join(reply['did_you_mean'])}?" if reply.get("did_you_mean") else ""))
+    reply["file"] = found.relative_to(ctx.root.resolve()).as_posix()
+    return reply

@@ -1,11 +1,11 @@
 /*
 Input: The widgets in each board reply (what each widget shows now, from backend/whiteboard/widgets.py)
-Output: Widgets on block cards (progress bars, status lights, checklists, metrics, timers, logs, notes, glows) and a
-  strip at the top of the board for widgets not attached to a block on screen
-Processing: Draws each widget by kind with its colour; a highlight makes its block glow; clicking a widget in the strip
-  flies to its block
+Output: Widgets on block cards (progress bars, status lights, checklists, metrics, charts, timers, logs, notes, glows),
+  animated blocks and arrows, and a strip at the top of the board for widgets not attached to a block on screen
+Processing: Draws each widget by kind with its colour; a highlight makes its block glow; an animation moves its block or
+  arrow until its seconds run out; clicking a widget in the strip flies to its block
 Changed by: Claude Code
-Date: 2026-12-14
+Date: 2026-12-16
 */
 
 (() => {
@@ -17,7 +17,21 @@ Date: 2026-12-14
   const ITEM_MARK = { todo: '○', doing: '◐', done: '✓', failed: '✗' }
   const MAX_ON_CARD = 3
 
-  const widgets = () => wb.board?.widgets || []
+  const widgets = () => (wb.board?.widgets || []).map(w => w.kind === 'animation' && w.ends_at && Date.now() / 1000 >= w.ends_at ? { ...w, running: false } : w)
+  let stopTimer = null
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Redraw the board when the next running animation's seconds run out, so it stops on time.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function scheduleStop() {
+    clearTimeout(stopTimer)
+    const ends = widgets().filter(w => w.kind === 'animation' && w.running && w.ends_at).map(w => w.ends_at)
+    if (ends.length) stopTimer = setTimeout(() => wb.render(), Math.max(50, (Math.min(...ends) - Date.now() / 1000) * 1000 + 50))
+  }
   const colorOf = w => COLORS[w.color] || COLORS[STATE_COLOR[w.state]] || COLORS.blue
   const label = w => w.label || w.id
 
@@ -51,6 +65,49 @@ Date: 2026-12-14
     return `<svg class="wg-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points}"/></svg>`
   }
 
+  const PALETTE = ['blue', 'orange', 'green', 'purple', 'teal', 'red', 'yellow', 'gray']
+
+  /**
+   * Input: w (object)
+   * Output: string
+   * Processing: A chart widget as SVG: a line or area over its points, bars with labels, or a pie with a legend.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function chart(w) {
+    const nums = (w.points || []).filter(v => typeof v === 'number')
+    if (!nums.length) return '<div class="wg-text">no points yet</div>'
+    const labels = w.labels || []
+    const color = colorOf(w)
+    const style = w.style || 'line'
+    if (style === 'pie') {
+      const total = nums.reduce((a, b) => a + Math.max(0, b), 0) || 1
+      let angle = -Math.PI / 2
+      const slices = nums.map((v, i) => {
+        const share = Math.max(0, v) / total, next = angle + share * 2 * Math.PI
+        const big = share > 0.5 ? 1 : 0
+        const [x1, y1, x2, y2] = [50 + 40 * Math.cos(angle), 50 + 40 * Math.sin(angle), 50 + 40 * Math.cos(next), 50 + 40 * Math.sin(next)]
+        const d = share >= 0.999 ? 'M50,10 A40,40 0 1 1 49.99,10 Z' : `M50,50 L${x1.toFixed(2)},${y1.toFixed(2)} A40,40 0 ${big} 1 ${x2.toFixed(2)},${y2.toFixed(2)} Z`
+        angle = next
+        return `<path d="${d}" fill="${COLORS[PALETTE[i % PALETTE.length]]}"><title>${esc(labels[i] ?? i + 1)}: ${esc(v)}</title></path>`
+      }).join('')
+      const legend = nums.map((v, i) => `<li><span style="background:${COLORS[PALETTE[i % PALETTE.length]]}"></span>${esc(labels[i] ?? i + 1)} <b>${esc(v)}</b></li>`).slice(0, 6).join('')
+      return `<div class="wg-pie"><svg viewBox="0 0 100 100" role="img" aria-label="${esc(label(w))}">${slices}</svg><ul class="wg-legend">${legend}</ul></div>`
+    }
+    const lo = Math.min(0, ...nums), hi = Math.max(...nums, lo + 1), span = hi - lo
+    const y = v => 54 - ((v - lo) / span) * 50
+    if (style === 'bar') {
+      const width = 100 / nums.length
+      const bars = nums.map((v, i) => `<rect x="${(i * width + width * 0.15).toFixed(2)}" y="${y(Math.max(v, 0)).toFixed(2)}" width="${(width * 0.7).toFixed(2)}" height="${Math.abs(y(v) - y(0)).toFixed(2)}" fill="${color}"><title>${esc(labels[i] ?? i + 1)}: ${esc(v)}</title></rect>`).join('')
+      const names = labels.length ? `<div class="wg-axis">${labels.slice(0, nums.length).map(l => `<span>${esc(l)}</span>`).join('')}</div>` : ''
+      return `<svg class="wg-plot" viewBox="0 0 100 56" preserveAspectRatio="none" role="img" aria-label="${esc(label(w))}">${bars}</svg>${names}`
+    }
+    const step = nums.length > 1 ? 100 / (nums.length - 1) : 0
+    const line = nums.map((v, i) => `${(i * step).toFixed(2)},${y(v).toFixed(2)}`).join(' ')
+    const area = style === 'area' ? `<polygon points="0,${y(lo)} ${line} ${((nums.length - 1) * step).toFixed(2)},${y(lo)}" fill="${color}" opacity="0.18"/>` : ''
+    return `<svg class="wg-plot" viewBox="0 0 100 56" preserveAspectRatio="none" role="img" aria-label="${esc(label(w))}">${area}<polyline points="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg><div class="wg-axis"><span>${esc(labels[0] ?? '')}</span><span>min ${esc(Math.min(...nums))} · max ${esc(Math.max(...nums))}</span></div>`
+  }
+
   /**
    * Input: w (object)
    * Output: string
@@ -82,6 +139,10 @@ Date: 2026-12-14
         const lines = (w.lines || []).slice(-4).map(l => `<li>${esc(l.text)}</li>`).join('')
         return `${head}</div><ul class="wg-log">${lines || '<li class="empty">no lines yet</li>'}</ul>`
       }
+      case 'chart':
+        return `${head}${['line', 'area', undefined].includes(w.style) ? `<span class="wg-num">${esc(w.value ?? '')}${w.unit ? ' ' + esc(w.unit) : ''}</span>` : ''}</div>${chart(w)}${text}`
+      case 'animation':
+        return `${head}<span class="wg-num">${esc(w.effect)}${w.running ? '' : ' · done'}</span></div>${text}`
       case 'note':
         return `${head}</div>${text}`
       case 'highlight':
@@ -120,7 +181,8 @@ Date: 2026-12-14
     if (w.kind === 'status') return `<span class="wg-dot ${esc(w.state || 'idle')}" title="${tip}" style="--wg:${colorOf(w)}"></span>`
     if (w.kind === 'checklist') { const items = w.items || []; return `<span class="wg-mini-tag" title="${tip}" style="--wg:${colorOf(w)}">✓ ${items.filter(i => i.state === 'done').length}/${items.length}</span>` }
     if (w.kind === 'metric') return `<span class="wg-mini-tag" title="${tip}" style="--wg:${colorOf(w)}">${esc(w.value ?? '–')}${w.unit ? esc(w.unit) : ''}</span>`
-    if (w.kind === 'highlight') return ''
+    if (w.kind === 'highlight' || w.kind === 'animation') return ''
+    if (w.kind === 'chart') return `<span class="wg-mini-tag" title="${tip}" style="--wg:${colorOf(w)}">📈 ${esc(w.value ?? '')}</span>`
     return `<span class="wg-mini-tag" title="${tip}" style="--wg:${colorOf(w)}">${w.kind === 'note' ? '✎' : w.kind === 'log' ? '≡' : '⏱'}</span>`
   }
 
@@ -133,6 +195,24 @@ Date: 2026-12-14
    */
   function forBlock(id, font, compact) {
     const mine = widgets().filter(w => w.on === id)
+    if (!mine.length) return { cls: '', style: '', html: '' }
+    const moving = mine.filter(w => w.kind === 'animation' && w.running)
+    const motion = moving.map(w => ` wg-anim wg-anim-${esc(w.effect)}`).join('')
+    const motionStyle = moving.length ? `--wg-anim:${colorOf(moving[0])};` : ''
+    const decorate = r => ({ ...r, cls: r.cls + motion, style: r.style + motionStyle })
+    const result = forBlockInner(mine, font, compact)
+    return decorate(result)
+  }
+
+  /**
+   * Input: mine (object[]), font (number), compact (boolean)
+   * Output: object
+   * Processing: The glow and widget HTML of one block card (animations are added by forBlock).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function forBlockInner(mine, font, compact) {
+    mine = mine.filter(w => w.kind !== 'animation')
     if (!mine.length) return { cls: '', style: '', html: '' }
     const glow = mine.find(w => w.kind === 'highlight')
     if (compact) {
@@ -167,9 +247,35 @@ Date: 2026-12-14
         if (target) wb.flyTo?.(target.dataset.widgetOn)
       })
     }
-    const all = widgets()
+    const all = widgets().filter(w => w.kind !== 'animation' || !w.arrow)
     host.innerHTML = all.map(w => widgetHTML(w, 'strip')).join('')
     host.hidden = !all.length
+    animateArrows()
+    scheduleStop()
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Give each arrow with a running animation its effect class and colour (either direction matches).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function animateArrows() {
+    const svg = document.getElementById('connections')
+    if (!svg) return
+    svg.querySelectorAll('path.wg-anim').forEach(p => { p.classList.remove('wg-anim', ...[...p.classList].filter(c => c.startsWith('wg-anim-'))); p.style.removeProperty('--wg-anim') })
+    for (const w of widgets()) {
+      if (w.kind !== 'animation' || !w.arrow || !w.running) continue
+      const [a, b] = w.arrow.split(' -> ')
+      svg.querySelectorAll('path[data-source][data-target]').forEach(p => {
+        const s = p.dataset.source, t = p.dataset.target
+        if ((s === a && t === b) || (s === b && t === a)) {
+          p.classList.add('wg-anim', `wg-anim-${w.effect}`)
+          p.style.setProperty('--wg-anim', colorOf(w))
+        }
+      })
+    }
   }
 
   window.PlovaneWidgets = { forBlock, renderStrip }

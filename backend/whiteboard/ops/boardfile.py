@@ -61,7 +61,7 @@ LOADABLE = frozenset({
     "block.put", "arrow.put", "endpoint.put", "agent.put", "layer.put", "template.put", "layer.remove",
     "layer.rename", "preset.define", "theme", "grid", "place", "size", "style", "block.rename",
     "project.describe", "overlay.put", "overlay.remove", "overlay.rule", "overlay.builtin", "role.put",
-    "role.remove", "widget.put", "when.put", "sketch",
+    "role.remove", "widget.put", "when.put", "sketch", "base.put", "setup.put", "plo.link",
 })
 """What a whiteboard file may run. None of these touch project files, so
 opening a file someone sent you can only change the board."""

@@ -52,3 +52,13 @@ ol.wb-steps .wb-step small { color:var(--muted); font-family:var(--font-mono); f
 body[data-theme="dark"] .wb-section { background:#1f232bcc; border-color:#343844; }
 body[data-theme="dark"] .connections text.wb-label { fill:#d6d9e2; }
 body[data-theme="dark"] .connections text.wb-halo { fill:#1d2027; stroke:#1d2027; }
+
+/* "What each part does": a file with the sentence that says what it is for. */
+.part-card { display:flex; flex-direction:column; gap:.3em; }
+.part-card .part-does { margin:0; flex:1; font-size:1em; line-height:1.3; color:var(--ink); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.part-card small { font-size:.78em; color:var(--muted); }
+/* The diagram's cards list what each part does, from its labelled arrows. */
+.arch-does { margin:.25em 0 0; padding:0; list-style:none; font-size:.72em; line-height:1.3; color:var(--muted); }
+.arch-does li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.arch-does li::before { content:"↳ "; color:var(--accent); }
+.arch-does .more::before { content:""; }

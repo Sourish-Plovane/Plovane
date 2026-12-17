@@ -1,0 +1,130 @@
+"""Does a library entry's name say what the query asks for?
+
+"debounce a function" and an entry named ``debounce`` is the strongest
+evidence a search can get, and the learned stages can still miss it: keyword
+search spreads the word over every file that mentions it, and the vector
+search reads descriptions. This module turns that evidence into a number the
+pipeline can use, so an entry named for the task always reaches the
+cross-encoder and gets a fair look at the top.
+"""
+
+from __future__ import annotations
+
+import re
+
+STOPWORDS = frozenset(
+    "a an the of to in into on for from with by and or as at is it its be this that these those "
+    "using use my our your some any all each every one two number numbers".split()
+)
+GENERIC = frozenset(
+    "function func fn get set is has make do run value values data item items thing object obj "
+    "string str list array dict map new create helper util utils main call apply load id default "
+    "init setup handle handler process result key keys type types file files name names".split()
+)
+"""Words that name half the library; matching one of them alone says nothing."""
+
+
+# Input: word (str)
+# Output: str
+# Processing: A crude stem: plural and common verb endings off, so "chunks" meets "chunk".
+# Changed by: Claude Code
+# Date: 2026-12-16
+def stem(word: str) -> str:
+    for suffix in ("ing", "ies", "es", "ed", "s"):
+        if len(word) > len(suffix) + 3 and word.endswith(suffix):
+            return word[: -len(suffix)] + ("y" if suffix == "ies" else "")
+    return word
+
+
+# Input: name (str)
+# Output: list[str]
+# Processing: The words of an identifier: camelCase, PascalCase, snake_case and kebab-case split and lowercased.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def name_words(name: str) -> list[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", name))
+    return [w.lower() for w in re.split(r"[\s_\-.:$]+", spaced) if w]
+
+
+# Input: query (str)
+# Output: set[str]
+# Processing: The stemmed content words of a query.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def query_words(query: str) -> set[str]:
+    words = set()
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9]*", query):
+        words.update(stem(w) for w in name_words(word))
+    return {w for w in words if w not in STOPWORDS}
+
+
+# Input: name (str), words (set[str])
+# Output: float
+# Processing: 1.0 when every content word of the name is in the query and one is specific; 0.5 for a specific partial match; else 0.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def name_match(name: str, words: set[str]) -> float:
+    parts = [stem(w) for w in name_words(name.lstrip("_")) if w not in STOPWORDS]
+    if not parts:
+        return 0.0
+    specific = [p for p in parts if p not in GENERIC and len(p) >= 3]
+    hits = [p for p in parts if p in words]
+    if not specific or not any(p in words for p in specific):
+        return 0.0
+    return 1.0 if len(hits) == len(parts) else 0.5
+
+
+# Input: query (str), name (str), description (str)
+# Output: bool
+# Processing: Whether a specific word of the query (stemmed, not generic) appears in the entry's name or description.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def shares_words(query: str, name: str, description: str) -> bool:
+    wanted = {w for w in query_words(query) if w not in GENERIC and len(w) >= 3}
+    if not wanted:
+        return True  # a query of generic words only: nothing to check against
+    have = {stem(w) for w in name_words(name)} | query_words(description or "")
+    return bool(wanted & have)
+
+
+RARE_NAME_COUNT = 5
+"""A name word used by at most this many library entries (names and descriptions) names one specific thing."""
+
+
+# Input: entries (Iterable of objects with name and description)
+# Output: collections.Counter
+# Processing: For each stemmed word, how many entries use it in their name or description.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def word_counts(entries) -> "collections.Counter[str]":
+    import collections
+
+    counts: collections.Counter[str] = collections.Counter()
+    for entry in entries:
+        counts.update(query_words(entry.description or "") | {stem(w) for w in name_words(entry.name)})
+    return counts
+
+
+# Input: name (str), counts (Counter)
+# Output: bool
+# Processing: Whether every specific word of the name is rare in the library ("debounce" yes, "read" no).
+# Changed by: Claude Code
+# Date: 2026-12-16
+def rare_name(name: str, counts) -> bool:
+    parts = [stem(w) for w in name_words(name.lstrip("_")) if w not in STOPWORDS]
+    parts = [p for p in parts if p not in GENERIC]
+    return bool(parts) and all(counts.get(p, 0) <= RARE_NAME_COUNT for p in parts)
+
+
+# Input: query (str), name (str), description (str), counts (dict), common (int)
+# Output: bool
+# Processing: True when a result shares words with the request but every shared word is used by more than common entries.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def common_words_only(query: str, name: str, description: str, counts, common: int) -> bool:
+    if name_match(name, query_words(query)) == 1.0:
+        return False  # its whole name is in the request: the strongest sign there is
+    wanted = {w for w in query_words(query) if w not in GENERIC and len(w) >= 3}
+    have = {stem(w) for w in name_words(name)} | query_words(description or "")
+    shared = wanted & have
+    return bool(shared) and all(counts.get(w, 0) > common for w in shared)

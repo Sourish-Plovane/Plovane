@@ -1,0 +1,53 @@
+/* "Atlas asks": the questions that assemble a setup, one at a time, like a chat question with options. */
+.vs-ask { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:70; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
+.vs-ask[hidden] { display:none; }
+.vs-ask.vs-invite { display:flex; align-items:center; gap:10px; width:auto; max-width:calc(100% - 40px); padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
+.vs-ask.vs-invite button { padding:5px 12px; border-radius:999px; font:inherit; cursor:pointer; }
+.vs-ask header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.vs-avatar { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; }
+.vs-close { margin-left:auto; border:0; background:none; font-size:20px; line-height:1; color:var(--muted); cursor:pointer; }
+.vs-dots { display:flex; gap:5px; margin:2px 0 6px; }
+.vs-dots i { width:22px; height:4px; border-radius:2px; background:var(--line); }
+.vs-dots i.done { background:var(--accent); }
+.vs-dots i.now { background:color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.vs-q { margin:4px 0 10px; font-size:15px; font-weight:600; color:var(--ink); }
+.vs-note { margin:0 0 6px; font-size:12px; color:var(--muted); }
+.vs-options { display:grid; gap:6px; }
+.vs-option { display:flex; flex-direction:column; align-items:flex-start; gap:1px; padding:8px 12px; text-align:left; border:1px solid var(--line); border-radius:10px; background:#fff; font:inherit; color:var(--ink); cursor:pointer; }
+.vs-option:hover, .vs-option:focus-visible { border-color:var(--accent); background:var(--accent-soft, #f3effe); outline:none; }
+.vs-option small { color:var(--muted); font-size:12px; }
+.vs-other { display:flex; gap:6px; margin-top:8px; }
+.vs-other input { flex:1; padding:8px 10px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+.vs-other input:focus { outline:none; border-color:var(--accent); }
+.vs-other button, .vs-ask footer button { padding:7px 14px; border-radius:10px; font:inherit; cursor:pointer; }
+.vs-ask footer { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
+.vs-sum { margin:0; padding-left:18px; color:var(--ink); line-height:1.6; }
+body[data-theme="dark"] .vs-ask, body[data-theme="dark"] .vs-option { background:#252932; border-color:#3a3f4b; color:#e8eaf0; }
+body[data-theme="dark"] .vs-other input { background:#1d2027; border-color:#3a3f4b; color:#e8eaf0; }
+
+/* View layer components: every base, setup, overlay and linked file. */
+.vc { max-width:760px; font-size:14px; }
+.vc-lead { margin:0 0 12px; color:var(--muted); line-height:1.45; }
+.vc h3 { margin:16px 0 6px; font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+.vc table { width:100%; border-collapse:collapse; }
+.vc td { padding:7px 6px; border-top:1px solid var(--line); vertical-align:top; }
+.vc td small { display:block; margin-top:2px; color:var(--muted); font-size:12px; }
+.vc td:last-child { width:72px; text-align:right; }
+.vc tr.current td { background:var(--accent-soft, #f6f3ff); }
+.vs-tag { font-size:12px; font-weight:600; color:var(--accent); }
+.vc-overlay { border-top:1px solid var(--line); padding:6px 4px; }
+.vc-overlay summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; }
+.vc-overlay summary::-webkit-details-marker { display:none; }
+.vc-overlay summary small { color:var(--muted); font-size:12px; }
+.vc-dot { width:10px; height:10px; border-radius:50%; background:var(--c); flex:none; }
+.vc-actions { margin-left:auto; display:flex; gap:6px; }
+.vc-overlay dl { display:grid; grid-template-columns:140px 1fr; gap:4px 12px; margin:8px 0 4px 18px; font-size:13px; }
+.vc-overlay dt { color:var(--muted); }
+.vc-overlay dd { margin:0; }
+.vc-overlay pre { margin:0; padding:8px 10px; border-radius:8px; background:#f6f7f9; font-size:12px; white-space:pre-wrap; }
+.vc-warn { color:#b3261e; }
+.vc-links { list-style:none; padding:0; margin:0; }
+.vc-links li { padding:4px 0; }
+.vc-empty { color:var(--muted); }
+.vc button { font:inherit; font-size:12px; padding:4px 10px; border-radius:8px; cursor:pointer; }
+body[data-theme="dark"] .vc-overlay pre { background:#1d2027; }

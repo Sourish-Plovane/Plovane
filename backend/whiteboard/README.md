@@ -499,8 +499,10 @@ the **＋ Checks** button in the overlay bar, or a `check NAME` line in the `.pl
 puts one on the board. Overlays and roles travel in the `.plo` as `check`,
 `overlay` and `role` statements. The board reply carries
 `overlays`: the definitions, roles, the caller's view, which overlays are on,
-and per-block results with rolled-up counts. In the desktop app, the
-**◫ Overlays** button in the top bar opens the panel.
+and per-block results with rolled-up counts. In the desktop app, the view bar
+under the toolbar holds everything: the base picker (bases and setups), one
+Overlays dropdown (on or off, focus, built-in checks to add) and a ⋯ menu with
+View layer components, which describes every base, setup and overlay.
 
 ## Whiteboard files (.plo)
 
@@ -824,6 +826,8 @@ command answers `needs_confirmation` first.
 | `/overlay arrows` | `overlay.arrows` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
 | `/diagram` | `diagram.draw` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
 | `/context` | `code.context` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
+| `/outline` | `code.outline` |  | Signatures and line ranges of a file or folder; then /symbol or /open for one part. | `/outline src/payments` |
+| `/symbol` | `code.symbol` |  | One definition's code by name (Class.method works); unknown names return did_you_mean. | `/symbol src/payments/charge.py Charger.refund` |
 | `/overlay template list` | `overlay.templates` |  | Lists the premade overlay templates the whiteboard AI fills in for a project (blanks and defaults). | `/overlay template list` |
 | `/overlay from` | `overlay.from_template` |  | Makes an overlay from a template (a built-in check, or a premade rule template with its blanks filled in for this project, --set '{...}'). | `/overlay from area --id payments --set '{"path": "src/billing/*", "label": "Payments"}'` |
 | `/overlay rule` | `overlay.rule` |  | Writes an overlay as if/else rules (e.g. an arrow turns red when its API call fails) and shows it to the person. | `/overlay rule failing_calls --data '{"label": "Failing API calls", "rules": [{"on": "arrow", "if": {"live.ok": false}, "show": {"color": "red"}}]}'` |
@@ -916,7 +920,7 @@ command answers `needs_confirmation` first.
 | `/agent configure` | `agent.configure` |  | Sets how an agent connects, its instructions and who may approve its access. | `/agent configure helper --connection api --provider deepseek --instructions "Only edit tests/"` |
 | `/agent show` | `agent.show` |  | Highlights what an agent can see and change. | `/agent show test-writer` |
 | `/agent log` | `agent.log` |  | Shows everything an agent has done. | `/agent log test-writer --last 20` |
-| `/rank` | `library.rank` |  | Searches the verified library for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
+| `/rank` | `library.rank` |  | Searches the library and live sources for a task and returns ranked slim cards. | `/rank "retry failed HTTP requests" --k 10` |
 | `/discover` | `library.discover` |  | Searches GitHub's code, package registries and Hugging Face for what the library lacks: packages to install, functions to insert (added with licence and source) and models. | `/discover "calculate a daily streak" --language python` |
 | `/compose` | `library.compose` |  | Plans a project from reusable code: each piece gets a package to install, a function to insert, a model, or 'write it'. | `/compose "validate an ISBN; retry failed requests; summarise reviews" --language python` |
 | `/insert` | `library.insert` |  | Inserts a library entry as a block, copying the exact tested code. | `/insert hf_0412 --into data/` |
@@ -924,7 +928,8 @@ command answers `needs_confirmation` first.
 | `/library show` | `library.show` |  | Shows one verified function's code, licence and source. | `/library show ramda_ramda:curryN` |
 | `/library` | `library.browse` |  | Lists every verified function in the library, filtered by words in its name or description, language and category. | `/library chunk --language python` |
 | `/suggest` | `library.suggest` |  | Runs the reusability model on a block or file. | `/suggest checkout` |
-| `/save` | `library.save` |  | Saves a block to the library after naming, tests, and verification. | `/save normalize_batch --private` |
+| `/save` | `library.save` |  | Saves a block to your own library; asks whether to publish it to the Plovane library. | `/save normalize_batch --private` |
+| `/publish` | `library.publish` |  | Publishes one of your saved entries to the Plovane library, once its tests pass. | `/publish mine:slugify@1a2b3c4d --license MIT` |
 | `/cite` | `library.cite` |  | Shows which library entries a block uses. | `/cite checkout` |
 | `/open` | `code.open` |  | Opens a block's code in the editor. | `/open checkout.ts` |
 | `/diff` | `code.diff` |  | Shows what changed in a block. | `/diff payments --since yesterday` |
@@ -982,12 +987,41 @@ command answers `needs_confirmation` first.
 | `/widget put` | `widget.put` |  | Puts a widget on the board: progress, status, checklist, metric, timer, log, note or highlight (--track task:NAME). | `/widget put train --kind progress --label "Training on GPU" --on recommender --track task:train` |
 | `/widget set` | `widget.set` |  | Sets a widget's live value, text, state or color (agents report progress with this), or ticks a checklist item. | `/widget set train --value 40 --text "epoch 4 of 10"` |
 | `/widget log` | `widget.log` |  | Adds a line to a log widget (the last 40 lines are kept). | `/widget log build "tests passed"` |
+| `/note` | `notes.add` |  | Leaves a short handoff note for the other agents working on this project. | `/note "renamed charge() to capture(); callers updated"` |
+| `/notes` | `notes.list` |  | Shows the latest handoff notes from the agents on this project. | `/notes --last 10` |
+| `/planes` | `context.show` |  | Shows the agent memory: planes, contexts and their memory, the overlaps they share and the sends. | `/planes` |
+| `/planes save` | `context.save` |  | Saves the context file (.plovane/context.plc) from edited text; people only. | `/planes save plc 1 ...` |
+| `/remember` | `context.remember` |  | Saves a fact to your context's memory (--with CONTEXT saves it in the overlap you share with that context). | `/remember "dates are ISO 8601 strings" --with web` |
+| `/recall` | `context.recall` |  | Shows your context's memory and the memory of the overlaps it shares with other contexts. | `/recall --last 10` |
+| `/send` | `context.send` |  | Sends an item from your context to another context (on any plane): it lands in that context's memory. | `/send web "the API now has /loans"` |
+| `/plane add` | `context.plane` |  | Adds a plane: a separate memory space (a drive, a department) with the people who use it. People only. | `/plane add research --label "Research drive" --people sam` |
+| `/context new` | `context.add` |  | Adds a context (a square of memory) to a plane; --agents moves agents into it. People only. | `/context new web --plane main --label "The web page" --agents agent-1 --at 300,60` |
+| `/context join` | `context.join` |  | Moves an agent into a context, out of any other. People only. | `/context join web agent-1` |
+| `/context trim` | `context.trim` |  | Trims a context to a token budget, oldest memory first (kept in .plovane/context-trimmed.jsonl). People only. | `/context trim web --budget 2000` |
+| `/context layout` | `context.layout` |  | Moves context squares on the config whiteboard (and between planes). People only. | `/context layout --at '{"web": [300, 60]}'` |
+| `/context move` | `context.move` |  | Moves one memory item to another context or overlap. People only. | `/context move web 0 backend+web` |
+| `/context forget` | `context.forget` |  | Forgets one memory item from a context or overlap (kept in .plovane/context-trimmed.jsonl). People only. | `/context forget web 2` |
+| `/context apart` | `context.apart` |  | Settles an overlap dragged apart: --keep CONTEXT, both or drop decides where its memory goes. People only. | `/context apart backend+web --keep both` |
+| `/context edit` | `context.edit` |  | Renames a plane, context or overlap, or sets what a context is about. People only. | `/context edit web --label "Web page"` |
 | `/widget remove` | `widget.remove` |  | Removes a widget from the board. | `/widget remove train` |
 | `/widget list` | `widget.list` |  | Lists the widgets on the board and what each shows now. | `/widget list` |
 | `/when put` | `when.put` |  | Puts a reaction: when a condition becomes true (a task finishes, a widget passes 90%), run .plo statements once. | `/when put trained --data '{"if": {"task.train.status": "done"}, "do": "ask reviewer \"check the eval\""}'` |
 | `/when remove` | `when.remove` |  | Removes a reaction. | `/when remove trained` |
 | `/when check` | `when.check` |  | Checks the reactions now and runs those whose condition just became true. | `/when check` |
 | `/overlay builtin` | `overlay.builtin` |  | Puts a built-in check on the board (a .plo 'check NAME' line); /overlay on shows it. | `/overlay builtin leaked_secrets` |
+| `/overlay focus` | `overlay.focus` |  | Shows only what an overlay is about (the rest fades); --off shows everything again. | `/overlay focus cyber_security  or  --off` |
+| `/base list` | `base.list` |  | Lists the bases (the sheets you can look at) and which one you are using. | `/base list` |
+| `/base use` | `base.use` |  | Switches the sheet you look at: code (diagram and what each file does), overview, files, or the board's own. | `/base use overview` |
+| `/base put` | `base.put` |  | Defines or replaces a base: its label, what is on top (flow or none) and under it (parts, folders or none). | `/base put api --data '{"label": "The API", "top": "flow", "bottom": "parts"}'` |
+| `/base remove` | `base.remove` |  | Removes one of the board's own bases (the built-in ones always stay). | `/base remove api` |
+| `/setup list` | `setup.list` |  | Lists the setups (premade bases with overlays) and which one you are using. | `/setup list` |
+| `/setup use` | `setup.use` |  | Uses a setup (developer, security, reviewer, newcomer, product, or the board's own). | `/setup use security` |
+| `/setup put` | `setup.put` |  | Defines or replaces a setup: a label, a base, its overlays, which of them are focused, and a level. | `/setup put ops --data '{"label": "Ops", "base": "overview", "overlays": ["log_errors"]}'` |
+| `/setup remove` | `setup.remove` |  | Removes one of the board's own setups (the built-in ones always stay). | `/setup remove ops` |
+| `/setup ask` | `setup.ask` |  | Asks the next question for assembling your setup (role, then a follow-up, then detail); applies it when done. | `/setup ask --answers '{"role": "developer"}'` |
+| `/plo link` | `plo.link` |  | Links another .plo file: its overlays, bases, setups, roles, widgets and reactions join this board. | `/plo link security.plo` |
+| `/plo unlink` | `plo.unlink` |  | Unlinks a .plo file and removes the overlays, bases, setups and the rest it defined. | `/plo unlink security.plo` |
+| `/plo links` | `plo.links` |  | Lists the linked .plo files and what each one defines. | `/plo links` |
 | `/agent ask` | `agent.ask` |  | Asks an agent something in its chat (Atlas uses it to ask for progress updates); queued if it is busy. | `/agent ask trainer "report progress with /widget set train --value N after each epoch"` |
 | `/pages` | `frontend.pages` |  | Lists the app's pages, the file behind each, and the links between them. | `/pages` |
 | `/frontend` | `frontend.run` |  | Starts or stops the app's dev server (npm run dev, or a static server for HTML pages). | `/frontend start  or  /frontend stop` |

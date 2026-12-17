@@ -19,7 +19,7 @@ import ast
 import builtins
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import replace, dataclass
 
 MAX_FUNCTION_LINES = 120
 """Beyond this a function is not a reusable helper, it is a program."""
@@ -28,6 +28,10 @@ MIN_FUNCTION_LINES = 3
 """Below this it is a one-liner nobody needs recommended to them."""
 
 BRACE_LANGUAGES = {"javascript", "typescript", "cpp", "cuda"}
+
+CLASS_METHOD_NAMES = frozenset({"constructor", "componentDidMount", "componentWillUnmount", "componentDidUpdate",
+                                "connectedCallback", "disconnectedCallback"})
+"""Method names that belong to a class's protocol: never extracted alone as helpers."""
 
 EXTENSION_LANGUAGE: dict[str, str] = {
     ".py": "python",
@@ -47,7 +51,22 @@ EXTENSION_LANGUAGE: dict[str, str] = {
     ".scss": "css",
     ".html": "html",
     ".htm": "html",
+    ".yml": "yaml",
+    ".yaml": "yaml",
+    ".toml": "toml",
+    "dockerfile": "dockerfile",
 }
+
+CONFIG_LANGUAGES = frozenset({"yaml", "toml", "dockerfile"})
+"""Whole-file configuration templates: a Dockerfile, a CI workflow, a compose file, a pyproject."""
+
+CONFIG_SKIP_NAMES = frozenset({
+    "codecov.yml", "codecov.yaml", ".travis.yml", "dependabot.yml", "funding.yml", "mkdocs.yml", ".readthedocs.yml",
+    ".readthedocs.yaml", ".pre-commit-config.yaml", ".pre-commit-hooks.yaml", "pnpm-lock.yaml", "pnpm-workspace.yaml",
+    "netlify.toml", "_config.yml", "crowdin.yml", "renovate.json", "cargo.lock", "poetry.lock", "uv.lock",
+    ".gitpod.yml", "stale.yml", "labeler.yml", "release-drafter.yml", "conda.yml", "environment.yml",
+})
+"""Configuration files that only make sense for the repository they sit in, never as a starting point."""
 
 SKIP_PATH_MARKERS = (
     "/test/", "/tests/", "/__tests__/", "_test.", "test_", ".spec.", ".test.",
@@ -216,7 +235,9 @@ def _module_imports(tree: ast.Module) -> dict[str, str]:
                     f"import {alias.name} as {alias.asname}" if alias.asname else f"import {alias.name}"
                 )
         elif isinstance(node, ast.ImportFrom):
-            module = ("." * node.level) + (node.module or "")
+            if node.level:
+                continue  # a relative import names a file of the same package, which stays behind
+            module = node.module or ""
             for alias in node.names:
                 bound = alias.asname or alias.name
                 piece = f"{alias.name} as {alias.asname}" if alias.asname else alias.name
@@ -457,12 +478,13 @@ def doc_comment_above(source: str, line: int) -> str:
 
 _BRACE_IMPORT_PATTERNS = (
     # import defaultName from "mod"  /  import * as ns from "mod"
-    re.compile(r"""^\s*import\s+(?:\*\s+as\s+)?(?P<name>\w+)\s+from\s+['"][^'"]+['"]""", re.M),
-    # import { a, b as c } from "mod"
-    re.compile(r"""^\s*import\s*\{(?P<names>[^}]+)\}\s*from\s+['"][^'"]+['"]""", re.M),
+    re.compile(r"""^\s*import\s+(?:type\s+)?(?:\*\s+as\s+)?(?P<name>\w+)\s+from\s+['"](?P<mod>[^'"]+)['"]""", re.M),
+    # import { a, b as c } from "mod"  /  import type { A } from "mod"
+    re.compile(r"""^\s*import\s+(?:type\s+)?\{(?P<names>[^}]+)\}\s*from\s+['"](?P<mod>[^'"]+)['"]""", re.M),
     # const x = require("mod")  /  const { a, b } = require("mod")
-    re.compile(r"""^\s*(?:const|let|var)\s+(?:\{(?P<names2>[^}]+)\}|(?P<name2>\w+))\s*=\s*require\(""", re.M),
+    re.compile(r"""^\s*(?:const|let|var)\s+(?:\{(?P<names2>[^}]+)\}|(?P<name2>\w+))\s*=\s*require\(\s*['"](?P<mod>[^'"]+)""", re.M),
 )
+"""An import a lifted function can carry along. A relative one ("./debounce") cannot: that file stays behind."""
 
 _BRACE_DECL_PATTERNS = (
     re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s+(\w+)", re.M),
@@ -526,6 +548,9 @@ _BRACE_DESTRUCTURE = re.compile(r"(?:const|let|var)\s*[{\[]([^}\]]*)[}\]]")
 
 _BRACE_CATCH = re.compile(r"catch\s*\(\s*([A-Za-z_]\w*)")
 _BRACE_TEMPLATE_PARAMS = re.compile(r"template\s*<([^>]*)>")
+_DESTRUCTURED_PARAM = re.compile(r"[(,]\s*\{([^{}]*)\}\s*(?::\s*[\w$.<>\[\]|&, ]+?)?\s*(?:=\s*\{\s*\})?\s*(?=[,)])")
+_OBJECT_KEY = re.compile(r"([{,]\s*)[A-Za-z_$][\w$]*\??\s*:(?!:)")
+_TS_GENERICS = re.compile(r"(?:function\s*\*?\s*\w+|^\s*(?:export\s+)?(?:interface|type|class)\s+\w+)\s*<((?:=>|[^<>]|<(?:=>|[^<>]|<[^<>]*>)*>)*)>")
 
 # Language keywords and globals a lifted function can rely on existing.
 _BRACE_AMBIENT = frozenset(
@@ -557,6 +582,10 @@ _BRACE_AMBIENT = frozenset(
     DataView Buffer Blob File FormData URL URLSearchParams TextEncoder TextDecoder
     btoa atob setTimeout clearTimeout setInterval clearInterval queueMicrotask
     structuredClone fetch Headers Request Response AbortController AbortSignal
+    Parameters ConstructorParameters InstanceType ThisParameterType OmitThisParameter Awaited
+    PromiseLike ArrayBufferLike IterableIterator AsyncIterableIterator Generator AsyncGenerator
+    PropertyKey ReadonlyArray ReadonlyMap ReadonlySet Uppercase Lowercase Capitalize Uncapitalize
+    Function WeakRef performance crypto Event EventTarget CustomEvent
     Proxy Reflect Intl escape unescape isFinite Function arguments
     """.split()
 )
@@ -577,6 +606,8 @@ def _brace_module_names(source: str) -> tuple[set[str], set[str]]:
     for pattern in _BRACE_IMPORT_PATTERNS:
         for match in pattern.finditer(source):
             groups = match.groupdict()
+            if (groups.get("mod") or "").startswith((".", "/")):
+                continue  # a file of the same project: lifting the function leaves it behind
             for key in ("name", "name2"):
                 if groups.get(key):
                     imported.add(groups[key])
@@ -744,11 +775,29 @@ def analyse_brace_dependencies(
     bound.update(_BRACE_LOCAL_DECL.findall(code))
 
     head = code.split("{", 1)[0]
+    if language in ("javascript", "typescript"):
+        declared = JS_DECLARATION.search(code)
+        if declared and declared.start() == len(code) - len(code.lstrip()):
+            head = code[: declared.end() - 1]  # up to the body: a destructured parameter has braces too
     for match in _BRACE_TEMPLATE_PARAMS.finditer(head):
         bound.update(_IDENTIFIER.findall(match.group(1)))
+    generics = _TS_GENERICS.search(head)
+    if generics:
+        bound.update(re.findall(r"(?:^|,)\s*(\w+)", generics.group(1)))
     params = _BRACE_PARAM_LIST.search(head)
+    if language in ("javascript", "typescript"):
+        declared = JS_DECLARATION.search(code)
+        if declared and declared.start() == len(code) - len(code.lstrip()) and declared.group("fargs") is not None:
+            bound.update(_brace_parameter_names(declared.group("fargs"), language))
     if params:
         bound.update(_brace_parameter_names(params.group(1), language))
+    scan = code
+    if language in ("javascript", "typescript"):
+        # Destructured parameters: function f(x, { signal, edges }: Options = {})
+        for group in _DESTRUCTURED_PARAM.findall(code):
+            bound.update(re.findall(r"(?:^|[,:]|\.\.\.)\s*([A-Za-z_$][\w$]*)\s*(?=[,}=]|$)", group))
+        # Object-literal keys ({ once: true }) name properties, not variables.
+        scan = _OBJECT_KEY.sub(lambda m: m.group(1), code)
     # Parameters declared anywhere inside the body: callbacks, arrows, nested
     # functions. These are bound by the pasted code, not borrowed from it.
     for match in _BRACE_INNER_PARAMS.finditer(code):
@@ -765,7 +814,7 @@ def analyse_brace_dependencies(
 
     required: set[str] = set()
     unresolved: set[str] = set()
-    for name in sorted(set(_FREE_IDENTIFIER.findall(code))):
+    for name in sorted(set(_FREE_IDENTIFIER.findall(scan))):
         if name in bound or name in _BRACE_AMBIENT:
             continue
         if name in imported:
@@ -789,6 +838,49 @@ def analyse_brace_dependencies(
     return tuple(sorted(required)), tuple(sorted(unresolved))
 
 
+BRACED_DECLARATION = re.compile(
+    r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*(?P<fname>\w+)\s*"
+    r"(?:<(?:=>|[^<>{]|<(?:=>|[^<>{])*>)*>)?\s*"       # TypeScript generics: curry<P, R>
+    r"\((?P<fargs>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)"  # parameters, nested parens allowed
+    r"(?:\s*:\s*(?:[^{;=]|=>)+?)?"                     # TypeScript return type
+    r"|(?:__global__|__device__|inline|static|template\s*<[^>]*>)?\s*"
+    r"[\w:<>,\*&\s]+?\s+[\*&]*(?P<cname>(?:\w+::)*~?\w+)\s*\((?P<cargs>[^)]*)\)\s*(?:const)?)\s*\{",
+    re.MULTILINE,
+)
+"""A function declaration in a brace language, up to its opening brace."""
+
+JS_DECLARATION = re.compile(BRACED_DECLARATION.pattern.split("|(?:__global__")[0] + r")\s*\{", re.MULTILINE)
+"""The JavaScript and TypeScript half of BRACED_DECLARATION: on its own, so the C++ half never claims a JS line first."""
+
+
+# Input: source (str)
+# Output: str
+# Processing: The source with comment text replaced by #, newlines and offsets kept, strings left alone.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def mask_comments(source: str) -> str:
+    out = list(source)
+    i, n = 0, len(source)
+    while i < n:
+        ch = source[i]
+        if ch in "\"'`":
+            j = i + 1
+            while j < n and source[j] != ch and not (ch != "`" and source[j] == "\n"):
+                j += 2 if source[j] == "\\" else 1
+            i = j + 1
+            continue
+        if source.startswith("//", i) or source.startswith("/*", i):
+            end = source.find("\n", i) if source[i + 1] == "/" else source.find("*/", i + 2)
+            end = n if end < 0 else (end if source[i + 1] == "/" else end + 2)
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = "#"  # not a space: long blank runs make the declaration regex backtrack
+            i = end
+            continue
+        i += 1
+    return "".join(out)
+
+
 # Input: source (str), language (str), library_rules (bool)
 # Output: list[ExtractedUnit]
 # Processing: Heuristic extraction for brace languages. Marked ``needs_review``.
@@ -801,20 +893,19 @@ def extract_braced(source: str, language: str, *, library_rules: bool = True) ->
     string and comment content. It is right often enough to seed a library and
     wrong often enough that nothing it produces should ship unreviewed.
     """
-    declaration = re.compile(
-        r"^(?:export\s+)?(?:async\s+)?(?:function\s+(?P<fname>\w+)\s*\((?P<fargs>[^)]*)\)"
-        r"|(?:__global__|__device__|inline|static|template\s*<[^>]*>)?\s*"
-        r"[\w:<>,\*&\s]+?\s+[\*&]*(?P<cname>(?:\w+::)*~?\w+)\s*\((?P<cargs>[^)]*)\)\s*(?:const)?)\s*\{",
-        re.MULTILINE,
-    )
+    declaration = JS_DECLARATION if language in ("javascript", "typescript") else BRACED_DECLARATION
     lines = source.splitlines()
     units: list[ExtractedUnit] = []
 
-    for match in declaration.finditer(source):
+    # Match on a copy with comments blanked out, so an @example inside a doc
+    # comment ("* function noArgFunc() {") is not taken for a real function.
+    for match in declaration.finditer(mask_comments(source)):
         name = match.group("fname") or match.group("cname")
         args = match.group("fargs") if match.group("fname") else match.group("cargs")
         if not name or name in {"if", "for", "while", "switch", "catch", "return"}:
             continue
+        if library_rules and name in CLASS_METHOD_NAMES:
+            continue  # a class's own plumbing: useless without the class
 
         depth, index, in_string, quote = 0, match.end() - 1, False, ""
         while index < len(source):
@@ -1007,6 +1098,83 @@ def extract_file_as_template(
 # install, so reporting it as one would make every Node helper look like it
 # carries friction it does not have. Kept explicit because there is no
 # runtime list to query the way Python has sys.stdlib_module_names.
+# Input: source (str), path (str), language (str), max_lines (int)
+# Output: ExtractedUnit | None
+# Processing: A configuration file as a template, named with its folder when the file name is generic, described only by what it says.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def extract_config_template(source: str, path: str, language: str, *, max_lines: int = 200) -> ExtractedUnit | None:
+    parts = path.strip("/").split("/")
+    filename = parts[-1]
+    if filename.lower() in CONFIG_SKIP_NAMES or filename.startswith(".") and language != "yaml":
+        return None
+    lines = source.splitlines()
+    if not 8 <= len(lines) <= max_lines:
+        return None
+    generic = filename.lower() in {"dockerfile", "compose.yaml", "compose.yml", "docker-compose.yml",
+                                   "docker-compose.yaml", "pyproject.toml", "config.yml", "config.yaml"}
+    name = f"{parts[-2]}/{filename}" if generic and len(parts) > 1 else filename
+    return ExtractedUnit(
+        name=name,
+        code=source,
+        language=language,
+        start_line=1,
+        end_line=len(lines),
+        docstring=config_summary(source, language, name),
+        is_template=True,
+        needs_review=True,
+        dependencies_analysed=True,  # nothing in a config file travels with it: COPY . and paths name the user's own project
+    )
+
+
+# Input: source (str), language (str), name (str)
+# Output: str
+# Processing: A one-line description from facts the file states: its leading comment, a workflow's name, base images, services.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def config_summary(source: str, language: str, name: str) -> str:
+    facts: list[str] = []
+    comment = next((ln.lstrip("# ").strip() for ln in source.splitlines()[:6]
+                    if ln.startswith("#") and len(ln.lstrip("# ").strip()) > 12 and not ln.startswith("#!")
+                    and "syntax=" not in ln), "")
+    if language == "dockerfile":
+        images = re.findall(r"^FROM\s+(\S+)", source, re.M | re.I)
+        facts.append(f"Dockerfile ({name.split('/')[0]})" if "/" in name else "Dockerfile")
+        if images:
+            facts.append("built from " + ", ".join(dict.fromkeys(images)))
+    elif language == "yaml":
+        title = re.search(r"^name:\s*['\"]?([^'\"\n]+)", source, re.M)
+        if re.search(r"^on:|^\"on\":|^'on':", source, re.M) and re.search(r"^jobs:", source, re.M):
+            facts.append(f"GitHub Actions workflow{': ' + title.group(1).strip() if title else ''}")
+            triggers = re.findall(r"^  (push|pull_request|release|schedule|workflow_dispatch|issues):", source, re.M)
+            if triggers:
+                facts.append("on " + ", ".join(dict.fromkeys(triggers)))
+            actions = [a.split("/")[-1] for a in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)", source)]
+            if actions:
+                facts.append("uses " + ", ".join(list(dict.fromkeys(actions))[:6]))
+            commands = re.findall(r"^\s*(?:-\s*)?run:\s*\|?\s*([a-z][\w.-]*)", source, re.M) + \
+                re.findall(r"^\s{8,}([a-z][\w.-]*)\s", source, re.M)
+            commands = [c for c in dict.fromkeys(commands) if c not in {"if", "then", "fi", "echo", "else", "elif", "exit", "do", "done", "for", "case", "esac", "with", "env", "name", "run", "uses", "id"}]
+            if commands:
+                facts.append("runs " + ", ".join(commands[:8]))
+        elif re.search(r"^services:", source, re.M):
+            block = re.split(r"^\S", source.split("services:", 1)[1], maxsplit=1, flags=re.M)[0]  # up to the next top-level key
+            services = re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", block, re.M)
+            facts.append(f"Docker Compose file ({name.split('/')[0]})" if "/" in name else "Docker Compose file")
+            if services:
+                facts.append("services " + ", ".join(services[:6]))
+        else:
+            facts.append(f"YAML config {name}")
+    elif language == "toml":
+        tables = re.findall(r"^\[([\w.-]+)\]", source, re.M)
+        facts.append(f"TOML config {name}")
+        if tables:
+            facts.append("sections " + ", ".join(dict.fromkeys(tables[:6])))
+    if comment:
+        facts.append(comment.rstrip("."))
+    return "; ".join(facts) + "."
+
+
 NODE_BUILTINS = frozenset(
     {
         "assert", "async_hooks", "buffer", "child_process", "cluster", "console",
@@ -1099,24 +1267,207 @@ def dependency_names(
     return tuple(names)
 
 
-# Input: source (str), path (str), want_template (bool), library_rules (bool)
+# Input: source (str), path (str), want_template (bool), library_rules (bool), bundle (bool)
 # Output: list[ExtractedUnit]
 # Processing: Extract candidates from one file, dispatching on its language.
 # Changed by: Sourish
 # Date: 2026-10-22
-def extract(source: str, path: str, *, want_template: bool = False, library_rules: bool = True) -> list[ExtractedUnit]:
+def extract(source: str, path: str, *, want_template: bool = False, library_rules: bool = True,
+            bundle: bool = False) -> list[ExtractedUnit]:
     """Extract candidates from one file, dispatching on its language.
 
     ``library_rules=False`` returns every top-level function, not only those
-    the library would accept (see :func:`extract_python`)."""
+    the library would accept (see :func:`extract_python`). ``bundle=True``
+    (library harvests) brings along the same-file constants, types and
+    helpers a function needs, so it can be lifted whole."""
     language = language_for_path(path)
     if language is None:
         return []
+    if language in CONFIG_LANGUAGES:
+        unit = extract_config_template(source, path, language)
+        return [unit] if unit else []
     if want_template or language in {"html", "css"}:
         unit = extract_file_as_template(source, path, language)
         return [unit] if unit else []
     if language == "python":
-        return extract_python(source, library_rules=library_rules)
+        units = extract_python(source, library_rules=library_rules)
+        return bundle_python(units, source) if bundle and library_rules else units
     if language in BRACE_LANGUAGES:
-        return extract_braced(source, language, library_rules=library_rules)
+        units = extract_braced(source, language, library_rules=library_rules)
+        return bundle_braced(units, source, language) if bundle and library_rules else units
     return []
+
+
+BUNDLE_MAX_LINES = 80
+"""Most lines of sibling declarations a helper may bring along from its file."""
+BUNDLE_DEPTH = 3
+"""How many levels of sibling-needs-sibling a bundle follows."""
+
+
+# Input: unit (ExtractedUnit), needed (set[str]), lookup (Callable), first_line (Callable)
+# Output: ExtractedUnit | None
+# Processing: The unit with the same-file declarations it needs prepended, or None when they do not resolve within the limits.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def _bundle(unit: ExtractedUnit, needed: set[str], lookup, first_line) -> ExtractedUnit | None:
+    taken: dict[str, tuple[str, set[str], set[str]]] = {}
+    frontier = set(needed)
+    for _ in range(BUNDLE_DEPTH):
+        nxt: set[str] = set()
+        for name in sorted(frontier - set(taken) - {unit.name}):
+            found = lookup(name)
+            if found is None:
+                return None  # truly from elsewhere: a sibling cannot cover it
+            text, imports, wants = found
+            taken[name] = (text, imports, wants)
+            nxt |= wants
+        frontier = nxt - set(taken) - {unit.name}
+        if not frontier:
+            break
+    if frontier or not taken:
+        return None
+    texts = sorted({v[0] for v in taken.values()}, key=first_line)
+    if sum(t.count("\n") + 1 for t in texts) > BUNDLE_MAX_LINES:
+        return None
+    imports = set(unit.required_imports)
+    for _, more, _ in taken.values():
+        imports |= more
+    return replace(unit, code="\n\n".join(texts + [unit.code]), required_imports=tuple(sorted(imports)),
+                   unresolved_names=(), annotation_only_names=(), needs_review=True)
+
+
+# Input: units (list[ExtractedUnit]), source (str)
+# Output: list[ExtractedUnit]
+# Processing: Python helpers that need module constants, classes or sibling functions get them bundled in.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def bundle_python(units: list[ExtractedUnit], source: str) -> list[ExtractedUnit]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return units
+    imports = _module_imports(tree)
+    nodes: dict[str, ast.stmt] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            nodes[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    nodes[target.id] = node
+
+    # Input: name (str)
+    # Output: tuple[str, set[str], set[str]] | None
+    # Processing: A sibling's source, the imports it needs and the other siblings it needs.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def lookup(name: str):
+        node = nodes.get(name)
+        if node is None:
+            return None
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            runtime, annotations = _free_names(node)
+            free = (runtime | annotations) - {node.name}
+        else:
+            bound = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            free = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - bound
+            if isinstance(node, ast.ClassDef):
+                free -= {node.name}
+        free = {n for n in free if not hasattr(builtins, n)}
+        text = ast.get_source_segment(source, node) or ""
+        return text, {imports[n] for n in free if n in imports}, {n for n in free if n not in imports}
+
+    lines = {(ast.get_source_segment(source, n) or ""): n.lineno for n in nodes.values()}
+    out = []
+    for unit in units:
+        needed = set(unit.unresolved_names) | set(unit.annotation_only_names)
+        if needed:
+            bundled = _bundle(unit, needed, lookup, lambda t: lines.get(t, 0))
+            if bundled is not None:
+                unit = bundled
+        out.append(unit)
+    return out
+
+
+SIBLING_DECLARATION = re.compile(
+    r"^(?:export\s+)?(?:declare\s+)?(?P<kind>interface|type|const|let|var|function|class|enum)\s+(?P<name>\w+)",
+    re.MULTILINE,
+)
+"""A top-level JavaScript or TypeScript declaration a helper might lean on."""
+
+
+# Input: units (list[ExtractedUnit]), source (str), language (str)
+# Output: list[ExtractedUnit]
+# Processing: JavaScript and TypeScript helpers that need the file's own interfaces, types, constants or functions get them bundled in.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def bundle_braced(units: list[ExtractedUnit], source: str, language: str) -> list[ExtractedUnit]:
+    if language not in ("javascript", "typescript"):
+        return units
+    masked = mask_comments(source)
+    spans: dict[str, tuple[int, str]] = {}
+    for match in SIBLING_DECLARATION.finditer(masked):
+        start = match.start()
+        end = _declaration_end(masked, start)
+        spans.setdefault(match.group("name"), (start, source[start:end].rstrip()))
+
+    # Input: name (str)
+    # Output: tuple[str, set[str], set[str]] | None
+    # Processing: A sibling declaration's text, the imports it needs and the other siblings it needs.
+    # Changed by: Claude Code
+    # Date: 2026-12-15
+    def lookup(name: str):
+        if name not in spans:
+            return None
+        text = spans[name][1]
+        probe = text
+        if re.match(r"(?:export\s+)?(?:declare\s+)?(?:interface|type)\b", text):
+            # Member keys and call-signature parameters (cancel: ..., (...args: X)) are not names to resolve.
+            probe = re.sub(r"(^\s*|[{;,(]\s*)(?:readonly\s+)?(?:\.\.\.)?[A-Za-z_$][\w$]*\??\s*(?=[:(])(?!::)",
+                           r"\1", mask_comments(text), flags=re.MULTILINE)
+        required, unresolved = analyse_brace_dependencies(source, probe, name, language)
+        return text, set(required), set(unresolved)
+
+    order = {text: start for start, text in spans.values()}
+    out = []
+    for unit in units:
+        if unit.unresolved_names:
+            bundled = _bundle(unit, set(unit.unresolved_names), lookup, lambda t: order.get(t, 0))
+            if bundled is not None:
+                unit = bundled
+        out.append(unit)
+    return out
+
+
+# Input: masked (str), start (int)
+# Output: int
+# Processing: Where a top-level declaration starting at `start` ends: its closing brace, or the ; or blank line after it.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def _declaration_end(masked: str, start: int) -> int:
+    depth, i, n = 0, start, len(masked)
+    while i < n:
+        ch = masked[i]
+        if ch in "\"'`":
+            close = masked.find(ch, i + 1)
+            i = n if close < 0 else close + 1
+            continue
+        if ch in "{([":
+            depth += 1
+        elif ch in "})]":
+            depth -= 1
+            if depth == 0 and ch == "}":
+                j = i + 1
+                while j < n and masked[j] in " \t":
+                    j += 1
+                if j < n and masked[j] in "|&":
+                    i = j  # a union type goes on: type A = { ... } | B
+                    continue
+                return j + 1 if j < n and masked[j] == ";" else i + 1
+        elif ch == ";" and depth == 0:
+            return i + 1
+        elif ch == "\n" and depth == 0 and masked[i + 1:i + 2] == "\n":
+            return i
+        i += 1
+    return n

@@ -51,6 +51,22 @@ def classify_dependency_compat(entry: Entry, installed: Sequence[str]) -> Depend
     return verdict
 
 
+COMPATIBLE_LANGUAGES = {"typescript": ("javascript",)}
+"""Languages whose code drops into another unchanged: JavaScript is valid TypeScript (not the other way)."""
+
+
+# Input: languages (Sequence[str])
+# Output: tuple[str, ...]
+# Processing: The requested languages plus those whose code works in them unchanged.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def widen_languages(languages: Sequence[str]) -> tuple[str, ...]:
+    out = [lang.lower() for lang in languages]
+    for lang in list(out):
+        out += [extra for extra in COMPATIBLE_LANGUAGES.get(lang, ()) if extra not in out]
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class FilterSpec:
     """The filters for one request, in a form both SQL and Python can read."""
@@ -88,7 +104,7 @@ class FilterSpec:
         ctx = request.project_context
         return cls(
             requester_id=request.requester_id,
-            languages=tuple(lang.lower() for lang in ctx.languages),
+            languages=widen_languages(ctx.languages),
             framework=ctx.framework,
             category=ctx.category,
             allowed_licenses=tuple(allowed_licenses),
@@ -132,7 +148,11 @@ class FilterSpec:
             clauses.append("e.category = :category")
             params["category"] = self.category
 
-        if self.allowed_licenses:
+        if self.allowed_licenses and self.requester_id is not None:
+            # A person's own entries are theirs to reuse whatever licence they carry.
+            clauses.append("(e.license = ANY(:allowed_licenses) OR e.owner_id = :requester_id)")
+            params["allowed_licenses"] = list(self.allowed_licenses)
+        elif self.allowed_licenses:
             clauses.append("e.license = ANY(:allowed_licenses)")
             params["allowed_licenses"] = list(self.allowed_licenses)
 
@@ -173,7 +193,8 @@ class FilterSpec:
             return False
         if self.category and entry.category != self.category:
             return False
-        if self.allowed_licenses and entry.license not in self.allowed_licenses:
+        own = self.requester_id is not None and entry.owner_id == self.requester_id
+        if self.allowed_licenses and entry.license not in self.allowed_licenses and not own:
             return False
         if self.drop_in_only:
             compat = classify_dependency_compat(entry, self.installed_dependencies)

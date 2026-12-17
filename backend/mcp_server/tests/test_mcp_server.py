@@ -75,6 +75,116 @@ def test_search_returns_the_b06_envelope(engine):
 
 # Input: engine
 # Output: None
+# Processing: Check that brief search drops code but keeps what is needed to choose.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_brief_search_leaves_out_code(engine):
+    full = engine.search("combine a base url with a relative url", language="javascript", k=2)
+    brief = engine.search("combine a base url with a relative url", language="javascript", k=2, brief=True)
+    top = brief["data"]["recommendations"][0]
+    assert top["id"] == "demo:combineURLs" and top["use"].startswith("combineURLs(a, b)")
+    assert "code" not in top and "how" not in brief["data"]
+    assert len(str(brief)) < len(str(full))
+
+
+# Input: engine, tmp_path
+# Output: None
+# Processing: Check that use_helper writes a helper once, with its credit, and reports what to call.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_use_helper_writes_the_helper_once(engine, tmp_path):
+    from backend.mcp_server.server import use_helper
+
+    target = tmp_path / "src" / "urls.js"
+    first = use_helper("demo:combineURLs", str(target))
+    assert first["inserted"] is True and first["name"] == "combineURLs"
+    assert "function combineURLs" in target.read_text()
+    again = use_helper("demo:combineURLs", str(target))
+    assert again["inserted"] is False
+    assert target.read_text().count("function combineURLs") == 1
+    assert use_helper("demo:nope", str(target))["ok"] is False
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check that a Python helper's imports join the file's imports.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_use_helper_lifts_python_imports(tmp_path):
+    from ml.serving.reuse import insert_helper
+
+    helper = Entry(
+        id="demo:once", type=EntryType.HELPER, name="once", description="Run a function once",
+        category="data-processing", language="python", signature="(func)",
+        code="import functools\nimport threading\n\ndef once(func):\n    return functools.wraps(func)(func)\n",
+        attribution_header="# Vendored from demo/demo\n# Licence: MIT",
+    )
+    target = tmp_path / "app.py"
+    target.write_text('"""App."""\nimport os\n\nprint(os.name)\n')
+    insert_helper(helper, target)
+    text = target.read_text()
+    assert text.splitlines()[:4] == ['"""App."""', "import os", "import functools", "import threading"]
+    assert "# Vendored from demo/demo\n# Licence: MIT\ndef once(func):" in text
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check that outline_code lists definitions with line ranges and read_lines returns just them.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_outline_then_read_lines(tmp_path):
+    from backend.mcp_server.server import outline_code, read_lines
+
+    (tmp_path / "app.py").write_text(
+        '"""Billing."""\n\nclass Invoice:\n    """An invoice."""\n\n    def total(self, tax: float) -> float:\n'
+        '        """Sum with tax."""\n        return 1 + tax\n\n\ndef send(invoice):\n    return invoice\n')
+    (tmp_path / "ui.ts").write_text("// Format a price.\nexport function price(n: number) {\n  return `$${n}`;\n}\n"
+                                    "export const add = (a, b) => a + b;\n")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text("function hidden() {}\n")
+    text = outline_code(str(tmp_path))["outline"]
+    assert "  6-8 def total(self, tax: float) -> float  # Sum with tax." in text and "hidden" not in text
+    tree = outline_code(str(tmp_path), as_json=True)
+    files = {f["file"]: f for f in tree["files"]}
+    assert set(files) == {"app.py", "ui.ts"}
+    py = files["app.py"]
+    assert py["about"] == "Billing."
+    invoice = py["items"][0]
+    assert invoice["sig"] == "class Invoice" and invoice["members"][0]["sig"] == "def total(self, tax: float) -> float"
+    assert invoice["members"][0]["doc"] == "Sum with tax." and invoice["members"][0]["lines"] == [6, 8]
+    ts = files["ui.ts"]["items"]
+    assert ts[0]["sig"].startswith("price(") and ts[0]["doc"] == "Format a price." and ts[0]["lines"] == [2, 4]
+    assert ts[1]["sig"].startswith("add = (a, b)")
+    part = read_lines(str(tmp_path / "app.py"), 6, 8)
+    assert part["code"].splitlines()[0].strip().startswith("def total")
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check read_symbol by name and Class.method, compact signatures, typed props and did_you_mean.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_read_symbol_and_compact_outline(tmp_path):
+    from backend.mcp_server.server import outline_code, read_symbol
+
+    (tmp_path / "api.py").write_text(
+        "from typing import Annotated\n\nclass App:\n    def route(self, path: Annotated[str, Doc('a very long "
+        "explanation of the path parameter')] = '/a/very/long/default/path/here'):\n        return path\n")
+    (tmp_path / "view.tsx").write_text(
+        "function Card({ title }: { title: string }) {\n  return <p>Don't {title}</p>;\n}\n"
+        "function Other() {\n  return 1;\n}\n")
+    (tmp_path / "net.cpp").write_text("void Net::run(int x) {\n  if (x) { x++; }\n}\n")
+    text = outline_code(str(tmp_path))["outline"]
+    assert "def route(self, path: str=...)" in text and "Doc(" not in text
+    assert "1-3 Card(" in text and "4-6 Other()" in text
+    assert read_symbol(str(tmp_path / "api.py"), "App.route")["start"] == 4
+    assert read_symbol(str(tmp_path / "net.cpp"), "Net::run")["end"] == 3
+    missing = read_symbol(str(tmp_path / "api.py"), "App.rout")
+    assert "error" in missing and missing["did_you_mean"][0] == "App.route"
+
+
+# Input: engine
+# Output: None
 # Processing: Check that get unknown id suggests close ones.
 # Changed by: Sourish
 # Date: 2026-10-22
@@ -155,7 +265,7 @@ def test_server_registers_the_tools(engine):
 
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert names == {
-        "search_helpers", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
+        "search_helpers", "use_helper", "suggest_reusable_code", "save_to_my_library", "publish_to_library", "outline_code", "read_lines", "read_symbol", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
         "rerank_candidates", "check_file_against_library", "recommend_for_file", "explain_ranking",
         "batch_search", "ask_llm", "list_library_sources", "discover_library_sources", "add_to_library",
     }

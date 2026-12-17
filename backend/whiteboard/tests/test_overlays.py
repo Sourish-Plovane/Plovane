@@ -296,8 +296,10 @@ def test_plo_spec_matches_what_plovane_writes(tmp_path):
 
     spec_dir = Path(__file__).resolve().parents[3] / "spec" / "whiteboard"
     guide = (spec_dir / "plo.md").read_text()
-    for word in (*plo.KEYWORDS, *plo.WIDGET_KINDS, "elif", "else", "track"):
+    for word in (*plo.KEYWORDS, *plo.WIDGET_KINDS, "otherwise", "track"):
         assert f"`{word}" in guide, word
+    for phrase in (*plo.OP_WORDS.values(), "is set", "always"):
+        assert phrase in guide, phrase
     ws = shop(tmp_path)
     ok(ws, "/agent add trainer")
     ok(ws, "/task start train --estimate 1h")

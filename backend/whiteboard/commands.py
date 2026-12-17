@@ -86,6 +86,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("overlay arrows", "overlay.arrows", example="/overlay arrows"),
     Command("diagram", "diagram.draw", ("focus",), rest=True, example="/diagram  or  /diagram the payment flow"),
     Command("context", "code.context", example="/context"),
+    Command("outline", "code.outline", ("path",), example="/outline src/payments"),
+    Command("symbol", "code.symbol", ("path", "name"), example="/symbol src/payments/charge.py Charger.refund"),
     Command("overlay template list", "overlay.templates", (), example="/overlay template list"),
     Command("overlay from", "overlay.from_template", ("template",),
             example="/overlay from area --id payments --set '{\"path\": \"src/billing/*\", \"label\": \"Payments\"}'"),
@@ -225,6 +227,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("library", "library.browse", ("query",), rest=True, example='/library chunk --language python'),
     Command("suggest", "library.suggest", ("target",), example="/suggest checkout"),
     Command("save", "library.save", ("block",), example="/save normalize_batch --private"),
+    Command("publish", "library.publish", ("entry",), example="/publish mine:slugify@1a2b3c4d --license MIT"),
     Command("cite", "library.cite", ("block",), example="/cite checkout"),
     # Code
     Command("open", "code.open", ("target",), example="/open checkout.ts"),
@@ -300,6 +303,24 @@ COMMANDS: tuple[Command, ...] = (
             example='/widget put train --kind progress --label "Training on GPU" --on recommender --track task:train'),
     Command("widget set", "widget.set", ("widget",), example='/widget set train --value 40 --text "epoch 4 of 10"'),
     Command("widget log", "widget.log", ("widget", "text"), rest=True, example='/widget log build "tests passed"'),
+    Command("note", "notes.add", ("text",), rest=True, example='/note "renamed charge() to capture(); callers updated"'),
+    Command("notes", "notes.list", (), example="/notes --last 10"),
+    Command("planes", "context.show", (), example="/planes"),
+    Command("planes save", "context.save", ("text",), rest=True, example="/planes save plc 1 ..."),
+    Command("remember", "context.remember", ("text",), rest=True, aliases={"with": "shared_with"},
+            example='/remember "dates are ISO 8601 strings" --with web'),
+    Command("recall", "context.recall", (), example="/recall --last 10"),
+    Command("send", "context.send", ("to", "text"), rest=True, example='/send web "the API now has /loans"'),
+    Command("plane add", "context.plane", ("name",), example='/plane add research --label "Research drive" --people sam'),
+    Command("context new", "context.add", ("name",),
+            example='/context new web --plane main --label "The web page" --agents agent-1 --at 300,60'),
+    Command("context join", "context.join", ("context", "agent"), example="/context join web agent-1"),
+    Command("context trim", "context.trim", ("context",), example="/context trim web --budget 2000"),
+    Command("context layout", "context.layout", (), example='/context layout --at \'{"web": [300, 60]}\''),
+    Command("context move", "context.move", ("source", "index", "target"), example="/context move web 0 backend+web"),
+    Command("context forget", "context.forget", ("source", "index"), example="/context forget web 2"),
+    Command("context apart", "context.apart", ("key",), example="/context apart backend+web --keep both"),
+    Command("context edit", "context.edit", ("target",), example='/context edit web --label "Web page"'),
     Command("widget remove", "widget.remove", ("widget",), example="/widget remove train"),
     Command("widget list", "widget.list", example="/widget list"),
     Command("when put", "when.put", ("when",),
@@ -307,6 +328,19 @@ COMMANDS: tuple[Command, ...] = (
     Command("when remove", "when.remove", ("when",), example="/when remove trained"),
     Command("when check", "when.check", example="/when check"),
     Command("overlay builtin", "overlay.builtin", ("overlay",), example="/overlay builtin leaked_secrets"),
+    Command("overlay focus", "overlay.focus", ("overlay",), example="/overlay focus cyber_security  or  --off"),
+    Command("base list", "base.list", example="/base list"),
+    Command("base use", "base.use", ("base",), example="/base use overview"),
+    Command("base put", "base.put", ("base",), example='/base put api --data \'{"label": "The API", "top": "flow", "bottom": "parts"}\''),
+    Command("base remove", "base.remove", ("base",), example="/base remove api"),
+    Command("setup list", "setup.list", example="/setup list"),
+    Command("setup use", "setup.use", ("setup",), example="/setup use security"),
+    Command("setup put", "setup.put", ("setup",), example='/setup put ops --data \'{"label": "Ops", "base": "overview", "overlays": ["log_errors"]}\''),
+    Command("setup remove", "setup.remove", ("setup",), example="/setup remove ops"),
+    Command("setup ask", "setup.ask", example='/setup ask --answers \'{"role": "developer"}\''),
+    Command("plo link", "plo.link", ("file",), example="/plo link security.plo"),
+    Command("plo unlink", "plo.unlink", ("file",), example="/plo unlink security.plo"),
+    Command("plo links", "plo.links", example="/plo links"),
     Command("agent ask", "agent.ask", ("agent", "text"), rest=True,
             example='/agent ask trainer "report progress with /widget set train --value N after each epoch"'),
     Command("pages", "frontend.pages", example="/pages"),
@@ -339,12 +373,12 @@ def normalise(tokens: list[str]) -> list[str]:
     return out
 
 
-# Input: text (str)
+# Input: text (str), english (bool)
 # Output: tuple[str, dict[str, Any]]
-# Processing: Parse one slash command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them).
+# Processing: Parse one command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them); english reads NAME VALUE after the command's own words as --NAME VALUE (.plo files).
 # Changed by: Claude Code
-# Date: 2026-12-14
-def parse(text: str) -> tuple[str, dict[str, Any]]:
+# Date: 2026-12-15
+def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
     stripped = text.strip()
     if not stripped:
         raise OpError("INVALID_COMMAND", "empty command")
@@ -426,6 +460,15 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
             words = []
         else:
             args[name] = words.pop(0)
+    while words and english:  # style db fill "#E6F4EA" is /style db --fill "#E6F4EA"
+        name = words.pop(0).replace("-", "_")
+        if name in command.choices:
+            key, value = command.choices[name]
+            args[key] = value
+            continue
+        if not words:
+            raise OpError("INVALID_COMMAND", f"{name} needs a value after it; usage: {command.example}")
+        args[command.aliases.get(name, name)] = words.pop(0)
     if words:
         raise OpError("INVALID_COMMAND", f"unexpected {words}; usage: {command.example}")
     if command.extras:

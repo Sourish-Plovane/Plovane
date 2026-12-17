@@ -140,7 +140,7 @@ def test_summaries_free_cached_and_shared(tmp_path):
     ok(ws, '/summary set src/payments/routes.py "Takes card payments"', actor="claude")
     assert ok(ws, "/summary")["files"]["src/payments/routes.py"] == "Takes card payments"  # kept until the file changes
     plo = (tmp_path / "whiteboard.plo").read_text()
-    assert "Takes card payments" in plo and "\nproject describe " in plo
+    assert "Takes card payments" in plo and "\nabout " in plo
 
 
 # Input: tmp_path

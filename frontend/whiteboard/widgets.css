@@ -64,3 +64,38 @@ body[data-theme="dark"] .wg-note .wg-text { color:#e8eaf0; }
 .wg-mini-bar > span { display:block; height:100%; background:var(--wg); }
 .wg-mini-tag { font-size:.75em; padding:0 .35em; border-radius:.6em; color:var(--wg); background:color-mix(in srgb, var(--wg) 12%, transparent); white-space:nowrap; }
 .wg-minis .wg-dot { width:.6em; height:.6em; }
+
+/* Charts */
+.wg-plot { display:block; width:100%; height:4.2em; margin-top:.3em; overflow:visible; }
+.wg-axis { display:flex; justify-content:space-between; gap:.3em; font-size:.78em; opacity:.7; margin-top:.15em; }
+.wg-axis span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wg-pie { display:flex; align-items:center; gap:.6em; margin-top:.3em; }
+.wg-pie svg { width:4.2em; height:4.2em; flex:none; }
+.wg-legend { list-style:none; margin:0; padding:0; font-size:.82em; }
+.wg-legend li { display:flex; align-items:center; gap:.35em; white-space:nowrap; }
+.wg-legend span { width:.7em; height:.7em; border-radius:2px; display:inline-block; }
+
+/* Animations: animate BLOCK EFFECT / animate A -> B EFFECT */
+.nest-card.wg-anim-pulse { animation:wg-anim-pulse 1.2s ease-in-out infinite; }
+.nest-card.wg-anim-glow { animation:wg-anim-glow 1.8s ease-in-out infinite; }
+.nest-card.wg-anim-shake { animation:wg-anim-shake .5s ease-in-out infinite; }
+.nest-card.wg-anim-bounce { animation:wg-anim-bounce .9s ease-in-out infinite; }
+.nest-card.wg-anim-spin { animation:wg-anim-spin 2.4s linear infinite; }
+.nest-card.wg-anim-blink { animation:wg-anim-blink 1s steps(2, start) infinite; }
+#connections path.wg-anim { stroke:var(--wg-anim) !important; }
+#connections path.wg-anim-flow { stroke-dasharray:6 5; animation:wg-anim-flow .9s linear infinite; }
+#connections path.wg-anim-glow, #connections path.wg-anim-pulse { animation:wg-anim-arrow 1.4s ease-in-out infinite; }
+#connections path.wg-anim-blink { animation:wg-anim-blink 1s steps(2, start) infinite; }
+@keyframes wg-anim-pulse { 0%, 100% { transform:scale(1); } 50% { transform:scale(1.04); } }
+@keyframes wg-anim-glow { 0%, 100% { box-shadow:0 0 0 2px var(--wg-anim), 0 0 6px 1px color-mix(in srgb, var(--wg-anim) 30%, transparent); } 50% { box-shadow:0 0 0 3px var(--wg-anim), 0 0 28px 10px color-mix(in srgb, var(--wg-anim) 55%, transparent); } }
+@keyframes wg-anim-shake { 0%, 100% { translate:0; } 25% { translate:-3px 0; } 75% { translate:3px 0; } }
+@keyframes wg-anim-bounce { 0%, 100% { translate:0 0; } 50% { translate:0 -6px; } }
+@keyframes wg-anim-spin { to { rotate:360deg; } }
+@keyframes wg-anim-blink { 50% { opacity:.35; } }
+@keyframes wg-anim-flow { to { stroke-dashoffset:-22; } }
+@keyframes wg-anim-arrow { 0%, 100% { stroke-width:1.5; opacity:.75; } 50% { stroke-width:3.5; opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .nest-card.wg-anim, #connections path.wg-anim { animation:none; }
+  .nest-card.wg-anim { box-shadow:0 0 0 3px var(--wg-anim); }
+  #connections path.wg-anim-flow { stroke-dasharray:6 5; }
+}

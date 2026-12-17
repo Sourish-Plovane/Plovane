@@ -366,16 +366,20 @@ def test_library_browse_and_show(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check that suggest and save.
-# Changed by: Sourish
-# Date: 2026-10-22
-def test_suggest_and_save(tmp_path):
+# Processing: Check suggest, a private save that asks before publishing, and publish.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_suggest_and_save(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLOVANE_HOME", str(tmp_path / "home"))
     ws = project(tmp_path, {"orders.py": ORDERS, "test_orders.py": TEST_ORDERS, "retry_copy.py": RETRY_PY})
     ok(ws, "/project import")
     suggested = ok(ws, "/suggest orders.py")["functions"]
     assert {f["name"] for f in suggested} == {"total", "describe"}
     saved = ok(ws, "/save orders.py --private")
-    assert saved["saved"] and saved["checks"]["tests"] is True
+    assert saved["saved"] and saved["visibility"] == "private" and "Publish" in saved["ask"]
+    assert not (tmp_path / ".plovane/submissions.jsonl").exists()  # nothing leaves without the person's yes
+    published = ok(ws, saved["publish"][0])
+    assert published["published"] and published["publish_checks"]["tests"] is True
     assert json.loads((tmp_path / ".plovane/submissions.jsonl").read_text())["status"] == "pending_verification"
     duplicate = ok(ws, "/save retry_copy.py")
     assert not duplicate["saved"] and duplicate["checks"]["duplicates"] == {"retry_request": "demo:retry_request"}
@@ -614,3 +618,29 @@ def test_library_flags_project_local_imports():
     code = "from .recipes import take\nfrom functools import partial\nconst a = require('./utils')\n"
     assert local_imports(SimpleNamespace(code=code)) == ["from .recipes import take", "const a = require('./utils')"]
     assert local_imports(SimpleNamespace(code="import os\n")) == []
+
+
+# Input: tmp_path
+# Output: None
+# Processing: /insert writes a config template to the file named (or into a folder under its own name) and reports its placeholders.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_insert_config_template(tmp_path):
+    from ml.retrieval.embedding import HashingEmbeddingModel
+    from ml.schemas import Entry, EntryType
+    from ml.serving.engine import Engine
+    from backend.whiteboard.engine import Workspace
+
+    workflow = "name: CI\non:\n  push:\n    branches: [ $default-branch ]\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
+    template = Entry(id="demo:python-app.yml", type=EntryType.TEMPLATE, name="python-app.yml",
+                     description="GitHub Actions workflow: CI.", category="build-tooling", language="yaml",
+                     code=workflow, license="MIT", source_url="https://example.com/demo")
+    model = HashingEmbeddingModel()
+    template.embedding = model.encode_entries([template])[0]
+    engine = Engine(entries=[template], embedding_model=model)
+    ws = Workspace(tmp_path, library=lambda: engine, llm=ScriptedLLM())
+    named = ok(ws, "/insert demo:python-app.yml --into .github/workflows/ci.yml")
+    assert named["file"] == ".github/workflows/ci.yml" and named["fill_in"] == ["$default-branch"]
+    text = (tmp_path / ".github/workflows/ci.yml").read_text()
+    assert text.startswith("# From the Plovane library: demo:python-app.yml") and "runs-on" in text
+    assert ok(ws, "/insert demo:python-app.yml --into ci")["file"] == "ci/python-app.yml"

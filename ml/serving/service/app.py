@@ -11,6 +11,8 @@ Routes:
 
     POST /v1/recommend      §8.1 in, §8.2 out (see contract.py)
     POST /v1/feedback       {query_id, block_id, outcome: accepted|rejected, user_id?}
+    POST /v1/adopt          {entry, user} -> {adopters, promoted}: one person used code that came from outside
+    POST /v1/adoption       {entries: [...], user?} -> {counts: {entry: {adopters, mine}}}
     POST /v1/check-file     {filename, code} -> each function: in_library / similar_exists / new
     POST /v1/find-helpers   {filename, code} -> standalone helpers in the file
     POST /v1/rerank         {query, candidates: [{name, code, ...}], language?}
@@ -31,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hmac
 import os
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -46,6 +49,7 @@ from ml.serving.service.contract import (
     response_to_handbook,
 )
 from ml.serving.service.diagram import generate as generate_diagram
+from ml.serving.adoption import PROMOTE_AT, AdoptionStore
 from ml.serving.service.store import FeedbackStore
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -69,6 +73,7 @@ def create_app(
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     engine_of = engine_factory or get_engine
     feedback = store or FeedbackStore()
+    adoptions = AdoptionStore(feedback.directory / "adoptions.jsonl")
     library_changed = on_library_change or (reload_engine if engine_factory is None else (lambda: None))
 
     # Input: none
@@ -181,6 +186,55 @@ def create_app(
         except KeyError as exc:
             return jsonify(error_body(None, "NOT_FOUND", exc.args[0])), 404
         return jsonify({"recorded": row})
+
+    # Input: none
+    # Output: Response
+    # Processing: Record that one person used an adopted entry; return how many different people have and whether it is promoted.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/v1/adopt")
+    def adopt():
+        raw = body()
+        entry, user = raw.get("entry"), raw.get("user")
+        if not isinstance(entry, str) or not entry or not isinstance(user, str) or not user:
+            raise ContractError("entry and user are required strings")
+        count = adoptions.record(entry, user)
+        return jsonify({"entry": entry, "adopters": count, "promoted": count >= PROMOTE_AT})
+
+    # Input: none
+    # Output: Response
+    # Processing: Adopter counts for a list of entries, and whether the asking person is one of the adopters.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/v1/adoption")
+    def adoption():
+        raw = body()
+        entries = raw.get("entries")
+        if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries) or len(entries) > 200:
+            raise ContractError("entries must be a list of at most 200 entry ids")
+        user = raw.get("user") if isinstance(raw.get("user"), str) else None
+        return jsonify({"counts": adoptions.counts(entries, user), "promote_at": PROMOTE_AT})
+
+    # Input: none
+    # Output: Response
+    # Processing: Queue code a person chose to publish from their own library; it joins the public library once verified.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/v1/publish")
+    def publish():
+        import json as _json
+
+        submission = body().get("submission")
+        needed = ("id", "name", "language", "code", "license_spdx", "owner_id")
+        if not isinstance(submission, dict) or not all(isinstance(submission.get(k), str) and submission[k]
+                                                       for k in needed):
+            raise ContractError(f"submission needs {', '.join(needed)}")
+        if len(submission["code"]) > 50_000:
+            raise ContractError("submission code is over 50,000 characters")
+        row = {**submission, "status": "pending_verification", "received_at": time.time()}
+        with (feedback.directory / "submissions.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(_json.dumps(row) + "\n")
+        return jsonify({"queued": True, "entry": submission["id"], "status": "pending_verification"})
 
     # Input: none
     # Output: Response

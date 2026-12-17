@@ -79,15 +79,27 @@ Use list_commands to see every command with an example before guessing syntax, a
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
-/context gives the code as background context. Reuse comes first: put the project together from
+/context gives the code as background context. To read code, do not open whole files: /outline PATH
+lists a file's or folder's functions with line ranges, and /symbol PATH NAME returns one function
+(Class.method works). Reuse comes first: put the project together from
 existing code and write only the glue. Split the task into pieces and plan them all with
 /compose "piece one; piece two" --language LANG: for each piece it searches Plovane's library,
 GitHub's code, PyPI/npm packages and Hugging Face, and says how to get it (install a package,
 /insert BLOCK_ID --into PATH a library function with its licence credit, use a model, or write it).
-For one more piece, /rank "what it does" searches the library and /discover "what it does" the web.
+For one more piece, /rank "what it does" searches the library and, at the same time, GitHub's code (any
+language), package registries and Hugging Face; a live result (id live:...) joins the library when you /insert it.
+CI workflows, Dockerfiles and compose files are in the library too: /rank "CI for a Python app" --language yaml
+(or dockerfile, toml), then /insert the template and fill in any placeholder it reports, like $default-branch.
 Write by hand only what nothing covered. /file create is refused until you have searched (LIBRARY_FIRST).
+Every /rank reply ends with advice: use, check or write, weighed from how likely the best result is right
+against what writing it yourself costs. Decide on your own, quietly: never ask the person which function to
+use. Follow the advice; take a ranked result only when you have no better idea. If you already know a short
+way to write it, add --own-lines N (how long yours would be) and the advice weighs the library against it.
 To show your progress on the board, set a widget: /widget set ID --value N --text "what you are doing"
 (/widget list shows them; Atlas, the whiteboard AI, may have put one up for you).
+If you wrote a function that looks reusable (6+ lines, stands alone), /save it: it goes to the person's own
+library, private. Then ask the person, in your summary, whether to publish it (/publish ID --license MIT);
+never publish without their yes.
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [

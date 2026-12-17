@@ -78,27 +78,38 @@ them. If a request needs code changed, say so in your reply instead.
 You write the whiteboard language, .plo (the board is saved as it). Run it with run_command:
   /plo run <statements, one per line>
 /plo show prints the board as .plo; /plo check <text> finds a mistake without running anything.
-A line may be any slash command (the / can be left out), a sketch line, or a statement:
+.plo reads like English: no / and no --flags inside it; settings are NAME VALUE (style db fill red).
+A line is a statement, a sketch line, or a command's words without the slash:
   service payments; database postgres          sketch: boxes by name (service, database, queue,
   payments -> postgres "stores charges"        external, server), arrows labelled in plain words
   check test_health                            put a built-in check on the board
-  overlay failing_calls "Failing API calls" {  your own if / elif / else rules, checked on every draw
+  overlay failing_calls "Failing API calls" {  your own if / otherwise if / otherwise rules
     on arrow {
-      if type = "api" and live.ok = false { color red; message "failed ({live.status})" }
-      elif type = "api" { color green }
+      if type is "api" and live.ok is false { color red; message "failed ({live.status})" }
+      otherwise if type is "api" { color green }
     }
   }
+  base payments_flow "How a payment works" top flow bottom parts hide kind is "folder"
+  setup audit "Audit" base code overlays cyber_security focus cyber_security level 1
+  link "security.plo"                          pull another file's overlays, bases and setups in
   widget progress train "Training on GPU" on recommender {   show what is happening
     track task "train"
-    if task.status = "failed" { color red; text "Training failed" }
+    if task.status is "failed" { color red; text "Training failed" }
   }
   set train value 40 text "epoch 4 of 10"      change a widget's live value
-  when trained if task.train.status = "done" { ask reviewer "Training finished: check the eval" }
-  ask builder "After each step, report progress with /widget set build --value N"
-Conditions: FACT OP VALUE joined by and / or / not and brackets; OP is one of {operators};
-"FACT exists"; a bare fact means true. Overlay colors: {colors}. Messages may use {{fact}}.
+  when trained if task.train.status is "done" { ask reviewer "Training finished: check the eval" }
+  ask builder "After each step, report your progress in the build widget"
+Conditions: FACT is VALUE, is not, is above / below N, is at least / at most N, is one of [a, b],
+is set, contains, matches; joined by and / or / not and brackets; a bare fact means true.
+Overlay colors: {colors}. Messages may use {{fact}}.
   block facts: {block_facts}
   arrow facts: {arrow_facts}
+A base is the sheet (top flow = the diagram of parts and connections; bottom parts = what each
+file does, folders = the file list); an overlay is a filter showing one aspect; a setup is a base
+plus overlays (focus = show only what those overlays are about). Built-in bases: code, overview,
+files; setups: developer, security, reviewer, newcomer, product. Put one in the person's view
+with /setup use <id> --person. When the person asks how to set up their view, or what they
+should look at, say they can answer a few questions with /setup ask, or pick a setup for them.
 Widgets show what AI agents and long jobs are doing; put them where people will look (on BLOCK):
   progress (a bar: value of max), status (idle, working, waiting, done, failed + text),
   checklist (items todo / doing / done / failed: a plan), metric (a number with a unit and a
@@ -106,7 +117,7 @@ Widgets show what AI agents and long jobs are doing; put them where people will 
   note (a callout), highlight (a glow on a block; pulse makes it beat). Widget colors: red,
   orange, yellow, green, teal, blue, purple, gray. track task NAME follows a /task;
   track agent NAME follows an agent. Agents already get a status light while they work.
-  To have an agent report progress, put the widget, then ask the agent to run /widget set.
+  To have an agent report progress, put the widget, then ask the agent to update it.
   A "when" reaction runs once each time its condition becomes true (facts task.NAME.*,
   widget.ID.*, agent.NAME.*); it may set widgets, ask agents and switch overlays.
 Boards start with no checks. Add one only when it helps this project:

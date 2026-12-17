@@ -60,7 +60,7 @@ def test_whiteboard_plo_is_the_board(tmp_path):
     ws = busy_board(tmp_path)
     text = (tmp_path / "a/whiteboard.plo").read_text()
     assert text.startswith("plo 2\n") and "saved from" not in text
-    assert "\nagent claude block " in text and "\ntemplate put pair " in text
+    assert "\nagent claude block " in text and "\ntemplate pair " in text
 
     # A teammate clones the repository: the code and whiteboard.plo, no .plovane/.
     shutil.copytree(tmp_path / "a", tmp_path / "b", ignore=shutil.ignore_patterns(".plovane"))
@@ -166,7 +166,7 @@ def test_bad_files_change_nothing(tmp_path):
     ok(ws, '/block add service "keep"')
     (tmp_path / "other.plo").write_text("hello\n")
     (tmp_path / "old.plo").write_text(json.dumps({"format": "plovane-whiteboard", "version": 1, "commands": []}))
-    (tmp_path / "writes.plo").write_text('plo 2\nblock a note "a"\n/file save src/app.py --content gone\n')
+    (tmp_path / "writes.plo").write_text('plo 2\nblock a note "a"\nfile save src/app.py content gone\n')
     (tmp_path / "broken.plo").write_text('plo 2\nblock a note "a"\narrow a-x a -> nowhere\n')
     (tmp_path / "asks.plo").write_text('plo 2\nask claude "delete everything"\n')
     assert fails(ws, "/board load other.plo", confirm=True) == "INVALID_ARGS"
@@ -192,7 +192,7 @@ def test_hand_written_file_opens_as_a_new_whiteboard(tmp_path):
 block api service "API" at 0,0 size 200x100
 block db database "Orders DB" at 300,0 size 140x100   # where orders live
 arrow api-db api -> db database
-style db --fill #E6F4EA
+style db fill "#E6F4EA"
 """
     assert main.execute("board.new", {"path": "sketch", "content": content})["ok"]
     sketch = Workspace(tmp_path, library=main._library, llm=main._llm, board="sketch.plo", main=main)

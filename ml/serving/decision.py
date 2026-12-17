@@ -1,0 +1,128 @@
+"""Use a search result, check it, or write the code yourself: a decision weighed in tokens.
+
+A search result is only worth taking when it is probably right *and* taking it costs less than writing the code.
+This module turns what the ranking knows into that decision, for each result:
+
+* **How likely it is right** (``p_right``), from the fit label (the cross-encoder's raw score) and whether the result
+  shares a specific word with the request (and whether that word is a rare one: counts are the library's word
+  counts). Measured on 150 gold queries: strong 95% right, possible 73%, weak
+  under 5%; on everyday requests "possible" did much worse, so the estimates below are deliberately lower. A
+  function found on GitHub just now has had no one check it, so it counts as possible at best.
+* **What it saves if right**: writing the code costs its tokens as output (5x the price of input); using it costs
+  one use_helper call.
+* **What it costs if wrong**: the use_helper call, then rework (half the code rewritten, on average).
+* **What checking costs**: reading the code (get_helper) as input, after which a wrong result is simply dropped.
+
+The agent's own idea is the yardstick: pass how many lines it would write (``own_lines``) and the saving is
+measured against that, so a three-line idea beats a forty-line library function unless the library one is
+nearly certain. ``decide`` picks the result and action with the best expected saving; "write" is the answer
+whenever nothing beats writing it yourself.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+OUTPUT_PRICE = 5.0
+"""Output tokens cost this many input tokens (most commercial APIs)."""
+TOKENS_PER_LINE = 9.0
+"""Tokens in a typical line of code (Qwen2.5-Coder BPE over the library)."""
+USE_COST = 30 * OUTPUT_PRICE + 60
+"""A use_helper call (about 30 output tokens) and its reply (about 60 input tokens), priced."""
+REWORK_SHARE = 0.5
+"""How much of the code a wrong pick costs to redo, on average, after it was put in."""
+P_RIGHT = {"strong": 0.93, "possible": 0.45, "weak": 0.03}
+"""How often a result with this fit is right (strong and weak as measured; possible set below its gold 73%)."""
+P_NO_SHARED_WORDS = 0.35
+"""A possible result that shares no specific word with the request (often a demoted strong)."""
+P_GITHUB = 0.45
+"""A function found on GitHub for this request: unchecked by anyone, so a possible fit at best."""
+P_NAMED = 0.9
+"""A result whose whole name is a rare word of the request (debounce for "debounce a function")."""
+P_COMMON_WORDS_ONLY = 0.7
+"""A strong result whose only words in common with the request are common ones ("validate", "merge", "json"):
+on the gold set this caught every wrong strong pick (and 25 right ones, which then cost a read, not a rework)."""
+COMMON_WORD_COUNT = 30
+"""A word used by more entries than this (names and descriptions) is common in the library."""
+USE_FLOOR = 0.75
+"""Below this chance of being right, a result is checked before it is used, whatever the token sums say."""
+
+
+# Input: card (dict[str, Any])
+# Output: int
+# Processing: The tokens of a result's code (or an estimate from its line count when the reply carries no code).
+# Changed by: Claude Code
+# Date: 2026-12-16
+def code_tokens(card: dict[str, Any]) -> int:
+    code = card.get("code") or ""
+    if code:
+        return max(1, round(len(code) / 3.5))
+    return round(TOKENS_PER_LINE * int(card.get("lines") or 15))
+
+
+# Input: query (str), card (dict[str, Any]), counts (dict | None)
+# Output: float
+# Processing: The chance a result does what the request asks, from its fit, shared words, name and origin.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> float:
+    from ml.ranking.name_match import common_words_only, name_match, query_words, shares_words
+
+    fit = card.get("fit") or "possible"
+    p = P_RIGHT.get(fit, P_RIGHT["possible"])
+    shared = shares_words(query, card.get("name") or "", card.get("comments") or card.get("description") or "")
+    if fit == "possible" and not shared:
+        p = P_NO_SHARED_WORDS
+    if fit == "strong" and counts and common_words_only(query, card.get("name") or "", card.get("comments") or
+                                                        card.get("description") or "", counts, COMMON_WORD_COUNT):
+        p = P_COMMON_WORDS_ONLY
+    if fit != "weak" and name_match(card.get("name") or "", query_words(query)) == 1.0:
+        p = max(p, P_NAMED)
+    if card.get("from") == "github" or card.get("new"):
+        p = min(p, P_GITHUB)
+    return round(p, 2)
+
+
+# Input: query (str), card (dict[str, Any]), own_lines (int | None), counts (dict | None)
+# Output: dict[str, Any]
+# Processing: Expected priced tokens saved by using, checking or skipping one result, and the best of the three.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def weigh(query: str, card: dict[str, Any], own_lines: int | None = None,
+          counts: dict | None = None) -> dict[str, Any]:
+    p = p_right(query, card, counts)
+    theirs = code_tokens(card)
+    own = TOKENS_PER_LINE * own_lines if own_lines else theirs  # what writing it yourself would cost
+    save = OUTPUT_PRICE * own - USE_COST
+    use = p * save - (1 - p) * (USE_COST + REWORK_SHARE * OUTPUT_PRICE * own)
+    check = p * save - theirs  # read it first; a wrong one is dropped and you write your own
+    options = {"use": use if p >= USE_FLOOR else float("-inf"), "check": check, "write": 0.0}
+    action = max(options, key=options.get)
+    return {"action": action, "p_right": p, "saves": round(max(options.values())), "their_lines": round(theirs / TOKENS_PER_LINE)}
+
+
+# Input: query (str), cards (list[dict[str, Any]]), own_lines (int | None), counts (dict | None)
+# Output: dict[str, Any]
+# Processing: The advice for a search: use or check the best result, or write it yourself, with the reason in one line.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def decide(query: str, cards: list[dict[str, Any]], own_lines: int | None = None,
+           counts: dict | None = None) -> dict[str, Any]:
+    weighed = [(weigh(query, c, own_lines, counts), c) for c in cards]
+    useful = [(w, c) for w, c in weighed if w["action"] != "write"]
+    if not useful:
+        best = max((w["p_right"] for w, _ in weighed), default=0.0)
+        why = ("nothing was found" if not cards else
+               f"the best result is right about {round(100 * best)}% of the time"
+               + (f" and your {own_lines}-line version costs less" if own_lines else "")
+               + ": writing it yourself is cheaper")
+        return {"do": "write", "why": why}
+    # The likeliest result wins, then the higher-ranked one: a longer function "saves" more tokens but is no better a fit.
+    w, card = max(useful, key=lambda pair: (pair[0]["p_right"], -cards.index(pair[1])))
+    name = card.get("name") or card.get("block_id")
+    if w["action"] == "use":
+        why = f"{name} is right about {round(100 * w['p_right'])}% of the time and saves about {w['saves']} tokens"
+    else:
+        why = (f"{name} may fit (about {round(100 * w['p_right'])}%): read it with get_helper and keep it only if it "
+               f"does what you need better than what you would write")
+    return {"do": w["action"], "id": card.get("block_id") or card.get("id"), "p_right": w["p_right"], "why": why}

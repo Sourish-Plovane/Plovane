@@ -3,7 +3,7 @@ plo 2
 # Atlas, the whiteboard AI, writes files like this; so can you.
 
 # Board
-project describe "A small shop: an orders API, a payments service and a recommender trained on a GPU."
+about "A small shop: an orders API, a payments service and a recommender trained on a GPU."
 
 # Checks (built-in overlays)
 check cyber_security
@@ -12,16 +12,21 @@ check test_health
 # Overlays
 overlay failing_calls "Failing API calls" by plovane {
   on arrow {
-    if type = "api" and live.ok = false { color red; message "last call failed ({live.status})" }
-    elif type = "api" { color green; message "working" }
+    if type is "api" and live.ok is false { color red; message "last call failed ({live.status})" }
+    otherwise if type is "api" { color green; message "working" }
   }
 }
 overlay risky_writes "Unchecked database writes" by user channel badge {
-  on block if kind = "file" and code.calls contains "execute" and not code.handles_errors { color orange; badge "unchecked write" }
+  on block if kind is "file" and code.calls contains "execute" and not code.handles_errors { color orange; badge "unchecked write" }
 }
 
 # Roles
 role qa "QA" level 2 overlays test_health, failing_calls
+
+# Bases and setups
+base payments_flow "How a payment works" top flow bottom parts about "Only the parts a payment goes through." hide kind is "folder"
+setup qa_review "QA review" base code overlays test_health, failing_calls focus failing_calls level 2 about "Failing calls and the code around them."
+setup security_check "Security check" base payments_flow overlays cyber_security focus cyber_security
 
 # Drawing
 block api service "Orders API" layer 1 at 80,80 size 200x100
@@ -35,22 +40,22 @@ arrow api-db api -> db database
 # Widgets
 widget progress train "Training the recommender" on recommender color blue {
   track task "train"
-  if task.status = "failed" { color red; text "Training failed" }
-  elif percent >= 90 { color green }
+  if task.status is "failed" { color red; text "Training failed" }
+  otherwise if percent is at least 90 { color green }
 }
 widget status trainer-light "Trainer" on recommender {
   track agent "trainer"
 }
-widget checklist plan "Plan" items ["schema", "orders API", "payments", "tests"]
+widget checklist plan "Plan" items [schema, "orders API", payments, tests]
 widget metric gpu "GPU memory" on recommender unit "GB" max 24 {
-  if value > 20 { color orange; text "close to full" }
+  if value is above 20 { color orange; text "close to full" }
 }
 widget log build "Build log"
 widget note hint "Atlas" text "Payments has no tests yet" color yellow on payments
 widget highlight focus on payments color purple pulse
 
 # Reactions
-when trained if task.train.status = "done" {
+when trained if task.train.status is "done" {
   set plan item "tests" doing
-  ask trainer "Training finished: run the evaluation and report the score with /widget set gpu --value N"
+  ask trainer "Training finished: run the evaluation and report the score in the gpu widget"
 }

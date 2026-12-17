@@ -87,8 +87,9 @@ def entry_from_record(record: dict) -> Entry | None:
         attribution_header=record.get("attribution_header"),
         copyright_holder=record.get("copyright_holder"),
         package=record.get("package"),
-        owner_id=record.get("author"),
-        visibility=Visibility.PUBLIC,
+        owner_id=record.get("owner_id") or record.get("author"),
+        # A personal library's entries are private to their owner until published.
+        visibility=Visibility.PRIVATE if record.get("visibility") == "private" else Visibility.PUBLIC,
         dependencies=tuple(record.get("dependencies") or ()),
         members=metrics.get("members"),
         # Usage signals stay at zero -- see the module docstring. The library
