@@ -51,3 +51,15 @@ body[data-theme="dark"] .vs-other input { background:#1d2027; border-color:#3a3f
 .vc-empty { color:var(--muted); }
 .vc button { font:inherit; font-size:12px; padding:4px 10px; border-radius:8px; cursor:pointer; }
 body[data-theme="dark"] .vc-overlay pre { background:#1d2027; }
+
+/* The invite is a quiet pill: one clear action, a soft way out, and it slides in rather than popping. */
+.vs-ask.vs-invite { gap:8px; padding:6px 6px 6px 8px; font-size:12.5px; color:var(--ink); background:color-mix(in srgb, #fff 92%, transparent); backdrop-filter:blur(8px); box-shadow:0 8px 28px rgba(30, 20, 70, .12); animation:vs-in .35s cubic-bezier(.2,.8,.2,1) both; }
+.vs-ask.vs-invite .vs-avatar { width:22px; height:22px; font-size:11px; }
+.vs-ask.vs-invite button { border:0; height:28px; padding:0 12px; font-weight:600; font-size:12.5px; transition:background .15s, color .15s, filter .15s; }
+.vs-ask.vs-invite button[data-vs-restart] { background:var(--accent); color:#fff; }
+.vs-ask.vs-invite button[data-vs-restart]:hover { filter:brightness(1.08); }
+.vs-ask.vs-invite button.secondary { background:transparent; color:var(--muted); font-weight:500; }
+.vs-ask.vs-invite button.secondary:hover { background:rgba(127,127,127,.1); color:var(--ink); }
+body[data-theme="dark"] .vs-ask.vs-invite { background:color-mix(in srgb, #1b1e26 92%, transparent); }
+@keyframes vs-in { from { opacity:0; transform:translate(-50%, 10px); } to { opacity:1; transform:translate(-50%, 0); } }
+@media (prefers-reduced-motion:reduce) { .vs-ask.vs-invite { animation:none; } }
