@@ -219,10 +219,10 @@ def remember(ctx: Context, text: str, shared_with: str | None = None, context: s
     try:
         rank = int(str(priority)) if priority not in (None, "") else None
         item = plc.remember(model, where, text, ctx.actor, part=partition, priority=rank)
-    except ValueError as exc:
-        raise OpError("INVALID_ARGS", "priority is a number from 1 (most important) to 9") from exc
     except plc.PlcError as exc:
         raise OpError("INVALID_ARGS", str(exc)) from exc
+    except ValueError as exc:
+        raise OpError("INVALID_ARGS", "priority is a number from 1 (most important) to 9") from exc
     write(ctx, model)
     return {"remembered": item["text"], "in": where, "partition": item.get("in"),
             "read_by": model["shared"][where]["between"] if where in model["shared"] else [cid]}

@@ -167,6 +167,8 @@ def test_commands(tmp_path):
     assert ws.execute("context.forget", {"source": "project", "index": first})["ok"]
     archived = (tmp_path / ".plovane" / plc.ARCHIVE).read_text().splitlines()
     assert json.loads(archived[-1])["text"] == "use UTC everywhere"
+    wrong = ws.command('/remember "x" --in nowhere', actor="builder")
+    assert not wrong["ok"] and "no partition nowhere" in wrong["error"]["message"]
     denied = ws.command("/plane add rogue", actor="builder")
     assert not denied["ok"] and denied["error"]["code"] == "FORBIDDEN"
     assert ws.command('/plane add research --label "Research drive"')["ok"]
