@@ -521,3 +521,17 @@ def _private(x):
     assert library.worth_keeping({"name": "dump_byte", "description": "!"}) is False
     assert library.worth_keeping({"name": "email", "description": "Validate an email address."}) is True
     assert library.tidy(**lib)["dropped"] == 0
+
+
+# Input: none
+# Output: None
+# Processing: Clients for web services are not offered as packages for a helper need; ordinary packages are.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_service_clients_are_not_offered():
+    from ml.serving.sources import service_client
+
+    assert service_client({"package": "launchdarkly_api"}) and service_client({"package": "verifalia/sdk"})
+    assert service_client({"package": "apiverve_filesizeformatter"}) and service_client({"package": "citypay-api-client-php"})
+    assert not service_client({"package": "deep_merge"}) and not service_client({"package": "fastest-levenshtein"})
+    assert not service_client({"package": "rapidfuzz"})  # "api" inside a word is not the word api

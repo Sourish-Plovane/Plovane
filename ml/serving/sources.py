@@ -190,6 +190,21 @@ def github_code(query: str, language: str, *, fetch_json: Callable | None = None
     return found
 
 
+SERVICE_WORDS = {"api", "sdk", "client", "apiverve"}
+"""Package-name words of clients for web services (an email-checking API, a feature-flag SDK): a helper need is not
+one of them. In Experiment 6 every such package offered was wrong (verifalia/sdk, launchdarkly_api, apiverve_*)."""
+
+
+# Input: row (dict[str, Any])
+# Output: bool
+# Processing: Whether a registry package is a client for some web service, by the words of its name.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def service_client(row: dict[str, Any]) -> bool:
+    words = set(re.split(r"[^a-z0-9]+", str(row.get("package") or "").lower()))
+    return bool(words & SERVICE_WORDS) or str(row.get("package") or "").lower().startswith("apiverve")
+
+
 # Input: query (str), language (str), fetch_json (Callable)
 # Output: list[dict[str, Any]]
 # Processing: The language's package registry searched for the need: the most downloaded packages, each with its install line.
@@ -241,7 +256,7 @@ def registry_packages(query: str, language: str, *, fetch_json: Callable | None 
                          "license": p.get("license"), "install": f"npm install {p['name']}",
                          "url": f"https://www.npmjs.com/package/{p['name']}"})
     stems = [w[:5] for w in words]
-    about = [r for r in rows if any(s in f"{r['package']} {r['about']}".lower() for s in stems)]
+    about = [r for r in rows if any(s in f"{r['package']} {r['about']}".lower() for s in stems) and not service_client(r)]
     for row in about:
         row["registry"] = registry
         row["popularity"] = round(math.log10(1 + (row.get("downloads") or 0)), 2)
