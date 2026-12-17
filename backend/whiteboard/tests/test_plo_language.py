@@ -222,6 +222,26 @@ def test_agent_lights_show_what_agents_do(tmp_path) -> None:
 
 # Input: tmp_path (Path)
 # Output: None
+# Processing: A working state left behind by a crash or restart doesn't stick: it goes stale, and a restart settles it.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_stuck_working_state_clears(tmp_path) -> None:
+    from backend.whiteboard import widgets
+
+    ws = board(tmp_path)
+    store = WidgetStore(ws.root)
+    store.agent("trainer", "working", "/compose a model")
+    data = store.load()
+    data["agents"]["trainer"]["at"] -= widgets.STALE_WORK + 1
+    store.save(data)
+    assert widgets.agent_facts(ws)["trainer"]["state"] == "idle"
+    store.agent("trainer", "working", "/compose a model")
+    assert store.settle() == ["trainer"] and store.load()["agents"]["trainer"]["state"] == "idle"
+    assert store.settle() == []
+
+
+# Input: tmp_path (Path)
+# Output: None
 # Processing: A JSON .plo from before the language converts to plo text that opens, without the old built-in removals.
 # Changed by: Claude Code
 # Date: 2026-12-14

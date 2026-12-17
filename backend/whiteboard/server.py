@@ -1470,6 +1470,11 @@ def main(argv: list[str] | None = None) -> None:
     lock = threading.RLock()
     app = create_app(workspace, person_token=token, lock=lock)
     workspace.store.ensure()
+    try:
+        from backend.whiteboard.widgets import WidgetStore
+        WidgetStore(workspace.root).settle()  # turns don't survive a restart: no agent is still working
+    except Exception:  # noqa: BLE001 - a bad widgets file must not stop the server
+        pass
     write_server_file(workspace.store.dir, args.port, workspace.root, token)
     atexit.register(remove_server_file, workspace.store.dir)
     start_watcher(workspace, lock, boards=app.config["plovane_boards"])

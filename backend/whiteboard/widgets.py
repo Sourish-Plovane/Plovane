@@ -37,6 +37,8 @@ MAX_ITEMS = 40
 MAX_TEXT = 200
 SHOW_DONE = 120
 """Seconds an agent's status light stays after its turn ends."""
+STALE_WORK = 900
+"""Seconds without a word from a "working" agent before it reads as idle: its turn ended without saying so."""
 LISTENERS: list[Callable[[dict[str, Any], Path], Any]] = []
 """Called with every widget event and the widget file it came from; the server adds its live event bus."""
 _LOCKS: dict[Path, threading.Lock] = {}
@@ -171,6 +173,21 @@ class WidgetStore:
             self.save(data)
         self.emit({"type": "agent", "agent": agent, "state": state, "doing": doing})
 
+    # Input: none
+    # Output: list[str]
+    # Processing: Set every agent still marked working back to idle, for when the server starts: no turn survives a restart. Returns their names.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    def settle(self) -> list[str]:
+        with self.lock:
+            data = self.load()
+            stuck = [name for name, a in data["agents"].items() if a.get("state") == "working"]
+            for name in stuck:
+                data["agents"][name].update(state="idle", doing="", since=time.time(), at=time.time())
+            if stuck:
+                self.save(data)
+        return stuck
+
     # Input: fired (dict[str, bool])
     # Output: None
     # Processing: Remember which reactions' conditions held last time, so each fires once per change.
@@ -234,13 +251,17 @@ def task_facts(ws: Any) -> dict[str, dict[str, Any]]:
 
 # Input: ws (Workspace)
 # Output: dict[str, dict[str, Any]]
-# Processing: Every agent's state as facts: from its chat (state, doing, steps) and its live marks (the file it is on).
+# Processing: Every agent's state as facts: from its chat (state, doing, steps) and its live marks (the file it is on). A working state with no word for STALE_WORK seconds reads as idle.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-16
 def agent_facts(ws: Any) -> dict[str, dict[str, Any]]:
     from backend.whiteboard.ops.live import snapshot
 
     stored = WidgetStore(ws.root).load()["agents"]
+    now = time.time()
+    for a in stored.values():
+        if a.get("state") == "working" and now - float(a.get("at") or 0) > STALE_WORK:
+            a.update(state="idle", doing="")  # its turn ended without saying so (a crash, a restart)
     found = {key(name): {"state": a.get("state", "idle"), "doing": a.get("doing", ""), "steps": a.get("steps", 0),
                          "working": a.get("state") == "working", "file": "", "name": name, "at": a.get("at")}
              for name, a in stored.items()}
