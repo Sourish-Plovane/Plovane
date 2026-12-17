@@ -183,9 +183,9 @@
       const reach = (a.grants || []).length
       return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
-        <div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
+        <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
-        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button>
+        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>
       </div>`
     }).join('')
     fitBubbles()
@@ -196,6 +196,7 @@
    * Output: void
    * Processing: Nudge each agent bubble into a clear spot: inside the board, below its toolbar, off the minimap and
    *   zoom controls, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
+   *   A bubble near the right edge opens its name to the left.
    * Changed by: Claude Code
    * Date: 2026-12-16
    */
@@ -226,6 +227,7 @@
         clamp()
       }
       placed.push({ ...box, x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 })
+      b.classList.toggle('flip', box.x + box.w + 240 > v.width)  // near the right edge its name opens to the left
       const dx = Math.round(box.x - home.x), dy = Math.round(box.y - home.y)
       b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
     })

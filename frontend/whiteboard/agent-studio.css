@@ -315,3 +315,13 @@ body[data-theme="dark"] .ss-seg button.on { background:#2e323c; color:#e5e7ee; }
 body[data-theme="dark"] .ss-card footer, body[data-theme="dark"] .ss-section, body[data-theme="dark"] .ss-grants li, body[data-theme="dark"] .ss-radio label { border-color:#383c47; }
 body[data-theme="dark"] .ss-choice.on, body[data-theme="dark"] .ss-radio label:has(input:checked) { background:#2b2840; }
 body[data-theme="dark"] .ss-hello { background:#2b2840; color:#c9bfff; }
+
+/* A bubble is just its face, so it never covers the work; the name, status and actions slide out beside it. */
+.agent-bubble { padding:3px; gap:0; }
+.ab-more { position:absolute; left:calc(100% - 4px); top:50%; display:flex; align-items:center; gap:8px; padding:5px 8px 5px 12px; border-radius:999px; background:#fffffff5; border:1px solid hsl(var(--hue) 60% 88%); box-shadow:0 8px 24px #26324a1c; white-space:nowrap; opacity:0; pointer-events:none; transform:translate(-6px,-50%); transition:opacity .16s ease, transform .16s ease; }
+.agent-bubble.flip .ab-more { left:auto; right:calc(100% - 4px); padding:5px 12px 5px 8px; flex-direction:row-reverse; transform:translate(6px,-50%); }
+.agent-bubble:hover .ab-more, .agent-bubble.selected .ab-more, .agent-bubble:focus-within .ab-more { opacity:1; pointer-events:auto; transform:translate(0,-50%); }
+.agent-bubble:not(.selected):not(:hover) { border-color:transparent; box-shadow:0 4px 14px #26324a26; }
+.ab-more .ab-label small { max-height:none; max-width:none; opacity:1; }
+.agent-bubble.dragging .ab-more { opacity:0; }
+body[data-theme="dark"] .ab-more { background:#22252df5; }
