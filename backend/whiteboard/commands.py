@@ -373,6 +373,25 @@ def normalise(tokens: list[str]) -> list[str]:
     return out
 
 
+# Input: tokens (list[str])
+# Output: str
+# Processing: A plain-English answer for a command that doesn't exist: the closest real commands, and how to see them all.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def unknown_message(tokens: list[str]) -> str:
+    import difflib
+
+    first = tokens[0] if tokens else ""
+    guess = [c.phrase for c in COMMANDS if c.phrase.split()[0] == first]
+    typed = " ".join(tokens[:2]) if guess else first or "(nothing)"  # the word that isn't a command, alone
+    if not guess:
+        phrases = sorted({c.phrase for c in COMMANDS})
+        guess = difflib.get_close_matches(" ".join(tokens[:2]), phrases, n=3, cutoff=0.7) \
+            or difflib.get_close_matches(first, sorted({p.split()[0] for p in phrases}), n=3, cutoff=0.7)
+    hint = f" Did you mean {' or '.join('/' + g for g in guess[:3])}?" if guess else ""
+    return f"There's no /{typed} command.{hint} Type / to see every command."
+
+
 # Input: text (str), english (bool)
 # Output: tuple[str, dict[str, Any]]
 # Processing: Parse one command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them); english reads NAME VALUE after the command's own words as --NAME VALUE (.plo files).
@@ -411,9 +430,7 @@ def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
             command, tokens = BY_PHRASE[phrase], tokens[length:]
             break
     if command is None:
-        guess = [c.phrase for c in COMMANDS if c.phrase.split()[0] == (tokens[0] if tokens else "")]
-        raise OpError("UNKNOWN_COMMAND", f"no command /{' '.join(tokens[:2])}"
-                                         + (f"; did you mean {['/' + g for g in guess]}" if guess else ""))
+        raise OpError("UNKNOWN_COMMAND", unknown_message(tokens))
     args: dict[str, Any] = {}
     words: list[str] = []
     index = 0

@@ -284,8 +284,34 @@ def call(spec: OpSpec, ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         signature.bind(ctx, **clean)
     except TypeError as exc:
         params = [p for p in signature.parameters if p != "ctx"]
-        raise OpError("INVALID_ARGS", f"{spec.command}: {exc}; parameters: {params}") from None
+        raise OpError("INVALID_ARGS", argument_message(spec, str(exc), params, list(clean))) from None
     return spec.handler(ctx, **clean) or {}
+
+
+# Input: spec (OpSpec), problem (str), params (list[str]), given (list[str] | None)
+# Output: str
+# Processing: Say in plain words what a command didn't expect or was missing (an unknown option first: it is usually the real mistake), with the command's own example when it has one.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def argument_message(spec: OpSpec, problem: str, params: list[str], given: list[str] | None = None) -> str:
+    import re as _re
+
+    from backend.whiteboard.commands import COMMANDS
+
+    name = spec.command or spec.name
+    example = next((c.example for c in COMMANDS if c.op == spec.name and c.example), "")
+    missing = _re.search(r"missing a required argument: '(\w+)'", problem)
+    unknown = [g for g in (given or []) if g not in params]
+    found = _re.search(r"unexpected keyword argument '(\w+)'", problem)
+    extra = unknown[0] if unknown else found.group(1) if found else ""
+    if extra:
+        options = ", ".join("--" + p.replace("_", "-") for p in params) or "no options"
+        text = f"{name} has no --{extra.replace('_', '-')} option. It takes {options}."
+    elif missing:
+        text = f"{name} needs a {missing.group(1).replace('_', ' ')}."
+    else:
+        text = f"{name}: {problem}."
+    return text + (f" For example: {example}" if example else "")
 
 
 MANUAL_OPS = frozenset({"block.add", "block.move", "block.rename", "size", "style", "place", "align", "distribute",

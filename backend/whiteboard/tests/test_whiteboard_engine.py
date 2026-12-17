@@ -235,13 +235,14 @@ def test_region_grants_cover_blocks_inside_the_rectangle(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check that unknown arguments are reported with the parameters.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Check that unknown arguments are reported, in plain words, with the parameters.
+# Changed by: Claude Code
+# Date: 2026-12-16
 def test_unknown_arguments_are_reported_with_the_parameters(tmp_path):
     ws = project(tmp_path)
     reply = ws.execute("layer.rename", {"number": 1, "label": "x"})
-    assert reply["error"]["code"] == "INVALID_ARGS" and "parameters" in reply["error"]["message"]
+    message = reply["error"]["message"]
+    assert reply["error"]["code"] == "INVALID_ARGS" and "no --label option" in message and "It takes --number" in message
 
 
 # Input: tmp_path
