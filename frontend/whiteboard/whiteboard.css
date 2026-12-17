@@ -1938,3 +1938,8 @@ body.relax .agent-layer, body.relax .widget-strip, body.relax .block-tray, body.
 .agent-face.none { filter:saturate(.35); opacity:.75; }
 .agent-face i { position:absolute; right:-5px; bottom:-4px; min-width:14px; height:14px; padding:0 2px; border-radius:7px; background:var(--panel, #fff); color:#5b6170; font:normal 9px/14px var(--font-ui); box-shadow:0 0 0 1px #26324a1f; }
 .agent-face i:empty { display:none; }
+
+/* While a project opens: one calm card that says what is happening. */
+.board-loading { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); z-index:20; display:flex; align-items:center; gap:10px; padding:12px 18px; border-radius:12px; background:var(--panel, #fff); border:1px solid var(--line); box-shadow:0 12px 36px #1a1d2a1f; color:var(--ink); font:600 13.5px var(--font-ui); transition:opacity .35s ease; }
+.board-loading.done { opacity:0; pointer-events:none; }
+.board-loading .busy-spin { border-color:#5b4bdb33; border-top-color:#5b4bdb; }
