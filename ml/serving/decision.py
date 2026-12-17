@@ -7,7 +7,8 @@ This module turns what the ranking knows into that decision, for each result:
   shares a specific word with the request (and whether that word is a rare one: counts are the library's word
   counts). Measured on 150 gold queries: strong 95% right, possible 73%, weak
   under 5%; on everyday requests "possible" did much worse, so the estimates below are deliberately lower. A
-  function found on GitHub just now has had no one check it, so it counts as possible at best.
+  function found on GitHub just now has had no one check it: measured on Experiment 6 it
+  is right 10-15% of the time (0% when it shares no word with the request), and below 12% it is not shown.
 * **What it saves if right**: writing the code costs its tokens as output (5x the price of input); using it costs
   one use_helper call.
 * **What it costs if wrong**: the use_helper call, then rework (half the code rewritten, on average).
@@ -35,8 +36,15 @@ P_RIGHT = {"strong": 0.93, "possible": 0.45, "weak": 0.03}
 """How often a result with this fit is right (strong and weak as measured; possible set below its gold 73%)."""
 P_NO_SHARED_WORDS = 0.35
 """A possible result that shares no specific word with the request (often a demoted strong)."""
-P_GITHUB = 0.45
-"""A function found on GitHub for this request: unchecked by anyone, so a possible fit at best."""
+P_GITHUB_NAMED = 0.15
+"""A function found on GitHub for this request whose name is the request's words (slug for "turn a title into a URL
+slug"): right 13 of 91 times in Experiment 6 (136 everyday requests, 17 languages), not the 45% once assumed."""
+P_GITHUB = 0.10
+"""A GitHub function that only shares a word with the request (address for "email address"): right 7 of 71 times."""
+P_GITHUB_NO_WORDS = 0.0
+"""A GitHub function that shares no word with the request: right 0 of 30 times."""
+SHOW_FLOOR = 0.12
+"""A GitHub function less likely right than this is not shown at all: it would only cost reading tokens."""
 P_NAMED = 0.9
 """A result whose whole name is a rare word of the request (debounce for "debounce a function")."""
 P_COMMON_WORDS_ONLY = 0.7
@@ -79,7 +87,8 @@ def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> flo
     if fit != "weak" and name_match(card.get("name") or "", query_words(query)) == 1.0:
         p = max(p, P_NAMED)
     if card.get("from") == "github" or card.get("new"):
-        p = min(p, P_GITHUB)
+        named = name_match(card.get("name") or "", query_words(query)) == 1.0
+        p = min(p, P_GITHUB_NAMED if named else P_GITHUB if shared else P_GITHUB_NO_WORDS)
     return round(p, 2)
 
 
@@ -101,13 +110,13 @@ def weigh(query: str, card: dict[str, Any], own_lines: int | None = None,
     return {"action": action, "p_right": p, "saves": round(max(options.values())), "their_lines": round(theirs / TOKENS_PER_LINE)}
 
 
-# Input: query (str), cards (list[dict[str, Any]]), own_lines (int | None), counts (dict | None)
+# Input: query (str), cards (list[dict[str, Any]]), own_lines (int | None), counts (dict | None), packages (list[str] | None)
 # Output: dict[str, Any]
-# Processing: The advice for a search: use or check the best result, or write it yourself, with the reason in one line.
+# Processing: The advice for a search: use or check the best result, or write it yourself (naming a package to install instead when one was offered), with the reason in one line.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def decide(query: str, cards: list[dict[str, Any]], own_lines: int | None = None,
-           counts: dict | None = None) -> dict[str, Any]:
+           counts: dict | None = None, packages: list[str] | None = None) -> dict[str, Any]:
     weighed = [(weigh(query, c, own_lines, counts), c) for c in cards]
     useful = [(w, c) for w, c in weighed if w["action"] != "write"]
     if not useful:
@@ -116,6 +125,8 @@ def decide(query: str, cards: list[dict[str, Any]], own_lines: int | None = None
                f"the best result is right about {round(100 * best)}% of the time"
                + (f" and your {own_lines}-line version costs less" if own_lines else "")
                + ": writing it yourself is cheaper")
+        if packages:  # a package that does it beats both: installing is one line
+            why += f"; or install a package if one does the job ({packages[0]})"
         return {"do": "write", "why": why}
     # The likeliest result wins, then the higher-ranked one: a longer function "saves" more tokens but is no better a fit.
     w, card = max(useful, key=lambda pair: (pair[0]["p_right"], -cards.index(pair[1])))

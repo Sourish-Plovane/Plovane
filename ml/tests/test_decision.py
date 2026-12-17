@@ -43,7 +43,9 @@ def test_p_right_signals():
     card = {"name": "make_str", "comments": "Converts a value into a valid string.", "fit": "possible"}
     assert p_right("slugify a string", card) < p_right("convert a value to a string", card)
     assert p_right("debounce a function", {"name": "debounce", "fit": "possible"}) >= 0.9
-    assert p_right("debounce a function", {"name": "debounce", "fit": "strong", "from": "github"}) <= 0.45
+    assert p_right("debounce a function", {"name": "debounce", "fit": "strong", "from": "github"}) == 0.15
+    assert p_right("check an email address", {"name": "set_address", "fit": "possible", "from": "github"}) == 0.10
+    assert p_right("check an email address", {"name": "parse_port", "fit": "possible", "from": "github"}) == 0.0
 
 
 # Input: none

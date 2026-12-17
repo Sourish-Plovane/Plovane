@@ -32,11 +32,12 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="plovane-federated"
 
 # Input: engine, query (str), live (list[dict[str, Any]]), language (str | None)
 # Output: list[dict[str, Any]]
-# Processing: Live code as search cards, scored by the cross-encoder where it knows the language and labelled by fit (never above possible), weak ones dropped, ordered by fit plus popularity.
+# Processing: Live code as search cards, scored by the cross-encoder where it knows the language and labelled by fit (never above possible), weak ones and ones too unlikely to be right (decision.SHOW_FLOOR) dropped, ordered by fit plus popularity.
 # Changed by: Claude Code
 # Date: 2026-12-16
 def live_cards(engine, query: str, live: list[dict[str, Any]], language: str | None) -> list[dict[str, Any]]:
     from ml.schemas import fit_label
+    from ml.serving.decision import SHOW_FLOOR, p_right
 
     if not live:
         return []
@@ -53,6 +54,9 @@ def live_cards(engine, query: str, live: list[dict[str, Any]], language: str | N
         score = scores[row["id"]]
         fit = fit_label(score) if score is not None else "possible"
         if fit == "weak":
+            continue
+        card = {"name": row["name"], "comments": row.get("doc") or row.get("about") or "", "fit": "possible", "from": "github"}
+        if p_right(query, card) < SHOW_FLOOR:  # almost never right: showing it only costs the reader tokens
             continue
         cards.append({"block_id": row["id"], "name": row["name"], "signature": row.get("signature"),
                       "comments": row.get("doc") or row.get("about") or f"from {row['repo']}",
@@ -129,7 +133,8 @@ def search(query: str, *, language: str | None = None, k: int = 3, dependencies:
     fresh = [r for r in live.get("code", []) if sources.library_id(r) not in known]
     cards = merge(library, live_cards(engine, query, fresh, language), k)
     data["recommendations"] = cards
-    advice = decide(query, cards, own_lines, getattr(getattr(engine, "pipeline", None), "name_counts", None))
+    advice = decide(query, cards, own_lines, getattr(getattr(engine, "pipeline", None), "name_counts", None),
+                    [p["install"] for p in live.get("packages", [])[:2]])
     out = brief_envelope(envelope, dependencies) if brief else envelope
     out_data = out.setdefault("data", {})
     out_data["advice"] = advice
