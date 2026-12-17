@@ -468,7 +468,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: None
-    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave), the last redraw was long enough ago and the person is not part-way through undoing (a redraw would wipe what they can redo); without a working AI, draw the import arrows between the files instead.
+    # Processing: Redraw the main whiteboard from the code in the background when the code changed (its fingerprint differs from the drawing's), if it was drawn that way (or holds only agents and the file boxes code writes leave), the last redraw was long enough ago and the person is not part-way through undoing (a redraw would wipe what they can redo); without a working AI, draw the import arrows between the files instead.
     # Changed by: Claude Code
     # Date: 2026-12-16
     def redraw_from_code() -> None:
@@ -480,6 +480,17 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             return  # drawn by hand (or by an agent's own sketches): leave it to them
         if workspace.store.load_history()["redo"]:
             return  # the person just undid something: redrawing now would take away their redo
+        if drawn:
+            # Each redraw is a paid AI call: only when the code is not what the drawing was made from.
+            from backend.whiteboard.ops.diagram import code_signature
+            now_code = code_signature(workspace.root)
+            known = drawn.get("code") or redraw.get("code")
+            if known is None:
+                redraw["code"] = now_code  # drawn before fingerprints: take the drawing as up to date
+                return
+            if known == now_code:
+                return
+            redraw["code"] = now_code
         redraw["tried"] = time.time()
         redraw["running"] = True
 
