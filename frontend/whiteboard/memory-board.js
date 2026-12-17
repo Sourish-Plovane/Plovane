@@ -23,6 +23,7 @@ Date: 2026-12-16
 (() => {
   const wb = window.PlovaneWhiteboard;
   if (!wb) return;
+  const HERE = document.currentScript?.src || `${location.origin}/whiteboard/memory-board.js`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,6 +102,8 @@ Date: 2026-12-16
         <g id="mb-world"><g id="mb-planes"></g><g id="mb-contexts"></g><g id="mb-shared"></g><g id="mb-sends"></g><g id="mb-handles"></g><g id="mb-preview"></g></g>
       </svg>
       <canvas id="mb-3d" class="mb-3d" hidden></canvas>
+      <div id="mb-gl" class="mb-gl" hidden></div>
+      <nav id="mb-rail" class="mb-rail" hidden aria-label="Fly to a plane"></nav>
       <div class="mb-file" id="mb-file" hidden>
         <div class="mb-file-head"><code>.plovane/context.plc</code><span id="mb-file-state"></span><button class="mb-btn" data-mb="save-file">Save</button></div>
         <textarea id="mb-text" spellcheck="false" aria-label="The .plc file"></textarea>
@@ -308,23 +311,34 @@ Date: 2026-12-16
   // Processing: The memory as an address map: the area's cells (minus overlaps, which hold shared memory) filled in
   //   address order, each item taking one cell per few tokens, drawn as rounded runs row by row; the permanent project
   //   structure comes first in a warm colour, each partition in its own hue, and free cells stay faint.
-  function cellMap(node, rect, holes, owner, hu) {
+  function cellsOf(node, rect, holes, hu) {
     const [x0, y0, w, h] = rect, cols = Math.round(w / CELL), rows = Math.round(h / CELL);
     const inHole = (cx, cy) => holes.some(([hx, hy, hw, hh]) => cx > hx && cx < hx + hw && cy > hy && cy < hy + hh);
     const free = [];
     for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
       if (!inHole(x0 + q * CELL + CELL / 2, y0 + r * CELL + CELL / 2)) free.push([r, q]);
     }
-    let at = 0, out = '';
-    const order = fillOrder({ partitions: node.partitions || [], memory: node.memory });
-    order.forEach((i, rank) => {
+    let at = 0;
+    const items = [];
+    fillOrder({ partitions: node.partitions || [], memory: node.memory }).forEach((i, rank) => {
       const m = node.memory[i];
       const need = Math.max(1, Math.ceil((m.tokens + 4) / CELL_TOKENS));
       const cells = free.slice(at, at + need);
       at += need;
-      if (!cells.length) return;
-      const part = partOf(node, m), permanent = !!part?.permanent;
-      const tint = permanent ? 38 : part ? hue(part.id) : hu;
+      const part = partOf(node, m), keep = !!part?.permanent;
+      if (cells.length) items.push({ index: i, rank, cells, keep, tint: keep ? 38 : part ? hue(part.id) : hu, m });
+    });
+    return { items, full: at > free.length };
+  }
+
+  // Input: node (object), rect (number[]), holes (number[][]), owner (string), hu (number)
+  // Output: string
+  // Processing: Draw the address map of cellsOf: each item's cells as rounded runs row by row.
+  function cellMap(node, rect, holes, owner, hu) {
+    const [x0, y0, w, h] = rect;
+    const { items, full } = cellsOf(node, rect, holes, hu);
+    let out = '';
+    items.forEach(({ index: i, rank, cells, keep: permanent, tint, m }) => {
       const runs = [];
       for (const [r, q] of cells) {
         const last = runs[runs.length - 1];
@@ -334,8 +348,72 @@ Date: 2026-12-16
       const tiles = runs.map(run => `<rect x="${x0 + run.q * CELL + 2}" y="${y0 + run.r * CELL + 2}" width="${run.n * CELL - 4}" height="${CELL - 4}" rx="5"/>`).join('');
       out += `<g class="mb-mem${permanent ? ' keep' : ''}${selected ? ' sel' : ''}${m.from ? ' sent' : ''}" data-owner="${esc(owner)}" data-index="${i}" style="--mh:${tint};--d:${Math.min(rank, 40) * 18}ms">${tiles}</g>`;
     });
-    if (at > free.length) out += `<g class="mb-over"><rect x="${x0 + w - 46}" y="${y0 + h - 22}" width="40" height="18" rx="9"/><text x="${x0 + w - 26}" y="${y0 + h - 9}" text-anchor="middle">full</text><title>More memory than room: Atlas grows the area on the next save</title></g>`;
+    if (full) out += `<g class="mb-over"><rect x="${x0 + w - 46}" y="${y0 + h - 22}" width="40" height="18" rx="9"/><text x="${x0 + w - 26}" y="${y0 + h - 9}" text-anchor="middle">full</text><title>More memory than room: Atlas grows the area on the next save</title></g>`;
     return out;
+  }
+
+  // Input: g (object)
+  // Output: object
+  // Processing: The 3D scene in cell units: planes, contexts with their filled cells (the same order as the board), overlaps, sends.
+  function sceneOf(g) {
+    const frames = framesOf(g), u = v => v / CELL;
+    const busy = new Set((wb.board?.widgets || []).filter(w => w.auto && w.state === 'working').map(w => w.label));
+    const flat = (node, rect, holes, hu) => cellsOf(node, rect, holes, hu).items
+      .flatMap(it => it.cells.map(([r, q]) => ({ r, q, keep: it.keep, tint: it.tint, index: it.index, rank: it.rank })))
+      .map((c, k) => ({ ...c, order: k }));
+    const shared = g.shared.filter(s => s.rect);
+    return {
+      planes: g.planes.map(p => {
+        const f = frames[p.id], list = g.contexts.filter(c => c.plane === p.id);
+        return { id: p.id, label: esc(p.label), meta: `${plural(list.length, 'context')} · ${fmt(list.reduce((n, c) => n + c.tokens, 0))} tokens`, w: u(f.w), h: u(f.h) };
+      }),
+      contexts: g.contexts.map(c => {
+        const holes = shared.filter(s => s.between.includes(c.id)).map(s => s.rect);
+        return { id: c.id, plane: c.plane, label: esc(c.label), hue: hue(c.id), x: u(c.rect[0]), y: u(c.rect[1]), w: u(c.rect[2]), h: u(c.rect[3]),
+          used: Math.min(100, Math.round(100 * c.tokens / Math.max(1, c.capacity || c.tokens))), cells: flat(c, c.rect, holes, hue(c.id)),
+          agents: c.agents.map(a => ({ name: a, initials: esc(initials(a)), hue: hue(a), working: busy.has(a) })) };
+      }),
+      shared: shared.map(s => {
+        const c = g.contexts.find(x => x.id === s.between[0]);
+        return { key: s.key, plane: c.plane, x: u(s.rect[0]), y: u(s.rect[1]), w: u(s.rect[2]), h: u(s.rect[3]), cells: flat(s, s.rect, [], (hue(s.between[0]) + hue(s.between[1])) / 2) };
+      }),
+      sends: g.sends.map(s => ({ from: s.from, to: s.to, label: esc(s.label || '') })),
+    };
+  }
+
+  // Input: none
+  // Output: Promise<boolean>
+  // Processing: Start the three.js view (loaded the first time 3D opens); false when WebGL is not available, so the drawn view is used.
+  async function startGl() {
+    const T = state.three;
+    if (T.gl) { T.gl.update(sceneOf(state.graph)); T.gl.overview(); return true; }
+    if (T.glFailed || !state.graph) return false;
+    try {
+      const mod = await import(new URL('memory-3d.js', HERE).href);
+      const host = $('#mb-gl', root);
+      host.hidden = false;
+      const gl = mod.mount(host, sceneOf(state.graph), { onPick: pick => {
+        setMode('board');
+        select(pick.kind === 'memory' && pick.index != null ? { kind: 'memory', owner: pick.owner, index: pick.index } : { kind: 'context', id: pick.id || pick.owner });
+      } });
+      if (!gl.ok) throw gl.error || new Error('WebGL is not available');
+      T.gl = gl;
+      renderRail();
+      return true;
+    } catch (err) {
+      T.glFailed = true;
+      $('#mb-gl', root).hidden = true;
+      console.warn('3D view: using the simple drawing', err);
+      return false;
+    }
+  }
+  // Input: none
+  // Output: void
+  // Processing: The rail on the right of the 3D view: one stop per plane, to fly down the stack, and one for everything.
+  function renderRail() {
+    const rail = $('#mb-rail', root), g = state.graph;
+    rail.hidden = state.mode !== '3d' || !state.three.gl;
+    rail.innerHTML = `<button data-fly="all" class="on">Everything</button>${g.planes.map((p, i) => `<button data-fly="${i}"><i style="--z:${i}"></i>${esc(p.label)}</button>`).join('')}`;
   }
 
   // -- View: pan and zoom -----------------------------------------------------------------------------------------
@@ -790,7 +868,7 @@ Date: 2026-12-16
     if (!graph) return;
     state.graph = graph;
     render();
-    if (state.mode === '3d') draw3d();
+    if (state.mode === '3d') { if (state.three.gl) { state.three.gl.update(sceneOf(graph)); renderRail(); } else draw3d(); }
   }
   // Input: promise (Promise<object>), message (string | function)
   // Output: Promise<object | null>
@@ -1000,8 +1078,24 @@ Date: 2026-12-16
     root.classList.toggle('mode-3d', mode === '3d');
     renderInspector();
     if (mode === 'file') showFile();
-    if (mode === '3d' && !state.three.raf) { state.three.last = 0; state.three.raf = requestAnimationFrame(loop3d); }
+    $('#mb-gl', root).hidden = mode !== '3d' || !state.three.gl;
+    $('#mb-rail', root).hidden = mode !== '3d' || !state.three.gl;
+    if (mode === '3d') {
+      canvas.hidden = true;
+      startGl().then(ok => {
+        if (state.mode !== '3d') return;
+        $('#mb-gl', root).hidden = !ok;
+        $('#mb-rail', root).hidden = !ok;
+        if (!ok) { canvas.hidden = false; if (!state.three.raf) { state.three.last = 0; state.three.raf = requestAnimationFrame(loop3d); } }
+      });
+    }
   }
+  $('#mb-rail', root).addEventListener('click', e => {
+    const b = e.target.closest('[data-fly]');
+    if (!b || !state.three.gl) return;
+    $$('#mb-rail button', root).forEach(x => x.classList.toggle('on', x === b));
+    if (b.dataset.fly === 'all') state.three.gl.overview(); else state.three.gl.flyTo(+b.dataset.fly);
+  });
   // Input: none
   // Output: Promise<void>
   // Processing: Open the config whiteboard and keep it up to date while it is open.

@@ -271,3 +271,26 @@ body[data-theme="dark"] .mb-mem.keep rect { fill:hsl(36,75%,52%); }
 .mb-send { pointer-events:none; }
 .mb-tray { left:auto; right:16px; transform:none; }
 @media (max-width:1200px) { .mb-hint-tip { display:none; } }
+
+/* -- 3D (memory-3d.js, three.js): planes stacked like floors, flown through from the rail -- */
+.mb-gl { position:absolute; inset:0; overflow:hidden; background:radial-gradient(120% 90% at 50% 0%, #fffdf8 0%, #f3efe6 55%, #e9e3d6 100%); }
+body[data-theme="dark"] .mb-gl { background:radial-gradient(120% 90% at 50% 0%, #20222b 0%, #14161c 60%, #0d0e12 100%); }
+.m3-canvas { position:absolute; inset:0; display:block; cursor:grab; touch-action:none; }
+.m3-canvas:active { cursor:grabbing; }
+.m3-labels { position:absolute; inset:0; pointer-events:none; }
+.m3-label { font:500 12px var(--font-ui, Inter, system-ui, sans-serif); color:var(--ink); white-space:nowrap; text-align:center; }
+.m3-label b { display:block; font-weight:640; letter-spacing:-.01em; }
+.m3-label small { display:block; color:var(--muted); font-size:11px; }
+.m3-ctx { padding:4px 10px; border-radius:10px; background:rgba(255,255,255,.82); backdrop-filter:blur(6px); box-shadow:0 4px 16px rgba(40,30,15,.10); }
+body[data-theme="dark"] .m3-ctx { background:rgba(30,32,40,.8); }
+.m3-plane { text-align:right; }
+.m3-plane-in { transform:translateX(-50%); }
+.m3-plane b { font-size:16px; }
+.m3-agent { font:700 9px var(--font-ui, system-ui); color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.35); }
+.m3-send { padding:2px 8px; border-radius:999px; background:#fff3ec; color:#b4532f; font-weight:600; font-size:11px; box-shadow:0 2px 8px rgba(180,80,40,.15); }
+.mb-rail { position:absolute; right:16px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:14px; background:rgba(255,255,255,.75); backdrop-filter:blur(10px); border:1px solid var(--line); box-shadow:0 10px 30px rgba(40,30,15,.10); z-index:2; }
+body[data-theme="dark"] .mb-rail { background:rgba(24,26,33,.8); }
+.mb-rail button { display:flex; align-items:center; gap:8px; border:0; background:transparent; color:var(--muted); font:500 12.5px inherit; padding:7px 12px; border-radius:9px; cursor:pointer; text-align:left; transition:background .15s, color .15s; }
+.mb-rail button:hover { background:rgba(127,127,127,.1); color:var(--ink); }
+.mb-rail button.on { background:var(--panel); color:var(--ink); box-shadow:0 1px 4px rgba(0,0,0,.08); }
+.mb-rail i { width:14px; height:10px; border-radius:3px; background:linear-gradient(#fff, #e9e1d2); border:1px solid #cfc4b0; transform:translateY(calc(var(--z) * 1px)); }
