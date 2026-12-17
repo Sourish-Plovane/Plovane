@@ -314,3 +314,7 @@ body[data-theme="dark"] .mb-rail { background:rgba(24,26,33,.8); }
 .mb-ctx-part { fill:var(--muted); font-size:max(11px, calc(9px * var(--inv, 1))); pointer-events:auto; }
 .zoom-far .mb-ctx-part { display:none; }
 .mb-rail small { padding:4px 10px 2px; color:var(--muted); font-size:11px; }
+
+/* Layer rail on the flat map: "Side by side" shows every layer at once. Changed by: Claude Code. Date: 2026-12-16 */
+.mb-rail i.all { background:linear-gradient(90deg,#fff 0 45%,transparent 45% 55%,#fff 55%); border-color:#cfc4b0; }
+.mb:not(.mode-3d) .mb-rail { top:auto; bottom:64px; transform:none; }

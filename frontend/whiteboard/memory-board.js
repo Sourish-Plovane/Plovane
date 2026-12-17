@@ -443,11 +443,36 @@ Date: 2026-12-16
   }
   // Input: none
   // Output: void
-  // Processing: The rail on the right of the 3D view: one stop per plane, to fly down the stack, and one for everything.
+  // Processing: The layer rail: in 3D one stop per plane to fly down the stack; on the flat map the same stops hop between
+  //             layers, and "Side by side" lays every layer out at once so you can zoom across several of them.
   function renderRail() {
     const rail = $('#mb-rail', root), g = state.graph;
-    rail.hidden = state.mode !== '3d' || !state.three.gl;
-    rail.innerHTML = `<small>Click a plane to open it</small>${g.planes.map((p, i) => `<button data-fly="${i}"><i style="--z:${i}"></i>${esc(p.label)}</button>`).join('')}`;
+    if (!g) return;
+    const flat = state.mode === 'board', many = g.planes.length > 1;
+    rail.hidden = !(state.mode === '3d' && state.three.gl) && !(flat && many);
+    const on = i => flat && state.plane === g.planes[i].id ? ' class="on"' : '';
+    rail.innerHTML = `<small>${flat ? 'Layers · [ and ] to step' : 'Click a layer to open it'}</small>`
+      + g.planes.map((p, i) => `<button data-fly="${i}"${on(i)}><i style="--z:${i}"></i>${esc(p.label)}</button>`).join('')
+      + (flat ? `<button data-fly="all"${!state.plane ? ' class="on"' : ''}><i class="all"></i>Side by side</button>` : '');
+  }
+  // Input: none
+  // Output: void
+  // Processing: Lay every layer out flat on one map, fitted, so you can zoom across several layers at once.
+  function showLayersFlat() {
+    state.plane = null;
+    setMode('board');
+    render();
+    fit(true);
+  }
+  // Input: step (number: -1 or 1)
+  // Output: void
+  // Processing: Hop to the previous or next layer on the flat map.
+  function stepLayer(step) {
+    const ps = state.graph?.planes || [];
+    if (ps.length < 2) return;
+    const i = ps.findIndex(p => p.id === state.plane);
+    const next = i < 0 ? (step > 0 ? 0 : ps.length - 1) : (i + step + ps.length) % ps.length;
+    showPlane(ps[next].id);
   }
 
   // -- View: pan and zoom -----------------------------------------------------------------------------------------
@@ -484,6 +509,13 @@ Date: 2026-12-16
     // Zooming out stops a little past "everything fits" (still far enough for the overview detail level).
     const least = clamp(Math.min((state.fitScale || 0.2) * 0.6, 0.45), 0.12, 0.45);
     const g = state.goal, s = clamp(g.s * factor, least, 4);
+    // Keep zooming out at the edge (a few wheel turns) and you rise out of the layer into the 3D stack.
+    if (factor < 1 && g.s <= least * 1.01 && state.mode === 'board' && (state.graph?.planes.length || 0) > 1) {
+      const now = performance.now();
+      state.outPush = now - (state.outAt || 0) < 700 ? (state.outPush || 0) + 1 : 1;
+      state.outAt = now;
+      if (state.outPush >= 4) { state.outPush = 0; return showPlanes(); }
+    }
     const wx = (cx - g.x) / g.s, wy = (cy - g.y) / g.s;
     state.goal = { s, x: cx - wx * s, y: cy - wy * s };
     startGlide();
@@ -494,7 +526,7 @@ Date: 2026-12-16
   function fit(animate = true) {
     const fr = state.plane && state.frames[state.plane] ? [state.frames[state.plane]] : Object.values(state.frames);
     if (!fr.length) return;
-    const box = stage.getBoundingClientRect(), right = inspector.classList.contains('open') ? 340 : 0;
+    const box = stage.getBoundingClientRect(), right = inspector.classList.contains('open') ? 340 : !$('#mb-rail', root).hidden && state.mode === 'board' ? 200 : 0;
     const minX = Math.min(...fr.map(f => f.x)), minY = Math.min(...fr.map(f => f.y)) - 60;
     const maxX = Math.max(...fr.map(f => f.x + f.w)), maxY = Math.max(...fr.map(f => f.y + f.h));
     const s = clamp(Math.min((box.width - right - 120) / (maxX - minX), (box.height - 140) / (maxY - minY)), 0.12, 1.6);
@@ -1105,7 +1137,8 @@ Date: 2026-12-16
     state.mode = mode;
     $('.mb-back', root).hidden = mode === '3d' || (state.graph?.planes.length || 0) < 2 && mode === 'board';
     const plane = state.graph?.planes.find(p => p.id === state.plane);
-    $('#mb-heading', root).textContent = mode === 'board' && plane ? plane.label : mode === 'file' ? 'The .plc file' : 'Agent memory';
+    const several = (state.graph?.planes.length || 0) > 1;
+    $('#mb-heading', root).textContent = mode === 'board' && plane ? plane.label : mode === 'board' && several ? 'All layers' : mode === 'file' ? 'The .plc file' : 'Agent memory';
     svg.style.display = mode === 'board' ? '' : 'none';
     canvas.hidden = mode !== '3d';
     $('#mb-file', root).hidden = mode !== 'file';
@@ -1115,7 +1148,7 @@ Date: 2026-12-16
     renderInspector();
     if (mode === 'file') showFile();
     $('#mb-gl', root).hidden = mode !== '3d' || !state.three.gl;
-    $('#mb-rail', root).hidden = mode !== '3d' || !state.three.gl;
+    renderRail();
     if (mode === '3d') {
       canvas.hidden = true;
       startGl().then(ok => {
@@ -1128,7 +1161,9 @@ Date: 2026-12-16
   }
   $('#mb-rail', root).addEventListener('click', e => {
     const b = e.target.closest('[data-fly]');
-    if (!b || !state.three.gl) return;
+    if (!b) return;
+    if (state.mode === 'board') return b.dataset.fly === 'all' ? showLayersFlat() : showPlane(state.graph.planes[+b.dataset.fly].id);
+    if (!state.three.gl) return;
     $$('#mb-rail button', root).forEach(x => x.classList.toggle('on', x === b));
     if (b.dataset.fly === 'all') return state.three.gl.overview();
     state.three.gl.flyTo(+b.dataset.fly);
@@ -1215,6 +1250,7 @@ Date: 2026-12-16
     if (typing) return;
     const box = stage.getBoundingClientRect();
     if (e.key === '0') fit();
+    else if ((e.key === '[' || e.key === ']') && state.mode === 'board') stepLayer(e.key === ']' ? 1 : -1);
     else if (e.key === '+' || e.key === '=') zoomAt(1.25, box.width / 2, box.height / 2);
     else if (e.key === '-') zoomAt(0.8, box.width / 2, box.height / 2);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected?.kind === 'memory') {
