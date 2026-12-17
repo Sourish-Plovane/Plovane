@@ -204,7 +204,7 @@
    * Input: none
    * Output: void
    * Processing: Nudge each agent bubble into a clear spot: inside the board, below its toolbar, off the minimap and
-   *   zoom controls, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
+   *   zoom controls and the cards on screen, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
    *   A bubble near the right edge opens its name to the left.
    * Changed by: Claude Code
    * Date: 2026-12-16
@@ -218,6 +218,11 @@
       .filter(el => el && (watched.has(el) || (watched.add(el), fitWatch.observe(el), true)) && el.offsetParent)
       .map(el => { const r = el.getBoundingClientRect(); return { x: r.left - v.left - 6, y: r.top - v.top - 6, w: r.width + 12, h: r.height + 12 } })
       .filter(r => r.w > 12 && r.h > 12)
+    // Cards on screen are kept clear too, so a face never hides a block's name.
+    for (const card of viewport.querySelectorAll('.nest-card')) {
+      const r = card.getBoundingClientRect()
+      if (r.width > 20 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom) keepOut.push({ x: r.left - v.left - 4, y: r.top - v.top - 4, w: r.width + 8, h: r.height + 8 })
+    }
     // Bars across the whole board near its top (the tab row, the view bar) push everything below them.
     const top = Math.max(pad, ...keepOut.filter(r => r.y < 140 && r.w > v.width * .6).map(r => r.y + r.h))
     const placed = []
