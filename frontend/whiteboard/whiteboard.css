@@ -116,10 +116,6 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
 .menu-wrap.open .menu-pop {
     display:block;
 }
-.menu-wrap:hover .menu-pop,
-.menu-wrap:focus-within .menu-pop {
-    display:block;
-}
 .menu-pop button {
     width:100%;
     height:33px;
@@ -1109,6 +1105,18 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     height:24px;
     margin-bottom:9px;
 }
+.prompt-close {
+    position:absolute;
+    top:4px;
+    left:8px;
+    z-index:16;
+    width:22px;
+    height:22px;
+    padding:0;
+    flex:0 0 22px;
+    font-size:15px;
+    line-height:1;
+}
 .prompt-title {
     display:flex;
     align-items:center;
@@ -1822,6 +1830,10 @@ body.mission-open { overflow:hidden; }
 .mc-head .icon-btn { margin-left:auto; color:#fff; background:transparent; border:1px solid #ffffff33; border-radius:10px; width:34px; height:34px; font-size:18px; }
 .mc-head .icon-btn:hover { background:#ffffff14; }
 .mc-grid { flex:1; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:18px; padding:8px 24px 28px; align-content:start; }
+.mc-foot { display:flex; justify-content:flex-end; padding:0 24px 20px; }
+.mc-foot button { min-height:40px; padding:0 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:600 14px Manrope,sans-serif; cursor:pointer; }
+.mc-foot button:hover { filter:brightness(.92); }
+.mc-foot button:focus-visible { outline:3px solid #fff; outline-offset:3px; }
 .mc-card { position:relative; background:#fff; border:1px solid var(--line); border-radius:14px; padding:0; cursor:pointer; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.25); transition:transform .14s ease, border-color .14s ease, box-shadow .14s ease; display:flex; flex-direction:column; animation:mcCard .22s ease-out backwards; }
 .mc-card:focus { outline:none; }
 .mc-card:hover, .mc-card:focus-visible { transform:translateY(-3px); border-color:var(--accent); box-shadow:0 14px 36px rgba(0,0,0,.32); }
