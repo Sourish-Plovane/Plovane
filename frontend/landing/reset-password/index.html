@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!--
+Input: Reset password token from URL query param (?token=xxx)
+Output: New password set confirmation
+Processing: User enters new password + confirm, submits to /auth/reset-password,
+then shown success message instructing them to open the desktop app and sign in.
+Changed by: Claude Code
+Date: 2026-12-18
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reset password | Plovane</title>
+  <link rel="icon" type="image/png" href="../img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="../landing.css">
+</head>
+<body class="page-legal">
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="../index.html" aria-label="Plovane home"><img src="../img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="../index.html#features">Features</a>
+      </nav>
+      <a class="nav-cta" href="../index.html#beta">Apply for beta</a>
+    </div>
+  </header>
+
+  <main class="legal">
+    <div class="reset-card">
+      <h1 id="reset-title">Reset your password</h1>
+      <p id="reset-description" class="description">Enter your new password below.</p>
+
+      <div id="reset-form">
+        <label class="field-label">New password</label>
+        <input type="password" id="reset-password" placeholder="••••••••" autocomplete="new-password">
+        <label class="field-label">Confirm password</label>
+        <input type="password" id="reset-confirm" placeholder="••••••••" autocomplete="new-password">
+        <button id="reset-continue" class="choose-button">Reset password</button>
+        <p id="reset-error" class="error-text"></p>
+      </div>
+
+      <div id="reset-success" style="display: none;">
+        <h2 style="color: var(--ok); margin-top: 20px;">Password reset successfully!</h2>
+        <p>Your password has been updated. Open the Plovane desktop app and sign in with your new password.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="../img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal">
+        <a href="../terms.html">Terms</a>
+        <a href="../privacy.html">Privacy</a>
+        <a href="../cookies.html">Cookies</a>
+        <a href="../refunds.html">Refunds</a>
+      </nav>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+
+  <script>
+    // Read token from URL query param
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token');
+
+    const resetPassword = document.getElementById('reset-password');
+    const resetConfirm = document.getElementById('reset-confirm');
+    const resetContinue = document.getElementById('reset-continue');
+    const resetError = document.getElementById('reset-error');
+    const resetForm = document.getElementById('reset-form');
+    const resetSuccess = document.getElementById('reset-success');
+    const resetTitle = document.getElementById('reset-title');
+    const resetDescription = document.getElementById('reset-description');
+
+    if (!token) {
+      resetTitle.textContent = 'Invalid reset link';
+      resetDescription.textContent = 'This reset link is missing a token. Please request a new one from the Plovane desktop app.';
+      resetForm.style.display = 'none';
+      resetContinue.disabled = true;
+      return;
+    }
+
+    resetContinue.addEventListener('click', async () => {
+      const password = resetPassword.value.trim();
+      const confirm = resetConfirm.value.trim();
+
+      if (!password) {
+        resetError.textContent = 'Enter your new password.';
+        resetError.style.display = 'block';
+        return;
+      }
+      if (password.length < 8) {
+        resetError.textContent = 'Password must be at least 8 characters.';
+        resetError.style.display = 'block';
+        return;
+      }
+      if (password !== confirm) {
+        resetError.textContent = 'Passwords do not match.';
+        resetError.style.display = 'block';
+        return;
+      }
+
+      resetContinue.disabled = true;
+      resetError.style.display = 'none';
+
+      try {
+        const response = await fetch('http://127.0.0.1:8000/api/v1/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, password }),
+        });
+
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message || `HTTP ${response.status}`);
+        }
+
+        resetForm.style.display = 'none';
+        resetSuccess.style.display = 'block';
+      } catch (error) {
+        resetError.textContent = error.message || 'Something went wrong. Please try again.';
+        resetError.style.display = 'block';
+        resetContinue.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

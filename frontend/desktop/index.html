@@ -22,6 +22,7 @@
       <p class="field-hint" id="auth-hint">We’ll send a verification email to confirm your address.</p>
       <button id="auth-continue" class="choose-button">Continue</button>
       <p id="auth-error" class="error-text"></p>
+      <p id="auth-forgot-link" style="margin-top: 10px; font-size: 11px; color: #787f8c; cursor: pointer; text-align: center;">Forgot your password?</p>
     </div>
 
     <div id="auth-divider">
@@ -39,8 +40,8 @@
   <main class="connect-card" id="verify-card" hidden>
     <img src="../1770049027667.jpeg" alt="Plovane logo" class="logo">
     <p class="eyebrow">PLOVANE DESKTOP</p>
-    <h1>Verify your email</h1>
-    <p class="description">A verification code was sent to <strong id="verify-email"></strong>.</p>
+    <h1>Enter your OTP code</h1>
+    <p class="description">A 6-digit code was sent to <strong id="verify-email"></strong>.</p>
 
     <div id="verify-form">
       <label class="field-label">Verification code</label>
@@ -54,6 +55,27 @@
     <div id="verify-loading" style="margin-top: 16px; display: none;">
       <div class="spinner"></div>
       <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Verifying…</span>
+    </div>
+  </main>
+
+  <!-- ==================== AUTH: FORGOT PASSWORD ==================== -->
+  <main class="connect-card" id="forgot-card" hidden>
+    <img src="../1770049027667.jpeg" alt="Plovane logo" class="logo">
+    <p class="eyebrow">PLOVANE DESKTOP</p>
+    <h1 id="forgot-title">Reset your password</h1>
+    <p id="forgot-description" class="description">Enter your email address. We’ll send a reset link to your inbox.</p>
+
+    <div id="forgot-form">
+      <label class="field-label">Email address</label>
+      <input type="email" id="forgot-email" placeholder="you@example.com" autocomplete="email">
+      <button id="forgot-continue" class="choose-button">Send reset link</button>
+      <p id="forgot-error" class="error-text"></p>
+    </div>
+
+    <button id="forgot-back" class="open-button" style="margin-top: 12px;">Back to sign in</button>
+    <div id="forgot-loading" style="margin-top: 16px; display: none;">
+      <div class="spinner"></div>
+      <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Sending…</span>
     </div>
   </main>
 
