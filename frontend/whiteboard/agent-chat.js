@@ -1,0 +1,778 @@
+/*
+Input: Prompts typed in the bottom panel, the board's agents, and server chat updates
+Output: One tabbed chat in the bottom panel with every agent and the whiteboard AI
+Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current
+Changed by: Claude Code
+Date: 2026-12-12
+*/
+
+/* The bottom chat: every agent and the whiteboard AI in one place.
+ *
+ * The chat sits inside the bottom prompt panel, above the prompt box:
+ *   - "All" shows every conversation in one feed, oldest first.
+ *   - "Whiteboard" is Plovane's own AI (the prompt/run planner in whiteboard.js).
+ *   - Any agent can get its own tab: right-click it (here, on the canvas or in the
+ *     Agents list) and choose "Open chat in new tab", or type /NAME on its own.
+ *   - The roster on the left lists every agent with what it runs on and whether it is busy.
+ *   - Drag the grip (⠿) to move the chat: drop it on the left or right edge to dock it
+ *     beside the whiteboard, or at the bottom to put it back in the prompt panel. Its
+ *     edge resizes it. The place and size are kept per browser.
+ *
+ * Who a prompt goes to:
+ *   /deepseek-2 add a retry to payments   that agent (also @deepseek-2 …)
+ *   /whiteboard draw the payment flow     the whiteboard AI: it changes the drawing only, never code
+ *   plain text                            the open tab's agent; in All, the whiteboard AI
+ *   any other /command                    runs as a command, as before
+ * A real command wins over an agent with the same name: use @name for that agent.
+ * /agent clone NAME --count N adds copies of an agent (same AI, model, instructions and access).
+ *
+ * Server side: backend/whiteboard/agent_chat.py. Loaded after whiteboard.js and
+ * agent-studio.js, whose window.PlovaneWhiteboard and window.PlovaneStudio we use.
+ */
+(() => {
+  const wb = window.PlovaneWhiteboard;
+  if (!wb) return;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const input = $('#prompt-input');
+  const dock = $('.prompt-dock');
+  if (!input || !dock) return;
+
+  const WHITEBOARD = 'whiteboard';
+  const ALL = 'all';
+  const LOCAL_ROOTS = ['filetree', 'whiteboards'];  // commands whiteboard.js handles itself
+  const PROVIDERS = { anthropic: 'Claude', deepseek: 'DeepSeek', openai: 'OpenAI' };
+  const placeholder = input.placeholder;
+  const studio = () => window.PlovaneStudio || {};
+  const hueOf = name => (studio().hueOf ? studio().hueOf(name) : 260);
+  const initials = name => (studio().initials ? studio().initials(name) : name.slice(0, 2).toUpperCase());
+
+  const saved = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (_) { return fallback; } };
+  const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* per-viewer convenience only */ } };
+
+  const ui = {
+    tabs: saved('plovane-chat-tabs', []).filter(t => typeof t === 'string'),  // agent tabs, in order
+    active: saved('plovane-chat-active', ALL),
+    open: saved('plovane-chat-open', true),
+    place: ['bottom', 'left', 'right'].includes(saved('plovane-chat-place', 'bottom')) ? saved('plovane-chat-place', 'bottom') : 'bottom',
+    height: saved('plovane-chat-height', 230),  // at the bottom
+    width: saved('plovane-chat-width', 380),    // at a side
+  };
+  const BAR = 40;  // the tab bar's height, all that shows of a collapsed chat at the bottom
+  // One conversation per agent, plus the whiteboard AI's (kept in this browser).
+  const convos = new Map();
+  const whiteboard = convo(WHITEBOARD);
+  whiteboard.events = saved('plovane-chat-whiteboard', []).slice(-80);
+  whiteboard.next = whiteboard.events.length;
+  let refreshTimer = null;
+
+  // -- Markup -------------------------------------------------------------------
+  const root = document.createElement('section');
+  root.className = 'dock-chat';
+  root.setAttribute('aria-label', 'Chat with the whiteboard AI and your agents');
+  root.innerHTML = `
+    <div class="dc-resize" title="Drag to resize" aria-hidden="true"></div>
+    <div class="dc-bar">
+      <button type="button" class="dc-grip" title="Drag to move the chat beside the whiteboard or back to the bottom" aria-label="Move the chat">⠿</button>
+      <div class="dc-tabs" role="tablist"></div>
+      <button type="button" class="dc-add" data-dc="add-tab" title="Open a chat with an agent in a new tab" aria-label="Open a chat in a new tab">＋</button>
+      <div class="dc-actions">
+        <button type="button" data-dc="clear" title="Forget this conversation">New chat</button>
+        <button type="button" data-dc="place" class="dc-place" title="Move the chat"></button>
+        <button type="button" data-dc="toggle" class="dc-toggle" title="Hide or show the chat" aria-expanded="true">⌄</button>
+      </div>
+    </div>
+    <div class="dc-body">
+      <aside class="dc-roster" aria-label="Agents"></aside>
+      <div class="dc-main">
+        <div class="dc-head"></div>
+        <div class="dc-log" aria-live="polite"></div>
+      </div>
+    </div>`;
+  const zones = document.createElement('div');
+  zones.className = 'dc-zones';
+  zones.hidden = true;
+  zones.innerHTML = '<div class="dc-zone" data-zone="left"><span>Dock left</span></div><div class="dc-zone" data-zone="right"><span>Dock right</span></div><div class="dc-zone" data-zone="bottom"><span>Dock at the bottom</span></div>';
+  document.body.append(zones);
+  const to = document.createElement('span');
+  to.className = 'dc-to';
+  $('.prompt-box').prepend(to);
+  const menu = document.createElement('div');
+  menu.className = 'dc-menu';
+  menu.hidden = true;
+  menu.setAttribute('role', 'menu');
+  document.body.append(menu);
+  const log = $('.dc-log', root);
+
+  // -- State helpers ------------------------------------------------------------
+
+  // Input: name (string)
+  // Output: object
+  // Processing: The conversation record for an agent (or the whiteboard AI), made on first use.
+  function convo(name) {
+    if (!convos.has(name)) convos.set(name, { name, next: 0, running: false, events: [], grants: [], provider: '', model: '', timer: null, loaded: false });
+    return convos.get(name);
+  }
+
+  // Input: none
+  // Output: object
+  // Processing: The board's agents by name.
+  function agentMap() {
+    return wb.board?.board?.agents || {};
+  }
+
+  // Input: none
+  // Output: string[]
+  // Processing: The agents on the board right now, sorted.
+  function agentNames() {
+    return Object.keys(agentMap()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }
+
+  // Input: word (string)
+  // Output: string
+  // Processing: The agent called word (any case), or ''.
+  function findAgent(word) {
+    const low = word.toLowerCase();
+    return agentNames().find(n => n.toLowerCase() === low) || '';
+  }
+
+  // Input: word (string)
+  // Output: boolean
+  // Processing: True when /word starts a real command, so it is not read as an agent's name.
+  function isCommand(word) {
+    const low = word.toLowerCase();
+    if (LOCAL_ROOTS.includes(low)) return true;
+    return (wb.commands || []).some(c => String(c.command || '').slice(1).split(' ')[0].toLowerCase() === low);
+  }
+
+  // Input: none
+  // Output: string
+  // Processing: Who a plain prompt goes to from the open tab.
+  function tabTarget() {
+    return ui.active === ALL ? WHITEBOARD : ui.active;
+  }
+
+  // Input: text (string)
+  // Output: object | null
+  // Processing: Who a prompt is for and what to send: {to, text, prefixed}, or null when it is a command.
+  function route(text) {
+    const match = text.match(/^([/@])([^\s/]+)(?:\s+([\s\S]*))?$/);
+    if (match) {
+      const [, sign, word] = match;
+      const rest = (match[3] || '').trim();
+      if (word.toLowerCase() === WHITEBOARD) return { to: WHITEBOARD, text: rest, prefixed: true };
+      const agent = findAgent(word);
+      if (agent && (sign === '@' || !isCommand(word))) return { to: agent, text: rest, prefixed: true };
+      if (sign === '/') return null;
+      return { to: '', text: rest, prefixed: true, unknown: word };
+    }
+    if (text.startsWith('/')) return null;
+    return { to: tabTarget(), text, prefixed: false };
+  }
+
+  // -- Rendering ----------------------------------------------------------------
+
+  // Input: text (string)
+  // Output: string
+  // Processing: Escape text, then allow `code`, **bold** and line breaks.
+  function format(text) {
+    return esc(text)
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/\n/g, '<br>');
+  }
+
+  // Input: name (string)
+  // Output: string
+  // Processing: A small avatar: ✦ for the whiteboard AI, coloured initials for an agent.
+  function avatar(name) {
+    if (name === WHITEBOARD) return '<span class="dc-avatar dc-avatar-wb" aria-hidden="true">✦</span>';
+    return `<span class="dc-avatar" style="--hue:${hueOf(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
+  }
+
+  // Input: name (string)
+  // Output: string
+  // Processing: What an agent runs on, in a few words.
+  function runsOn(name) {
+    if (name === WHITEBOARD) return `Plovane AI · ${PROVIDERS[$('#provider-select')?.value] || 'Claude'}`;
+    const agent = agentMap()[name] || {};
+    const c = convo(name);
+    const provider = PROVIDERS[agent.provider || c.provider] || '';
+    const model = agent.model || c.model || '';
+    return [provider, model].filter(Boolean).join(' · ') || 'Default AI';
+  }
+
+  // Input: name (string), event (object), labelled (boolean)
+  // Output: string
+  // Processing: One chat event as HTML; in All, each line says who it is from or for.
+  function eventHtml(name, event, labelled) {
+    const who = labelled ? `<span class="dc-who">${event.role === 'user' ? `You → ${esc(name)}` : esc(name)}</span>` : '';
+    if (event.role === 'user') return `<div class="chat-msg chat-user">${who}${format(event.text)}</div>`;
+    if (event.role === 'assistant') {
+      const list = (event.commands || []).length
+        ? `<details class="dc-commands"><summary>${event.commands.length} command${event.commands.length === 1 ? '' : 's'}</summary><pre>${esc(event.commands.join('\n'))}</pre></details>` : '';
+      return `<div class="dc-row">${labelled ? avatar(name) : ''}<div class="chat-msg chat-agent">${who}${window.PlovaneMarkdown ? `<div class="dc-md">${window.PlovaneMarkdown.render(event.text)}</div>` : format(event.text)}${list}</div></div>`;
+    }
+    if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(event.text)}</div>`;
+    if (event.role === 'tool') {
+      const state = event.needs_confirmation ? 'wait' : event.ok ? 'ok' : 'fail';
+      const mark = { ok: '✓', fail: '✕', wait: '⏸' }[state];
+      const detail = event.summary ? `<small>${esc(event.summary)}</small>` : '';
+      let review = '';
+      if (event.needs_confirmation && event.run_id) review = `<button type="button" data-dc-plan="${esc(event.run_id)}">Confirm</button>`;
+      else if (event.needs_confirmation) review = `<button type="button" data-dc-run="${esc(event.command)}">Review &amp; run</button>`;
+      return `<div class="chat-tool chat-tool-${state}">${labelled ? `<span class="dc-who">${esc(name)}</span>` : ''}<span class="chat-tool-mark">${mark}</span><code>${esc(event.command)}</code>${review}${detail}</div>`;
+    }
+    return '';
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Draw the tab strip: All, Whiteboard, then each open agent tab.
+  function renderTabs() {
+    const tab = (key, label, closable) => {
+      const busy = key !== ALL && convo(key).running ? '<i class="dc-busy" title="Working"></i>' : '';
+      return `<button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
+        ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}${closable ? `<i class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</i>` : ''}</button>`;
+    };
+    $('.dc-tabs', root).innerHTML = tab(ALL, 'All', false) + tab(WHITEBOARD, 'Whiteboard', false) +
+      ui.tabs.map(name => tab(name, name, true)).join('');
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Draw the roster: the whiteboard AI and every agent, with what it runs on and whether it is busy.
+  function renderRoster() {
+    const row = name => {
+      const c = convo(name);
+      const agent = agentMap()[name];
+      const state = c.running ? 'Working…' : name !== WHITEBOARD && agent && !agent.connection ? 'Not set up' : runsOn(name);
+      return `<button type="button" class="dc-member${tabTarget() === name ? ' current' : ''}${c.running ? ' busy' : ''}" data-agent="${esc(name)}" title="Click to message · double-click for its own tab · right-click for more">
+        ${avatar(name)}<span class="dc-member-text"><b>${esc(name === WHITEBOARD ? 'Whiteboard' : name)}</b><small>${esc(state)}</small></span></button>`;
+    };
+    const names = agentNames();
+    $('.dc-roster', root).innerHTML = `<div class="dc-roster-head">In this chat <small>${names.length + 1}</small></div>` +
+      row(WHITEBOARD) + names.map(row).join('') +
+      (names.length ? '' : '<p class="dc-roster-empty">No agents yet. <button type="button" data-dc="new-agent">Add one</button></p>');
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: The line above the log: how to address agents, or the open agent's access.
+  function renderHead() {
+    const head = $('.dc-head', root);
+    if (ui.active === ALL) {
+      head.innerHTML = '<span>Every conversation. Type <code>/name</code> to talk to one agent, <code>/whiteboard</code> to change the drawing, <code>/agent clone name</code> to copy one.</span>';
+      return;
+    }
+    if (ui.active === WHITEBOARD) {
+      head.innerHTML = `${avatar(WHITEBOARD)}<b>Whiteboard AI</b><span>${esc(runsOn(WHITEBOARD))} · changes the drawing only (agents write code) · ⌘Z undoes</span>`;
+      return;
+    }
+    const c = convo(ui.active);
+    const live = (c.grants || []).filter(g => g.mode !== 'none');
+    const access = live.length ? esc(live.map(g => `${g.path || '.'} · ${g.mode}`).join(', '))
+      : 'No access yet <button type="button" data-dc="grant">Grant access…</button>';
+    head.innerHTML = `${avatar(ui.active)}<b>${esc(ui.active)}</b><span>${esc(runsOn(ui.active))} · ${access}</span>`;
+  }
+
+  // Input: none
+  // Output: object[]
+  // Processing: The events the open tab shows, as [name, event] pairs; All merges every conversation by time.
+  function visibleEvents() {
+    if (ui.active !== ALL) return convo(ui.active).events.map(e => [ui.active, e]);
+    const all = [];
+    for (const [name, c] of convos) {
+      if (name === WHITEBOARD || agentMap()[name]) c.events.forEach(e => all.push([name, e]));
+    }
+    return all.sort((a, b) => String(a[1].at || '').localeCompare(String(b[1].at || '')));
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Redraw the log for the open tab, keeping the reader at the bottom when they were there.
+  function renderLog() {
+    const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    const shown = visibleEvents();
+    const labelled = ui.active === ALL;
+    let html = shown.map(([name, e]) => eventHtml(name, e, labelled)).join('');
+    const busy = ui.active === ALL ? [...convos.values()].filter(c => c.running).map(c => c.name) : convo(ui.active).running ? [ui.active] : [];
+    html += busy.map(name => `<div class="chat-working">${esc(name === WHITEBOARD ? 'The whiteboard AI' : name)} is working<span>…</span></div>`).join('');
+    if (!html) {
+      html = ui.active === ALL || ui.active === WHITEBOARD
+        ? '<div class="chat-empty">Describe what you want to see on the board and the whiteboard AI redraws it. To write code, type /name to ask one of your agents.</div>'
+        : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`;
+    }
+    log.innerHTML = html;
+    if (stick || log.dataset.tab !== ui.active) log.scrollTop = log.scrollHeight;
+    log.dataset.tab = ui.active;
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Show who the prompt in the box goes to, and the AI picker only when the whiteboard AI gets it.
+  function renderTarget() {
+    const text = input.value.trim();
+    const routed = text ? route(text) : { to: tabTarget() };
+    const target = routed ? routed.to : '';
+    to.hidden = !routed;
+    if (routed && routed.unknown) {
+      to.className = 'dc-to dc-to-unknown';
+      to.textContent = `No agent ${routed.unknown}`;
+    } else if (routed) {
+      to.className = 'dc-to';
+      to.innerHTML = `${avatar(target)}<span>${esc(target === WHITEBOARD ? 'Whiteboard' : target)}</span>`;
+    }
+    const select = $('#provider-select');
+    if (select) select.hidden = Boolean(routed && target && target !== WHITEBOARD);
+    input.placeholder = tabTarget() === WHITEBOARD ? placeholder : `Message ${tabTarget()}…  (/whiteboard or /name to switch, / for commands)`;
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Redraw everything and size the panel.
+  function render() {
+    renderTabs();
+    renderRoster();
+    renderHead();
+    renderLog();
+    renderTarget();
+    root.classList.toggle('collapsed', !ui.open);
+    $('.dc-toggle', root).setAttribute('aria-expanded', String(ui.open));
+    $('.dc-toggle', root).textContent = ui.place === 'bottom' ? '⌄' : ui.place === 'left' ? '‹' : '›';
+    const place = $('.dc-place', root);
+    place.textContent = ui.place === 'bottom' ? '◧ Side' : '⬓ Bottom';
+    place.title = ui.place === 'bottom' ? 'Move the chat beside the whiteboard' : 'Move the chat back to the bottom';
+    size();
+  }
+
+  // -- Where the chat sits ------------------------------------------------------
+
+  // Input: none
+  // Output: void
+  // Processing: Put the chat in the bottom panel or beside the whiteboard, as ui.place says.
+  function mount() {
+    root.dataset.place = ui.place;
+    root.classList.toggle('side', ui.place !== 'bottom');
+    if (ui.place === 'bottom') dock.insertBefore(root, $('.prompt-top', dock));
+    else {
+      const workspace = $('.workspace');
+      if (ui.place === 'left') workspace.insertBefore(root, $('.canvas-area', workspace));
+      else workspace.append(root);
+    }
+    dock.classList.toggle('has-chat', ui.place === 'bottom');
+    size();
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
+  const MIN_BOARD = 160; // px of whiteboard always left above the chat and prompt
+  function size() {
+    const style = document.documentElement.style;
+    const closed = dock.classList.contains('closed');
+    // The prompt box must always stay on screen: the chat history gives up height first in a short window.
+    const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
+    const room = innerHeight - 58 - prompt - MIN_BOARD;
+    const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
+    const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
+    style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${ui.open ? height : BAR}px` : '0px');
+    style.setProperty('--chat-w', `${ui.open ? width : 52}px`);
+  }
+
+  // Input: place (string)
+  // Output: void
+  // Processing: Move the chat and remember where.
+  function moveTo(place) {
+    ui.place = place;
+    ui.open = true;
+    save('plovane-chat-place', place);
+    save('plovane-chat-open', true);
+    mount();
+    render();
+  }
+
+  // Input: x (number), y (number)
+  // Output: string
+  // Processing: Which dock a pointer is over: the bottom band, else the nearer side.
+  function zoneAt(x, y) {
+    const bottom = innerHeight - dock.getBoundingClientRect().height - 60;
+    if (y > Math.max(bottom, innerHeight * 0.62)) return 'bottom';
+    return x < innerWidth / 2 ? 'left' : 'right';
+  }
+
+  // Input: handle (Element), event (PointerEvent), onMove (Function), onEnd (Function)
+  // Output: void
+  // Processing: Follow one pointer drag on a handle until it is let go.
+  function drag(handle, event, onMove, onEnd) {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const stop = () => {
+      handle.onpointermove = null;
+      handle.onpointerup = null;
+      handle.onpointercancel = null;
+      onEnd();
+    };
+    handle.onpointermove = onMove;
+    handle.onpointerup = stop;
+    handle.onpointercancel = stop;
+  }
+
+  // Drag the grip to move the chat; the target dock lights up while you drag.
+  $('.dc-grip', root).addEventListener('pointerdown', e => {
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    let zone = ui.place;
+    drag(e.currentTarget, e, ev => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+      moved = true;
+      zones.hidden = false;
+      document.body.classList.add('dc-dragging');
+      zone = zoneAt(ev.clientX, ev.clientY);
+      $$('.dc-zone', zones).forEach(z => z.classList.toggle('on', z.dataset.zone === zone));
+    }, () => {
+      zones.hidden = true;
+      document.body.classList.remove('dc-dragging');
+      if (moved && zone !== ui.place) moveTo(zone);
+    });
+  });
+
+  // Drag the chat's edge to resize it: its top at the bottom, its inner edge at a side.
+  $('.dc-resize', root).addEventListener('pointerdown', e => {
+    const start = { x: e.clientX, y: e.clientY, height: ui.height, width: ui.width };
+    document.body.classList.add('dc-resizing');
+    drag(e.currentTarget, e, ev => {
+      if (ui.place === 'bottom') ui.height = start.height + (start.y - ev.clientY);
+      else ui.width = start.width + (ui.place === 'right' ? start.x - ev.clientX : ev.clientX - start.x);
+      ui.open = true;
+      size();
+    }, () => {
+      document.body.classList.remove('dc-resizing');
+      ui.height = Math.round(Math.min(Math.max(ui.height, 140), innerHeight * 0.6));
+      ui.width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
+      save('plovane-chat-height', ui.height);
+      save('plovane-chat-width', ui.width);
+      render();
+    });
+  });
+  // The bottom panel can be closed; the chat's room there goes with it.
+  new MutationObserver(size).observe(dock, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('resize', size);
+
+  // -- Tabs ---------------------------------------------------------------------
+
+  // Input: key (string)
+  // Output: void
+  // Processing: Show a tab, opening an agent's tab first when it has none.
+  function show(key) {
+    if (key !== ALL && key !== WHITEBOARD && !ui.tabs.includes(key)) ui.tabs.push(key);
+    ui.active = key;
+    ui.open = true;
+    save('plovane-chat-tabs', ui.tabs);
+    save('plovane-chat-active', ui.active);
+    save('plovane-chat-open', true);
+    if (key !== ALL && key !== WHITEBOARD) poll(key);
+    render();
+  }
+
+  // Input: key (string)
+  // Output: void
+  // Processing: Close an agent's tab; the conversation stays in All.
+  function close(key) {
+    ui.tabs = ui.tabs.filter(t => t !== key);
+    if (ui.active === key) ui.active = ALL;
+    save('plovane-chat-tabs', ui.tabs);
+    save('plovane-chat-active', ui.active);
+    render();
+  }
+
+  // Input: name (string)
+  // Output: void
+  // Processing: Start a prompt to one agent from the All tab by writing /name in the box.
+  function address(name) {
+    if (ui.active !== ALL && ui.active !== name) { show(name); input.focus(); return; }
+    const rest = input.value.replace(/^[/@][^\s/]+\s*/, '');
+    input.value = name === tabTarget() ? rest : `/${name} ${rest}`;
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  // -- Server -------------------------------------------------------------------
+
+  // Input: name (string)
+  // Output: void
+  // Processing: Redraw after a change, at most once per animation frame.
+  let drawQueued = false;
+  function redraw() {
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(() => { drawQueued = false; render(); });
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Redraw the board soon, once, after an agent changes it.
+  function refreshSoon() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => wb.refresh().then(redraw), 150);
+  }
+
+  // Input: name (string), data (object)
+  // Output: void
+  // Processing: Apply one server snapshot for an agent: new events, grants, model and whether it is still working.
+  function apply(name, data) {
+    const c = convo(name);
+    const fresh = (data.events || []).filter(e => e.id == null || e.id >= c.next);
+    if (data.next < c.next) c.events = [];  // the chat was cleared elsewhere
+    c.events.push(...fresh);
+    c.next = data.next;
+    c.running = data.running;
+    c.grants = data.grants || [];
+    c.provider = data.provider || '';
+    c.model = data.model || '';
+    c.loaded = true;
+    clearTimeout(c.timer);
+    if (c.running) c.timer = setTimeout(() => poll(name), 700);
+    if (fresh.some(e => e.role === 'tool' && e.changed)) refreshSoon();
+    if (fresh.length || name === ui.active || ui.active === ALL) redraw();
+  }
+
+  // Input: name (string)
+  // Output: Promise<void>
+  // Processing: Fetch an agent's events since the last one seen.
+  async function poll(name) {
+    if (name === WHITEBOARD || !agentMap()[name]) return;
+    const c = convo(name);
+    const since = c.events.length && c.next ? c.next : 0;
+    try {
+      apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat?since=${since}`));
+    } catch (error) {
+      if (c.running) { clearTimeout(c.timer); c.timer = setTimeout(() => poll(name), 2000); }
+    }
+  }
+
+  // Input: name (string), text (string)
+  // Output: Promise<void>
+  // Processing: Send one agent a message and start polling for its reply.
+  async function sendTo(name, text) {
+    const c = convo(name);
+    if (c.running) { note(name, `${name} is still answering. Wait for it to finish.`); return; }
+    if (!c.loaded) await poll(name);
+    try {
+      apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'POST', body: JSON.stringify({ message: text }) }));
+    } catch (error) {
+      c.events.push({ role: 'user', text, at: new Date().toISOString() });
+      note(name, error.message);
+    }
+  }
+
+  // Input: name (string), text (string)
+  // Output: void
+  // Processing: Show an error line in one conversation (kept only in this browser).
+  function note(name, text) {
+    convo(name).events.push({ role: 'error', text, at: new Date().toISOString() });
+    redraw();
+  }
+
+  // Input: name (string)
+  // Output: Promise<void>
+  // Processing: Forget a conversation, on the server for an agent.
+  async function clear(name) {
+    if (name === WHITEBOARD) {
+      whiteboard.events = [];
+      whiteboard.next = 0;
+      save('plovane-chat-whiteboard', []);
+      redraw();
+      return;
+    }
+    try {
+      await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'DELETE' });
+      Object.assign(convo(name), { events: [], next: 0 });
+      redraw();
+    } catch (error) { note(name, error.message); }
+  }
+
+  // The whiteboard AI's turns come from whiteboard.js as "plovane:prompt" events.
+  document.addEventListener('plovane:prompt', ({ detail }) => {
+    const at = new Date().toISOString();
+    const add = event => whiteboard.events.push({ at, ...event });
+    if (detail.status === 'sent') { add({ role: 'user', text: detail.prompt }); whiteboard.running = true; }
+    else if (detail.status === 'done') { add({ role: 'assistant', text: detail.text, commands: detail.commands }); whiteboard.running = false; }
+    else if (detail.status === 'needs_confirmation') {
+      add({ role: 'assistant', text: detail.text });
+      add({ role: 'tool', needs_confirmation: true, command: (detail.commands || []).join('; '), run_id: detail.run_id });
+      whiteboard.running = false;
+    } else if (detail.status === 'error') { add({ role: 'error', text: detail.text }); whiteboard.running = false; }
+    whiteboard.events = whiteboard.events.slice(-80);
+    whiteboard.next = whiteboard.events.length;
+    save('plovane-chat-whiteboard', whiteboard.events.filter(e => !e.run_id));
+    redraw();
+  });
+
+  // -- Sending ------------------------------------------------------------------
+
+  // Input: event (Event)
+  // Output: void
+  // Processing: Take the prompt when it is for an agent or starts with /whiteboard; leave commands and plain whiteboard prompts to whiteboard.js.
+  function intercept(event) {
+    const text = input.value.trim();
+    if (!text) return;
+    const routed = route(text);
+    if (!routed || (routed.to === WHITEBOARD && !routed.prefixed)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    $('#autocomplete').hidden = true;
+    if (routed.unknown) { note(ui.active === ALL ? WHITEBOARD : ui.active, `No agent called ${routed.unknown}. /agent add ${routed.unknown} places one.`); return; }
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    if (!routed.text) { show(routed.to); input.focus(); return; }  // "/name" alone opens its tab
+    ui.open = true;
+    if (routed.to === WHITEBOARD) wb.plan(routed.text);
+    else sendTo(routed.to, routed.text);
+    render();
+  }
+  // Capture phase, so this runs before whiteboard.js treats the text as a command or a planner prompt.
+  document.addEventListener('keydown', e => {
+    if (e.target === input && e.key === 'Enter' && !e.shiftKey && !e.isComposing) intercept(e);
+  }, true);
+  document.addEventListener('click', e => { if (e.target.closest('#send-prompt')) intercept(e); }, true);
+
+  // Agents in the "/" suggestions, above the commands.
+  input.addEventListener('input', () => {
+    renderTarget();
+    const match = input.value.match(/^([/@])([^\s/]*)$/);
+    const box = $('#autocomplete');
+    if (!match || !box) return;
+    const q = match[2].toLowerCase();
+    const names = [WHITEBOARD, ...agentNames()].filter(n => n.toLowerCase().startsWith(q)).slice(0, 6);
+    if (!names.length) return;
+    $$('.dc-suggest', box).forEach(n => n.remove());
+    box.insertAdjacentHTML('afterbegin', names.map(n => `<button class="dc-suggest" data-example="/${esc(n)} "><span>/${esc(n)} <small>${n === WHITEBOARD ? 'Change the drawing' : `Talk to ${esc(n)} · ${esc(runsOn(n))}`}</small></span><small>↵</small></button>`).join(''));
+    $$('.dc-suggest', box).forEach(b => { b.onclick = () => { input.value = b.dataset.example; box.hidden = true; renderTarget(); input.focus(); }; });
+    box.hidden = false;
+  });
+
+  // -- Right-click menu ---------------------------------------------------------
+
+  // Input: target (Element)
+  // Output: string
+  // Processing: The agent a right-clicked element stands for: a bubble, card, canvas block, roster row or tab.
+  function agentAt(target) {
+    const tagged = target.closest('[data-agent]');
+    if (tagged && (tagged.closest('.dock-chat') || tagged.classList.contains('agent-bubble'))) return tagged.dataset.agent;
+    const card = target.closest('.agent-card');
+    if (card) return findAgent($('b', card)?.textContent || '');
+    const block = target.closest('#blocks [data-block]');
+    if (block) return Object.values(agentMap()).find(a => a.block === block.dataset.block)?.name || '';
+    return '';
+  }
+
+  // Input: name (string), x (number), y (number)
+  // Output: void
+  // Processing: Open the menu for one agent (or the whiteboard AI) at the pointer.
+  function openMenu(name, x, y) {
+    const item = (action, label, hint = '') => `<button type="button" role="menuitem" data-menu="${action}">${label}${hint ? `<small>${hint}</small>` : ''}</button>`;
+    const wbItems = item('tab', 'Open chat in new tab') + item('clear', 'New chat', 'forget this conversation');
+    const agentItems = item('tab', 'Open chat in new tab') + item('address', 'Message in All', `/${esc(name)}`) +
+      '<hr>' + item('clone', 'Duplicate agent', 'same AI, model and access') + item('permissions', 'Permissions…') +
+      item('clear', 'New chat', 'forget this conversation');
+    menu.innerHTML = `<div class="dc-menu-head">${avatar(name)}<b>${esc(name === WHITEBOARD ? 'Whiteboard AI' : name)}</b></div>${name === WHITEBOARD ? wbItems : agentItems}`;
+    menu.dataset.agent = name;
+    menu.hidden = false;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(x, innerWidth - width - 8)}px`;
+    menu.style.top = `${Math.min(y, innerHeight - height - 8)}px`;
+    $('button', menu)?.focus();
+  }
+
+  document.addEventListener('contextmenu', e => {
+    const name = agentAt(e.target);
+    if (!name || (name !== WHITEBOARD && !agentMap()[name])) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openMenu(name, e.clientX, e.clientY);
+  }, true);
+
+  menu.addEventListener('click', e => {
+    const action = e.target.closest('[data-menu]')?.dataset.menu;
+    const name = menu.dataset.agent;
+    menu.hidden = true;
+    if (action === 'tab') show(name);
+    else if (action === 'address') { show(ALL); address(name); }
+    else if (action === 'clone') wb.runCommand(`/agent clone ${wb.quoteArg(name)}`);
+    else if (action === 'permissions' && studio().permissions) studio().permissions(name);
+    else if (action === 'clear') clear(name);
+  });
+  document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
+
+  // -- Clicks inside the chat ---------------------------------------------------
+
+  root.addEventListener('click', e => {
+    const closeTab = e.target.closest('[data-dc-close]');
+    if (closeTab) { e.stopPropagation(); close(closeTab.dataset.dcClose); return; }
+    const tab = e.target.closest('[data-tab]');
+    if (tab) { show(tab.dataset.tab); return; }
+    const member = e.target.closest('.dc-member');
+    if (member) { if (!ui.open) { ui.open = true; render(); } address(member.dataset.agent); return; }
+    const run = e.target.closest('[data-dc-run]');
+    if (run) { wb.runCommand(run.dataset.dcRun); return; }
+    const plan = e.target.closest('[data-dc-plan]');
+    if (plan) { wb.applyPlan(plan.dataset.dcPlan, true); return; }
+    const action = e.target.closest('[data-dc]')?.dataset.dc;
+    if (action === 'toggle') { ui.open = !ui.open; save('plovane-chat-open', ui.open); render(); }
+    else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
+    else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);
+    else if (action === 'grant') wb.runCommand(`/agent grant ${wb.quoteArg(ui.active)} . --mode read-write`);
+    else if (action === 'new-agent' && studio().newAgent) studio().newAgent();
+    else if (action === 'add-tab') {
+      const box = e.target.closest('[data-dc]').getBoundingClientRect();
+      const names = agentNames().filter(n => !ui.tabs.includes(n));
+      if (!names.length) { wb.toast(agentNames().length ? 'Every agent already has a tab.' : 'No agents yet. /agent add NAME places one.'); return; }
+      menu.innerHTML = '<div class="dc-menu-head"><b>Open a chat with</b></div>' +
+        names.map(n => `<button type="button" role="menuitem" data-open="${esc(n)}">${avatar(n)}${esc(n)}<small>${esc(runsOn(n))}</small></button>`).join('');
+      menu.hidden = false;
+      menu.style.left = `${box.left}px`;
+      menu.style.top = `${Math.max(8, box.top - menu.getBoundingClientRect().height - 6)}px`;
+    }
+  });
+  root.addEventListener('dblclick', e => {
+    const member = e.target.closest('.dc-member');
+    if (member) show(member.dataset.agent);
+  });
+  menu.addEventListener('click', e => {
+    const open = e.target.closest('[data-open]');
+    if (open) { menu.hidden = true; show(open.dataset.open); }
+  });
+  // Clicking an agent in the side bar's Agents list opens its tab.
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.agent-card');
+    if (!card || e.target.closest('button')) return;
+    const name = findAgent($('b', card)?.textContent || '');
+    if (name) show(name);
+  });
+  $('#provider-select')?.addEventListener('change', redraw);
+
+  // -- Keeping current ----------------------------------------------------------
+
+  // Input: none
+  // Output: void
+  // Processing: Drop tabs for agents that were removed, then fetch news from every agent that is not already being polled.
+  function sync() {
+    if (!wb.board) return;
+    const names = agentNames();
+    const before = ui.tabs.length;
+    ui.tabs = ui.tabs.filter(n => names.includes(n));
+    if (ui.active !== ALL && ui.active !== WHITEBOARD && !names.includes(ui.active)) ui.active = ALL;
+    if (ui.tabs.length !== before) save('plovane-chat-tabs', ui.tabs);
+    names.forEach(n => { if (!convo(n).running) poll(n); });
+    redraw();
+  }
+
+  mount();
+  render();
+  const boot = setInterval(() => { if (!wb.board) return; clearInterval(boot); sync(); }, 200);
+  setInterval(sync, 3000);
+})();

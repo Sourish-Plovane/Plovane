@@ -1,0 +1,672 @@
+{
+  "note": "Repositories and commits the harvested library was built from. seed/entries.jsonl is gitignored as regenerable output; this file is what makes it regenerable. Clone each repo at its recorded commit and run ml.ingest.local_source.harvest_clones over the clones.",
+  "entries": 1581,
+  "sources": [
+    {
+      "repo": "pydantic/pydantic",
+      "commit": "3eca5695dabc5a451ccfc0f4afa802166e61e27a",
+      "entries": 174,
+      "languages": {
+        "html": 1,
+        "javascript": 1,
+        "python": 172
+      }
+    },
+    {
+      "repo": "lodash/lodash",
+      "commit": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8",
+      "entries": 80,
+      "languages": {
+        "javascript": 80
+      }
+    },
+    {
+      "repo": "axios/axios",
+      "commit": "cf744d227a103067d09d5d07aed5a1f2f243791d",
+      "entries": 53,
+      "languages": {
+        "javascript": 53
+      }
+    },
+    {
+      "repo": "pallets/flask",
+      "commit": "d086db856be187255b8ec61ef409357393020f32",
+      "entries": 25,
+      "languages": {
+        "python": 25
+      }
+    },
+    {
+      "repo": "twbs/bootstrap",
+      "commit": "8a350789689484bf76b9e1d981505ba1acfcec8a",
+      "entries": 25,
+      "languages": {
+        "css": 19,
+        "typescript": 6
+      }
+    },
+    {
+      "repo": "fmtlib/fmt",
+      "commit": "b4ffa39b9994c961418406f47358791d89a5aa48",
+      "entries": 19,
+      "languages": {
+        "cpp": 3,
+        "css": 1,
+        "python": 15
+      }
+    },
+    {
+      "repo": "picocss/pico",
+      "commit": "a07563ddc856e6ed31a740e33b0397814227d469",
+      "entries": 1,
+      "languages": {
+        "css": 1
+      }
+    },
+    {
+      "repo": "more-itertools/more-itertools",
+      "commit": "ceafee8ce96f4bc1eb74c528bc247c91d648a0bb",
+      "entries": 113,
+      "languages": {
+        "python": 113
+      }
+    },
+    {
+      "repo": "pytoolz/toolz",
+      "commit": "451af60dec590a6010e2babdbf391ea8f815122f",
+      "entries": 49,
+      "languages": {
+        "python": 49
+      }
+    },
+    {
+      "repo": "mahmoud/boltons",
+      "commit": "d31d821d56c8f7756af9c30a864077f2e5855321",
+      "entries": 59,
+      "languages": {
+        "python": 59
+      }
+    },
+    {
+      "repo": "python-humanize/humanize",
+      "commit": "a95004512dde4e8f0269946bb4af754382347441",
+      "entries": 2,
+      "languages": {
+        "python": 2
+      }
+    },
+    {
+      "repo": "jashkenas/underscore",
+      "commit": "5c1e5f686f8500af9c9d15614ed60289d6d35d6b",
+      "entries": 72,
+      "languages": {
+        "javascript": 72
+      }
+    },
+    {
+      "repo": "validatorjs/validator.js",
+      "commit": "9ff342479591ca5a43cb30000195bcf55c1bbed9",
+      "entries": 63,
+      "languages": {
+        "javascript": 63
+      }
+    },
+    {
+      "repo": "ramda/ramda",
+      "commit": "f4b2e35ff433e18c751326b82acc3c6ab3585e18",
+      "entries": 94,
+      "languages": {
+        "javascript": 94
+      }
+    },
+    {
+      "repo": "jd/tenacity",
+      "commit": "72a0d432ffbd14ef7f5d8d41798a3c296db53cfd",
+      "entries": 6,
+      "languages": {
+        "python": 6
+      },
+      "via": "pypi:tenacity",
+      "url": "https://github.com/jd/tenacity",
+      "license": "Apache-2.0",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:55:41+00:00"
+    },
+    {
+      "repo": "python-validators/validators",
+      "commit": "22786cc6e7283a0fa452c179797e447f798db9f0",
+      "entries": 24,
+      "languages": {
+        "python": 24
+      },
+      "via": "pypi:validators",
+      "url": "https://github.com/python-validators/validators",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:55:44+00:00"
+    },
+    {
+      "repo": "un33k/python-slugify",
+      "commit": "1993bc32d58d5ef1d4dcd3aaf740369c9671cdb2",
+      "entries": 7,
+      "languages": {
+        "python": 7
+      },
+      "via": "pypi:python-slugify",
+      "url": "https://github.com/un33k/python-slugify",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:55:47+00:00"
+    },
+    {
+      "repo": "pallets/click",
+      "commit": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+      "entries": 26,
+      "languages": {
+        "python": 26
+      },
+      "via": "pypi:click",
+      "url": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:55:51+00:00"
+    },
+    {
+      "repo": "encode/httpx",
+      "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "entries": 21,
+      "languages": {
+        "python": 21
+      },
+      "via": "pypi:httpx",
+      "url": "https://github.com/encode/httpx",
+      "license": "BSD-3-Clause",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:55:59+00:00"
+    },
+    {
+      "repo": "python-attrs/attrs",
+      "commit": "d58e3a2c63cb392ffae9503ba49f547a3033a403",
+      "entries": 21,
+      "languages": {
+        "python": 21
+      },
+      "via": "pypi:attrs",
+      "url": "https://github.com/python-attrs/attrs",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:56:08+00:00"
+    },
+    {
+      "repo": "Textualize/rich",
+      "commit": "3a109ccdffe5b2d0e30684a304fbd388e99ce57b",
+      "entries": 24,
+      "languages": {
+        "python": 24
+      },
+      "via": "pypi:rich",
+      "url": "https://github.com/Textualize/rich",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:57:11+00:00"
+    },
+    {
+      "repo": "psf/requests",
+      "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "entries": 33,
+      "languages": {
+        "python": 33
+      },
+      "via": "pypi:requests",
+      "url": "https://github.com/psf/requests",
+      "license": "Apache-2.0",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:57:27+00:00"
+    },
+    {
+      "repo": "dateutil/dateutil",
+      "commit": "261e2913961865300032cf30df1d59f4f0ff6f1a",
+      "entries": 7,
+      "languages": {
+        "python": 7
+      },
+      "via": "pypi:python-dateutil",
+      "url": "https://github.com/dateutil/dateutil",
+      "license": "BSD-3-Clause",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:57:33+00:00"
+    },
+    {
+      "repo": "toss/es-toolkit",
+      "commit": "7a60c332e2f5a69667d8d03661136350f3ed746f",
+      "entries": 28,
+      "languages": {
+        "javascript": 6,
+        "typescript": 22
+      },
+      "via": "npm:es-toolkit",
+      "url": "https://github.com/toss/es-toolkit",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:02+00:00"
+    },
+    {
+      "repo": "TehShrike/deepmerge",
+      "commit": "d774850765a872f0cd642b0c87fc7e841af71f4c",
+      "entries": 3,
+      "languages": {
+        "javascript": 3
+      },
+      "via": "npm:deepmerge",
+      "url": "https://github.com/TehShrike/deepmerge",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:09+00:00"
+    },
+    {
+      "repo": "lukeed/clsx",
+      "commit": "925494cf31bcd97d3337aacd34e659e80cae7fe2",
+      "entries": 1,
+      "languages": {
+        "javascript": 1
+      },
+      "via": "npm:clsx",
+      "url": "https://github.com/lukeed/clsx",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:11+00:00"
+    },
+    {
+      "repo": "uuidjs/uuid",
+      "commit": "4337511b5539394296d45d1ce3e07daa51ce968a",
+      "entries": 11,
+      "languages": {
+        "typescript": 11
+      },
+      "via": "npm:uuid",
+      "url": "https://github.com/uuidjs/uuid",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:16+00:00"
+    },
+    {
+      "repo": "sindresorhus/ky",
+      "commit": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "entries": 3,
+      "languages": {
+        "typescript": 3
+      },
+      "via": "npm:ky",
+      "url": "https://github.com/sindresorhus/ky",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:19+00:00"
+    },
+    {
+      "repo": "sindresorhus/p-limit",
+      "commit": "a8a6fbec4e0e866d6d779b10889bb4f5567e70eb",
+      "entries": 1,
+      "languages": {
+        "javascript": 1
+      },
+      "via": "npm:p-limit",
+      "url": "https://github.com/sindresorhus/p-limit",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:20+00:00"
+    },
+    {
+      "repo": "remeda/remeda",
+      "commit": "800d4e823054b7ee999bc8b7c061f65b6be5805a",
+      "entries": 2,
+      "languages": {
+        "css": 1,
+        "typescript": 1
+      },
+      "via": "npm:remeda",
+      "url": "https://github.com/remeda/remeda",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:25+00:00"
+    },
+    {
+      "repo": "ai/nanoid",
+      "commit": "ca08cb09b1ef3f1a87373f9fc0ebe5d132326e38",
+      "entries": 3,
+      "languages": {
+        "javascript": 3
+      },
+      "via": "npm:nanoid",
+      "url": "https://github.com/ai/nanoid",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:27+00:00"
+    },
+    {
+      "repo": "sindresorhus/query-string",
+      "commit": "8a5b40a3ac9d96e60cc67c70f14600e6106ae672",
+      "entries": 8,
+      "languages": {
+        "javascript": 8
+      },
+      "via": "npm:query-string",
+      "url": "https://github.com/sindresorhus/query-string",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:30+00:00"
+    },
+    {
+      "repo": "iamkun/dayjs",
+      "commit": "86949ca09f12ad94762ce676ba9611b44369be44",
+      "entries": 13,
+      "languages": {
+        "javascript": 13
+      },
+      "via": "npm:dayjs",
+      "url": "https://github.com/iamkun/dayjs",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:36+00:00"
+    },
+    {
+      "repo": "immerjs/immer",
+      "commit": "b80ac34777bbab332d0aa3ded8dc81dc246c1eb9",
+      "entries": 25,
+      "languages": {
+        "css": 1,
+        "javascript": 7,
+        "typescript": 17
+      },
+      "via": "npm:immer",
+      "url": "https://github.com/immerjs/immer",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:40+00:00"
+    },
+    {
+      "repo": "necolas/normalize.css",
+      "commit": "fc091cce1534909334c1911709a39c22d406977b",
+      "entries": 1,
+      "languages": {
+        "css": 1
+      },
+      "url": "https://github.com/necolas/normalize.css",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:41+00:00"
+    },
+    {
+      "repo": "p-ranav/argparse",
+      "commit": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+      "entries": 15,
+      "languages": {
+        "cpp": 15
+      },
+      "url": "https://github.com/p-ranav/argparse",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T05:58:44+00:00"
+    },
+    {
+      "repo": "nlohmann/json",
+      "commit": "f34c246038fae9e95b944246c01d9e7c0444cfe3",
+      "entries": 73,
+      "languages": {
+        "cpp": 63,
+        "python": 10
+      },
+      "url": "https://github.com/nlohmann/json",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:07:43+00:00"
+    },
+    {
+      "repo": "gabime/spdlog",
+      "commit": "e6a32f33494ee84b6e4357c4a2a29e84337c1555",
+      "entries": 7,
+      "languages": {
+        "cpp": 7
+      },
+      "url": "https://github.com/gabime/spdlog",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:07:53+00:00"
+    },
+    {
+      "repo": "NVIDIA/cuda-samples",
+      "commit": "0ec046d5e99d7214cc8e9fbac2cc1e66f3019878",
+      "entries": 124,
+      "languages": {
+        "cpp": 38,
+        "cuda": 60,
+        "python": 26
+      },
+      "url": "https://github.com/NVIDIA/cuda-samples",
+      "license": "BSD-3-Clause",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:03+00:00"
+    },
+    {
+      "repo": "djstrategyllc/python-fintech-utils",
+      "commit": "054ed57eece6551e26af0764e082a0bb42beb753",
+      "entries": 3,
+      "languages": {
+        "python": 3
+      },
+      "host": "gitlab",
+      "url": "https://gitlab.com/djstrategyllc/python-fintech-utils",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:05+00:00"
+    },
+    {
+      "repo": "dslackw/colored",
+      "commit": "f3d799873a7cde62f3c43d74ed6ffc258240d956",
+      "entries": 4,
+      "languages": {
+        "python": 4
+      },
+      "host": "gitlab",
+      "url": "https://gitlab.com/dslackw/colored",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:06+00:00"
+    },
+    {
+      "repo": "microsoft/Florence-2-large",
+      "commit": "21a599d414c4d928c9032694c424fb94458e3594",
+      "entries": 3,
+      "languages": {
+        "python": 3
+      },
+      "host": "huggingface",
+      "kind": "models",
+      "url": "https://huggingface.co/microsoft/Florence-2-large",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:08+00:00"
+    },
+    {
+      "repo": "nomic-ai/nomic-bert-2048",
+      "commit": "7710840340a098cfb869c4f65e87cf2b1b70caca",
+      "entries": 8,
+      "languages": {
+        "python": 8
+      },
+      "host": "huggingface",
+      "kind": "models",
+      "url": "https://huggingface.co/nomic-ai/nomic-bert-2048",
+      "license": "Apache-2.0",
+      "license_basis": "declared",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:10+00:00"
+    },
+    {
+      "repo": "r3gm/Audio_separator",
+      "commit": "d22542b36dd02d79624b981609ceb1dd1b44d653",
+      "entries": 40,
+      "languages": {
+        "python": 40
+      },
+      "host": "huggingface",
+      "kind": "spaces",
+      "url": "https://huggingface.co/spaces/r3gm/Audio_separator",
+      "license": "MIT",
+      "license_basis": "declared",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:12+00:00"
+    },
+    {
+      "repo": "NeuralFalcon/Remove-Silence-From-Audio",
+      "commit": "83268cd146d32c98da1bf5200ac19858a4abf892",
+      "entries": 3,
+      "languages": {
+        "python": 3
+      },
+      "host": "huggingface",
+      "kind": "spaces",
+      "url": "https://huggingface.co/spaces/NeuralFalcon/Remove-Silence-From-Audio",
+      "license": "Apache-2.0",
+      "license_basis": "declared",
+      "limit": 150,
+      "added_at": "2026-12-12T06:16:15+00:00"
+    },
+    {
+      "repo": "date-fns/date-fns",
+      "commit": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "entries": 9,
+      "languages": {
+        "typescript": 9
+      },
+      "subdir": "pkgs/core",
+      "url": "https://github.com/date-fns/date-fns",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-12T06:17:02+00:00"
+    },
+    {
+      "repo": "emilhe/dash-extensions",
+      "commit": "e31454a695587d52cf96c270959623a1ea0d0742",
+      "entries": 14,
+      "languages": {
+        "python": 14
+      },
+      "url": "https://github.com/emilhe/dash-extensions",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-12T21:25:51+00:00"
+    },
+    {
+      "repo": "interpretml/interpret-community",
+      "commit": "a7f178a59e40317f0ada855f7c661dd0284e706a",
+      "entries": 10,
+      "languages": {
+        "python": 10
+      },
+      "url": "https://github.com/interpretml/interpret-community",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-12T21:26:39+00:00"
+    },
+    {
+      "repo": "ethereum/eth-utils",
+      "commit": "c43ff81fc8823eece441d2563d22d2f5a4ae2243",
+      "entries": 23,
+      "languages": {
+        "python": 23
+      },
+      "url": "https://github.com/ethereum/eth-utils",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-12T21:26:42+00:00"
+    },
+    {
+      "repo": "ardatan/graphql-tools",
+      "commit": "cbed0d47ab5e9bf4bbec645ab5e0b9b9d5e28034",
+      "entries": 100,
+      "languages": {
+        "javascript": 65,
+        "typescript": 35
+      },
+      "url": "https://github.com/ardatan/graphql-tools",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-12T21:26:58+00:00"
+    },
+    {
+      "repo": "testing-library/react-hooks-testing-library",
+      "commit": "1e01273374af4e48a0feb1f2233bf6c76d742167",
+      "entries": 6,
+      "languages": {
+        "typescript": 6
+      },
+      "url": "https://github.com/testing-library/react-hooks-testing-library",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-12T21:27:00+00:00"
+    },
+    {
+      "repo": "qu8n/focusbeacon",
+      "commit": "bc57dc459e16a1a5399fd1270589dab48942c8f9",
+      "entries": 34,
+      "languages": {
+        "css": 1,
+        "python": 17,
+        "typescript": 16
+      },
+      "url": "https://github.com/qu8n/focusbeacon",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-13T05:20:51+00:00"
+    },
+    {
+      "repo": "DisplacedForest/ha-hevy-tracker",
+      "commit": "fc42fe8d88085b4933512e20f962726679cdc90f",
+      "entries": 8,
+      "languages": {
+        "javascript": 3,
+        "python": 5
+      },
+      "url": "https://github.com/DisplacedForest/ha-hevy-tracker",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-13T05:21:00+00:00"
+    }
+  ]
+}

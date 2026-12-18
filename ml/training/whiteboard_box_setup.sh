@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Set up a rented GPU box and fine-tune the whiteboard model (LoRA).
+#
+# Run by vast_run.py (run --job whiteboard) from the repository root on the box.
+# Needs GH_TOKEN (read access to this repository and public GitHub) to rebuild
+# the examples from the committed manifest. Results land in
+# ml/artifacts/whiteboard_lora/ for vast_run.py to collect.
+#
+#   WB_MODEL     base model (default Qwen/Qwen2.5-Coder-1.5B-Instruct)
+#   WB_EPOCHS    training epochs (default 3)
+#   WB_FLAGS     extra flags for train_whiteboard_lora.py (e.g. --four-bit for a 7B model)
+#   WB_MODE      "prefer": preference training (prefer_whiteboard.py) from the adapter at WB_ADAPTER_URL
+
+set -euo pipefail
+
+echo "== box =="
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || {
+  echo "no nvidia-smi: this is not a GPU box, stopping" >&2
+  exit 2
+}
+python3 --version
+
+echo
+echo "== python packages =="
+python3 -m pip install -q --upgrade pip
+# Pinned: the training script is written and smoke-tested against exactly these.
+python3 -m pip install -q "transformers==4.56.2" "peft==0.17.1" "trl==0.21.0" "accelerate==1.10.1" "datasets==4.0.0" bitsandbytes hf_transfer
+python3 -m pip install -q -e . --no-deps
+
+echo
+echo "== data =="
+export PYTHONPATH="$PWD"
+python3 -m ml.whiteboard_data.harvest --from-manifest
+python3 -m ml.whiteboard_data.prepare
+
+echo
+echo "== train (or score a trained adapter) =="
+# The base model first, retried: a 14B download (~30 GB) once died on a dropped connection and took the run
+# with it. Each retry resumes the files already fetched.
+# A slow host once took three hours without finishing it, so the download has a
+# deadline: past 40 minutes the run stops (and the box is destroyed) instead.
+export HF_HUB_DOWNLOAD_TIMEOUT=60 HF_HUB_ENABLE_HF_TRANSFER=1
+download_deadline=$(( $(date +%s) + 2400 ))
+downloaded=no
+for attempt in 1 2 3 4 5 6; do
+  left=$(( download_deadline - $(date +%s) ))
+  [ "$left" -gt 0 ] || break
+  if timeout "$left" python3 -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])" \
+      "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}"; then
+    downloaded=yes; break
+  fi
+  echo "model download attempt $attempt failed; retrying"
+  sleep 20
+done
+if [ "$downloaded" != yes ]; then
+  echo "base model not downloaded within 40 minutes: this host is too slow, stopping" >&2
+  exit 3
+fi
+
+# WB_ADAPTER_URL: score an already trained (encrypted) adapter instead of training a new one.
+ADAPTER_FLAG=""
+if [ -n "${WB_ADAPTER_URL:-}" ]; then
+  curl -sSL -o /root/adapter.tar.gz.enc "$WB_ADAPTER_URL"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:WB_KEY \
+    -in /root/adapter.tar.gz.enc -out /root/adapter.tar.gz
+  tar xzf /root/adapter.tar.gz -C /root && rm -f /root/adapter.tar.gz /root/adapter.tar.gz.enc
+  ADAPTER_FLAG="--adapter /root/adapter"
+fi
+if [ "${WB_MODE:-}" = prefer ]; then
+  [ -n "$ADAPTER_FLAG" ] || { echo "preference training needs the adapter to start from (WB_ADAPTER_URL)" >&2; exit 2; }
+  # Versions are drawn with vLLM, in its own environment (its libraries clash with the training ones):
+  # plain transformers took three hours for 472 prompts. If vLLM fails the run stops. transformers is pinned: vLLM 0.10.1 breaks on newer releases
+  # ("Qwen2Tokenizer has no attribute all_special_tokens_extended").
+  # vLLM's Triton kernels compile a small C helper at start-up; the image has no compiler
+  # ("Failed to find C compiler").
+  command -v gcc >/dev/null || { apt-get update -qq && apt-get install -y -qq gcc >/dev/null; }
+  export CC=gcc
+  SAMPLES=ml/artifacts/whiteboard_lora/samples_raw.jsonl
+  LIMIT=$(python3 -c 'import sys; a=sys.argv[1:]; print(a[a.index("--limit-train")+1] if "--limit-train" in a else "")' ${WB_FLAGS:-})
+  if python3 -m venv /root/vllm-env && /root/vllm-env/bin/pip install -q "vllm==0.10.1.1" "transformers==4.56.2" \
+      && /root/vllm-env/bin/python ml/training/sample_whiteboard_vllm.py \
+           --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" --adapter /root/adapter \
+           ${LIMIT:+--limit "$LIMIT"} --out "$SAMPLES"; then
+    echo "vLLM drew the versions"
+  else
+    # The transformers fallback draws too few versions within any affordable time cap; stop now, cheaply.
+    echo "vLLM sampling failed; stopping (see the error above)" >&2
+    exit 4
+  fi
+  python3 ml/training/prefer_whiteboard.py \
+    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" ${WB_FLAGS:-} $ADAPTER_FLAG --samples-file "$SAMPLES"
+else
+  python3 ml/training/train_whiteboard_lora.py \
+    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \
+    --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-} $ADAPTER_FLAG
+fi
+
+echo
+echo "== done =="
+cat ml/artifacts/whiteboard_lora/metrics.json

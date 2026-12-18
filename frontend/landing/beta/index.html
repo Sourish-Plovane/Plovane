@@ -1,0 +1,20 @@
+<!--
+Input: A visit to plovane.com/beta (the link used on YouTube and in posts)
+Output: The landing page, scrolled to the beta application
+Processing: Redirects to ../#beta straight away; the link below is the fallback
+Changed by: Claude
+Date: 2026-12-08
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Apply for the Plovane beta</title>
+  <link rel="canonical" href="https://plovane.com/#beta">
+  <meta http-equiv="refresh" content="0; url=../#beta">
+  <script>location.replace('../#beta');</script>
+</head>
+<body>
+  <p><a href="../#beta">Apply for the Plovane beta</a></p>
+</body>
+</html>
