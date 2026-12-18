@@ -16,6 +16,94 @@ Date: 2026-12-18
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
   <link rel="stylesheet" href="../landing.css">
+  <style>
+    .reset-card {
+      max-width: 420px;
+      margin: 60px auto;
+      padding: 40px 32px;
+      background: #fff;
+      border-radius: 28px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.08);
+      border: 1px solid #ececf2;
+    }
+    .reset-card h1 {
+      font-size: 28px;
+      margin-bottom: 8px;
+      letter-spacing: -0.02em;
+    }
+    .reset-card .description {
+      color: #6e6e73;
+      font-size: 15px;
+      margin-bottom: 30px;
+    }
+    .reset-card .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      color: #8e94a1;
+      margin: 22px 0 6px;
+    }
+    .reset-card .field-label:first-child {
+      margin-top: 0;
+    }
+    .reset-card input[type="password"] {
+      width: 100%;
+      min-height: 52px;
+      border: 1px solid #d4d8e0;
+      border-radius: 10px;
+      padding: 0 16px;
+      font: inherit;
+      font-size: 15px;
+      color: #1d1d1f;
+      box-sizing: border-box;
+    }
+    .reset-card input[type="password"]:focus {
+      outline: none;
+      border-color: #6a5cf6;
+      box-shadow: 0 0 0 4px rgba(106, 92, 246, 0.1);
+    }
+    .reset-card .choose-button {
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 10px;
+      background: #6a5cf6;
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 30px;
+      transition: transform 0.1s, box-shadow 0.2s;
+    }
+    .reset-card .choose-button:active {
+      transform: scale(0.97);
+      box-shadow: 0 4px 12px rgba(106, 92, 246, 0.3);
+    }
+    .reset-card .choose-button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+    .reset-card .error-text {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #bd4747;
+      min-height: 18px;
+      display: none;
+    }
+    .reset-card .reset-success-msg {
+      color: #1f9d55;
+      font-size: 15px;
+      margin-top: 20px;
+      display: none;
+    }
+    .reset-card .reset-success-msg h2 {
+      font-size: 18px;
+      margin-bottom: 6px;
+    }
+  </style>
 </head>
 <body class="page-legal">
   <header class="nav scrolled">
@@ -43,7 +131,7 @@ Date: 2026-12-18
         <p id="reset-error" class="error-text"></p>
       </div>
 
-      <div id="reset-success" style="display: none;">
+      <div id="reset-success" class="reset-success-msg" style="display: none;">
         <h2 style="color: var(--ok); margin-top: 20px;">Password reset successfully!</h2>
         <p>Your password has been updated. Open the Plovane desktop app and sign in with your new password.</p>
       </div>
@@ -64,70 +152,72 @@ Date: 2026-12-18
   </footer>
 
   <script>
-    // Read token from URL query param
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
+    (function() {
+      // Read token from URL query param
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('token');
 
-    const resetPassword = document.getElementById('reset-password');
-    const resetConfirm = document.getElementById('reset-confirm');
-    const resetContinue = document.getElementById('reset-continue');
-    const resetError = document.getElementById('reset-error');
-    const resetForm = document.getElementById('reset-form');
-    const resetSuccess = document.getElementById('reset-success');
-    const resetTitle = document.getElementById('reset-title');
-    const resetDescription = document.getElementById('reset-description');
+      const resetPassword = document.getElementById('reset-password');
+      const resetConfirm = document.getElementById('reset-confirm');
+      const resetContinue = document.getElementById('reset-continue');
+      const resetError = document.getElementById('reset-error');
+      const resetForm = document.getElementById('reset-form');
+      const resetSuccess = document.getElementById('reset-success');
+      const resetTitle = document.getElementById('reset-title');
+      const resetDescription = document.getElementById('reset-description');
 
-    if (!token) {
-      resetTitle.textContent = 'Invalid reset link';
-      resetDescription.textContent = 'This reset link is missing a token. Please request a new one from the Plovane desktop app.';
-      resetForm.style.display = 'none';
-      resetContinue.disabled = true;
-      return;
-    }
-
-    resetContinue.addEventListener('click', async () => {
-      const password = resetPassword.value.trim();
-      const confirm = resetConfirm.value.trim();
-
-      if (!password) {
-        resetError.textContent = 'Enter your new password.';
-        resetError.style.display = 'block';
-        return;
-      }
-      if (password.length < 8) {
-        resetError.textContent = 'Password must be at least 8 characters.';
-        resetError.style.display = 'block';
-        return;
-      }
-      if (password !== confirm) {
-        resetError.textContent = 'Passwords do not match.';
-        resetError.style.display = 'block';
+      if (!token) {
+        resetTitle.textContent = 'Invalid reset link';
+        resetDescription.textContent = 'This reset link is missing a token. Please request a new one from the Plovane desktop app.';
+        resetForm.style.display = 'none';
+        resetContinue.disabled = true;
         return;
       }
 
-      resetContinue.disabled = true;
-      resetError.style.display = 'none';
+      resetContinue.addEventListener('click', async () => {
+        const password = resetPassword.value.trim();
+        const confirm = resetConfirm.value.trim();
 
-      try {
-        const response = await fetch('http://127.0.0.1:8000/api/v1/auth/reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, password }),
-        });
-
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
-          throw new Error(body.message || `HTTP ${response.status}`);
+        if (!password) {
+          resetError.textContent = 'Enter your new password.';
+          resetError.style.display = 'block';
+          return;
+        }
+        if (password.length < 8) {
+          resetError.textContent = 'Password must be at least 8 characters.';
+          resetError.style.display = 'block';
+          return;
+        }
+        if (password !== confirm) {
+          resetError.textContent = 'Passwords do not match.';
+          resetError.style.display = 'block';
+          return;
         }
 
-        resetForm.style.display = 'none';
-        resetSuccess.style.display = 'block';
-      } catch (error) {
-        resetError.textContent = error.message || 'Something went wrong. Please try again.';
-        resetError.style.display = 'block';
-        resetContinue.disabled = false;
-      }
-    });
+        resetContinue.disabled = true;
+        resetError.style.display = 'none';
+
+        try {
+          const response = await fetch('http://127.0.0.1:8000/api/v1/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, password }),
+          });
+
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            throw new Error(body.message || `HTTP ${response.status}`);
+          }
+
+          resetForm.style.display = 'none';
+          resetSuccess.style.display = 'block';
+        } catch (error) {
+          resetError.textContent = error.message || 'Something went wrong. Please try again.';
+          resetError.style.display = 'block';
+          resetContinue.disabled = false;
+        }
+      });
+    })();
   </script>
 </body>
 </html>
