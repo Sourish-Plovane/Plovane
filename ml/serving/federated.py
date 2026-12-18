@@ -103,14 +103,14 @@ def adopted_ids(engine) -> set[str]:
     return cached
 
 
-# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), brief (bool), online (bool), own_lines (int | None), user (str | None), engine (Any | None)
+# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), brief (bool), online (bool), own_lines (int | None), user (str | None), engine (Any | None), path (str | None)
 # Output: dict[str, Any]
-# Processing: Search the library and the live sources at once, merge them by fit, apply the promotion rule, and add advice (use, check or write); a brief reply carries only the advised result.
+# Processing: Search the library and the live sources at once, merge them by fit, apply the promotion rule, and add advice (use, check or write); a brief reply carries only the advised result, and with a path a "use" is written into it at once (saving the use_helper call).
 # Changed by: Claude Code
 # Date: 2026-12-16
 def search(query: str, *, language: str | None = None, k: int = 3, dependencies: list[str] | None = None,
            drop_in_only: bool = False, brief: bool = True, online: bool = True, own_lines: int | None = None,
-           user: str | None = None, engine: Any | None = None) -> dict[str, Any]:
+           user: str | None = None, engine: Any | None = None, path: str | None = None) -> dict[str, Any]:
     from ml.serving import sources
     from ml.serving.adoption import apply_promotion, current_user
     from ml.serving.decision import decide
@@ -158,6 +158,10 @@ def search(query: str, *, language: str | None = None, k: int = 3, dependencies:
             **({"still_looking": live["pending"]} if live.get("pending") else {}),
             **({"unavailable": [e["source"] for e in live["errors"]]} if live.get("errors") else {}),
         }
+    if path and advice.get("do") == "use" and advice.get("id"):
+        done = use(advice["id"], path, user=user)
+        out_data["written"] = ({k: done[k] for k in ("name", "signature", "path", "already") if k in done}
+                               if done.get("ok", True) and not done.get("error") else {"error": done.get("error")})
     return out
 
 

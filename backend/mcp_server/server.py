@@ -42,6 +42,9 @@ best result is right against what writing the code yourself costs. Follow it, an
 you have no better idea: if you know a short way to write it, pass own_lines (how long yours would be)
 and the advice measures the library against that. When a result says 'installed', import it from that package. Otherwise call use_helper(id, path): it writes the
 helper into your file with its attribution comment and licence, so you never type the code out.
+Pass path (the file you are writing) to search_helpers and a "use" is written there in the same call
+(data.written): no use_helper call needed. When the advice is "write" and it names a package, installing
+that package beats writing the code.
 Writing a CI workflow, Dockerfile or config file? Search with language "yaml", "dockerfile" or
 "toml" and use_helper the template into the file (replace any fill_in placeholders it reports).
 Planning several functions? batch_search them in one call. Pass with_code=True only to read the
@@ -79,16 +82,16 @@ def _source(path: str | None, code: str | None, filename: str | None) -> tuple[s
 # -- Basic ---------------------------------------------------------------------
 
 
-# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), with_code (bool)
+# Input: query (str), language (str | None), k (int), dependencies (list[str] | None), drop_in_only (bool), with_code (bool), own_lines (int | None), path (str | None)
 # Output: dict[str, Any]
-# Processing: MCP tool: search the library with the full B06 pipeline; brief by default.
+# Processing: MCP tool: search the library with the full B06 pipeline; brief by default; with a path, a "use" is written straight in.
 # Changed by: Claude Code
 # Date: 2026-12-15
 @mcp.tool()
 def search_helpers(
     query: str, language: str | None = None, k: int = 3,
     dependencies: list[str] | None = None, drop_in_only: bool = False,
-    with_code: bool = False, own_lines: int | None = None,
+    with_code: bool = False, own_lines: int | None = None, path: str | None = None,
 ) -> dict[str, Any]:
     """Search the helper library for code that does what `query` describes.
 
@@ -111,12 +114,14 @@ def search_helpers(
     (get_helper(id), keep it only if it beats what you would write) or "write"
     (write it yourself). If you already know how to write it, pass own_lines
     (how long yours would be): a short idea of your own wins unless the
-    library's is nearly certain.
+    library's is nearly certain. path: the file the helper is for; when the
+    advice is "use" it is written there straight away (data.written), so no
+    use_helper call is needed.
     """
     from ml.serving import federated
 
     return federated.search(query, language=language, k=k, dependencies=dependencies,
-                            drop_in_only=drop_in_only, brief=not with_code, own_lines=own_lines)
+                            drop_in_only=drop_in_only, brief=not with_code, own_lines=own_lines, path=path)
 
 
 # Input: block_id (str), path (str), create (bool)

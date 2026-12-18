@@ -105,3 +105,22 @@ def test_brief_reply_carries_only_the_advised_result(monkeypatch):
     assert "error" not in out
     full = federated.search("retry a call", engine=_Engine(), user="t", brief=False)
     assert len(full["data"]["recommendations"]) == 2
+
+
+# Input: monkeypatch
+# Output: None
+# Processing: With a path, a "use" advice is written straight into the file and reported as data.written; without one nothing is written.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_search_with_a_path_writes_the_advised_helper(monkeypatch):
+    from ml.serving import federated
+
+    monkeypatch.setenv("PLOVANE_LIVE", "0")
+    calls = []
+    monkeypatch.setattr(federated, "use", lambda block_id, path, user=None: calls.append((block_id, path)) or
+                        {"name": "retry_call", "signature": "(f, tries)", "path": path})
+    out = federated.search("retry a call", engine=_Engine(), user="t", path="app/net.py")
+    assert calls == [("lib:retry_call", "app/net.py")]
+    assert out["data"]["written"] == {"name": "retry_call", "signature": "(f, tries)", "path": "app/net.py"}
+    calls.clear()
+    assert "written" not in federated.search("retry a call", engine=_Engine(), user="t")["data"] and calls == []
