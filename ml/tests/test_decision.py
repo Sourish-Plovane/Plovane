@@ -124,3 +124,48 @@ def test_search_with_a_path_writes_the_advised_helper(monkeypatch):
     assert out["data"]["written"] == {"name": "retry_call", "signature": "(f, tries)", "path": "app/net.py"}
     calls.clear()
     assert "written" not in federated.search("retry a call", engine=_Engine(), user="t")["data"] and calls == []
+
+
+# Input: none
+# Output: None
+# Processing: A strong result that carries neither of the request's two rarest words is advised against; one that carries a rare word (or a word sharing its first five letters) is still used.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_results_missing_the_key_words_are_written_instead():
+    counts = {"convert": 80, "integer": 20, "float": 25, "truncate": 7, "string": 90, "character": 30}
+    off = {"name": "float_to_255", "fit": "strong", "description": "Converts a float to an integer from 0 to 255.",
+           "lines": 30}
+    assert decide("convert an integer to a Roman numeral", [off], counts=counts)["do"] == "write"
+    near = {"name": "ellipsize", "fit": "strong", "description": "Shorten text to at most max_len characters.",
+            "lines": 30}
+    assert decide("truncate a string to n characters and add an ellipsis", [near], counts=counts)["do"] == "use"
+
+
+# Input: none
+# Output: None
+# Processing: Covered languages are those with at least COVERED_MIN library functions, config templates aside.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_covered_languages_need_enough_functions(tmp_path):
+    import json
+
+    from ml.serving import engine
+
+    rows = [{"language": "python"}] * engine.COVERED_MIN + [{"language": "go"}] * 3 + \
+        [{"language": "yaml"}] * engine.COVERED_MIN
+    library = tmp_path / "entries.jsonl"
+    library.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert engine.covered_languages(library) == ["python"]
+    assert engine.covered_languages(tmp_path / "missing.jsonl") == []
+
+
+# Input: none
+# Output: None
+# Processing: Functions named like tests are recognised (and so never offered); ordinary names that merely start with "test" letters are not.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_test_functions_are_recognised():
+    from ml.serving.engine import TEST_NAME
+
+    assert all(TEST_NAME.match(n) for n in ("test_cacheduuid", "testParse", "TestClient", "Test_x"))
+    assert not any(TEST_NAME.match(n) for n in ("testify", "tester", "attest", "uuid4"))

@@ -21,12 +21,15 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from ml.serving import llm
-from ml.serving.engine import get_engine, reload_engine
+from ml.serving.engine import covered_languages, get_engine, reload_engine
 
 INSTRUCTIONS = """\
 Plovane's code library: verified, licence-checked helper functions and templates taken from
 GitHub, GitLab, Hugging Face, PyPI and npm, each cited (source link at a pinned commit,
 copyright holder, licence).
+
+The library holds code in {covered}. Search only in those languages (and for config templates): elsewhere a
+search finds too little to pay for itself, so write the function yourself or install a package you know.
 
 Before writing a general-purpose function that would take you more than about 15 lines
 (retrying with backoff, debouncing, parsing a format, validating input, deep merging), search
@@ -62,7 +65,7 @@ publish_to_library only when they say yes, with the licence they choose. Never p
 
 This server does not edit the whiteboard: Plovane updates it on its own as the code changes."""
 
-mcp = MCPServer("plovane", instructions=INSTRUCTIONS)
+mcp = MCPServer("plovane", instructions=INSTRUCTIONS.format(covered=", ".join(covered_languages()) or "no language yet"))
 
 
 # Input: path (str | None), code (str | None), filename (str | None)

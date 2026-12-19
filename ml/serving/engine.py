@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import threading
 import time
 from collections import Counter
@@ -33,6 +34,38 @@ BASE_ENCODER = WEIGHTS_DIR / "unixcoder-base"
 CROSS_ENCODER = WEIGHTS_DIR / "cross-encoder-stage2" / "cross_encoder_final.pt"
 CROSS_ENCODER_VERSION = "cross-encoder-20261017T142721Z"
 CACHE = Path(__file__).resolve().parent / ".cache"
+TEST_NAME = re.compile(r"^(test_|test[A-Z]|Test[A-Z_])")
+"""A function named like a test (test_cacheduuid): it checks code rather than doing a job, so it is never offered.
+Ingest skips test files by path; these came from test functions kept beside the code."""
+
+COVERED_MIN = 100
+"""A language is covered when the library holds at least this many of its functions. In Experiment 6 every search in
+a language below it (Go, Java, Kotlin, Swift, C#, PHP, C, CUDA: 0 to 60 functions) cost more than it saved, while
+skipping them turned the overall result from a loss to a saving on all three request sets."""
+
+
+# Input: path (Path)
+# Output: list[str]
+# Processing: The code languages the library holds at least COVERED_MIN functions of, most first (config templates aside), read from the library file without loading the models.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def covered_languages(path: Path = LIBRARY) -> list[str]:
+    import json
+
+    from ml.ingest.extract import CONFIG_LANGUAGES
+
+    counts: Counter = Counter()
+    try:
+        with open(path) as handle:
+            for line in handle:
+                try:
+                    counts[json.loads(line).get("language")] += 1
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return [lang for lang, n in counts.most_common() if lang and n >= COVERED_MIN and lang not in CONFIG_LANGUAGES]
+
 
 SAME_THRESHOLD = 0.92
 """Cosine at which a file's helper counts as already in the library.
@@ -283,7 +316,7 @@ class Engine:
         from ml.retrieval.bi_encoder import CodeBiEncoder
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        entries = list(load_dataset(LIBRARY).entries)
+        entries = [e for e in load_dataset(LIBRARY).entries if not TEST_NAME.match(e.name)]
         known = {e.id for e in entries}
         personal = personal_library()
         if personal.exists():

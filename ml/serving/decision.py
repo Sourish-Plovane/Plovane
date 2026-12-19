@@ -50,6 +50,9 @@ P_NAMED = 0.9
 P_COMMON_WORDS_ONLY = 0.7
 """A strong result whose only words in common with the request are common ones ("validate", "merge", "json"):
 on the gold set this caught every wrong strong pick (and 25 right ones, which then cost a read, not a rework)."""
+P_MISSES_KEY_WORDS = 0.2
+"""A result not named for the request that carries neither of its two rarest words (float_to_255 for "convert an
+integer to a Roman numeral", to_lower_ for "camelCase to snake_case"): each such pick in Experiment 6 was wrong."""
 COMMON_WORD_COUNT = 30
 """A word used by more entries than this (names and descriptions) is common in the library."""
 USE_FLOOR = 0.75
@@ -74,7 +77,7 @@ def code_tokens(card: dict[str, Any]) -> int:
 # Changed by: Claude Code
 # Date: 2026-12-16
 def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> float:
-    from ml.ranking.name_match import common_words_only, name_match, query_words, shares_words
+    from ml.ranking.name_match import common_words_only, misses_key_words, name_match, query_words, shares_words
 
     fit = card.get("fit") or "possible"
     p = P_RIGHT.get(fit, P_RIGHT["possible"])
@@ -86,6 +89,9 @@ def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> flo
         p = P_COMMON_WORDS_ONLY
     if fit != "weak" and name_match(card.get("name") or "", query_words(query)) == 1.0:
         p = max(p, P_NAMED)
+    elif fit != "weak" and counts and misses_key_words(query, card.get("name") or "", card.get("comments") or
+                                                       card.get("description") or "", counts):
+        p = min(p, P_MISSES_KEY_WORDS)
     if card.get("from") == "github" or card.get("new"):
         named = name_match(card.get("name") or "", query_words(query)) == 1.0
         p = min(p, P_GITHUB_NAMED if named else P_GITHUB if shared else P_GITHUB_NO_WORDS)

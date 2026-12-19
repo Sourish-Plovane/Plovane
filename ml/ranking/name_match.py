@@ -128,3 +128,25 @@ def common_words_only(query: str, name: str, description: str, counts, common: i
     have = {stem(w) for w in name_words(name)} | query_words(description or "")
     shared = wanted & have
     return bool(shared) and all(counts.get(w, 0) > common for w in shared)
+
+
+KEY_WORDS = 2
+"""How many of a request's rarest words make up what it is about ("roman" and "numeral" in "convert an integer to a Roman numeral")."""
+KEY_PREFIX = 5
+"""Two words that start with the same this many letters count as one ("ellipsis" and "ellipsize")."""
+
+
+# Input: query (str), name (str), description (str), counts (dict)
+# Output: bool
+# Processing: True when the result's name and description carry none of the request's rarest specific words (by library word counts), so it is likely about something else.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def misses_key_words(query: str, name: str, description: str, counts) -> bool:
+    wanted = sorted((w for w in query_words(query) if w not in GENERIC and len(w) >= 3), key=lambda w: (counts.get(w, 0), w))
+    if not wanted:
+        return False
+    have = {stem(w) for w in name_words(name)} | query_words(description or "")
+    for word in wanted[:KEY_WORDS]:
+        if word in have or (len(word) >= KEY_PREFIX and any(h[:KEY_PREFIX] == word[:KEY_PREFIX] for h in have)):
+            return False
+    return True
