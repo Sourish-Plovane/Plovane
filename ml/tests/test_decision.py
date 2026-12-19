@@ -151,7 +151,7 @@ def test_covered_languages_need_enough_functions(tmp_path):
 
     from ml.serving import engine
 
-    rows = [{"language": "python"}] * engine.COVERED_MIN + [{"language": "go"}] * 3 + \
+    rows = [{"language": "python"}] * engine.COVERED_MIN + [{"language": "go"}] * (engine.COVERED_MIN - 1) + \
         [{"language": "yaml"}] * engine.COVERED_MIN
     library = tmp_path / "entries.jsonl"
     library.write_text("\n".join(json.dumps(r) for r in rows) + "\n")

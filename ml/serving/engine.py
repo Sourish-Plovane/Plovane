@@ -38,10 +38,11 @@ TEST_NAME = re.compile(r"^(test_|test[A-Z]|Test[A-Z_])")
 """A function named like a test (test_cacheduuid): it checks code rather than doing a job, so it is never offered.
 Ingest skips test files by path; these came from test functions kept beside the code."""
 
-COVERED_MIN = 100
-"""A language is covered when the library holds at least this many of its functions. In Experiment 6 every search in
-a language below it (Go, Java, Kotlin, Swift, C#, PHP, C, CUDA: 0 to 60 functions) cost more than it saved, while
-skipping them turned the overall result from a loss to a saving on all three request sets."""
+COVERED_MIN = 300
+"""A language is covered when the library holds at least this many of its functions. In Experiment 6 searches lost
+tokens in every language below it on all three request sets (C++ with 160 functions: -12% to -29%; Go, Java, Kotlin,
+Swift, C#, PHP, C, CUDA: 0 to 60), while Python, JavaScript and TypeScript (480 to 1,330) saved; searching only
+those turned the overall result from a loss (-8.1%, -16.0%, +0.3%) to a saving (+3.7%, +2.4%, +7.3%)."""
 
 
 # Input: path (Path)
