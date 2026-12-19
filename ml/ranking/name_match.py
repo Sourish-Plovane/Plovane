@@ -14,8 +14,11 @@ import re
 
 STOPWORDS = frozenset(
     "a an the of to in into on for from with by and or as at is it its be this that these those "
-    "using use my our your some any all each every one two number numbers".split()
+    "using use my our your some any all each every one two number numbers "
+    "so only once most per than then when while until after before without within given just very also but if".split()
 )
+"""Grammar words, never what a request is about: "once" in "runs at most once per interval" asks for a throttle, so a
+function named once (run a function a single time) is not named for it."""
 GENERIC = frozenset(
     "function func fn get set is has make do run value values data item items thing object obj "
     "string str list array dict map new create helper util utils main call apply load id default "

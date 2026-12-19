@@ -169,3 +169,14 @@ def test_test_functions_are_recognised():
 
     assert all(TEST_NAME.match(n) for n in ("test_cacheduuid", "testParse", "TestClient", "Test_x"))
     assert not any(TEST_NAME.match(n) for n in ("testify", "tester", "attest", "uuid4"))
+
+
+# Input: none
+# Output: None
+# Processing: A function named for a grammar word of the request (once in "at most once per interval") is not named for it, so missing the request's key words makes the advice "write".
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_grammar_words_do_not_name_a_result():
+    counts = {"throttle": 3, "interval": 3, "once": 17, "runs": 103}
+    once = {"name": "once", "fit": "strong", "description": "Decorator that runs a function only one time.", "lines": 30}
+    assert decide("throttle a function so it runs at most once per interval", [once], counts=counts)["do"] == "write"
