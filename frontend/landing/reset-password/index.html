@@ -152,10 +152,17 @@ Date: 2026-12-18
   </footer>
 
   <script>
+    // Set to your local auth server when testing locally (e.g. http://127.0.0.1:8000/api/v1).
+    // Leave as null in production to use same-origin /api/v1 (Cloudflare Worker -> backend).
+    window.PLOVANE_AUTH_API = null;
     (function() {
-      // Read token from URL query param
+      // Read token from query param or /reset-password/<token> path
       const params = new URLSearchParams(window.location.search);
-      const token = params.get('token');
+      let token = params.get('token');
+      if (!token) {
+        const m = window.location.pathname.match(/\/reset-password\/?([^/?#]+)/);
+        if (m) token = decodeURIComponent(m[1]);
+      }
 
       const resetPassword = document.getElementById('reset-password');
       const resetConfirm = document.getElementById('reset-confirm');
@@ -198,7 +205,8 @@ Date: 2026-12-18
         resetError.style.display = 'none';
 
         try {
-          const response = await fetch(window.location.origin + '/api/v1/auth/reset-password', {
+          const authBase = (window.PLOVANE_AUTH_API || (window.location.origin + '/api/v1')).replace(/\/$/, '');
+          const response = await fetch(authBase + '/auth/reset-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token, password }),
