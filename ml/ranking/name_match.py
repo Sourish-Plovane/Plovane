@@ -137,6 +137,10 @@ KEY_WORDS = 2
 """How many of a request's rarest words make up what it is about ("roman" and "numeral" in "convert an integer to a Roman numeral")."""
 KEY_PREFIX = 5
 """Two words that start with the same this many letters count as one ("ellipsis" and "ellipsize")."""
+KEY_RARE = 10
+"""A request word used by at most this many library entries names the thing itself ("email", "debounce"): a result
+that lacks it is about something else, whatever else it shares."""
+"""Two words that start with the same this many letters count as one ("ellipsis" and "ellipsize")."""
 
 
 # Input: query (str), name (str), description (str), counts (dict)
@@ -149,7 +153,33 @@ def misses_key_words(query: str, name: str, description: str, counts) -> bool:
     if not wanted:
         return False
     have = {stem(w) for w in name_words(name)} | query_words(description or "")
-    for word in wanted[:KEY_WORDS]:
-        if word in have or (len(word) >= KEY_PREFIX and any(h[:KEY_PREFIX] == word[:KEY_PREFIX] for h in have)):
-            return False
-    return True
+    if counts.get(wanted[0], 0) <= KEY_RARE and not carried(wanted[0], have):
+        return True  # the request's own rare word is absent: bsc_address for "a valid email address"
+    return not any(carried(word, have) for word in wanted[:KEY_WORDS])
+
+
+# Input: word (str), have (set[str])
+# Output: bool
+# Processing: Whether a stemmed word, or one starting with the same KEY_PREFIX letters, is among a result's words.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def carried(word: str, have: set[str]) -> bool:
+    return word in have or (len(word) >= KEY_PREFIX and any(h[:KEY_PREFIX] == word[:KEY_PREFIX] for h in have))
+
+
+PREDICATE = re.compile(r"^_*(is|has|can|should|check|validate|valid|verify)(_|[A-Z]|$)")
+"""A function that answers yes or no about its input (is_uuid, hasKey, validate_email)."""
+CHECK_NAME_WORDS = frozenset({"validator", "checker", "validate", "verify", "verifier"})
+"""Name words that make any function a check (uuid_validator)."""
+ASKS_A_CHECK = frozenset("is are has have can check checks whether valid validate validates verify test tests if".split())
+"""Words that make a request ask for a yes-or-no answer."""
+
+
+# Input: query (str), name (str)
+# Output: bool
+# Processing: True when the result is a yes-or-no check (is_uuid) but the request asks for something to be made or done ("generate a UUID").
+# Changed by: Claude Code
+# Date: 2026-12-18
+def wrong_kind(query: str, name: str) -> bool:
+    checks = bool(PREDICATE.match(name)) or bool({w.lower() for w in name_words(name)} & CHECK_NAME_WORDS)
+    return checks and not (set(re.findall(r"[a-z]+", query.lower())) & ASKS_A_CHECK)

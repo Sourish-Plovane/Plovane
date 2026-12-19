@@ -56,7 +56,7 @@ def test_p_right_signals():
 def test_common_words_only_is_checked():
     counts = {"validate": 43, "isbn": 0, "ssn": 2, "retry": 6, "call": 50}
     wrong = {"name": "fr_ssn", "fit": "strong", "description": "Validate a French social security number.", "lines": 30}
-    assert decide("validate an ISBN-13 number", [wrong], counts=counts)["do"] == "check"
+    assert decide("validate an ISBN-13 number", [wrong], counts=counts)["do"] != "use"  # checked, or written: ISBN is absent
     assert decide("validate an ISBN-13 number", [wrong])["do"] == "use"  # without counts nothing changes
     right = {"name": "retry_call", "fit": "strong", "description": "Retry a call with backoff.", "lines": 30}
     assert decide("retry a function with exponential backoff", [right], counts=counts)["do"] == "use"
@@ -132,7 +132,8 @@ def test_search_with_a_path_writes_the_advised_helper(monkeypatch):
 # Changed by: Claude Code
 # Date: 2026-12-18
 def test_results_missing_the_key_words_are_written_instead():
-    counts = {"convert": 80, "integer": 20, "float": 25, "truncate": 7, "string": 90, "character": 30}
+    counts = {"convert": 80, "integer": 20, "float": 25, "truncate": 7, "string": 90, "character": 30,
+              "add": 34}
     off = {"name": "float_to_255", "fit": "strong", "description": "Converts a float to an integer from 0 to 255.",
            "lines": 30}
     assert decide("convert an integer to a Roman numeral", [off], counts=counts)["do"] == "write"
@@ -180,3 +181,32 @@ def test_grammar_words_do_not_name_a_result():
     counts = {"throttle": 3, "interval": 3, "once": 17, "runs": 103}
     once = {"name": "once", "fit": "strong", "description": "Decorator that runs a function only one time.", "lines": 30}
     assert decide("throttle a function so it runs at most once per interval", [once], counts=counts)["do"] == "write"
+
+
+# Input: none
+# Output: None
+# Processing: A result lacking the request's own rare word (email) is written instead, and a yes-or-no check (is_uuid, uuid_validator) is not offered for a request to make something; it still is for a request to check.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_rare_word_and_wrong_kind_are_written_instead():
+    counts = {"email": 7, "addres": 14, "valid": 40, "uuid": 6, "generate": 30, "random": 22, "version": 40,
+              "whether": 60, "check": 80}
+    bsc = {"name": "bsc_address", "fit": "strong", "description": "Return whether the value is a valid binance address.",
+           "lines": 30}
+    assert decide("check whether a string is a valid email address", [bsc], counts=counts)["do"] == "write"
+    for name in ("is_uuid", "uuid_validator"):
+        card = {"name": name, "fit": "strong", "description": "Check the argument is a valid UUID.", "lines": 30}
+        assert decide("generate a random version 4 UUID string", [card], counts=counts)["do"] == "write"
+        assert decide("check whether a string is a valid UUID", [card], counts=counts)["do"] == "use"
+
+
+# Input: none
+# Output: None
+# Processing: A result named for the request is advised over a higher-ranked one that is only as likely.
+# Changed by: Claude Code
+# Date: 2026-12-18
+def test_named_result_beats_a_higher_ranked_one():
+    first = {"block_id": "a", "name": "escape_control_codes", "fit": "strong", "lines": 30,
+             "description": "Replace control codes with their escaped equivalent in the text."}
+    named = {"block_id": "b", "name": "escape_html", "fit": "strong", "lines": 30, "description": "Escape html."}
+    assert decide("escape HTML special characters in a string", [first, named])["id"] == "b"

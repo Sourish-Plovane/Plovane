@@ -77,7 +77,7 @@ def code_tokens(card: dict[str, Any]) -> int:
 # Changed by: Claude Code
 # Date: 2026-12-16
 def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> float:
-    from ml.ranking.name_match import common_words_only, misses_key_words, name_match, query_words, shares_words
+    from ml.ranking.name_match import common_words_only, misses_key_words, name_match, query_words, shares_words, wrong_kind
 
     fit = card.get("fit") or "possible"
     p = P_RIGHT.get(fit, P_RIGHT["possible"])
@@ -92,6 +92,8 @@ def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> flo
     elif fit != "weak" and counts and misses_key_words(query, card.get("name") or "", card.get("comments") or
                                                        card.get("description") or "", counts):
         p = min(p, P_MISSES_KEY_WORDS)
+    if wrong_kind(query, card.get("name") or ""):
+        p = min(p, P_MISSES_KEY_WORDS)  # is_uuid for "generate a UUID": a check, not the thing asked for
     if card.get("from") == "github" or card.get("new"):
         named = name_match(card.get("name") or "", query_words(query)) == 1.0
         p = min(p, P_GITHUB_NAMED if named else P_GITHUB if shared else P_GITHUB_NO_WORDS)
@@ -134,8 +136,14 @@ def decide(query: str, cards: list[dict[str, Any]], own_lines: int | None = None
         if packages:  # a package that does it beats both: installing is one line
             why += f"; or install a package if one does the job ({packages[0]})"
         return {"do": "write", "why": why}
-    # The likeliest result wins, then the higher-ranked one: a longer function "saves" more tokens but is no better a fit.
-    w, card = max(useful, key=lambda pair: (pair[0]["p_right"], -cards.index(pair[1])))
+    # A result named for the request wins (escape_html for "escape HTML special characters", over a higher-ranked
+    # escape_control_codes), then the likeliest, then the higher-ranked: a longer function "saves" more tokens but is
+    # no better a fit.
+    from ml.ranking.name_match import name_match, query_words
+
+    words = query_words(query)
+    w, card = max(useful, key=lambda pair: (name_match(pair[1].get("name") or "", words) == 1.0,
+                                            pair[0]["p_right"], -cards.index(pair[1])))
     name = card.get("name") or card.get("block_id")
     if w["action"] == "use":
         why = f"{name} is right about {round(100 * w['p_right'])}% of the time and saves about {w['saves']} tokens"
