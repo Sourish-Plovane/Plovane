@@ -526,11 +526,14 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
         block = ctx.new_block("file", os.path.basename(file), parent=parent, path=file,
                               meta={"language": codegen.language_of(file)})
         added_blocks.append(block.id)
-    missing = []
+    missing, back = [], []
     for block in ctx.board.blocks.values():
         if block.kind in ("file", "folder") and block.path and not ctx.fs.exists(block.path):
             block.status = "missing"
             missing.append(block.id)
+        elif block.kind in ("file", "folder") and block.path and block.status == "missing":
+            block.status = "built"  # the file is back on disk (rewritten, restored from git): drop the badge
+            back.append(block.id)
     if flag(arrows):
         modules = python_modules(ctx)
         for file in files:
@@ -557,7 +560,7 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
             except OpError as exc:  # e.g. an agent without whole-board access: the import still stands
                 ctx.notes.append(f"{op} skipped: {exc.message}")
     return {"files_found": len(files), "blocks_added": added_blocks, "import_arrows_added": added_arrows,
-            "missing_on_disk": missing, "summarised": sum(1 for v in ((extras.get("summaries") or {}).get("files") or {}).values() if v),
+            "missing_on_disk": missing, "back_on_disk": back, "summarised": sum(1 for v in ((extras.get("summaries") or {}).get("files") or {}).values() if v),
             "routes_found": (extras.get("routes") or {}).get("routes", 0)}
 
 
