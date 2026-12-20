@@ -20229,9 +20229,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Dark-theme surfaces shared by whiteboard panels and popups.",
+    "summary": "Dark-theme overrides for panels that were still using light-only colours.",
     "summary_by": "parser",
-    "summary_hash": "f6b7663cf1eb"
+    "summary_hash": "4c82b5a7f35b"
    },
    "name": "dark-surfaces.css",
    "parent": "frontend-whiteboard",
@@ -20690,7 +20690,7 @@
     "language": "javascript",
     "summary": "Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's overlay state Output: The overlay bar under\u2026",
     "summary_by": "parser",
-    "summary_hash": "99dc5e6dd2f4"
+    "summary_hash": "3dc4cefd8cee"
    },
    "name": "explorer.js",
    "parent": "frontend-whiteboard",
@@ -21393,7 +21393,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Whiteboard",
     "summary_by": "parser",
-    "summary_hash": "88b191a5da7f"
+    "summary_hash": "39badec95b37"
    },
    "name": "index.html",
    "parent": "frontend-whiteboard",
@@ -21437,7 +21437,7 @@
     "language": "html",
     "summary": "Web page: Plovane",
     "summary_by": "parser",
-    "summary_hash": "bce35793db6c"
+    "summary_hash": "419ed45d39ec"
    },
    "name": "index.html",
    "parent": "frontend-whiteboard-next",
@@ -21481,7 +21481,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Code with AI, confidently.",
     "summary_by": "parser",
-    "summary_hash": "d5e6a4a2c4ca"
+    "summary_hash": "2581ea44df8f"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -21556,6 +21556,28 @@
    "w": 160,
    "x": 20,
    "y": 40
+  },
+  "index-js-2": {
+   "h": 60,
+   "id": "index-js-2",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Input: Every request to plovane.com and www.plovane.com Output: The landing page files, or the backend's answer\u2026",
+    "summary_by": "parser",
+    "summary_hash": "5e8efc8dbda7"
+   },
+   "name": "index.js",
+   "parent": "worker",
+   "path": "worker/index.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 48.0
   },
   "init-py": {
    "h": 60,
@@ -22443,7 +22465,7 @@
     "language": "javascript",
     "summary": "Input: The verified library (/library, /library show, /rank) and the whiteboard's focus Output: A searchable browser\u2026",
     "summary_by": "parser",
-    "summary_hash": "859e61bb6a56"
+    "summary_hash": "d12a1e554bc3"
    },
    "name": "library.js",
    "parent": "frontend-whiteboard",
@@ -24406,7 +24428,7 @@
     "language": "python",
     "summary": "The whiteboard's local HTTP API, for the desktop app and the CLI.",
     "summary_by": "parser",
-    "summary_hash": "5d89f7659614"
+    "summary_hash": "279c487397cb"
    },
    "name": "server.py",
    "parent": "backend-whiteboard",
@@ -26861,7 +26883,7 @@
     "language": "css",
     "summary": "Input: Whiteboard elements, theme, and viewport size Output: Styled canvas, side panel, and prompt panel Processing\u2026",
     "summary_by": "parser",
-    "summary_hash": "832e6e7f24a5"
+    "summary_hash": "512a0847dbbc"
    },
    "name": "whiteboard.css",
    "parent": "frontend-whiteboard",
@@ -26905,7 +26927,7 @@
     "language": "javascript",
     "summary": "Input: Whiteboard actions and server project state Output: Updated canvas, panels, and command results Processing: Loads\u2026",
     "summary_by": "parser",
-    "summary_hash": "22b9583de0f3"
+    "summary_hash": "331dcf66da40"
    },
    "name": "whiteboard.js",
    "parent": "frontend-whiteboard",
@@ -27005,6 +27027,23 @@
    "w": 160,
    "x": 756.0,
    "y": 704.0
+  },
+  "worker": {
+   "h": 140,
+   "id": "worker",
+   "kind": "folder",
+   "layer": 2,
+   "meta": {},
+   "name": "worker",
+   "parent": null,
+   "path": "worker",
+   "preset": "folder",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 220,
+   "x": 4292.0,
+   "y": 3020.0
   }
  },
  "compiles": {},
@@ -27616,6 +27655,18 @@
    "method": "GET",
    "mock": null,
    "path": "/whiteboard/<path:asset>",
+   "request": null,
+   "response": null,
+   "service": "server-py-2",
+   "status": "built"
+  },
+  "server-py-2:GET /whiteboard/brand-mark.png": {
+   "handler": "backend/whiteboard/server.py",
+   "id": "server-py-2:GET /whiteboard/brand-mark.png",
+   "last_test": null,
+   "method": "GET",
+   "mock": null,
+   "path": "/whiteboard/brand-mark.png",
    "request": null,
    "response": null,
    "service": "server-py-2",
