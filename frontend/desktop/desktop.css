@@ -2,11 +2,12 @@
 Input: Desktop connection page elements
 Output: Centered project connection layout
 Processing: Styles project selection and server connection states
-Changed by: Aarav
-Date: 2026-11-14
+Changed by: Claude Code
+Date: 2026-12-20
 */
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   display: grid;
   min-height: 100vh;
@@ -41,24 +42,35 @@ button:disabled { cursor: wait; opacity: .65; }
 .open-button { margin-top: 15px; }
 
 /* ==================== Auth screens ==================== */
-.field-label { display: block; margin: 18px 0 6px; font-size: 11px; font-weight: 700; color: #8e94a1; letter-spacing: .6px; }
+.field-label { display: block; margin: 18px 0 6px; font-size: 12px; font-weight: 600; color: #5d6370; }
 .field-label:first-child { margin-top: 0; }
 input[type="email"], input[type="password"], input[type="text"] {
-  width: 100%; min-height: 42px; border: 1px solid #d4d8e0; border-radius: 8px;
-  padding: 0 12px; font: inherit; font-size: 14px; color: #252833;
-  box-sizing: border-box;
+  width: 100%; min-height: 44px; border: 1px solid #d4d8e0; border-radius: 8px;
+  padding: 0 12px; font: inherit; font-size: 14px; color: #252833; background: #fff;
 }
-input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus { outline: 2px solid #7357e8; border-color: #7357e8; }
-.field-hint { margin-top: 6px; font-size: 11px; color: #787f8c; }
-.error-text { margin-top: 10px; font-size: 12px; color: #bd4747; min-height: 16px; }
+input::placeholder { color: #a9aeb8; }
+input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus { outline: none; border-color: #7357e8; box-shadow: 0 0 0 3px #7357e826; }
+.code-input { font-size: 22px !important; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+.field-hint { margin: 8px 0 16px; font-size: 12px; line-height: 1.5; color: #787f8c; }
+.error-text { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: #bd4747; }
+.error-text:empty { display: none; }
+.success-text { margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; background: #eaf7f1; color: #1f7a55; font-size: 12px; line-height: 1.5; }
 
-.auth-divider { display: flex; align-items: center; gap: 12px; margin: 24px 0 12px; color: #a9aeb8; font-size: 11px; }
+.choose-button:hover:not(:disabled) { background: #6448d9; }
+.secondary-button { margin-top: 10px; background: #fff; color: #3d4150; border: 1px solid #d4d8e0; }
+.secondary-button:hover:not(:disabled) { background: #f4f5f8; }
+.secondary-button.danger { color: #bd4747; }
+.link-button { width: auto; min-height: 0; display: block; margin: 14px auto 0; padding: 4px; background: none; color: #7357e8; font-size: 12px; font-weight: 600; }
+.link-button:hover { text-decoration: underline; }
+button:focus-visible, .link-button:focus-visible { outline: 2px solid #7357e8; outline-offset: 2px; }
+
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0 2px; color: #a9aeb8; font-size: 11px; }
 .auth-divider span { flex: 1; height: 1px; background: #e7e9ef; }
-.auth-divider span:first-child, .auth-divider span:last-child { flex: 0 0 30%; }
+.auth-divider em { font-style: normal; }
 
+.loading-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; font-size: 12px; color: #787f8c; }
 .spinner {
   width: 16px; height: 16px; border: 2px solid #e7e9ef; border-top-color: #7357e8;
   border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block;
-  vertical-align: middle;
 }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -3,8 +3,8 @@ Input: Authentication and project connection actions
 Output: Auth screens, session state, and whiteboard connection status
 Processing: Handles email signup/login, verification, session persistence,
 and project selection for the Plovane desktop app using the Vercel auth API
-Changed by: Aarav
-Date: 2026-11-14
+Changed by: Claude Code
+Date: 2026-12-20
 */
 
 const AUTH_BASE_URL = 'http://127.0.0.1:8000/api/v1';
@@ -39,6 +39,9 @@ const forgotContinue = document.querySelector('#forgot-continue');
 const forgotBack = document.querySelector('#forgot-back');
 const forgotError = document.querySelector('#forgot-error');
 const forgotLoading = document.querySelector('#forgot-loading');
+const forgotSent = document.querySelector('#forgot-sent');
+const forgotForm = document.querySelector('#forgot-form');
+const verifyTitle = document.querySelector('#verify-title');
 
 const chooseButton = document.querySelector('#choose-project');
 const openButton = document.querySelector('#open-whiteboard');
@@ -65,12 +68,11 @@ function showCard(card) {
 }
 
 function showError(target, message) {
-  target.textContent = message;
-  target.style.display = message ? 'block' : 'none';
+  target.textContent = message || '';
 }
 
 function setLoading(el, loading) {
-  el.style.display = loading ? 'block' : 'none';
+  el.hidden = !loading;
   const inputs = document.querySelectorAll('input, button');
   inputs.forEach(i => i.disabled = loading);
 }
@@ -144,20 +146,21 @@ function setAuthMode(signup) {
   if (signup) {
     authTitle.textContent = 'Create a Plovane account';
     authDescription.textContent = 'Enter your email and choose a password.';
-    authHint.textContent = 'We’ll send a confirmation email to verify your address.';
-    authSwitch.textContent = 'Already have an account? Sign in';
+    authHint.textContent = 'At least 8 characters. We’ll email you a code to confirm your address.';
+    authSwitch.textContent = 'I already have an account';
     authContinue.textContent = 'Create account';
-    authPassword.hidden = false;
-    authPassword.required = true;
+    authPassword.autocomplete = 'new-password';
+    authPassword.placeholder = 'At least 8 characters';
+    forgotLink.hidden = true;
   } else {
     authTitle.textContent = 'Sign in to Plovane';
     authDescription.textContent = 'Enter your email and password to sign in.';
-    authHint.textContent = 'We’ll send a 6-digit code to your email to complete sign in.';
-    authSwitch.textContent = "Don't have an account? Create one";
-    authContinue.textContent = 'Continue';
-    authPassword.hidden = false;
-    authPassword.required = true;
-    authPassword.placeholder = '••••••••';
+    authHint.textContent = 'We’ll email you a 6-digit code to finish signing in.';
+    authSwitch.textContent = 'Create an account';
+    authContinue.textContent = 'Sign in';
+    authPassword.autocomplete = 'current-password';
+    authPassword.placeholder = 'Your password';
+    forgotLink.hidden = false;
   }
   showError(authError, '');
   authEmail.focus();
@@ -170,7 +173,8 @@ async function startAuth() {
   const password = authPassword.value.trim();
 
   if (!email) { showError(authError, 'Enter your email address.'); return; }
-  if (isSignupMode && !password) { showError(authError, 'Choose a password.'); return; }
+  if (!password) { showError(authError, isSignupMode ? 'Choose a password.' : 'Enter your password.'); return; }
+  if (isSignupMode && password.length < 8) { showError(authError, 'Password must be at least 8 characters.'); return; }
 
   const endpoint = isSignupMode ? '/auth/register' : '/auth/login';
   pendingEmail = email;
@@ -203,18 +207,14 @@ async function startAuth() {
       verifyEmail.textContent = email;
       verifyCode.value = '';
       showError(verifyError, '');
-      // Update UI labels for OTP entry.
-      const verifyTitle = document.querySelector('#verify-card h1');
-      const verifyDesc = document.querySelector('#verify-card .description');
-      if (verifyTitle) verifyTitle.textContent = 'Enter your OTP code';
-      if (verifyDesc) verifyDesc.textContent = 'A 6-digit code was sent to your email. Enter it below.';
-      const verifyContinueBtn = document.querySelector('#verify-continue');
-      if (verifyContinueBtn) verifyContinueBtn.textContent = 'Verify OTP';
+      verifyTitle.textContent = 'Check your email';
       showCard(verifyCard);
+      verifyCode.focus();
       return;
     }
 
     // Otherwise (register, or login with unverified email), go to verification.
+    verifyTitle.textContent = 'Confirm your email';
     showCard(verifyCard);
     verifyEmail.textContent = email;
     verifyCode.value = '';
@@ -255,9 +255,14 @@ authSwitch.addEventListener('click', () => {
 
 forgotLink.addEventListener('click', () => {
   showCard(forgotCard);
-  forgotEmail.value = '';
+  forgotEmail.value = authEmail.value.trim();
+  forgotSent.hidden = true;
+  forgotForm.hidden = false;
   showError(forgotError, '');
+  forgotEmail.focus();
 });
+
+forgotEmail.addEventListener('keypress', e => { if (e.key === 'Enter') forgotContinue.click(); });
 
 forgotBack.addEventListener('click', () => {
   showCard(authCard);
@@ -275,14 +280,11 @@ forgotContinue.addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
-    showCard(authCard);
-    showError(authError, '');
+    // Same message whether or not the account exists, so the form can't reveal who has one.
+    forgotSent.textContent = `If an account exists for ${email}, we’ve sent a link to reset your password. Check your inbox and spam folder.`;
+    forgotSent.hidden = false;
+    forgotForm.hidden = true;
     authEmail.value = email;
-    authEmail.focus();
-    // Show a brief success hint
-    const oldHint = authHint.textContent;
-    authHint.textContent = 'A reset link has been sent to your email.';
-    setTimeout(() => { authHint.textContent = oldHint; }, 5000);
   } catch (error) {
     showError(forgotError, error.message);
   } finally {
@@ -313,46 +315,37 @@ verifyResend.addEventListener('click', async () => {
 
 // ---- Auth: complete verification ----
 
+// Sign-in codes come with a challenge (verify-otp). Sign-up codes confirm the email
+// (verify-email), then sign in with the password the person just chose.
 async function completeVerification(payload) {
   setLoading(verifyLoading, true);
   showError(verifyError, '');
   try {
-    await api('/auth/verify-email', {
-      method: 'POST',
-      body: JSON.stringify({ token: payload.code }),
-    });
-    // Verification succeeded. Now log in to get access tokens.
-    await api('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: pendingEmail, password: pendingPassword }),
-    }).then(result => {
-      const tokens = result.tokens;
-      finishAuth({
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        user: result.user || { email: pendingEmail },
-        session_id: result.session_id,
+    let result;
+    if (payload.challenge) {
+      result = await api('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ challenge: payload.challenge, otp_code: payload.code }),
       });
-    });
-  } catch (error) {
-    console.log('VERIFY_OTP_ERROR', error);
-    showError(verifyError, error.message);
-  } finally {
-    setLoading(verifyLoading, false);
-  }
-}
-
-async function completeVerification(payload) {
-  setLoading(verifyLoading, true);
-  showError(verifyError, '');
-  try {
-    const result = await api('/auth/verify-otp', {
-      method: 'POST',
-      body: JSON.stringify({
-        challenge: payload.challenge,
-        otp_code: payload.code,
-      }),
-    });
+    } else {
+      await api('/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ token: payload.code }),
+      });
+      result = await api('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: pendingEmail, password: pendingPassword }),
+      });
+      if (result.otp_required && result.challenge) {
+        // The server wants a sign-in code as well: ask for it on the same screen.
+        isOtpMode = true;
+        pendingChallenge = result.challenge;
+        verifyTitle.textContent = 'Check your email';
+        verifyCode.value = '';
+        showError(verifyError, 'Email confirmed. We sent a new code to finish signing in.');
+        return;
+      }
+    }
     const tokens = result.tokens;
     if (tokens && tokens.access_token) {
       await finishAuth({
@@ -362,7 +355,7 @@ async function completeVerification(payload) {
         session_id: result.session_id,
       });
     } else {
-      showError(verifyError, 'No tokens received from OTP verification.');
+      showError(verifyError, 'Something went wrong signing you in. Please try again.');
     }
   } catch (error) {
     showError(verifyError, error.message);

@@ -15,24 +15,24 @@
     <p id="auth-description" class="description">Enter your email to sign in or create an account.</p>
 
     <div id="auth-form">
-      <label class="field-label">Email address</label>
+      <label class="field-label" for="auth-email">Email address</label>
       <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email">
-      <label class="field-label" id="auth-password-label" hidden>Password</label>
-      <input type="password" id="auth-password" placeholder="••••••••" autocomplete="new-password" hidden>
+      <label class="field-label" id="auth-password-label" for="auth-password">Password</label>
+      <input type="password" id="auth-password" placeholder="At least 8 characters" autocomplete="current-password">
       <p class="field-hint" id="auth-hint">We’ll send a verification email to confirm your address.</p>
       <button id="auth-continue" class="choose-button">Continue</button>
-      <p id="auth-error" class="error-text"></p>
-      <p id="auth-forgot-link" style="margin-top: 10px; font-size: 11px; color: #787f8c; cursor: pointer; text-align: center;">Forgot your password?</p>
+      <p id="auth-error" class="error-text" role="alert"></p>
+      <button type="button" id="auth-forgot-link" class="link-button">Forgot your password?</button>
     </div>
 
-    <div id="auth-divider">
-      <span></span><span>Or</span><span></span>
+    <div id="auth-divider" class="auth-divider">
+      <span></span><em>or</em><span></span>
     </div>
 
-    <button id="auth-switch" class="open-button" style="margin-top: 12px;">Create an account</button>
-    <div id="auth-loading" style="margin-top: 16px; display: none;">
+    <button id="auth-switch" class="secondary-button">Create an account</button>
+    <div id="auth-loading" class="loading-row" hidden>
       <div class="spinner"></div>
-      <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Working…</span>
+      <span>Working…</span>
     </div>
   </main>
 
@@ -40,21 +40,21 @@
   <main class="connect-card" id="verify-card" hidden>
     <img src="../1770049027667.jpeg" alt="Plovane logo" class="logo">
     <p class="eyebrow">PLOVANE DESKTOP</p>
-    <h1>Enter your OTP code</h1>
-    <p class="description">A 6-digit code was sent to <strong id="verify-email"></strong>.</p>
+    <h1 id="verify-title">Check your email</h1>
+    <p class="description">We sent a 6-digit code to <strong id="verify-email"></strong>.</p>
 
     <div id="verify-form">
-      <label class="field-label">Verification code</label>
-      <input type="text" id="verify-code" placeholder="123456" autocomplete="one-time-code" maxlength="6">
-      <p class="field-hint">Enter the code from your email.</p>
-      <button id="verify-continue" class="choose-button">Verify code</button>
-      <p id="verify-error" class="error-text"></p>
+      <label class="field-label" for="verify-code">6-digit code</label>
+      <input type="text" id="verify-code" class="code-input" placeholder="––––––" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="6">
+      <p class="field-hint">It can take a minute to arrive. Check your spam folder too.</p>
+      <button id="verify-continue" class="choose-button">Verify</button>
+      <p id="verify-error" class="error-text" role="alert"></p>
     </div>
 
-    <button id="verify-resend" class="open-button" style="margin-top: 8px;">Resend verification email</button>
-    <div id="verify-loading" style="margin-top: 16px; display: none;">
+    <button id="verify-resend" class="secondary-button">Send a new code</button>
+    <div id="verify-loading" class="loading-row" hidden>
       <div class="spinner"></div>
-      <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Verifying…</span>
+      <span>Verifying…</span>
     </div>
   </main>
 
@@ -63,19 +63,20 @@
     <img src="../1770049027667.jpeg" alt="Plovane logo" class="logo">
     <p class="eyebrow">PLOVANE DESKTOP</p>
     <h1 id="forgot-title">Reset your password</h1>
-    <p id="forgot-description" class="description">Enter your email address. We’ll send a reset link to your inbox.</p>
+    <p id="forgot-description" class="description">Enter the email you signed up with. We’ll send you a link to choose a new password.</p>
 
+    <p id="forgot-sent" class="success-text" hidden></p>
     <div id="forgot-form">
-      <label class="field-label">Email address</label>
+      <label class="field-label" for="forgot-email">Email address</label>
       <input type="email" id="forgot-email" placeholder="you@example.com" autocomplete="email">
       <button id="forgot-continue" class="choose-button">Send reset link</button>
-      <p id="forgot-error" class="error-text"></p>
+      <p id="forgot-error" class="error-text" role="alert"></p>
     </div>
 
-    <button id="forgot-back" class="open-button" style="margin-top: 12px;">Back to sign in</button>
-    <div id="forgot-loading" style="margin-top: 16px; display: none;">
+    <button id="forgot-back" class="secondary-button">Back to sign in</button>
+    <div id="forgot-loading" class="loading-row" hidden>
       <div class="spinner"></div>
-      <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Sending…</span>
+      <span>Sending…</span>
     </div>
   </main>
 
@@ -89,7 +90,7 @@
     <div class="project-path" id="project-path">No project selected</div>
     <div class="status" id="status" role="status"><span class="status-dot"></span><span id="status-text">Not connected</span></div>
     <button id="open-whiteboard" class="open-button" hidden>Open whiteboard</button>
-    <button id="auth-logout" class="open-button" style="margin-top: 12px; background: #bd4747;">Sign out</button>
+    <button id="auth-logout" class="secondary-button danger">Sign out</button>
   </main>
 
   <script src="./desktop.js"></script>
