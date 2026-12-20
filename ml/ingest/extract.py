@@ -298,8 +298,9 @@ def _free_names(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[set[str], s
     while one that calls a sibling function does not. Treating both as the same
     failure rejected 58 pydantic helpers over ``CoreSchema`` alone.
 
-    Decorators count as runtime: they execute at definition time, so an
-    unimported ``@cache`` breaks the paste like a missing import.
+    Decorators and default values count as runtime: they execute at definition
+    time, so an unimported ``@cache`` or ``logger=logging_logger`` breaks the
+    paste like a missing import.
     """
     bound = _bound_locally(fn)
     builtin_names = set(dir(builtins))
@@ -322,6 +323,10 @@ def _free_names(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[set[str], s
         runtime |= names_in(statement)
     for dec in fn.decorator_list:
         runtime |= names_in(dec)
+    # Default values run when the function is defined, like decorators: retry_call's logger=logging_logger raised
+    # NameError on paste until they were counted.
+    for default in [*fn.args.defaults, *(d for d in fn.args.kw_defaults if d is not None)]:
+        runtime |= names_in(default)
 
     annotations: set[str] = set()
     args = fn.args
