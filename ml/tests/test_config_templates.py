@@ -80,3 +80,23 @@ def test_config_only_searches():
     ask = lambda *langs: Request(query="ci", project_context=ProjectContext(languages=langs), k=3)  # noqa: E731
     assert config_only(ask("yaml")) and config_only(ask("Dockerfile", "toml"))
     assert not config_only(ask()) and not config_only(ask("yaml", "python"))
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Using a helper writes its licence text to THIRD_PARTY_LICENSES at the project root, once per source, as its attribution header promises.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def test_use_writes_the_licence_once_at_the_project_root(tmp_path):
+    (tmp_path / ".git").mkdir()
+    entry = SimpleNamespace(name="retry_call", signature="(f)", language="python", id="invl_retry:retry_call",
+                            code="def retry_call(f):\n    return f()\n", credit=None, license="Apache-2.0",
+                            attribution_header="# Licence: Apache-2.0 -- full text in THIRD_PARTY_LICENSES",
+                            source_url="https://github.com/invl/retry", license_text="Apache License\nVersion 2.0")
+    reply = insert_helper(entry, tmp_path / "app" / "backoff.py")
+    notices = tmp_path / "THIRD_PARTY_LICENSES"
+    assert reply["licenses_file"] == str(notices)
+    assert notices.read_text() == "== https://github.com/invl/retry (Apache-2.0) ==\n\nApache License\nVersion 2.0\n"
+    insert_helper(SimpleNamespace(**{**vars(entry), "name": "retry_again", "code": "def retry_again(f):\n    return f()\n"}),
+                  tmp_path / "app" / "other.py")
+    assert notices.read_text().count("== https://github.com/invl/retry") == 1

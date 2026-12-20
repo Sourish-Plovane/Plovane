@@ -131,6 +131,9 @@ class Entry:
     attribution_header: str | None = None
     """The comment block to paste above the code, naming the source, commit and licence."""
     copyright_holder: str | None = None
+    license_text: str = ""
+    """The licence's full text as harvested. Written to the project's THIRD_PARTY_LICENSES when the code is used:
+    MIT, BSD and Apache all require it to travel with the code."""
     package: str | None = None
     """The registry package this code ships in (``pypi:tenacity``, ``npm:deepmerge``).
     When a project can install it, installing usually beats pasting a frozen copy."""

@@ -86,6 +86,7 @@ def entry_from_record(record: dict) -> Entry | None:
         credit=record.get("credit"),
         attribution_header=record.get("attribution_header"),
         copyright_holder=record.get("copyright_holder"),
+        license_text=record.get("license_text") or "",
         package=record.get("package"),
         owner_id=record.get("owner_id") or record.get("author"),
         # A personal library's entries are private to their owner until published.

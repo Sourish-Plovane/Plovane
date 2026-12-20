@@ -113,7 +113,47 @@ def insert_helper(entry: Entry, path: str | Path, *, create: bool = True) -> dic
         "license": entry.license,
         **call,
     }
+    notices = record_license(entry, file)
+    if notices is not None:
+        reply["licenses_file"] = str(notices)
     placeholders = sorted(set(PLACEHOLDER.findall(code)))
     if placeholders:
         reply["fill_in"] = placeholders  # e.g. $default-branch -> main
     return reply
+
+
+LICENSES_FILE = "THIRD_PARTY_LICENSES"
+"""Where the full licence text of every used helper is kept, at the project's root (the attribution header names it)."""
+ROOT_MARKERS = (".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod")
+"""Files or folders that mark a project's root."""
+
+
+# Input: file (Path)
+# Output: Path
+# Processing: The project root above a file: the nearest folder holding a root marker, else the file's own folder.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def project_root(file: Path) -> Path:
+    for folder in [file.parent, *file.parent.parents]:
+        if any((folder / marker).exists() for marker in ROOT_MARKERS):
+            return folder
+    return file.parent
+
+
+# Input: entry (Entry), file (Path)
+# Output: Path | None
+# Processing: Append the entry's licence text to the project's THIRD_PARTY_LICENSES once per source; None when the entry carries no licence text.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def record_license(entry: Entry, file: Path) -> Path | None:
+    text = (getattr(entry, "license_text", "") or "").strip()
+    if not text:
+        return None
+    notices = project_root(file) / LICENSES_FILE
+    source = getattr(entry, "source_url", None) or entry.credit or getattr(entry, "id", entry.name)
+    title = f"== {source} ({entry.license}) =="
+    existing = notices.read_text(errors="replace") if notices.exists() else ""
+    if title not in existing:
+        sep = "" if not existing else ("\n" if existing.endswith("\n") else "\n\n")
+        notices.write_text(existing + sep + f"{title}\n\n{text}\n")
+    return notices
