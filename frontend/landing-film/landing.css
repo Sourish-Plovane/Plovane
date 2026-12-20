@@ -3,7 +3,7 @@ Input: The landing page markup
 Output: The look of the Plovane landing page
 Processing: Light, calm layout in the film's lavender and peach, with large type and rounded media
 Changed by: Claude Code
-Date: 2026-12-08
+Date: 2026-12-20
 */
 
 :root {
@@ -251,7 +251,7 @@ legend { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; margin-bott
 .field { display: block; margin-bottom: 16px; }
 .field > span { display: block; font-size: 13px; font-weight: 500; color: var(--ink-2); margin: 0 0 7px 4px; }
 .field > span em { font-style: normal; color: var(--ink-3); font-weight: 400; }
-input:not([type="checkbox"]), select, textarea {
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   width: 100%; font: inherit; font-size: 17px; color: var(--ink);
   background: #fff; border: 1px solid #d2d2d7; border-radius: 12px;
   padding: 13px 15px; transition: border-color 0.2s, box-shadow 0.2s;
@@ -301,6 +301,48 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 }
 .footer .brand { font-size: 14px; color: var(--ink); }
 
+.footer-links { display: flex; gap: 20px; }
+.footer-links a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Book a demo ---------- */
+.nav-demo {
+  margin-left: auto; margin-right: -14px; font-size: 13px; font-weight: 500; color: var(--ink);
+  padding: 5px 13px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.16); transition: background 0.2s;
+}
+.nav-links + .nav-demo { margin-left: 0; }
+.nav-demo:hover { background: rgba(0, 0, 0, 0.05); }
+.btn-secondary { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); }
+.btn-secondary:hover { background: #f5f5f7; transform: translateY(-1px); }
+.inline-link, .consent a, .hint a, .booking-aside a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.booking {
+  padding: 132px 22px 120px;
+  background:
+    radial-gradient(55% 40% at 15% 0%, var(--lav), transparent 70%),
+    radial-gradient(45% 40% at 90% 10%, var(--peach), transparent 70%),
+    #f5f5f7;
+}
+.booking .beta-head h1 { font-size: clamp(40px, 6vw, 72px); font-weight: 700; line-height: 1.04; }
+.booking .beta-head .eyebrow { margin: 0 0 10px; font-size: 15px; color: var(--accent); }
+.hint { font-size: 15px; color: var(--ink-2); margin: -8px 0 16px; }
+.choice { display: flex; gap: 12px; align-items: center; font-size: 17px; padding: 13px 15px; margin-bottom: 10px; background: #fff; border: 1px solid #d2d2d7; border-radius: 12px; cursor: pointer; }
+.choice input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.choice:has(input:checked) { border-color: var(--accent); }
+.choices.invalid .choice { border-color: #e0484b; }
+.form-status:not(:empty) { margin-top: 18px; font-size: 15px; color: var(--ink-2); text-align: center; }
+.scheduler:focus { outline: none; }
+.scheduler h2 { font-size: 28px; font-weight: 700; margin-bottom: 14px; }
+.scheduler .hint { margin: 0 0 20px; }
+.scheduler-frame { display: block; width: 100%; height: 700px; border: 0; border-radius: 16px; background: #fff; }
+.booking-aside { margin-top: 28px; text-align: center; font-size: 17px; color: var(--ink-2); }
+
+/* ---------- Legal pages ---------- */
+.legal { max-width: 720px; margin: 0 auto; padding: 140px 22px 110px; color: var(--ink-2); font-size: 17px; line-height: 1.65; }
+.legal h1 { font-size: clamp(40px, 6vw, 64px); font-weight: 700; color: var(--ink); letter-spacing: -0.035em; line-height: 1.05; margin-bottom: 18px; }
+.legal h2 { font-size: 22px; font-weight: 650; color: var(--ink); margin: 44px 0 10px; }
+.legal p { margin: 0 0 14px; }
+.legal a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
 /* ---------- Modal ---------- */
 .modal {
   position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.88);
@@ -343,6 +385,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .nav-links.open { transform: none; opacity: 1; pointer-events: auto; }
   .nav-toggle { display: block; margin-left: 0; order: 3; }
   .nav-cta { margin-left: auto; }
+  .nav-demo, .nav-links + .nav-demo { margin-left: auto; margin-right: -16px; }
+  .nav-demo + .nav-cta { margin-left: 0; }
+  .scheduler-frame { height: 640px; }
   .hero { padding-top: 110px; }
   .bento, .duo { grid-template-columns: 1fr; }
   .tile-wide { grid-column: auto; }
@@ -351,4 +396,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .apply { padding: 32px 22px; border-radius: 24px; }
   .statement { padding: 100px 22px 80px; }
   .showcase, .features, .teams, .dark, .beta { padding-top: 100px; padding-bottom: 100px; }
+}
+@media (max-width: 420px) {
+  .nav-inner { gap: 20px; padding: 0 16px; }
+  .nav .brand span { display: none; }
+  .nav-demo, .nav-cta { font-size: 12px; padding-left: 11px; padding-right: 11px; white-space: nowrap; }
+  .nav-demo { margin-right: -10px; }
 }

@@ -1,0 +1,79 @@
+<!--
+Input: None (static page)
+Output: The page where a visitor books a live Plovane demo
+Processing: Age and consent check first (book-demo.js), then the hosted scheduler from booking-config.js
+Changed by: Claude Code
+Date: 2026-12-20
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a demo | Plovane</title>
+  <meta name="description" content="Book a live demo of Plovane at a time that suits you.">
+  <meta name="theme-color" content="#f7f5fb">
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="landing.css">
+</head>
+<body>
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="index.html" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <a class="nav-demo" href="book-demo.html">Book a demo</a>
+      <a class="nav-cta" href="index.html#beta">Apply for beta</a>
+    </div>
+  </header>
+
+  <main class="booking" id="main">
+    <div class="beta-head">
+      <img class="beta-logo" src="img/logo.png" alt="" width="72" height="72">
+      <p class="eyebrow">Live demo</p>
+      <h1>Book a demo.</h1>
+      <p>See Plovane map a project live, and ask us anything. Pick a time that suits you.</p>
+    </div>
+
+    <section class="apply book-card" aria-labelledby="book-title">
+      <h2 class="sr-only" id="book-title">Book your demo</h2>
+      <form id="demo-check" novalidate>
+        <fieldset class="choices">
+          <legend>Before you book</legend>
+          <p class="hint">Plovane demos are for people 13 or older.</p>
+          <label class="choice"><input type="radio" name="age" value="13plus" required><span>I am 13 or older</span></label>
+          <label class="choice"><input type="radio" name="age" value="under13" required><span>I am under 13</span></label>
+        </fieldset>
+        <label class="consent"><input type="checkbox" name="consent" required><span>I agree to the <a href="terms.html">Terms</a> and have read the <a href="privacy.html">Privacy notice</a>.</span></label>
+        <button class="btn btn-primary btn-wide" type="submit">Continue to booking</button>
+      </form>
+
+      <div class="scheduler" id="scheduler" hidden tabindex="-1">
+        <div id="scheduler-open" hidden>
+          <h2>Choose a time.</h2>
+          <p class="hint">Times are shown in your own time zone. You and we both get a confirmation email and a calendar invite.</p>
+          <div class="scheduler-slot" id="scheduler-slot"></div>
+        </div>
+        <div id="scheduler-closed" hidden>
+          <h2>Demo booking opens soon.</h2>
+          <p class="hint">Until then, email <a href="mailto:info@plovane.com?subject=Plovane%20demo">info@plovane.com</a> and we'll find a time together.</p>
+        </div>
+      </div>
+      <p class="form-status" id="demo-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <p class="booking-aside">Rather try it yourself? <a href="index.html#beta">Apply for the beta</a>.</p>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal"><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="cookies.html">Cookies</a></nav>
+      <p>© 2026 Plovane</p>
+    </div>
+  </footer>
+
+  <script src="booking-config.js"></script>
+  <script src="book-demo.js"></script>
+</body>
+</html>
