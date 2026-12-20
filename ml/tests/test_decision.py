@@ -210,3 +210,18 @@ def test_named_result_beats_a_higher_ranked_one():
              "description": "Replace control codes with their escaped equivalent in the text."}
     named = {"block_id": "b", "name": "escape_html", "fit": "strong", "lines": 30, "description": "Escape html."}
     assert decide("escape HTML special characters in a string", [first, named])["id"] == "b"
+
+
+# Input: none
+# Output: None
+# Processing: A result whose two-word name is all in the request counts even when ranked below the first k; a one-word name (remove) does not.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def test_named_in_full_needs_two_name_words():
+    from ml.serving.federated import named_in_full
+
+    query = "escape HTML special characters in a string"
+    assert named_in_full(query, {"name": "escape_html", "fit": "strong"})
+    assert not named_in_full(query, {"name": "escape_html", "fit": "weak"})
+    assert not named_in_full("remove duplicates from a list", {"name": "remove", "fit": "strong"})
+    assert not named_in_full(query, {"name": "escape_control_codes", "fit": "strong"})

@@ -69,6 +69,26 @@ def live_cards(engine, query: str, live: list[dict[str, Any]], language: str | N
     return cards[:LIVE_SHOWN]
 
 
+NAMED_DEPTH = 10
+"""How deep the advice looks for a result named in full by the request (escape_html for "escape HTML special
+characters"): a growing library can push it below the first k, and its name is the strongest sign there is."""
+
+
+# Input: query (str), card (dict[str, Any])
+# Output: bool
+# Processing: True when every content word of a result's name, two or more of them, is in the request and it fits at least possibly.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def named_in_full(query: str, card: dict[str, Any]) -> bool:
+    from ml.ranking.name_match import STOPWORDS, name_match, name_words, query_words
+
+    name = card.get("name") or ""
+    parts = [w for w in name_words(name.lstrip("_")) if w not in STOPWORDS]
+    # One word (remove, once) names too much to trust below the first results; two (escape_html) name one job.
+    return (len(parts) >= 2 and card.get("fit") in ("strong", "possible")
+            and name_match(name, query_words(query)) == 1.0)
+
+
 # Input: library (list[dict[str, Any]]), live (list[dict[str, Any]]), k (int)
 # Output: list[dict[str, Any]]
 # Processing: One list from both: by fit, library first within a fit, "new" adopted entries last; at most k, with room kept for one live result when there is one.
@@ -119,7 +139,8 @@ def search(query: str, *, language: str | None = None, k: int = 3, dependencies:
     online = online and os.environ.get("PLOVANE_LIVE", "1") != "0"
     pending = _pool.submit(sources.find_live, query, language) if online else None
     engine = engine or get_engine()
-    envelope = engine.search(query, language=language, k=k + 2, dependencies=dependencies,
+    depth = max(k, NAMED_DEPTH)
+    envelope = engine.search(query, language=language, k=depth + 2, dependencies=dependencies,
                              drop_in_only=drop_in_only, requester_id=user)
     data = envelope.setdefault("data", {})
     library = apply_promotion(list(data.get("recommendations") or []), adopted_ids(engine), user)
@@ -131,10 +152,15 @@ def search(query: str, *, language: str | None = None, k: int = 3, dependencies:
             live = {"errors": [{"source": "live", "reason": str(exc)[:200]}]}
     known = {c.get("block_id") for c in library}
     fresh = [r for r in live.get("code", []) if sources.library_id(r) not in known]
-    cards = merge(library, live_cards(engine, query, fresh, language), k)
-    data["recommendations"] = cards
-    advice = decide(query, cards, own_lines, getattr(getattr(engine, "pipeline", None), "name_counts", None),
+    ranked = merge(library, live_cards(engine, query, fresh, language), depth)
+    cards = ranked[:k]
+    named = [c for c in ranked[k:] if named_in_full(query, c)]  # escape_html for "escape HTML ...", ranked sixth
+    advice = decide(query, cards + named, own_lines, getattr(getattr(engine, "pipeline", None), "name_counts", None),
                     [p["install"] for p in live.get("packages", [])[:2]])
+    picked = next((c for c in named if c.get("block_id") == advice.get("id")), None)
+    if picked is not None:
+        cards = [*cards, picked]  # the advised result is always shown
+    data["recommendations"] = cards
     out = brief_envelope(envelope, dependencies) if brief else envelope
     out_data = out.setdefault("data", {})
     out_data["advice"] = advice
