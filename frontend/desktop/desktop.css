@@ -62,3 +62,22 @@ input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focu
   vertical-align: middle;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-color-scheme: dark) {
+  body { background:#17191f; color:#e5e7ee; }
+  .connect-card { background:#22252d; border-color:#383c47; box-shadow:0 18px 55px #0005; }
+  .description, .field-hint, .project-path, .status { color:#aab0bd; }
+  .field-label { color:#b0b5c1; }
+  input[type="email"], input[type="password"], input[type="text"] {
+    border-color:#414652; background:#1b1d23; color:#e5e7ee;
+  }
+  input::placeholder { color:#858c99; }
+  input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus {
+    outline-color:#a996ff; border-color:#a996ff;
+  }
+  .auth-divider { color:#858c99; }
+  .auth-divider span { background:#383c47; }
+  .status.connected { color:#70c99b; }
+  .status.error, .error-text { color:#f28b82; }
+  .spinner { border-color:#383c47; border-top-color:#a996ff; }
+}

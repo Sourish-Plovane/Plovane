@@ -1619,6 +1619,22 @@ body[data-theme="dark"] .mini-inner {
 body[data-theme="dark"] .workspace-name-note {
     color:#9299a7;
 }
+body[data-theme="dark"] .sign-in-btn,
+body[data-theme="dark"] .zoom-controls,
+body[data-theme="dark"] .autocomplete,
+body[data-theme="dark"] .autocomplete button,
+body[data-theme="dark"] .modal-actions .secondary,
+body[data-theme="dark"] .board-pick {
+    background:#22252d;
+    border-color:#383c47;
+    color:#e5e7ee;
+}
+body[data-theme="dark"] .autocomplete button:hover,
+body[data-theme="dark"] .autocomplete button.active,
+body[data-theme="dark"] .zoom-controls button:hover {
+    background:#2b2840;
+    color:#e5e7ee;
+}
 .straight-arrow {
     font-size:20px;
     font-weight:400;

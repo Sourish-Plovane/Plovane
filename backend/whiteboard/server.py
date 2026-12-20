@@ -322,6 +322,24 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return send_from_directory(frontend.parent, "1770049027667.jpeg")
 
     # Input: none
+    # Output: SVG response
+    # Processing: Serve the transparent Plovane mark for light and dark themes.
+    # Changed by: Codex
+    # Date: 2026-12-18
+    @app.get("/whiteboard/plovane-mark.svg")
+    def whiteboard_mark():
+        return send_from_directory(frontend.parent, "plovane-mark.svg")
+
+    # Input: none
+    # Output: PNG response
+    # Processing: Serve the existing transparent Plovane mark for the main whiteboard header.
+    # Changed by: Codex
+    # Date: 2026-12-18
+    @app.get("/whiteboard/brand-mark.png")
+    def whiteboard_brand_mark():
+        return send_from_directory(frontend.parent / "landing" / "img", "logo.png")
+
+    # Input: none
     # Output: PNG response
     # Processing: Serve the dark-theme Plovane logo (gold mark on a dark tile) used by the whiteboard and the app.
     # Changed by: Claude Code

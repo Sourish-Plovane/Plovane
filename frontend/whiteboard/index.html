@@ -14,7 +14,7 @@ Date: 2026-12-10
   <script>
     // Served by the whiteboard server under /whiteboard/, or opened straight from disk (file://).
     const whiteboardAssetRoot = location.protocol === 'file:' ? './' : '/whiteboard/';
-    for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer']) {
+    for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'dark-surfaces']) {
       const sheet = document.createElement('link');
       sheet.rel = 'stylesheet';
       sheet.href = `${whiteboardAssetRoot}${name}.css`;
@@ -25,7 +25,7 @@ Date: 2026-12-10
 <body>
   <!--Workspace controls -->
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Plovane — fit project" data-action="fit"><img class="brand-logo logo-light" src="/whiteboard/logo.jpeg" alt="" onerror="this.onerror=null;this.src='../1770049027667.jpeg'"><img class="brand-logo logo-dark" src="/whiteboard/logo.png" alt="" onerror="this.onerror=null;this.src='../logo-dark.png'"><span>Plovane</span></a>
+    <a class="brand" href="#" aria-label="Plovane — fit project" data-action="fit"><img class="brand-logo" src="/whiteboard/brand-mark.png" alt=""><span>Plovane</span></a>
     <div class="menu-bar" role="menubar">
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">File</button><div class="menu-pop"><button data-action="import">Import project…</button><button data-action="new-file">New file…</button><button data-action="board-new">New whiteboard…</button><button data-action="board-open">Open whiteboard…</button><button data-action="board-save">Download whiteboard (.plo)</button><button data-action="save">Save snapshot</button><hr><button data-action="github">GitHub connection</button></div></div>
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">Edit</button><div class="menu-pop"><button data-action="undo">Undo <kbd>⌘ Z</kbd></button><button data-action="redo">Redo <kbd>⇧ ⌘ Z</kbd></button><hr><button data-action="human-edit">Record human edit</button></div></div>
