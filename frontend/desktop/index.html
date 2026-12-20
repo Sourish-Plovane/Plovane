@@ -18,7 +18,11 @@
       <label class="field-label" for="auth-email">Email address</label>
       <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email">
       <label class="field-label" id="auth-password-label" for="auth-password">Password</label>
-      <input type="password" id="auth-password" placeholder="At least 8 characters" autocomplete="current-password">
+      <div class="password-field">
+        <input type="password" id="auth-password" placeholder="At least 8 characters" autocomplete="current-password">
+        <button type="button" class="password-toggle" data-toggles="auth-password"
+                aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
       <p class="field-hint" id="auth-hint">We’ll send a verification email to confirm your address.</p>
       <button id="auth-continue" class="choose-button">Continue</button>
       <p id="auth-error" class="error-text" role="alert"></p>

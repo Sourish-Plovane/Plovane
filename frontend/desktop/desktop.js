@@ -162,6 +162,9 @@ function setAuthMode(signup) {
     authPassword.placeholder = 'Your password';
     forgotLink.hidden = false;
   }
+  // Don't carry a revealed password across a mode switch.
+  const passwordToggle = document.querySelector('.password-toggle[data-toggles="auth-password"]');
+  if (passwordToggle) setPasswordShown(passwordToggle, false);
   showError(authError, '');
   authEmail.focus();
 }
@@ -241,6 +244,25 @@ async function startAuth() {
     setLoading(authLoading, false);
   }
 }
+
+// Show/hide a password field. The label and aria-pressed follow the field, so
+// a screen reader says which state it is in.
+function setPasswordShown(toggle, shown) {
+  const input = document.getElementById(toggle.dataset.toggles);
+  if (!input) return;
+  input.type = shown ? 'text' : 'password';
+  toggle.textContent = shown ? 'Hide' : 'Show';
+  toggle.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
+  toggle.setAttribute('aria-pressed', String(shown));
+}
+
+document.querySelectorAll('.password-toggle').forEach(toggle => {
+  toggle.addEventListener('click', () => {
+    const input = document.getElementById(toggle.dataset.toggles);
+    setPasswordShown(toggle, input.type === 'password');
+    input.focus();
+  });
+});
 
 authContinue.addEventListener('click', startAuth);
 

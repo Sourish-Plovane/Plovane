@@ -51,6 +51,18 @@ input[type="email"], input[type="password"], input[type="text"] {
 input::placeholder { color: #a9aeb8; }
 input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus { outline: none; border-color: #7357e8; box-shadow: 0 0 0 3px #7357e826; }
 .code-input { font-size: 22px !important; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Show/hide control sitting inside the password field. */
+.password-field { position: relative; }
+.password-field input { padding-right: 72px; }
+.password-toggle {
+  position: absolute; top: 0; right: 0; height: 100%;
+  width: auto; min-height: 0; padding: 0 14px;
+  border: 0; background: none; color: #7357e8;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.password-toggle:focus-visible { outline: 2px solid #7357e8; outline-offset: -2px; border-radius: 8px; }
+.password-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
 .field-hint { margin: 8px 0 16px; font-size: 12px; line-height: 1.5; color: #787f8c; }
 .error-text { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: #bd4747; }
 .error-text:empty { display: none; }

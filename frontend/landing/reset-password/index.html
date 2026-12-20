@@ -39,15 +39,51 @@ Date: 2026-12-18
     .reset-card .field-label {
       display: block;
       font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.6px;
-      color: #8e94a1;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      /* #8e94a1 on white is 2.9:1 and fails WCAG AA; this matches the
+         desktop sign-in label (#5d6370, 6.4:1). */
+      color: #5d6370;
       margin: 22px 0 6px;
+    }
+    .reset-card .field-hint {
+      margin: 8px 0 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #787f8c;
+    }
+    .reset-card .password-field {
+      position: relative;
+    }
+    .reset-card .password-field input[type="password"],
+    .reset-card .password-field input[type="text"] {
+      padding-right: 76px;
+    }
+    .reset-card .password-toggle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+      min-height: 0;
+      width: auto;
+      padding: 0 14px;
+      border: 0;
+      background: none;
+      color: #6a5cf6;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .reset-card .password-toggle:focus-visible {
+      outline: 2px solid #6a5cf6;
+      outline-offset: -2px;
+      border-radius: 8px;
     }
     .reset-card .field-label:first-child {
       margin-top: 0;
     }
-    .reset-card input[type="password"] {
+    .reset-card input[type="password"],
+    .reset-card input[type="text"] {
       width: 100%;
       min-height: 52px;
       border: 1px solid #d4d8e0;
@@ -58,7 +94,8 @@ Date: 2026-12-18
       color: #1d1d1f;
       box-sizing: border-box;
     }
-    .reset-card input[type="password"]:focus {
+    .reset-card input[type="password"]:focus,
+    .reset-card input[type="text"]:focus {
       outline: none;
       border-color: #6a5cf6;
       box-shadow: 0 0 0 4px rgba(106, 92, 246, 0.1);
@@ -123,12 +160,22 @@ Date: 2026-12-18
       <p id="reset-description" class="description">Enter your new password below.</p>
 
       <div id="reset-form">
-        <label class="field-label">New password</label>
-        <input type="password" id="reset-password" placeholder="••••••••" autocomplete="new-password">
-        <label class="field-label">Confirm password</label>
-        <input type="password" id="reset-confirm" placeholder="••••••••" autocomplete="new-password">
+        <label class="field-label" for="reset-password">New password</label>
+        <div class="password-field">
+          <input type="password" id="reset-password" placeholder="••••••••" autocomplete="new-password"
+                 aria-describedby="reset-password-hint">
+          <button type="button" class="password-toggle" data-toggles="reset-password"
+                  aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
+        <p class="field-hint" id="reset-password-hint">At least 8 characters.</p>
+        <label class="field-label" for="reset-confirm">Confirm password</label>
+        <div class="password-field">
+          <input type="password" id="reset-confirm" placeholder="••••••••" autocomplete="new-password">
+          <button type="button" class="password-toggle" data-toggles="reset-confirm"
+                  aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
         <button id="reset-continue" class="choose-button">Reset password</button>
-        <p id="reset-error" class="error-text"></p>
+        <p id="reset-error" class="error-text" role="alert"></p>
       </div>
 
       <div id="reset-success" class="reset-success-msg" style="display: none;">
@@ -180,6 +227,30 @@ Date: 2026-12-18
         resetContinue.disabled = true;
         return;
       }
+
+      // Show/hide each password field. The label and aria-pressed follow the
+      // field, so a screen reader says which state it is in.
+      document.querySelectorAll('.password-toggle').forEach(toggle => {
+        toggle.addEventListener('click', () => {
+          const input = document.getElementById(toggle.dataset.toggles);
+          const show = input.type === 'password';
+          input.type = show ? 'text' : 'password';
+          toggle.textContent = show ? 'Hide' : 'Show';
+          toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+          toggle.setAttribute('aria-pressed', String(show));
+          input.focus();
+        });
+      });
+
+      // Enter submits from either field, as it does on the desktop sign-in screen.
+      [resetPassword, resetConfirm].forEach(input => {
+        input.addEventListener('keydown', event => {
+          if (event.key === 'Enter' && !resetContinue.disabled) {
+            event.preventDefault();
+            resetContinue.click();
+          }
+        });
+      });
 
       resetContinue.addEventListener('click', async () => {
         const password = resetPassword.value.trim();
