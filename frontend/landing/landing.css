@@ -68,10 +68,10 @@ p { margin: 0; }
 .nav-links a { transition: color 0.2s; }
 .nav-links a:hover { color: var(--ink); }
 .nav-cta {
-  font-size: 13px; font-weight: 500; color: #fff; background: var(--accent);
+  font-size: 13px; font-weight: 500; color: #fff; background: var(--ink);
   padding: 6px 14px; border-radius: 6px; transition: background 0.2s;
 }
-.nav-cta:hover { background: #3a1f6b; }
+.nav-cta:hover { background: #000; }
 .nav-toggle { display: none; width: 32px; height: 32px; position: relative; margin-left: auto; }
 .nav-toggle span { position: absolute; left: 8px; right: 8px; height: 1.5px; background: var(--ink); transition: transform 0.3s var(--ease); }
 .nav-toggle span:first-child { top: 12px; }
@@ -94,8 +94,8 @@ p { margin: 0; }
   font-size: 16px; font-weight: 500;
   transition: transform 0.2s var(--ease), background 0.2s, box-shadow 0.2s;
 }
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover { background: #3a1f6b; }
+.btn-primary { background: var(--ink); color: #fff; }
+.btn-primary:hover { background: #000; }
 .btn-primary:active { transform: translateY(0); }
 .btn-link { font-size: 16px; color: var(--accent); display: inline-flex; align-items: center; gap: 8px; }
 .btn-link:hover { text-decoration: underline; text-underline-offset: 4px; }
