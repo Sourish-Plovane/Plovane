@@ -3,11 +3,7 @@
 -- Run once in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
 -- Safe to run again. Needs admins.sql applied first (it defines public.is_admin()).
 --
--- Why: admins.sql opened beta_applications to the anon role ("using (true)"), and
--- the anon (publishable) key is public in supabase-config.js. Anyone could read
--- every application (names, emails, projects) and change statuses. It also let
--- any signed-in user, including anonymous sign-ins, read the admins table and
--- its password hashes. After this script:
+-- After this script:
 --   * the website can still only INSERT applications and unsubscribes;
 --   * only a signed-in admin (Supabase Auth user whose email is in public.admins)
 --     can read applications, change a status, and read the unsubscribe list;
