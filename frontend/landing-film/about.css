@@ -1,0 +1,51 @@
+/*
+Input: about.html, on top of landing.css (tokens, nav, footer)
+Output: The About us page layout: a heading and intro, then a grid of team cards with round photo spots
+Processing: Four cards across on wide screens, two on tablets, one on phones; an empty circle stands in for each photo
+Changed by: Claude Code
+Date: 2026-12-21
+*/
+
+.about { max-width: calc(var(--main) + 2 * var(--pad)); margin: 0 auto; padding: 150px var(--pad) 120px; }
+
+/* ---------- Heading ---------- */
+.about-head { max-width: 760px; }
+.about-head h1 {
+  font-size: clamp(48px, 7vw, 88px); line-height: 1; letter-spacing: -0.045em; font-weight: 700;
+  background: var(--head-ink); -webkit-background-clip: text; background-clip: text; color: transparent;
+  width: fit-content; padding-bottom: 0.06em;
+}
+.about-head p { margin-top: 24px; font-size: clamp(19px, 1.6vw, 23px); line-height: 1.45; font-weight: 600; color: var(--quiet); }
+.about-head strong { color: var(--ink); }
+
+/* ---------- Team ---------- */
+.team { margin-top: 96px; }
+.team h2 { font-size: clamp(28px, 3vw, 40px); letter-spacing: -0.03em; color: var(--ink); }
+.team-grid {
+  list-style: none; margin: 36px 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px;
+}
+.person { background: var(--tint); border-radius: var(--round); padding: 32px 26px 30px; text-align: center; }
+
+/* The photo spot: an empty circle until a real photo replaces it (same class on the <img>) */
+.person-photo {
+  display: block; width: 132px; aspect-ratio: 1; margin: 0 auto 22px; border-radius: 50%;
+  background: #e6e7ee; border: 1px solid var(--rule); object-fit: cover;
+}
+.person h3 { font-size: 20px; letter-spacing: -0.02em; color: var(--ink); }
+.person-role { margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--violet); }
+.person-bio { margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+
+.footer-links a[aria-current="page"] { color: var(--ink); }
+
+@media (max-width: 980px) {
+  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .about { padding: 112px var(--pad) 88px; }
+  .team { margin-top: 64px; }
+}
+@media (max-width: 520px) {
+  .team-grid { grid-template-columns: 1fr; }
+  .person-photo { width: 112px; }
+}

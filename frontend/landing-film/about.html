@@ -1,0 +1,79 @@
+<!--
+Input: None (static page)
+Output: The Plovane About us page, in the landing-film style, with placeholders for four team members
+Processing: Header, footer and base styles shared with index.html through landing.css; team layout in about.css; footer year from about.js
+Changed by: Claude Code
+Date: 2026-12-21
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About us | Plovane</title>
+  <meta name="description" content="The people building Plovane.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="landing.css">
+  <link rel="stylesheet" href="about.css">
+</head>
+<body>
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="index.html" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <a class="nav-cta" href="index.html#beta">Apply for beta</a>
+    </div>
+  </header>
+
+  <main class="about" id="main">
+    <section class="about-head">
+      <h1>About us</h1>
+      <p><strong>[Placeholder] One sentence on why Plovane exists.</strong> [Placeholder] A short paragraph on the team, where it works from and what it is building.</p>
+    </section>
+
+    <!-- Team: one card per person. To fill one in, replace the circle span with
+         <img class="person-photo" src="img/team/name.jpg" alt="Full name">, then the name and the bio -->
+    <section class="team" aria-labelledby="team-title">
+      <h2 id="team-title">The team</h2>
+      <ul class="team-grid">
+        <li class="person">
+          <span class="person-photo" aria-hidden="true"></span>
+          <h3>Full name</h3>
+          <p class="person-role">Frontend engineering</p>
+          <p class="person-bio">[Placeholder] Two lines on what they work on at Plovane.</p>
+        </li>
+        <li class="person">
+          <span class="person-photo" aria-hidden="true"></span>
+          <h3>Full name</h3>
+          <p class="person-role">Backend engineering</p>
+          <p class="person-bio">[Placeholder] Two lines on what they work on at Plovane.</p>
+        </li>
+        <li class="person">
+          <span class="person-photo" aria-hidden="true"></span>
+          <h3>Full name</h3>
+          <p class="person-role">Systems engineering</p>
+          <p class="person-bio">[Placeholder] Two lines on what they work on at Plovane.</p>
+        </li>
+        <li class="person">
+          <span class="person-photo" aria-hidden="true"></span>
+          <h3>Full name</h3>
+          <p class="person-role">Finance</p>
+          <p class="person-bio">[Placeholder] Two lines on what they work on at Plovane.</p>
+        </li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Site"><a href="about.html" aria-current="page">About us</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="cookies.html">Cookies</a></nav>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+
+  <script src="about.js"></script>
+</body>
+</html>
