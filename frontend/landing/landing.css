@@ -383,3 +383,34 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .statement { padding: 100px 22px 80px; }
   .showcase, .features, .teams, .dark, .beta { padding-top: 100px; padding-bottom: 100px; }
 }
+
+/* ---------- Research page ---------- */
+.research { max-width: 880px; margin: 0 auto; padding: 140px 22px 110px; }
+.research-head h1 { font-size: clamp(48px, 7vw, 80px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.02; }
+.research-sub { margin-top: 12px; font-size: clamp(20px, 2.2vw, 26px); color: var(--ink); font-weight: 500; }
+.research-lede { margin-top: 24px; font-size: 18px; color: var(--ink-2); line-height: 1.6; max-width: 700px; }
+.research-actions { margin-top: 32px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.research-meta { font-size: 14px; color: var(--ink-3); }
+.research h2 { font-size: 24px; font-weight: 650; margin: 64px 0 18px; color: var(--ink); }
+.result-grid { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); }
+.result { padding: 24px 18px 8px 0; }
+.result + .result { padding-left: 18px; border-left: 1px solid var(--line); }
+.result strong { display: block; font-size: clamp(30px, 3.4vw, 40px); font-weight: 650; letter-spacing: -0.03em; color: var(--ink); }
+.result span { display: block; margin-top: 8px; font-size: 14px; color: var(--ink-2); line-height: 1.45; }
+.research-body { color: var(--ink-2); font-size: 17px; line-height: 1.65; }
+.research-body ul { padding-left: 20px; margin: 0; }
+.research-body li { margin-bottom: 8px; }
+.research-body .fine { margin-top: 12px; font-size: 14px; color: var(--ink-3); }
+.results-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.results-table th { text-align: left; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--ink); padding: 10px 12px 10px 0; }
+.results-table td { border-bottom: 1px solid var(--line); padding: 12px 12px 12px 0; }
+.results-table td:last-child, .results-table th:last-child { text-align: right; padding-right: 0; color: var(--ink); font-weight: 600; }
+@media (max-width: 760px) {
+  .result-grid { grid-template-columns: 1fr 1fr; }
+  .result:nth-child(3) { padding-left: 0; border-left: 0; }
+}
+.research-band { padding: 120px 22px 40px; }
+.band-grid { max-width: 960px; margin: 0 auto; }
+.band-cta { text-align: center; margin-top: 36px; }
+.tile-link { color: var(--accent); white-space: nowrap; }
+.tile-link:hover { text-decoration: underline; text-underline-offset: 3px; }

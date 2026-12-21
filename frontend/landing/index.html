@@ -4,14 +4,13 @@ Input: Visitor scrolling, clicks and the beta application form
 Output: The Plovane landing page and a beta application
 Processing: Shows the product story with film stills, plays the YouTube teaser, and sends the application
 Changed by: Claude Code
-Date: 2026-12-08
+Date: 2026-12-21
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plovane — Code with AI, confidently.</title>
-  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Light lavender and peach Apple-style product page with film stills, a whiteboard showcase, feature tiles and a beta application form.">
   <meta name="description" content="Plovane shows you everything your AI builds. Every file, every call, every change, on one map. Apply for the private beta.">
   <meta property="og:title" content="Plovane — Code with AI, confidently.">
   <meta property="og:description" content="See everything your AI builds. Apply for the private beta.">
@@ -32,6 +31,7 @@ Date: 2026-12-08
         <a href="#see">Overview</a>
         <a href="#features">Features</a>
         <a href="#teams">Teams</a>
+        <a href="research.html">Research</a>
         <a href="#film">Teaser</a>
       </nav>
       <a class="nav-cta" href="#beta">Apply for beta</a>
@@ -61,7 +61,7 @@ Date: 2026-12-08
     <!-- Problem: the moment every AI coder knows -->
     <section class="statement">
       <p class="big-quote reveal">“Done! Refunds are in. <em>14 files changed.</em>”</p>
-      <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Most of the time you find out later, in production.</p>
+      <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Too often you find out later, in production.</p>
     </section>
 
     <section class="product" aria-labelledby="product-h">
@@ -118,7 +118,7 @@ Date: 2026-12-08
         <article class="tile reveal">
           <div class="tile-copy">
             <h3>Spend fewer tokens.</h3>
-            <p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p>
+            <p>In our study, agents edited existing code with 41–75% fewer tokens. <a class="tile-link" href="research.html">Read the report</a></p>
           </div>
           <img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" loading="lazy">
         </article>
@@ -151,6 +151,22 @@ Date: 2026-12-08
           <img src="img/security.jpg" alt="Security layer highlighted in orange over the project map" loading="lazy">
         </article>
       </div>
+    </section>
+
+    <!-- Research -->
+    <section class="research-band" id="research" aria-labelledby="research-h">
+      <div class="section-head">
+        <p class="eyebrow reveal">Research</p>
+        <h2 id="research-h" class="reveal">Token Diet.</h2>
+        <p class="reveal">We measured Plovane on 1,725 edit tasks across 44 open-source projects in 17 languages, on code it had never seen.</p>
+      </div>
+      <div class="result-grid band-grid reveal">
+        <div class="result"><strong>75%</strong><span>fewer tokens to edit a function</span></div>
+        <div class="result"><strong>41%</strong><span>fewer than a careful search-based agent</span></div>
+        <div class="result"><strong>66–76%</strong><span>fewer for CI workflows and Dockerfiles</span></div>
+        <div class="result"><strong>20%</strong><span>fewer for new Python, JS and TS helpers</span></div>
+      </div>
+      <p class="band-cta reveal"><a class="btn-link" href="research.html">Read the results</a></p>
     </section>
 
     <!-- Dark: templates -->
@@ -272,13 +288,14 @@ Date: 2026-12-08
     <div class="footer-inner">
       <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
       <nav class="footer-links" aria-label="Legal">
+        <a href="research.html">Research</a>
         <a href="terms.html">Terms</a>
         <a href="privacy.html">Privacy</a>
         <a href="cookies.html">Cookies</a>
         <a href="refunds.html">Refunds</a>
         <a href="contact.html">Contact</a>
       </nav>
-      <p>Startups, people and numbers shown are illustrative examples.</p>
+      <p>Product images show example projects.</p>
       <p>© <span id="year">2026</span> Plovane</p>
     </div>
   </footer>
