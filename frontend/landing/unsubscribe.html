@@ -1,0 +1,70 @@
+<!--
+Input: ?email=<address> from the link in a Plovane update email (optional), the visitor's click
+Output: The address added to Supabase email_unsubscribes, and a confirmation
+Processing: Prefills the address, sends it with the public key (insert-only, see supabase/email_unsubscribes.sql), treats "already unsubscribed" as done
+Changed by: Claude Code
+Date: 2026-12-21
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Unsubscribe | Plovane</title>
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap">
+  <link rel="stylesheet" href="landing.css">
+</head>
+<body class="page-legal">
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="index.html" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+    </div>
+  </header>
+
+  <main class="legal unsub">
+    <section id="unsub-ask">
+      <h1>Unsubscribe</h1>
+      <p>Stop receiving Plovane update emails. You will still get messages about your own account, such as sign-in links.</p>
+
+      <form id="unsub-form" novalidate>
+        <label class="field"><span>Email address</span><input id="unsub-email" name="email" type="email" autocomplete="email" required maxlength="200"></label>
+        <label class="field"><span>Reason <em>optional</em></span>
+          <select name="reason">
+            <option value="">Choose one</option>
+            <option>Too many emails</option>
+            <option>Not relevant to me</option>
+            <option>I'm no longer testing Plovane</option>
+            <option>Other</option>
+          </select>
+        </label>
+        <p class="form-error" id="unsub-error" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit">Unsubscribe</button>
+      </form>
+    </section>
+
+    <section id="unsub-done" hidden tabindex="-1">
+      <h1>You are unsubscribed.</h1>
+      <p><strong id="unsub-who"></strong> will no longer receive Plovane update emails. It can take up to two days for an email already scheduled to stop.</p>
+      <p>Changed your mind? Write to <a href="mailto:info@plovane.com">info@plovane.com</a> and we will add you back.</p>
+      <p><a href="index.html">Back to plovane.com</a></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal">
+        <a href="privacy.html">Privacy</a>
+        <a href="contact.html">Contact</a>
+      </nav>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+
+  <script src="supabase-config.js"></script>
+  <script src="unsubscribe.js"></script>
+</body>
+</html>

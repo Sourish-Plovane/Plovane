@@ -25,5 +25,5 @@ The Plovane team
 --
 This email was sent from an address that does not accept replies. For questions, write to info@plovane.com.
 You are receiving this because you are a Plovane beta tester.
-To unsubscribe, email info@plovane.com with the subject "Unsubscribe".
+Unsubscribe: https://plovane.com/unsubscribe?email={{email}}
 © 2026 Plovane · https://plovane.com
