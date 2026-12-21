@@ -400,3 +400,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .band-cta { max-width: var(--wrap); margin: 28px auto 0; }
 .tile-link { color: var(--accent); white-space: nowrap; }
 .tile-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Unsubscribe page ---------- */
+.unsub { max-width: 560px; }
+.unsub form { margin-top: 32px; }
+.unsub .field > span { margin-left: 0; }
+.unsub .form-error { margin: 0 0 16px; }
+.unsub .form-error a { color: inherit; }
+.unsub [hidden] { display: none; }
