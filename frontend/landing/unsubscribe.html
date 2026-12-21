@@ -1,7 +1,7 @@
 <!--
 Input: ?email=<address> from the link in a Plovane update email (optional), the visitor's click
-Output: The address added to Supabase email_unsubscribes, and a confirmation
-Processing: Prefills the address, sends it with the public key (insert-only, see supabase/email_unsubscribes.sql), treats "already unsubscribed" as done
+Output: The address added to Supabase email_unsubscribes and a confirmation, or, when that cannot be saved, a ready-made unsubscribe email to info@plovane.com
+Processing: Prefills the address and tries to save it with the public key (insert-only, see supabase/email_unsubscribes.sql); "already unsubscribed" counts as done; any failure falls back to the email
 Changed by: Claude Code
 Date: 2026-12-21
 -->
@@ -43,6 +43,13 @@ Date: 2026-12-21
         <p class="form-error" id="unsub-error" role="alert" hidden></p>
         <button class="btn btn-primary" type="submit">Unsubscribe</button>
       </form>
+    </section>
+
+    <section id="unsub-mail" hidden tabindex="-1">
+      <h1>One more step.</h1>
+      <p>Send us the unsubscribe email and we will take <strong id="unsub-mail-who"></strong> off Plovane update emails within two days.</p>
+      <p><a class="btn btn-primary unsub-mail-btn" id="unsub-mail-link" href="mailto:info@plovane.com">Open the unsubscribe email</a></p>
+      <p class="unsub-fine">If no email opens, write to <strong>info@plovane.com</strong> with the subject “Unsubscribe” from the address you want removed.</p>
     </section>
 
     <section id="unsub-done" hidden tabindex="-1">

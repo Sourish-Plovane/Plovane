@@ -407,4 +407,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .unsub .field > span { margin-left: 0; }
 .unsub .form-error { margin: 0 0 16px; }
 .unsub .form-error a { color: inherit; }
+.unsub .unsub-mail-btn { color: #fff; text-decoration: none; margin-top: 8px; }
+.unsub-fine { font-size: 14px; color: var(--ink-3); }
 .unsub [hidden] { display: none; }
