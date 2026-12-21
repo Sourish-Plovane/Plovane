@@ -1,6 +1,6 @@
 <!--
-Input: {{unsubscribe_url}}, filled in by the mail service at send time
-Output: The Plovane update email announcing the Token Diet report, sent from a no-reply address
+Input: {{first_name}} (the first word of the tester's name from their beta application) and {{unsubscribe_url}}, filled in by the mail service at send time
+Output: The Plovane update email to beta testers announcing the Token Diet report, sent from a no-reply address
 Processing: Table layout with inline styles so it renders the same in Gmail, Outlook and Apple Mail; matches the website (serif heading, ink text, black button, purple links)
 Changed by: Claude Code
 Date: 2026-12-21
@@ -11,11 +11,11 @@ Date: 2026-12-21
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="x-apple-disable-message-reformatting">
-  <title>Token Diet: our first research report</title>
+  <title>{{first_name}}, here is what Plovane saved in testing</title>
 </head>
 <body style="margin:0; padding:0; background:#f3f2ee;">
   <!-- Preview text shown in the inbox list -->
-  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">We measured how many tokens Plovane saves coding agents on code it had never seen. Here are the results.&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;</div>
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">Thanks for testing Plovane. We measured how many tokens it saves, and wanted you to see the results first.&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;&#8202;&#847;</div>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f2ee;">
     <tr>
@@ -38,12 +38,13 @@ Date: 2026-12-21
           <tr>
             <td style="background:#ffffff; border:1px solid #e3e1da; border-radius:10px; padding:40px 40px 36px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; color:#1a1a1a;">
 
-              <p style="margin:0 0 12px; font-size:13px; color:#85847f;">Research update · December 2026</p>
+              <p style="margin:0 0 12px; font-size:13px; color:#85847f;">Beta tester update · December 2026</p>
               <h1 style="margin:0 0 20px; font-family:Georgia, 'Times New Roman', serif; font-size:30px; line-height:1.2; font-weight:normal; color:#1a1a1a;">Token Diet: how coding agents can do more with less context</h1>
 
-              <p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#3d3d3a;">Hello,</p>
+              <p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#3d3d3a;">Hi {{first_name}},</p>
+              <p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#3d3d3a;">Thank you for testing Plovane with us. Your time and feedback shape what we build, so we wanted you to hear this before anyone else.</p>
               <p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#3d3d3a;">Coding agents often read a whole file to change a few lines, and every line they read costs tokens. We wanted to know how much of that Plovane removes, so we measured it on open-source code the system had never seen: 1,725 edit tasks across 44 projects in 17 languages.</p>
-              <p style="margin:0 0 24px; font-size:16px; line-height:1.6; color:#3d3d3a;">Today we are sharing the results.</p>
+              <p style="margin:0 0 24px; font-size:16px; line-height:1.6; color:#3d3d3a;">Here is what we found.</p>
 
               <!-- Results -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3e1da; border-bottom:1px solid #e3e1da; margin:0 0 24px;">
@@ -67,7 +68,9 @@ Date: 2026-12-21
                 </tr>
               </table>
 
-              <p style="margin:0 0 28px; font-size:16px; line-height:1.6; color:#3d3d3a;">Our first version actually cost more tokens than it saved. The report covers what changed, how we tested it, and where the savings are still small.</p>
+              <p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#3d3d3a;">Our first version actually cost more tokens than it saved. The report covers what changed, how we tested it, and where the savings are still small.</p>
+
+              <p style="margin:0 0 28px; font-size:16px; line-height:1.6; color:#3d3d3a;">If the numbers match what you see in your own projects, or don’t, we would like to know. Write to us at <a href="mailto:info@plovane.com" style="color:#4b2a85; text-decoration:underline;">info@plovane.com</a>.</p>
 
               <!-- Button -->
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
@@ -78,7 +81,7 @@ Date: 2026-12-21
                 </tr>
               </table>
 
-              <p style="margin:0 0 4px; font-size:16px; line-height:1.6; color:#3d3d3a;">Thank you for following along,</p>
+              <p style="margin:0 0 4px; font-size:16px; line-height:1.6; color:#3d3d3a;">Thank you for being one of our first testers,</p>
               <p style="margin:0; font-size:16px; line-height:1.6; color:#3d3d3a;">The Plovane team</p>
             </td>
           </tr>
@@ -87,7 +90,7 @@ Date: 2026-12-21
           <tr>
             <td style="padding:24px 4px 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size:12px; line-height:1.6; color:#85847f;">
               <p style="margin:0 0 8px;">This email was sent from an address that does not accept replies. For questions, write to <a href="mailto:info@plovane.com" style="color:#4b2a85; text-decoration:underline;">info@plovane.com</a>.</p>
-              <p style="margin:0 0 8px;">You are receiving this because you applied for or signed up to hear about the Plovane beta. <a href="{{unsubscribe_url}}" style="color:#4b2a85; text-decoration:underline;">Unsubscribe</a></p>
+              <p style="margin:0 0 8px;">You are receiving this because you are a Plovane beta tester. <a href="{{unsubscribe_url}}" style="color:#4b2a85; text-decoration:underline;">Unsubscribe</a></p>
               <p style="margin:0;">© 2026 Plovane · <a href="https://plovane.com" style="color:#85847f; text-decoration:underline;">plovane.com</a> · <a href="https://plovane.com/privacy.html" style="color:#85847f; text-decoration:underline;">Privacy</a></p>
             </td>
           </tr>
