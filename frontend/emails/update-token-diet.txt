@@ -1,0 +1,25 @@
+Subject: Token Diet: our first research report
+Preview: We measured how many tokens Plovane saves coding agents on code it had never seen.
+
+Hello,
+
+Coding agents often read a whole file to change a few lines, and every line they read costs tokens. We wanted to know how much of that Plovane removes, so we measured it on open-source code the system had never seen: 1,725 edit tasks across 44 projects in 17 languages.
+
+Today we are sharing the results.
+
+- 41–75% fewer tokens when editing existing code
+- 66–76% fewer for CI workflows and Dockerfiles
+- About 20% fewer for new helper code in Python, JavaScript and TypeScript
+
+Our first version actually cost more tokens than it saved. The report covers what changed, how we tested it, and where the savings are still small.
+
+Read the results: https://plovane.com/research
+
+Thank you for following along,
+The Plovane team
+
+--
+This email was sent from an address that does not accept replies. For questions, write to info@plovane.com.
+You are receiving this because you applied for or signed up to hear about the Plovane beta.
+Unsubscribe: {{unsubscribe_url}}
+© 2026 Plovane · https://plovane.com
