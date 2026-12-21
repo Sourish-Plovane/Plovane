@@ -39,3 +39,45 @@ button:disabled { cursor: wait; opacity: .65; }
 .status.error { color: #bd4747; }
 .status.error .status-dot { background: #d94a4a; }
 .open-button { margin-top: 15px; }
+
+/* ==================== Auth screens ==================== */
+.field-label { display: block; margin: 18px 0 6px; font-size: 11px; font-weight: 700; color: #8e94a1; letter-spacing: .6px; }
+.field-label:first-child { margin-top: 0; }
+input[type="email"], input[type="password"], input[type="text"] {
+  width: 100%; min-height: 42px; border: 1px solid #d4d8e0; border-radius: 8px;
+  padding: 0 12px; font: inherit; font-size: 14px; color: #252833;
+  box-sizing: border-box;
+}
+input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus { outline: 2px solid #7357e8; border-color: #7357e8; }
+.field-hint { margin-top: 6px; font-size: 11px; color: #787f8c; }
+.error-text { margin-top: 10px; font-size: 12px; color: #bd4747; min-height: 16px; }
+
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 24px 0 12px; color: #a9aeb8; font-size: 11px; }
+.auth-divider span { flex: 1; height: 1px; background: #e7e9ef; }
+.auth-divider span:first-child, .auth-divider span:last-child { flex: 0 0 30%; }
+
+.spinner {
+  width: 16px; height: 16px; border: 2px solid #e7e9ef; border-top-color: #7357e8;
+  border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block;
+  vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-color-scheme: dark) {
+  body { background:#17191f; color:#e5e7ee; }
+  .connect-card { background:#22252d; border-color:#383c47; box-shadow:0 18px 55px #0005; }
+  .description, .field-hint, .project-path, .status { color:#aab0bd; }
+  .field-label { color:#b0b5c1; }
+  input[type="email"], input[type="password"], input[type="text"] {
+    border-color:#414652; background:#1b1d23; color:#e5e7ee;
+  }
+  input::placeholder { color:#858c99; }
+  input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focus {
+    outline-color:#a996ff; border-color:#a996ff;
+  }
+  .auth-divider { color:#858c99; }
+  .auth-divider span { background:#383c47; }
+  .status.connected { color:#70c99b; }
+  .status.error, .error-text { color:#f28b82; }
+  .spinner { border-color:#383c47; border-top-color:#a996ff; }
+}

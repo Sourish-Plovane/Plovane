@@ -1,36 +1,33 @@
 <!doctype html>
-<!--
-Input: Visitor scrolling, clicks and the beta application form
-Output: The Plovane landing page and a beta application
-Processing: Shows the product story with film stills, plays the film, sends the application to Supabase,
-  and links to the demo booking page and the legal pages
-Changed by: Claude Code
-Date: 2026-12-20
--->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plovane — Code with AI, confidently.</title>
-  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Light lavender and peach Apple-style product page with film stills, a whiteboard showcase, feature tiles and a beta application form.">
+  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Drawn as a whiteboard: a plain white page with a connector wire that runs through every section, a sticky section nav, a benefits carousel, a templates terminal and a beta application form.">
   <meta name="description" content="Plovane shows you everything your AI builds. Every file, every call, every change, on one map. Apply for the private beta.">
   <meta property="og:title" content="Plovane — Code with AI, confidently.">
   <meta property="og:description" content="See everything your AI builds. Apply for the private beta.">
   <meta property="og:image" content="img/board.jpg">
-  <meta name="theme-color" content="#f7f5fb">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/png" href="img/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..800;1,14..32,400&family=JetBrains+Mono:wght@500&display=swap">
   <link rel="stylesheet" href="landing.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
 
   <header class="nav" id="nav">
     <div class="nav-inner">
       <a class="brand" href="#top" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
       <nav class="nav-links" id="nav-links" aria-label="Main">
+        <a href="#product">Product</a>
+        <a href="#features">Benefits</a>
+        <a href="#templates">Templates</a>
+        <a href="#teams">Teams</a>
+        <a href="#film">Teaser</a>
       </nav>
-      <a class="nav-demo" href="book-demo.html">Book a demo</a>
       <a class="nav-cta" href="#beta">Apply for beta</a>
       <button class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links"><span></span><span></span></button>
     </div>
@@ -38,103 +35,119 @@ Date: 2026-12-20
 
   <main id="main">
     <!-- Hero -->
-    <section class="hero" id="top">
-      <div class="hero-copy">
-        <p class="eyebrow reveal">Private beta, now accepting applications</p>
-        <h1 class="reveal">Code with AI,<br><span class="accent">confidently.</span></h1>
-        <p class="lede reveal">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
-        <div class="cta-row reveal">
+    <section class="hero lane" id="top" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
+      <h1 class="headline">
+        <span class="hl hl-1">Code with AI,</span><br>
+        <span class="hl hl-2 accent">confidently.</span>
+      </h1>
+      <div class="hero-foot">
+        <p class="lede">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
+        <div class="cta-row">
           <a class="btn btn-primary" href="#beta">Apply for the beta</a>
-          <a class="btn btn-secondary" href="book-demo.html">Book a demo</a>
           <button class="btn-link" data-play>Watch the teaser <span class="play-dot" aria-hidden="true">▶</span></button>
         </div>
       </div>
     </section>
 
-    <section class="statement">
+    <section class="statement lane is-failing" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i>
+        <svg class="tangle" viewBox="0 0 60 600" preserveAspectRatio="none" focusable="false"><path pathLength="1" d="M30 0 C30 40 52 52 44 86 C36 118 8 104 12 140 C16 176 54 168 50 206 C46 240 6 236 10 276 C14 318 56 302 48 344 C40 384 4 372 14 412 C24 452 52 438 46 476 C40 512 14 512 22 548 C28 574 30 586 30 600"/></svg>
+      </span>
       <div class="statement-box">
-        <p class="big-quote reveal">Here's where vibe coding creates problems:</p>
-        <p class="statement-sub reveal">You find a bug and tell your AI to "fix it". It says:</p>
-        <p class="big-quote reveal">“Done! 14 files changed.”</p>
-        <p class="statement-sub reveal">The AI moved fast, but now you barely know what it even did. Most likely, you'll only find errors your AI made way later when they can ruin your project.</p>
+        <p class="big-quote">Here's where vibe coding creates problems:</p>
+        <p class="statement-sub">A bug is found and you tell your AI to "fix it". It says:</p>
+        <p class="big-quote agent-says">“Done! 14 files changed.”</p>
+        <p class="statement-sub"><strong>The AI moved fast, but now you don't know what it did.</strong> Most likely, you'll only find errors your AI made way later when they can create vulnerabilities your project.</p>
       </div>
     </section>
 
-    <section class="product" aria-labelledby="product-h">
+    <section class="product lane centered" id="product" aria-labelledby="product-h" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <h2 class="product-h">With Plovane, see <u>exactly</u> what changed.</h2>
-        
-        <p class="reveal">Every service, every call, every failing test, every file, every line of code, on one live whiteboard.</p>
+        <h2 class="product-h" id="product-h">With Plovane, see exactly what changed.</h2>
       </div>
-      <figure class="hero-product reveal">
+      <figure class="hero-product sheet" data-grow>
         <img src="../landing/assets/whiteboard-tour.png" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" loading="lazy">
         <figcaption>This is a real screenshot from the Plovane whiteboard.</figcaption>
       </figure>
     </section>
 
-    <section class="split" aria-labelledby="calm-h">
-      <figure class="split-media reveal"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" loading="lazy"></figure>
-      <div class="split-copy reveal">
+    <section class="split lane" aria-labelledby="calm-h" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
+      <div class="split-copy">
         <h2 id="calm-h">Plovane works with the agents you already use.</h2>
-        <p>Plug Plovane into your coding agent in one command. As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
+        <p><strong>Plug Plovane into your coding agent in one command.</strong> As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
         <p class="fine">Works with Claude Code, Cursor and any MCP client, or use your own API key.</p>
       </div>
+      <figure class="split-media"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" loading="lazy"></figure>
     </section>
 
     <!-- See it -->
-    <section class="showcase" id="see">
+    <section class="showcase lane" id="see" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <h2 class="reveal">Every layer on one map.</h2>
-        <p class="reveal">Endpoints, agents, tests and security sit on the same map. Turn a layer on and see your system the way each team does.</p>
+        <h2>Every layer on one map.</h2>
+        <p><strong>Endpoints, agents, tests and security sit on the same map.</strong> Turn a layer on and see your system the way each team does.</p>
       </div>
-      <figure class="showcase-media reveal">
-        <img src="img/layers.jpg" alt="The project map split into stacked layers: endpoints, agents, tests and security" loading="lazy">
+      <figure class="showcase-media">
+        <div class="layers-pic">
+          <img src="img/layers.jpg" alt="The project map split into stacked layers: endpoints, agents, tests and security" loading="lazy">
+          <!-- Each layer's name sits off to the side, joined to its layer by a hairline -->
+          <ol class="callouts">
+            <li style="--y: 25.4%; --c: #d97a35">Cyber security</li>
+            <li style="--y: 36.4%; --c: #2a9a7b">Test health</li>
+            <li style="--y: 47.4%; --c: #7466ea">Agent access</li>
+            <li style="--y: 54.2%; --c: #2f7fe0">API endpoints</li>
+            <li style="--y: 69.2%; --c: #3a3f4b">Whiteboard</li>
+          </ol>
+        </div>
       </figure>
     </section>
 
-    <!-- Feature bento -->
-    <section class="features" id="features">
+    <section class="features lane" id="features" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <p class="eyebrow reveal">Why Plovane</p>
-        <h2 class="reveal">Less guessing.<br>More shipping.</h2>
+        <p>The benefits</p>
+        <h2>Less guessing and more shipping.</h2>
       </div>
-      <div class="bento">
-        <article class="tile tile-wide reveal">
+      <div class="rail" id="rail" tabindex="0" role="region" aria-label="The benefits">
+        <article class="card">
           <div class="tile-copy">
             <h3>Reuse what already works.</h3>
             <p>Before your agent writes new code, Plovane checks verified building blocks from your library, GitHub and Hugging Face.</p>
           </div>
           <img src="img/agents.jpg" alt="An agent writing refunds/client.py with two steps reused from the verified library" loading="lazy">
         </article>
-        <article class="tile reveal">
+        <article class="card">
           <div class="tile-copy">
             <h3>Spend fewer tokens.</h3>
             <p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p>
           </div>
           <img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" loading="lazy">
         </article>
-        <article class="tile reveal">
+        <article class="card">
           <div class="tile-copy">
             <h3>A library that grows.</h3>
             <p>Save what worked once. Every project starts further ahead.</p>
           </div>
           <img src="img/tree.jpg" alt="A tree whose leaves are reusable code blocks" loading="lazy">
         </article>
-        <article class="tile reveal">
+        <article class="card">
           <div class="tile-copy">
             <h3>Read code in plain English.</h3>
             <p>Each file explained step by step, with the risky line flagged.</p>
           </div>
           <img src="img/steps.jpg" alt="client.py explained in four plain-English steps, one flagged as failing" loading="lazy">
         </article>
-        <article class="tile reveal">
+        <article class="card">
           <div class="tile-copy">
             <h3>Click a box. See the code.</h3>
             <p>Every box opens the files behind it, with live call status.</p>
           </div>
           <img src="whiteboard-code-panel.png" alt="The Plovane whiteboard with charge.py selected and its source code and plain-English line explanations open" loading="lazy">
         </article>
-        <article class="tile tile-wide reveal">
+        <article class="card">
           <div class="tile-copy">
             <h3>Weak spots, flagged as they happen.</h3>
             <p>A security layer marks attacks and fragile code the moment it appears, not after an incident.</p>
@@ -142,38 +155,45 @@ Date: 2026-12-20
           <img src="img/security.jpg" alt="Security layer highlighted in orange over the project map" loading="lazy">
         </article>
       </div>
+      <div class="rail-nav">
+        <button class="rail-btn" type="button" data-dir="-1" aria-label="Previous" aria-controls="rail"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+        <button class="rail-btn" type="button" data-dir="1" aria-label="Next" aria-controls="rail"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+      </div>
     </section>
 
     <!-- Dark: templates -->
-    <section class="dark" aria-labelledby="tpl-h">
+    <section class="dark lane" id="templates" aria-labelledby="tpl-h" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <p class="eyebrow reveal">Templates</p>
-        <h2 id="tpl-h" class="reveal">Start from a proven blueprint.</h2>
-        <p class="reveal">Apply a whole architecture with one command. Your agent fills it in, one verified piece at a time.</p>
+        <p>Templates</p>
+        <h2 id="tpl-h">Start from a proven blueprint.</h2>
+        <p><strong>Apply a whole architecture with one command.</strong> Your agent fills it in, one verified piece at a time.</p>
       </div>
-      <figure class="dark-media reveal"><img src="img/dark.jpg" alt="Template library applying a payments platform blueprint to the whiteboard" loading="lazy"><span class="atlas-dot-cover" aria-hidden="true"></span></figure>
-      <code class="cmd reveal">› /template apply payments-platform</code>
+      <code class="cmd">› /template apply payments-platform</code>
+      <figure class="dark-media"><img src="img/dark.jpg" alt="Template library applying a payments platform blueprint to the whiteboard" loading="lazy"><span class="atlas-dot-cover" aria-hidden="true"></span></figure>
     </section>
 
     <!-- Teams -->
-    <section class="teams" id="teams">
+    <section class="teams lane" id="teams" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <p class="eyebrow reveal">For teams</p>
-        <h2 class="reveal">One map.<br>Every team.</h2>
-        <p class="reveal">Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
+        <p>For Teams</p>
+        <h2>One map.<br>Every team.</h2>
+        <p>Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
       </div>
       <div class="duo">
-        <figure class="reveal"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" loading="lazy"><figcaption>Every view, one project.</figcaption></figure>
-        <figure class="reveal"><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" loading="lazy"><figcaption>Work together, anywhere.</figcaption></figure>
+        <figure><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" loading="lazy"><figcaption>Every view for one project</figcaption></figure>
+        <figure><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" loading="lazy"><figcaption>Work together from anywhere</figcaption></figure>
       </div>
     </section>
 
     <!-- Film -->
-    <section class="film" id="film">
+    <section class="film lane centered" id="film" data-wire>
+      <span class="wire" aria-hidden="true"><i class="node"></i></span>
       <div class="section-head">
-        <h2 class="reveal">See it in two minutes.</h2>
+        <h2>See it in two minutes.</h2>
       </div>
-      <div class="film-frame reveal">
+      <div class="film-frame" data-grow>
         <video id="film-video" title="Plovane: Product Teaser" controls preload="none" poster="img/desk.jpg" playsinline>
           <source src="media/plovane-teaser.mp4" type="video/mp4">
         </video>
@@ -181,14 +201,14 @@ Date: 2026-12-20
     </section>
 
     <!-- Beta application -->
-    <section class="beta" id="beta">
+    <section class="beta lane" id="beta" data-wire>
+      <span class="wire wire-end" aria-hidden="true"><i class="node"></i><i class="wire-cap"></i></span>
       <div class="beta-head">
-        <img class="beta-logo reveal" src="img/logo.png" alt="" width="72" height="72">
-        <h2 class="reveal">Apply for the beta.</h2>
-        <p class="reveal">Rather talk first? <a class="inline-link" href="book-demo.html">Book a live demo</a> instead of waiting for access.</p>
+        <img class="beta-logo" src="img/logo.png" alt="" width="72" height="72">
+        <h2>Apply for the beta.</h2>
       </div>
 
-      <form class="apply reveal" id="apply" novalidate>
+      <form class="apply sheet" id="apply" novalidate>
         <fieldset>
           <legend>About you</legend>
           <div class="row">
@@ -265,7 +285,7 @@ Date: 2026-12-20
     <div class="footer-inner">
       <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
       <nav class="footer-links" aria-label="Legal"><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="cookies.html">Cookies</a></nav>
-      <p>Startups, people and numbers shown are illustrative examples.</p>
+      <p>Startups, people and numbers shown are examples.</p>
       <p>© <span id="year">2026</span> Plovane</p>
     </div>
   </footer>

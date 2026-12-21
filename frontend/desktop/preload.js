@@ -1,6 +1,6 @@
 /*
 Input: Desktop IPC requests from the page
-Output: Safe project and whiteboard methods in the page
+Output: Safe project, whiteboard, and auth methods in the page
 Processing: Exposes limited Electron actions through the context bridge
 Changed by: Aarav
 Date: 2026-11-14
@@ -13,4 +13,10 @@ contextBridge.exposeInMainWorld('plovaneDesktop', {
   connectProject: project => ipcRenderer.invoke('connect-project', project),
   openWhiteboard: url => ipcRenderer.invoke('open-whiteboard', url),
   goHome: () => ipcRenderer.invoke('go-home'),
+});
+
+contextBridge.exposeInMainWorld('plovaneAuth', {
+  saveSession: session => ipcRenderer.invoke('save-session', session),
+  loadSession: () => ipcRenderer.invoke('load-session'),
+  clearSession: () => ipcRenderer.invoke('clear-session'),
 });

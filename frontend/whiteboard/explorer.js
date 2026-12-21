@@ -137,7 +137,7 @@ Date: 2026-12-12
     viewport.classList.toggle('ex-empty', !!empty)
     if (!empty) return
     start.innerHTML = `<div class="ex-card">
-      <header><img class="logo-light" src="/whiteboard/logo.jpeg" alt="" onerror="this.remove()"><img class="logo-dark" src="/whiteboard/logo.png" alt="" onerror="this.remove()"><div><h2>Start building</h2><p>This whiteboard is empty. Plovane's AI draws each service, file and API call here, with arrows for every call.</p></div></header>
+      <header><img src="/whiteboard/plovane-mark.svg" alt=""><div><h2>Start building</h2><p>This whiteboard is empty. Plovane's AI draws each service, file and API call here, with arrows for every call.</p></div></header>
       <ol>
         <li><b>Tell Plovane's AI what to build</b><span>It uses your Claude, DeepSeek or OpenAI key.</span>
           <div class="ex-row"><button class="ex-btn primary" data-action="ai-run">✦ Ask Plovane's AI</button></div></li>

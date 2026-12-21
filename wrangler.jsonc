@@ -1,8 +1,10 @@
-// Deploys the landing page (frontend/landing) to Cloudflare as static files.
-// Cloudflare runs `npx wrangler deploy` on every push to main.
+// Deploys the landing page (frontend/landing) to Cloudflare as static files, and
+// passes /api/... to the backend (worker/index.js). Cloudflare runs
+// `npx wrangler deploy` on every push to main.
 {
   "name": "plovane",
   "compatibility_date": "2026-12-01",
+  "main": "worker/index.js",
   // plovane.com and www.plovane.com point at this site. Cloudflare adds the DNS
   // records itself on deploy; the email records (MX, mail, DKIM, SPF) are not touched.
   "routes": [
@@ -12,6 +14,13 @@
   "assets": {
     "directory": "./frontend/landing",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
+    "binding": "ASSETS",
+    // Only /api/... runs the Worker; every other path is a plain static file.
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    // The backend's public address, e.g. "https://api.plovane.com". Empty: /api/ answers 503.
+    "API_ORIGIN": ""
   }
 }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fa">
+  <title>Email code sign-in · Plovane</title>
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <div class="brand"><img src="img/logo.png" alt=""><span>Plovane</span></div>
+    <section class="auth-card" aria-labelledby="auth-title">
+      <h1 id="auth-title">Get a sign-in code</h1>
+      <p class="intro">We’ll send a six-digit code to the email on your Plovane account. Enter it below to verify your email and sign in.</p>
+      <form id="login-code-form" data-auth-form>
+        <div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+        <div class="actions"><button class="secondary-button" type="button" data-auth-action="send-code">Send six-digit code</button></div>
+        <div class="field"><label for="code">Six-digit code</label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>
+        <div class="actions"><button class="primary-button" type="submit">Verify code and sign in</button></div>
+      </form>
+      <p id="auth-status" class="auth-notice" role="status" aria-live="polite"></p>
+      <nav class="auth-links" aria-label="Account navigation"><a href="login.html">Back to password sign in</a><a href="password-reset.html">Reset your password</a></nav>
+    </section>
+  </main>
+  <script src="auth.js" defer></script>
+</body>
+</html>

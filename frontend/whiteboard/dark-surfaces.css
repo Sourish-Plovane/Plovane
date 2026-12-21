@@ -1,0 +1,22 @@
+/* Dark-theme overrides for panels that were still using light-only colours. */
+body[data-theme="dark"] .task-card,
+body[data-theme="dark"] .task-chip button {
+  background:#22252d;
+  border-color:#383c47;
+  color:#e5e7ee;
+}
+body[data-theme="dark"] .task-card.done .task-state { background:#214332; color:#91dfb5; }
+body[data-theme="dark"] .task-card.failed .task-state { background:#482b2d; color:#f2aaa5; }
+body[data-theme="dark"] .task-card.failed { color:#e5e7ee; }
+
+body[data-theme="dark"] .sp-item:hover,
+body[data-theme="dark"] .gp-choices button:hover,
+body[data-theme="dark"] .ss-options button:hover,
+body[data-theme="dark"] .ss-x:hover { background:#2b2840; color:#d8d0ff; }
+body[data-theme="dark"] .ss-add,
+body[data-theme="dark"] .ss-empty { background:#1b1d23; border-color:#383c47; color:#aab0bd; }
+body[data-theme="dark"] .ss-person { background:#2b2840; color:#d8d0ff; }
+
+body[data-theme="dark"] .page-frame.empty { background:repeating-linear-gradient(135deg,#20232a 0 10px,#292c34 10px 20px); }
+body[data-theme="dark"] .wb-notice { background:#33291a; border-color:#5c4a25; color:#f0d9a8; }
+body[data-theme="dark"] .wb-notice button { background:#22252d; border-color:#5c4a25; color:#f0d9a8; }

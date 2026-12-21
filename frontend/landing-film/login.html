@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fa">
+  <title>Sign in · Plovane</title>
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <div class="brand"><img src="img/logo.png" alt=""><span>Plovane</span></div>
+    <section class="auth-card" aria-labelledby="auth-title">
+      <h1 id="auth-title">Sign in</h1>
+      <p class="intro">Use the email and password for your Plovane account.</p>
+      <form id="login-form" data-auth-form>
+        <div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+        <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="actions"><button class="primary-button" type="submit">Sign in</button></div>
+      </form>
+      <p id="auth-status" class="auth-notice" role="status" aria-live="polite"></p>
+      <nav class="auth-links" aria-label="Account help">
+        <a href="password-reset.html">Forgot password?</a>
+        <a href="login-code.html">Sign in with a six-digit email code</a>
+        <a href="verify-email.html">Verify your email address</a>
+      </nav>
+    </section>
+  </main>
+  <script src="auth.js" defer></script>
+</body>
+</html>

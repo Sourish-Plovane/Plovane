@@ -10,11 +10,14 @@ const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require('electron')
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PORT = 8700;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const HEALTH_URL = `${BASE_URL}/healthz`;
+const AUTH_BASE_URL = 'https://login-signup-infrastructure-try2.vercel.app/api/v1';
+const SESSION_PATH = path.join(os.homedir(), '.plovane', 'session.json');
 let windowRef;
 let serverProcess;
 let currentProject = null;
@@ -265,6 +268,56 @@ ipcMain.handle('connect-project', async (_event, project) => {
 ipcMain.handle('open-whiteboard', (_event, url) => windowRef.loadURL(url));
 ipcMain.handle('go-home', () => windowRef.loadFile(path.join(__dirname, 'index.html')));
 ipcMain.handle('current-project', () => currentProject);
+
+// Session persistence (shared with CLI at ~/.plovane/session.json, mode 600).
+ipcMain.handle('save-session', async (_event, session) => {
+  const dir = path.dirname(SESSION_PATH);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2), { mode: 0o600 });
+  return { ok: true };
+});
+
+ipcMain.handle('load-session', async () => {
+  try {
+    if (!fs.existsSync(SESSION_PATH)) return null;
+    const raw = fs.readFileSync(SESSION_PATH, 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('clear-session', async () => {
+  try {
+    if (fs.existsSync(SESSION_PATH)) fs.unlinkSync(SESSION_PATH);
+  } catch {
+    // ignore
+  }
+  return { ok: true };
+});
+
+// Proxy auth API calls to the Vercel auth server.
+ipcMain.handle('auth-request', async (_event, { method, path: route, body, token }) => {
+  const url = AUTH_BASE_URL + route;
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    const response = await fetch(url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      data = {};
+    }
+    return { status: response.status, data };
+  } catch (error) {
+    return { status: 0, data: { error: error.message || 'network error' } };
+  }
+});
 
 app.on('second-instance', (_event, argv) => {
   const project = projectFromArgs(argv);
