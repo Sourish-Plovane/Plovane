@@ -31,8 +31,8 @@ Date: 2026-12-21
   const nameOf = b => b.isGroup ? b.name : String(b.name || b.path || b.id || '').split('/').pop();
   // Input: n (string)  Output: string  Processing: A file name without its extensions: explorer.test.js -> explorer.
   const stemOf = n => n.replace(/^\.+/, '').split('.')[0].toLowerCase();
-  // Input: n (string)  Output: string  Processing: The first word of a name: agent-chat -> agent, memoryBoard -> memory.
-  const wordOf = n => n.replace(/^\.+/, '').split('.')[0].replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s\-_]+/)[0].toLowerCase();
+  // Input: n (string)  Output: string[]  Processing: The words of a name: agent-chat -> agent, chat; memoryBoard -> memory, board.
+  const wordsOf = n => n.replace(/^\.+/, '').split('.')[0].replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s\-_]+/).filter(Boolean).map(w => w.toLowerCase());
   // Input: s (string)  Output: string  Processing: s with a capital first letter.
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
   // Input: list (object[])  Output: string  Processing: "a, b and 3 more" from the blocks' names.
@@ -112,12 +112,14 @@ Date: 2026-12-21
    *   {isGroup: true, key, name, summary, members} whose members are blocks or groups. Pure: the same blocks and
    *   arrows always give the same groups.
    */
-  function group(list, edges = [], max = MAX_CARDS) {
+  function group(list, edges = [], max = MAX_CARDS, depth = 0) {
     if (!Array.isArray(list) || list.length <= max) return null;
-    const order = new Map(list.map((b, i) => [b.id, i]));
+    const firstId = u => u.isGroup ? firstId(u.members[0]) : u.id;
+    const order = new Map(list.map((b, i) => [firstId(b), i]));
     let units = list.slice();                       // what the level shows, in the order it shows them
     const groups = [];
     const make = (key, name, summary, members) => {
+      if (members.length >= units.length) return null;   // a group of everything shown says nothing
       const g = { isGroup: true, key, name, summary, members: members.slice().sort((a, b) => (order.get(firstId(a)) ?? 0) - (order.get(firstId(b)) ?? 0)) };
       g.summary = summary ? `${summary}: ${listing(g.members)}` : listing(g.members);
       const gone = new Set(members);
@@ -127,15 +129,19 @@ Date: 2026-12-21
       groups.push(g);
       return g;
     };
-    const firstId = u => u.isGroup ? firstId(u.members[0]) : u.id;
-    const loose = () => units.filter(u => !u.isGroup && u.kind !== 'folder');
+    const loose = () => units.filter(u => !u.isGroup && u.kind !== 'folder' && u.kind !== 'group');
 
     // 1. What a file is for: tests, docs, settings, images, package files, outside code.
     for (const [key, name, summary, test] of ROLES) {
       const members = units.filter(u => !u.isGroup && test(nameOf(u), u));
-      if (members.length >= 2) make('role:' + key, name, summary, members);
+      // A role most of the level shares says nothing (the tests in a tests folder): group those files by name instead.
+      if (members.length >= 2 && members.length <= list.length * 0.6) make('role:' + key, name, summary, members);
     }
     // 2. Files that share a first word or a name belong together (agent-chat + agent-studio; explorer.js + explorer.css).
+    // A first word most of the level shares (test_ in a tests folder) is skipped: the next word tells the files apart.
+    const firstWords = new Map(); loose().forEach(b => { const w = wordsOf(nameOf(b))[0]; firstWords.set(w, (firstWords.get(w) || 0) + 1) });
+    const common = [...firstWords].find(([, c]) => c > loose().length * 0.6 && c > 2)?.[0];
+    const wordOf = n => { const ws = wordsOf(n); return (ws[0] === common && ws.length > 1 ? ws[1] : ws[0]) || '' };
     for (const key of [wordOf, stemOf]) {
       const by = new Map();
       loose().forEach(b => { const k = key(nameOf(b)); if (k && k.length >= 3) { if (!by.has(k)) by.set(k, []); by.get(k).push(b) } });
@@ -165,10 +171,54 @@ Date: 2026-12-21
     }
     // One group holding everything says nothing: show what is inside it instead.
     while (units.length === 1 && units[0].isGroup) units = units[0].members;
-    return groups.length && units.length > 1 && units.length < list.length ? units : null;
+    if (!(groups.length && units.length > 1 && units.length < list.length)) return null;
+    // A group still holding more than MAX_CARDS is grouped the same way inside, so every level fits (a smaller `max`
+    // is for a crowded overview only: inside a group the usual limit holds).
+    for (const g of units) if (g.isGroup && g.members.length > MAX_CARDS && depth < 4) { const inner = group(g.members, edges, MAX_CARDS, depth + 1); if (inner) g.members = inner }
+    if (!depth) rename(units);
+    return units;
   }
 
-  const api = { group, clusters, MAX_CARDS };
+  // Input: g (object)  Output: string[]  Processing: The paths of the real blocks inside a group, at any depth.
+  const leafPaths = g => g.members.flatMap(m => m.isGroup ? leafPaths(m) : [String(m.path || m.name || m.id || '')]);
+  // Input: g (object)  Output: string[]  Processing: The one-line summaries of the real blocks inside a group.
+  const leafSummaries = g => g.members.flatMap(m => m.isGroup ? leafSummaries(m) : m.meta?.summary ? [String(m.meta.summary)] : []);
+  /*
+   * Input: units (object[])
+   * Output: void
+   * Processing: Names the groups made from arrows, languages and name ranges ("Around engine", "a … b") by the words
+   *   that set them apart from their siblings (naming.js), level by level. Role and shared-name groups keep their
+   *   names (Tests, Settings, Agent); without naming.js every group keeps the name it was made with.
+   */
+  // Input: list (object[])  Output: string  Processing: "Agent, code & explorer" (and "& more" past three) from the blocks' names.
+  const listName = list => { const n = list.map(nameOf).map((x, i) => i ? x.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : cap(x)); return n.length <= 3 ? n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] : `${n.slice(0, 3).join(', ')} & more` };
+  function rename(units) {
+    const N = root.PlovaneNaming || (typeof require === 'function' ? (() => { try { return require('./naming.js') } catch (_) { return null } })() : null);
+    if (!N || !N.nameGroups) return;
+    const walk = (level, above) => {
+      const gs = level.filter(u => u.isGroup);
+      if (gs.some(g => /^(near|lang|range):/.test(g.key))) {
+        // Paths below the folder the whole level shares, so its name (whiteboard/ops) does not name every group.
+        const all = gs.map(leafPaths), dirs = all.flat().map(p => p.split('/').slice(0, -1));
+        let k = 0; while (dirs.length && dirs.every(d => d.length > k && d[k] === dirs[0][k])) k++;
+        // ...and without a first word every file shares (test_ in a tests folder).
+        const files = all.flat().map(p => p.split('/').pop()), lead = (/^[a-z0-9]+[_-]/i.exec(files[0] || '') || [''])[0];
+        const trim = p => { const parts = p.split('/').slice(k), last = parts.pop(); return [...parts, lead && files.every(f => f.startsWith(lead)) ? last.slice(lead.length) : last].join('/') };
+        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g) })));
+        const taken = new Set([...gs.filter(g => !/^(near|lang|range):/.test(g.key)).map(g => g.name), ...above]);
+        gs.forEach((g, i) => {
+          if (!/^(near|lang|range):/.test(g.key) || !names[i]) return;
+          // A name a group inside already has: list what is inside instead ("Agent, code & explorer").
+          const inner = g.members.filter(m => m.isGroup).map(m => m.name), mine = /^range:/.test(g.key) && g.members.length <= 3 && !inner.length ? listName(g.members) : inner.includes(names[i]) ? listName(inner.length >= 2 ? g.members.filter(m => m.isGroup) : g.members) : names[i];
+          if (!taken.has(mine)) { g.name = mine; taken.add(mine) }
+        });
+      }
+      gs.forEach(g => walk(g.members, [...above, g.name]));
+    };
+    walk(units, []);
+  }
+
+  const api = { group, clusters, leafPaths, MAX_CARDS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneGrouping = api;
 })(typeof window !== 'undefined' ? window : globalThis);

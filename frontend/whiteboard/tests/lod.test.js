@@ -1,0 +1,81 @@
+/*
+Input: lod.js and arrows.js loaded through module.exports
+Output: exit code 0 and "lod.js ok" when every check passes (node:assert throws otherwise)
+Processing: Text shows from 11px on screen and, once hidden, comes back only at 12px; a tile steps full -> title ->
+  block as it shrinks (a card stops at title) and does not flip back inside the 11-12px band; the fitted title grows for short names;
+  arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden.
+Run: node frontend/whiteboard/tests/lod.test.js
+Changed by: Claude Code
+Date: 2026-12-21
+*/
+const assert = require('node:assert/strict');
+const { textVisible, cardLevel, titleFit } = require('../lod.js');
+const { placeLabels } = require('../arrows.js');
+
+// Text: the 11px line, with a 12px way back.
+assert.equal(textVisible(10.9), false);
+assert.equal(textVisible(11), true);
+assert.equal(textVisible(10.5, true), false);
+assert.equal(textVisible(11.5, true), true);   // shown stays shown in the band
+assert.equal(textVisible(11.5, false), false); // hidden stays hidden in the band
+assert.equal(textVisible(12, false), true);
+
+// Cards: all text, title only, tinted block.
+assert.equal(cardLevel({ bodyPx: 13, titlePx: 30 }), 'full');
+assert.equal(cardLevel({ bodyPx: 8, titlePx: 14 }), 'title');
+assert.equal(cardLevel({ bodyPx: 4, titlePx: 9 }), 'block');
+// A card keeps its title however small it gets (drawn at least 11px by lod.css); a tile does not.
+assert.equal(cardLevel({ bodyPx: 2, titlePx: 3 }, undefined, true), 'title');
+assert.equal(cardLevel({ bodyPx: 2, titlePx: 3 }, 'block', true), 'title');
+assert.equal(cardLevel({ bodyPx: 13, titlePx: 30 }, undefined, true), 'full');
+// Zooming slowly around the line does not flicker.
+assert.equal(cardLevel({ bodyPx: 11.4, titlePx: 30 }, 'full'), 'full');
+assert.equal(cardLevel({ bodyPx: 11.4, titlePx: 30 }, 'title'), 'title');
+assert.equal(cardLevel({ bodyPx: 5, titlePx: 11.4 }, 'title'), 'title');
+assert.equal(cardLevel({ bodyPx: 5, titlePx: 11.4 }, 'block'), 'block');
+assert.equal(cardLevel({ bodyPx: 5, titlePx: 12.1 }, 'block'), 'title');
+let level, flips = 0;
+for (const s of [0.30, 0.31, 0.30, 0.31, 0.305, 0.31]) {   // a card whose body is 36 world px: 10.8-11.2px on screen
+  const next = cardLevel({ bodyPx: 36 * s, titlePx: 90 * s }, level);
+  if (level && next !== level) flips++;
+  level = next;
+}
+assert.equal(flips, 0);
+
+// Fitted title: short names grow, bounded by the height; never under the normal size.
+assert.ok(titleFit(200, 100, 4, 10) > titleFit(200, 100, 16, 10));
+assert.ok(titleFit(200, 30, 4, 10) <= 30 * 0.34 + 1e-9 || titleFit(200, 30, 4, 10) === 10);
+assert.equal(titleFit(10, 10, 30, 12), 12);
+assert.equal(titleFit(200, 100, 40, 1), titleFit(200, 100, 32, 1)); // long names are cut at 16 characters a line
+// A long name ("Access, cloud & credits") is bigger on two lines than squeezed onto one.
+assert.ok(titleFit(200, 100, 23, 1) > Math.min(100 * 0.34, 200 * 0.86 / (16 * 0.6)));
+
+// Labels: two arrows side by side in one gap would put their labels on top of each other.
+const card = { x: 0, y: 0, w: 100, h: 100 }, other = { x: 0, y: 140, w: 100, h: 100 };
+const items = [
+  { pts: [[50, 100], [50, 140]], text: '2 imports', rank: 2 },
+  { pts: [[52, 100], [52, 140]], text: '9 imports', rank: 9 },
+  { pts: [[100, 50], [400, 50]], text: '3 calls', rank: 3 },
+];
+const { spots, taken } = placeLabels(items, [card, other], 10);
+const hit = (a, b) => a.x - a.w / 2 < b.x + b.w / 2 && b.x - b.w / 2 < a.x + a.w / 2 && a.y - a.h / 2 < b.y + b.h / 2 && b.y - b.h / 2 < a.y + a.h / 2;
+const shown = spots.filter(s => s.shown);
+for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) assert.ok(!hit(shown[i], shown[j]), 'shown labels overlap');
+assert.equal(taken.length, shown.length);
+assert.equal(spots[1].shown, true);        // the busier arrow keeps its label
+assert.equal(spots[2].shown, true);
+assert.equal(spots[2].y, 50);              // centred on its own arrow, at the middle of the run
+assert.equal(spots[2].x, 250);
+// The busier label took the gap; the other is hidden (shown on hover), but still sits on its own arrow.
+assert.equal(spots[0].shown, false);
+assert.equal(spots[0].x, 50);
+// A label never covers a card when a free spot exists, and with no room at all nothing is placed over a label.
+const none = placeLabels([{ pts: [[0, 0], [10, 0]], text: 'x'.repeat(40), rank: 1 }], [{ x: -500, y: -500, w: 1000, h: 1000 }], 10);
+assert.equal(none.spots[0].shown, false);
+assert.equal(placeLabels([{ pts: [[0, 0], [10, 0]], text: 'x', rank: 1 }], [{ x: -500, y: -500, w: 1000, h: 1000 }], 10, { overCards: true }).spots[0].shown, true);
+
+// A keepClear box (a card's title) is never covered, even when labels may go over cards.
+const kc = placeLabels([{ pts: [[0, 0], [10, 0]], text: 'x', rank: 1 }], [{ x: -500, y: -500, w: 1000, h: 1000 }], 10, { overCards: true, keepClear: [{ x: -500, y: -500, w: 1000, h: 1000 }] });
+assert.equal(kc.spots[0].shown, false);
+
+console.log('lod.js ok');

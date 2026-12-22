@@ -4,7 +4,9 @@ Output: One arrow per pair of visible cards, with how many arrows it stands for 
 Processing: Each arrow end climbs up its parents until it reaches a card that is drawn at this level, so an
   arrow into a file deep inside a folder ends at the folder's card. Arrows that then start and end on the same
   card are dropped; arrows between the same two cards (same direction) become one, counted ("3 imports").
-  Pure functions: whiteboard.js calls them, and node tests load them through module.exports.
+  placeLabels then puts each label on its own arrow (middle of its longest straight run first, then along it),
+  busiest arrows first, never on top of another label; a label with no free spot is marked hidden (shown on hover).
+  Pure functions: whiteboard.js and sections.js call them, and node tests load them through module.exports.
 Changed by: Claude Code
 Date: 2026-12-21
 */
@@ -69,7 +71,49 @@ Date: 2026-12-21
     return a.label || a.style?.label || (a.type === 'api' ? 'API' : '');
   }
 
-  const api = { liftTo, merge, label };
+  /**
+   * Input: items ({pts: number[][], text: string, rank: number}[]), obstacles ({x,y,w,h}[]: cards), font (number),
+   *   opts ({overCards: boolean, inset: number, keepClear: {x,y,w,h}[]: boxes never covered, such as card titles})
+   * Output: {spots: {x, y, w, h, shown}[] (same order as items; x,y the label's centre), taken: {x,y,w,h}[]}
+   * Processing: Highest rank first (the arrow standing for most arrows). Candidate spots run along the arrow's own
+   *   straight runs, longest run first, centred on the line at 1/2, 1/3, 2/3, 1/6, 5/6 of the run, then just beside it.
+   *   The first spot covering no placed label and no card wins (cards count a little smaller, by inset, so a label may
+   *   touch a card's edge); with overCards a second pass allows covering a card, but never a keepClear box. No spot: shown is false and the
+   *   label sits at the middle of its longest run, for when it is shown on hover.
+   */
+  function placeLabels(items, obstacles, font, opts = {}) {
+    const inset = opts.inset ?? font * 0.4;
+    const cards = (obstacles || []).map(r => ({ x: r.x + inset, y: r.y + inset, w: r.w - 2 * inset, h: r.h - 2 * inset })).filter(r => r.w > 0 && r.h > 0);
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const clear = opts.keepClear || [];
+    const taken = [], spots = new Array(items.length);
+    const order = items.map((it, i) => i).sort((a, b) => (items[b].rank || 0) - (items[a].rank || 0) || a - b);
+    for (const i of order) {
+      const { pts = [], text = '' } = items[i];
+      const w = String(text).length * font * 0.6 + font * 0.9, h = font * 1.4;
+      const runs = [];
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        runs.push({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]), level: Math.abs(a[1] - b[1]) < 0.5 });
+      }
+      runs.sort((p, q) => q.len - p.len);
+      const cands = [];
+      for (const r of runs) for (const f of [0.5, 1 / 3, 2 / 3, 1 / 6, 5 / 6]) {
+        const x = r.a[0] + (r.b[0] - r.a[0]) * f, y = r.a[1] + (r.b[1] - r.a[1]) * f;
+        cands.push([x, y]);
+        if (r.level) cands.push([x, y - h * 0.75], [x, y + h * 0.75]);
+        else cands.push([x + w / 2 + font * 0.3, y], [x - w / 2 - font * 0.3, y]);
+      }
+      const box = ([x, y]) => ({ x: x - w / 2, y: y - h / 2, w, h });
+      const pick = overCards => cands.find(c => { const bx = box(c); return !taken.some(t => hits(bx, t)) && !clear.some(t => hits(bx, t)) && (overCards || !cards.some(o => hits(bx, o))) });
+      const spot = pick(false) || (opts.overCards ? pick(true) : null);
+      if (spot) { taken.push(box(spot)); spots[i] = { x: spot[0], y: spot[1], w, h, shown: true }; }
+      else { const r = runs[0], m = r ? [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2] : [0, 0]; spots[i] = { x: m[0], y: m[1], w, h, shown: false }; }
+    }
+    return { spots, taken };
+  }
+
+  const api = { liftTo, merge, label, placeLabels };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneArrows = api;
 })(typeof window !== 'undefined' ? window : globalThis);

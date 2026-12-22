@@ -1,0 +1,124 @@
+/*
+Input: The camera's zoom (scale) and the cards, tiles, code previews and arrow labels drawn on the whiteboard
+Output: Classes on them that hide text too small to read: a card shows all its text, only its title (as big as fits),
+  or becomes a plain tinted block; code previews and small print appear only once readable
+Processing: What a piece of text measures on screen is its font size times the zoom. Text under 11px is hidden.
+  To stop text flickering when the zoom sits near the line, hidden text comes back only at 12px (hysteresis).
+  The decisions are pure functions (textVisible, cardLevel, titleFit) that node tests load through module.exports;
+  apply() measures each element once (font sizes do not change with zoom) and only flips classes that change.
+Changed by: Claude Code
+Date: 2026-12-21
+*/
+(function (root) {
+  'use strict';
+
+  const HIDE_BELOW = 11; // px on screen: smaller text is hidden
+  const SHOW_AT = 12;    // px on screen: hidden text comes back only from here (no flicker near 11px)
+
+  /**
+   * Input: px (number: on-screen font size), wasShown (boolean | undefined: the last decision)
+   * Output: boolean
+   * Processing: Shown text stays until it drops under HIDE_BELOW; hidden (or new) text shows from SHOW_AT
+   *   (new text: from HIDE_BELOW, so a first look is not stricter than the rule).
+   */
+  function textVisible(px, wasShown) {
+    if (wasShown === undefined) return px >= HIDE_BELOW;
+    return px >= (wasShown ? HIDE_BELOW : SHOW_AT);
+  }
+
+  /**
+   * Input: m ({bodyPx, titlePx}: on-screen sizes of the card's smallest text and of its title at the size that fits),
+   *   prev ('full' | 'title' | 'block' | undefined), keepTitle (boolean: a card, whose title never goes)
+   * Output: 'full' | 'title' | 'block'
+   * Processing: full when even its smallest text is readable, title when its title (enlarged to fit) is, else block
+   *   (a card with keepTitle stays at title: its title is then drawn at least 11px, see lod.css).
+   *   Each step keeps the hysteresis of textVisible, judged against whether the step was shown before.
+   */
+  function cardLevel(m, prev, keepTitle = false) {
+    const was = l => (prev === undefined ? undefined : (l === 'full' ? prev === 'full' : prev !== 'block'));
+    if (textVisible(m.bodyPx, was('full'))) return 'full';
+    if (keepTitle || textVisible(m.titlePx, was('title'))) return 'title';
+    return 'block';
+  }
+
+  /**
+   * Input: w, h (numbers: the box the title sits in), chars (number: title length), font (number: its normal size)
+   * Output: number (font size, same units as w and h)
+   * Processing: The biggest size at which the title fits on one line (at most a third of the height) or on two
+   *   (at most a quarter of the height each), counting at most 16 characters a line; never smaller than the normal size.
+   */
+  function titleFit(w, h, chars, font) {
+    const n = Math.max(4, Math.min(chars || 0, 16)), n2 = Math.max(4, Math.min(Math.ceil((chars || 0) / 2) + 2, 16));
+    const one = Math.min(h * 0.34, (w * 0.86) / (n * 0.6)), two = Math.min(h * 0.25, (w * 0.86) / (n2 * 0.6));
+    return Math.max(font || 0, one, two);
+  }
+
+  // ------------------------------------------------------------------ DOM (browser only) -----
+  const seen = new WeakMap(); // element -> {kind, fs | body,title, level}
+  const LEVELS = ['lod-full', 'lod-title', 'lod-block'];
+
+  /**
+   * Input: el (Element), name (Element | null)
+   * Output: object
+   * Processing: One look at a card or tile: the smallest font of any text in it outside its title, its title's size,
+   *   and the title size that fits (stored on the element as --lod-fs, used in title mode).
+   */
+  function measureCard(el, name) {
+    const fsOf = e => parseFloat(getComputedStyle(e).fontSize) || 0;
+    const title = name ? fsOf(name) : fsOf(el);
+    let body = Infinity;
+    for (const e of el.querySelectorAll('*')) {
+      if (name && (e === name || name.contains(e))) continue;
+      if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      body = Math.min(body, fsOf(e));
+    }
+    if (body === Infinity) body = title;
+    const head = el.querySelector(':scope > header[style*="height"]');
+    const w = el.offsetWidth, h = head ? head.offsetHeight : el.offsetHeight;
+    const fit = titleFit(w, h, (name?.textContent || '').trim().length, title);
+    el.style.setProperty('--lod-fs', `${fit}px`);
+    return { kind: 'card', body: Math.min(body, title), fit };
+  }
+
+  /**
+   * Input: scale (number: the camera's zoom)
+   * Output: void
+   * Processing: Sets lod-full / lod-title / lod-block on each card and tile (cards always keep their title; a tile
+   *   too small for its title is hidden, and its card says "N inside" instead), and lod-hide on code previews, small
+   *   print and arrow labels too small to read; only classes that change are touched.
+   */
+  function apply(scale) {
+    if (typeof document === 'undefined' || !(scale > 0)) return;
+    const host = document.getElementById('blocks');
+    if (host) {
+      const hidden = new Map(); // card id -> how many of its preview tiles are too small to show
+      for (const el of host.querySelectorAll(':scope > .nest-card, :scope > .nest-tile')) {
+        let s = seen.get(el);
+        if (!s) { s = measureCard(el, el.querySelector('.nest-name') || el.querySelector(':scope > b')); seen.set(el, s); }
+        const level = cardLevel({ bodyPx: s.body * scale, titlePx: s.fit * scale }, s.level, el.classList.contains('nest-card'));
+        if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
+        if (el.dataset.tile && level === 'block') { const parent = root.PlovaneWhiteboard?.items?.get(el.dataset.tile)?.parent; if (parent != null) hidden.set(parent, (hidden.get(parent) || 0) + 1); }
+      }
+      for (const card of host.querySelectorAll(':scope > .nest-card')) {
+        const n = hidden.get(card.dataset.block) || 0;
+        if (String(n) !== (card.dataset.lodCount || '0')) { card.dataset.lodCount = String(n); card.classList.toggle('lod-collapsed', n > 0); }
+      }
+      for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale);
+    }
+    const svg = document.getElementById('connections');
+    if (svg) for (const el of svg.querySelectorAll('[data-lod-fs]')) toggleText(el, parseFloat(el.dataset.lodFs), scale);
+  }
+
+  // Input: el (Element), fs (number | null: its font size, read once when null), scale (number)  Output: void
+  // Processing: lod-hide on text whose on-screen size is under the line (with hysteresis).
+  function toggleText(el, fs, scale) {
+    let s = seen.get(el);
+    if (!s) { s = { fs: fs ?? (parseFloat(getComputedStyle(el).fontSize) || 0) }; seen.set(el, s); }
+    const shown = textVisible(s.fs * scale, s.shown);
+    if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
+  }
+
+  const api = { textVisible, cardLevel, titleFit, apply, HIDE_BELOW, SHOW_AT };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.PlovaneLod = api;
+})(typeof window !== 'undefined' ? window : globalThis);

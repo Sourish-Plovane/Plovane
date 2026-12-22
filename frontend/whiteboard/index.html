@@ -14,7 +14,7 @@ Date: 2026-12-10
   <script>
     // Served by the whiteboard server under /whiteboard/, or opened straight from disk (file://).
     const whiteboardAssetRoot = location.protocol === 'file:' ? './' : '/whiteboard/';
-    for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board', 'plovane-theme']) {
+    for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'lod', 'explorer', 'widgets', 'view-setup', 'memory-board', 'plovane-theme']) {
       const sheet = document.createElement('link');
       sheet.rel = 'stylesheet';
       sheet.href = `${whiteboardAssetRoot}${name}.css`;
@@ -85,8 +85,8 @@ Date: 2026-12-10
   <div id="toast" class="toast" role="status"></div>
   <dialog id="modal" class="modal"><div class="modal-head"><div><span class="eyebrow" id="modal-eyebrow">PLOVANE</span><h2 id="modal-title">Details</h2></div><button class="icon-btn" data-action="close-modal" aria-label="Close">×</button></div><div id="modal-body" class="modal-body"></div></dialog>
   <script>
-    // grouping.js and arrows.js, then whiteboard.js: the others use the window.PlovaneWhiteboard API it defines.
-    for (const name of ['grouping', 'arrows', 'whiteboard', 'code-view', 'workbench', 'agent-studio', 'markdown', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
+    // naming.js, grouping.js, arrows.js and lod.js, then whiteboard.js: the others use the window.PlovaneWhiteboard API it defines.
+    for (const name of ['naming', 'grouping', 'arrows', 'lod', 'whiteboard', 'code-view', 'workbench', 'agent-studio', 'markdown', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
       const script = document.createElement('script');
       script.src = `${whiteboardAssetRoot}${name}.js`;
       script.async = false; // run in this order

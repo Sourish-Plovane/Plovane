@@ -55,9 +55,9 @@
   /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
    * Output: object
-   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the screen's shape, so cards stay readable; returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
+   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the screen's shape, so cards stay readable; at most MAX_CARDS cards in all, each section grouped down to its share (h.fit); returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-21
    */
   function layout(kids, frame, inner, h, edges) {
     const pad = frame.w * 0.022, gap = frame.w * 0.028, headH = frame.w * 0.034, W = frame.w - 2 * pad
@@ -73,20 +73,23 @@
     const arch = base.top === 'none' ? [] : kids.filter(b => ARCH.has(b.kind))
     const folders = base.bottom === 'folders' ? kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION) : []
     const rest = base.bottom === 'folders' ? kids.filter(b => !ARCH.has(b.kind) && !folders.includes(b)) : []
-    // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to MAX_CARDS).
+    // The whole top shows at most MAX_CARDS cards: each section gets its share, and bigger ones are grouped (h.fit).
+    const share = Math.max(2, Math.floor(MAX_CARDS / Math.max(1, (arch.length ? 1 : 0) + folders.length + (rest.length ? 1 : 0))))
+    const fit = (id, cards) => h.fit && cards.length > share ? h.fit(id, cards, share) : cards
+    // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its share).
     const spread = f => {
       let cards = kidsOf(f.id)
-      for (let guard = 0; cards.length < SPREAD_TO && guard < 4; guard++) {
+      for (let guard = 0; cards.length < Math.min(SPREAD_TO, share) && guard < 4; guard++) {
         const big = cards.filter(c => c.kind === 'folder' && kidsOf(c.id).length).sort((a, b) => files(b) - files(a))[0]
-        if (!big || cards.length - 1 + kidsOf(big.id).length > MAX_CARDS) break
+        if (!big || cards.length - 1 + kidsOf(big.id).length > share) break
         const at = cards.indexOf(big)
         cards = [...cards.slice(0, at), ...kidsOf(big.id), ...cards.slice(at + 1)]
       }
-      return cards
+      return fit(f.id, cards)
     }
     const archSection = arch.length ? { id: 'section-architecture', title: 'How it fits together', sub: 'The main parts and what talks to what', cards: arch, arch: true } : null
     const code = folders.map(f => ({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || f.path || '', cards: spread(f), folder: f }))
-    if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: rest })
+    if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: fit('', rest) })
     if (base.bottom === 'parts') {
       // What each part does: every file under each top folder, each with the sentence that says what it is for.
       const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
@@ -284,11 +287,11 @@
   }
 
   /**
-   * Input: edges (object[]: {s, t, cls, tag, label}), rectOf (function), frame (object), extra (object[]: more boxes to avoid)
+   * Input: edges (object[]: {s, t, cls, tag, label, count}), rectOf (function), frame (object), extra (object[]: more boxes to avoid)
    * Output: string
-   * Processing: SVG for every arrow, routed through the gaps: A* over a grid of lines beside the boxes (bends cost extra, a gap already used costs a little), then parallel arrows spread into lanes, rounded corners and a haloed label on the longest straight run.
+   * Processing: SVG for every arrow, routed through the gaps: A* over a grid of lines beside the boxes (bends cost extra, a gap already used costs a little), then parallel arrows spread into lanes, rounded corners, and each label in a pill on its own arrow where it covers no other label (arrows.js placeLabels; the rest show on hover).
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-21
    */
   function arrows(edges, rectOf, frame, extra = []) {
     if (!edges.length) return ''
@@ -360,27 +363,36 @@
     repaintLabels()
     spread(routed, Math.min(m * 0.32, frame.w * 0.004))
     routed.forEach(r => { r.pts = simplify(r.pts.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])) })
-    const font = frame.w / 118, r = m * 0.55
-    const labels = [], small = font * DETAIL_SIZE
-    // Labels first, so every arrow keeps its name in a clear spot.
-    const placed = routed.map(({ e, pts }) => ({ e, pts, spot: labelSpot(pts, e.label, font, labels, obstacles) }))
-    return placed.map(({ e, pts, spot }) => {
-      const d = rounded(pts, r)
-      const at = `x="${spot.x}" y="${spot.y}" text-anchor="middle" style="font-size:${font}px"`
-      const detail = quiet(e) ? [] : (e.detail || []).slice(0, 4)
+    // Labels are sized to read at least LABEL_PX on screen when this level is fitted to the window (lod.js hides
+    // them again when zoomed out under 11px).
+    const base = frame.w / 118, font = Math.max(base, LABEL_PX / fitScaleOf(frame)), r = m * 0.55, small = base * DETAIL_SIZE
+    // Each label goes on its own arrow, busiest arrows first (arrows.js), never over a card's title band; one with
+    // no free spot waits for a hover.
+    const named = routed.filter(({ e }) => e.label)
+    const { spots, taken: labels } = window.PlovaneArrows.placeLabels(named.map(({ e, pts }) => ({ pts, text: e.label, rank: (quiet(e) ? 0 : 1e6) + (e.count || 1) })), obstacles, font, { overCards: true, keepClear: [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])].map(c => ({ x: c.x, y: c.y, w: c.w, h: Math.min(c.h * 0.3, font * 3.2) })) })
+    const spotOf = new Map(named.map(({ e }, i) => [e, spots[i]]))
+    const lines = [], words = []
+    routed.forEach(({ e, pts }) => {
+      const d = rounded(pts, r), spot = spotOf.get(e)
+      const detail = quiet(e) || !spot?.shown ? [] : (e.detail || []).slice(0, 4)
       const more = detail.length ? ` data-arrows="${escText((e.ids || []).join('|'))}"` : ''
-      // A white copy behind the words keeps them readable where they cross another line.
-      // A quiet arrow's label ("3 imports") hides with its line until you point at one of its cards.
-      const q = quiet(e) ? ' wb-quiet' : ''
-      const text = e.label ? `<text class="wb-halo${q}" ${at} aria-hidden="true">${escText(e.label)}</text><text ${e.tag}${more} ${at} class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${escText(e.label)}</text>` : ''
+      // A quiet arrow's label ("3 imports") hides with its line until you point at one of its cards; so does a crowded one.
+      const q = (quiet(e) ? ' wb-quiet' : '') + (spot && !spot.shown ? ' wb-crowded' : '')
+      // A small pill behind the words keeps them readable where they sit on a line or a card.
+      // Placed at the size it has when the level fits the window; zoomed in, it shrinks about its centre to stay
+      // ~LABEL_PX on screen (never under the base size), so it never grows into its neighbours.
+      const text = spot ? `<g class="wb-tag" style="--f:${font.toFixed(2)};--b:${(base / font).toFixed(4)}" data-lod-fs="${font}"><rect class="wb-pill${q}" ${e.tag} x="${(spot.x - spot.w / 2).toFixed(1)}" y="${(spot.y - spot.h / 2).toFixed(1)}" width="${spot.w.toFixed(1)}" height="${spot.h.toFixed(1)}" rx="${(spot.h / 2).toFixed(1)}"/><text ${e.tag}${more} x="${spot.x.toFixed(1)}" y="${(spot.y + font * 0.36).toFixed(1)}" text-anchor="middle" style="font-size:${font}px" class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${escText(e.label)}</text></g>` : ''
       // Where the arrow happens in the code, in small print near the label where there is room: readable once you zoom in.
-      const box = detail.length ? detailSpot(pts, spot, detail, small, font, labels, obstacles) : null
+      const box = detail.length ? detailSpot(pts, { x: spot.x, y: spot.y + font * 0.36 }, detail, small, font, labels, obstacles) : null
       const fine = box ? detail.map((line, i) => {
-        const where = `x="${box.x}" y="${box.y + small * 1.35 * i}" text-anchor="middle" style="font-size:${small}px;opacity:clamp(0, calc(var(--z, 1) * ${small} / 2 - 2.5), 1)"`
+        const where = `x="${box.x}" y="${box.y + small * 1.35 * i}" text-anchor="middle" style="font-size:${small}px" data-lod-fs="${small}"`
         return `<text class="wb-halo wb-detail" ${where} aria-hidden="true">${escText(line)}</text><text ${e.tag}${more} ${where} class="wb-label wb-detail">${escText(line)}</text>`
       }).join('') : ''
-      return `<path class="${e.cls} routed${quiet(e) ? ' wb-quiet' : ''}" ${e.tag} d="${d}" marker-end="url(#arrowhead)"/>${text}${fine}`
-    }).join('')
+      lines.push(`<path class="${e.cls} routed${quiet(e) ? ' wb-quiet' : ''}" ${e.tag} d="${d}" marker-end="url(#arrowhead)"/>`)
+      words.push(text + fine)
+    })
+    // Every line first, then every label, so no line runs across a label.
+    return lines.join('') + words.join('')
   }
 
   /**
@@ -423,6 +435,19 @@
   document.fonts?.ready?.then(() => window.PlovaneWhiteboard?.render?.())
 
   const DETAIL_SIZE = 0.66 // the small print under an arrow's label, as a share of the label's size
+  const LABEL_PX = 12.5 // an arrow label's size on screen when its level is fitted to the window
+
+  /**
+   * Input: frame (object: the level's frame in world units)
+   * Output: number
+   * Processing: About the zoom at which the frame fits the window (as whiteboard.js fit() does), to size labels for it.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function fitScaleOf(frame) {
+    const v = document.getElementById('canvas-viewport'), w = v?.clientWidth || 1200, h = v?.clientHeight || 700
+    return Math.max(0.05, Math.min((w - 24) / frame.w, (h - 120) / frame.h))
+  }
 
   const escText = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
@@ -493,34 +518,6 @@
     }
     const last = pts[pts.length - 1]
     return d + ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`
-  }
-
-  /**
-   * Input: pts (number[][]), label (string), font (number), taken (object[]), obstacles (object[])
-   * Output: object
-   * Processing: Where an arrow's label goes: beside the middle of one of its straight runs (longest level runs first, above then below the line), at the first spot that touches no card and no label already placed.
-   * Changed by: Claude Code
-   * Date: 2026-11-27
-   */
-  function labelSpot(pts, label, font, taken, obstacles) {
-    const width = String(label || '').length * font * 0.56, tall = font * 1.05
-    const runs = []
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]), level = Math.abs(a[1] - b[1]) < 0.5
-      runs.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, len, level, score: len * (level && len > width ? 3 : 1) })
-    }
-    runs.sort((p, q) => q.score - p.score)
-    // A label box: x is its middle, y its baseline.
-    const box = (x, y) => ({ x: x - width / 2, y: y - font * 0.8, w: width, h: tall })
-    const hits = (bx, r) => bx.x < r.x + r.w && r.x < bx.x + bx.w && bx.y < r.y + r.h && r.y < bx.y + bx.h
-    const clear = (x, y) => { const bx = box(x, y); return !obstacles.some(r => hits(bx, r)) && !taken.some(t => hits(bx, t)) }
-    for (const run of runs) {
-      const spots = run.level ? [[run.x, run.y - font * 0.6], [run.x, run.y + font * 1.15]] : [[run.x + width / 2 + font * 0.4, run.y + font * 0.35], [run.x - width / 2 - font * 0.4, run.y + font * 0.35]]
-      for (const [x, y] of spots) if (clear(x, y)) { taken.push(box(x, y)); return { x, y } }
-    }
-    const first = runs[0], x = first.x, y = first.level ? first.y - font * 0.6 : first.y + font * 0.35
-    taken.push(box(x, y))
-    return { x, y }
   }
 
   // --------------------------------------------------------------------------- behaviour -----
