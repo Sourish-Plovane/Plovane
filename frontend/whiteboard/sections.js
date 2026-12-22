@@ -13,6 +13,9 @@
   const SPREAD_TO = 5   // a section with fewer cards opens its biggest folder card into the cards inside it
   const MAX_CARDS = 12  // ...but never into more cards than this
   const GROW = [1.15, 1.3, 1.45, 1.6, 1.8] // card sizes above 1 tried when the top has room to spare (layout)
+  const DENSER = [0.9, 0.82, 0.75, 0.68, 0.62, 0.56] // card sizes under 1 tried when the top is too tall for the room
+  const FIT_ALWAYS = 0.75 // down to this density, a top that fits the room always wins over a taller one
+  const FILL_SLACK = 0.06 // under it, only over taller ones whose cards come out at most this much bigger
 
   // ---------------------------------------------------------------------------- layout -----
 
@@ -297,20 +300,24 @@
         if (!done) ({ archBox, plan } = first)
       }
     }
-    // Denser only when needed: the first density (1, then a little smaller, down to 0.75) whose top fits the room at the
-    // zoom that spans its width, so a short window still gets the whole top at a readable zoom; when none fits, the one
-    // whose cards come out biggest on screen (density x the zoom it fits at).
+    // Denser only when needed: a top too tall for the room is tried at smaller densities (DENSER), which reflows its
+    // sections into wider rows (more cards side by side, fewer rows). The first density whose top fits the room edge to
+    // edge wins (below FIT_ALWAYS only when its cards come out at most FILL_SLACK smaller than the biggest of the taller
+    // tops), so a short wide window is filled instead of drawn as a narrow column with blank sides; when none fits, the
+    // one whose cards come out biggest on screen (density x the zoom it fits at).
     const fits = () => plan && plan.score < 10 && used() <= goalH + 1 // and not crowded
     planAt(1)
     if (shaped && plan && !fits()) {
       const onScreen = k => k * Math.min(1, goalH / used()) - (plan.score >= 10 ? 1 : 0) // a crowded plan only as a last resort
       let best = { k: 1, size: onScreen(1) }
-      for (const k of [0.9, 0.82, 0.75]) {
+      for (const k of DENSER) {
         planAt(k)
-        if (fits()) { best = null; break }
-        if (onScreen(k) > best.size + 1e-6) best = { k, size: onScreen(k) }
+        const size = onScreen(k)
+        // Smaller densities that fit only come out smaller still (their size is k), so the first that fits ends the search.
+        if (fits()) { if (k >= FIT_ALWAYS || size >= best.size * (1 - FILL_SLACK)) best = { k, size }; break }
+        if (size > best.size + 1e-6) best = { k, size }
       }
-      if (best) planAt(best.k)
+      planAt(best.k)
     } else if (shaped && plan) {
       // Bigger when there is room: a top of few cards fills a room-shaped frame by drawing them bigger (and, as the
       // inner levels do, in more rows when that shapes it better), instead of a thin strip over a blank bottom. Of the

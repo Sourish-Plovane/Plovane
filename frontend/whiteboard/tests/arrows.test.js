@@ -4,9 +4,10 @@ Output: exit code 0 and "arrows.js ok" when every check passes (node:assert thro
 Processing: A small tree (folder src holds a.py and b.py; folder lib holds c.py) checks that arrow ends climb to
   the visible card, self-loops are dropped, same-pair arrows merge with a count, and direction is kept. Then the
   router's pure parts: A->B / B->A pairs become one two-headed arrow with both labels, routes sharing a corridor get
-  distinct lanes (and stay orthogonal), and every label is centred on its own arrow.
+  distinct lanes (and stay orthogonal), and every label is centred on its own arrow, never on a card's border (an
+  arrow in a gap too narrow for its label puts it inside its start card, on its line carried on past the border).
 Run: node frontend/whiteboard/tests/arrows.test.js
-Changed by: Claude Code
+Changed by: Claude
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
@@ -157,5 +158,25 @@ assert.equal(placeLabels([{ pts: [[110, 45], [290, 45]], text: '2 calls', rank: 
 const hov = placeLabels([{ pts: [[120, 20], [280, 20]], text: '15 imports · 3 back', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0];
 assert.equal(hov.shown, false);
 assert.ok(distToPath([hov.x, hov.y], [[120, 20], [280, 20]]) < 1e-6);
+
+// ---- No label on a card's border. An arrow in a gap narrower than its label (two cards stacked 10 apart, the label
+// 14 tall) used to put the label half on each card's edge: it now goes inside the card the arrow starts from, on the
+// arrow's own line carried on past the border, clear of the border and of that card's title.
+const upper = { x: 0, y: 0, w: 200, h: 100 }, lower = { x: 0, y: 110, w: 200, h: 100 };
+const bands = [{ x: 0, y: 0, w: 200, h: 40 }, { x: 0, y: 110, w: 200, h: 40 }];
+const gapLine = [[100, 100], [100, 110]];
+const inGap = placeLabels([{ pts: gapLine, text: '2 imports', rank: 1 }], [upper, lower], 10, { overCards: true, keepClear: bands }).spots[0];
+const gb = { x: inGap.x - inGap.w / 2, y: inGap.y - inGap.h / 2, w: inGap.w, h: inGap.h };
+const crossesEdge = r => { const ov = gb.x < r.x + r.w && r.x < gb.x + gb.w && gb.y < r.y + r.h && r.y < gb.y + gb.h; const inside = gb.x >= r.x && gb.y >= r.y && gb.x + gb.w <= r.x + r.w && gb.y + gb.h <= r.y + r.h; return ov && !inside; };
+assert.equal(inGap.shown, true);
+assert.ok(!crossesEdge(upper) && !crossesEdge(lower), `label off both borders: ${JSON.stringify(gb)}`);
+assert.ok(gb.y + gb.h <= upper.y + upper.h - 3 && gb.y >= 40, 'inside the upper card (it starts there), under its title');
+assert.equal(inGap.x, 100, 'on the arrow\'s own line');
+// Off the cards, a label keeps gap (3 at font 10) clear of a card: a run whose only spot touches a card edge is not used.
+const graze = placeLabels([{ pts: [[0, 120], [300, 120]], text: 'x', rank: 1 }], [{ x: 0, y: 0, w: 300, h: 111 }], 10, {}).spots[0];
+assert.equal(graze.shown, false, 'a spot 2 off the card edge is too close');
+// Nothing inside either card is free (both all title): the old last resort, never a title.
+const allTitle = placeLabels([{ pts: gapLine, text: '2 imports', rank: 1 }], [upper, lower], 10, { overCards: true, keepClear: [upper, lower] }).spots[0];
+assert.equal(allTitle.shown, false);
 
 console.log('arrows.js ok');

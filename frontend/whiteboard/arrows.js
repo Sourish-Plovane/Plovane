@@ -6,10 +6,11 @@ Processing: Each arrow end climbs up its parents until it reaches a card that is
   card are dropped; arrows between the same two cards (same direction) become one, counted ("3 imports").
   pairUp makes an A->B and B->A pair one line with a head at each end and one combined label ("14 imports · 8 back"); assignLanes spreads routes
   sharing a corridor into side-by-side lanes; placeLabels then centres each label on its own arrow (middle of its
-  longest straight run first, then along it), busiest arrows first, never on top of another label and, where it can,
-  over no other arrow's line; a label with no free spot is marked hidden (shown on hover).
+  longest straight run first, then along it), busiest arrows first, never on top of another label or a card's border
+  (in a gap too narrow for it, inside the card the arrow starts from, on its line carried on) and, where it can, over
+  no other arrow's line; a label with no such spot is marked hidden (shown on hover).
   Pure functions: whiteboard.js and sections.js call them, and node tests load them through module.exports.
-Changed by: Claude Code
+Changed by: Claude
 Date: 2026-12-22
 */
 (function (root) {
@@ -211,27 +212,38 @@ Date: 2026-12-22
 
   /**
    * Input: items ({pts: number[][], text: string, rank: number}[]), obstacles ({x,y,w,h}[]: cards), font (number),
-   *   opts ({overCards: boolean, inset: number, keepClear: {x,y,w,h}[]: boxes never covered, such as card titles,
-   *   paths: number[][][]: every drawn arrow, so a label prefers a spot that hides no other arrow's line})
-   * Output: {spots: {x, y, w, h, shown, text?}[] (same order as items; x,y the label's centre, always on its own arrow;
-   *   text is set when the short form was placed), taken: {x,y,w,h}[]}
+   *   opts ({overCards: boolean, inset: number, gap: number, keepClear: {x,y,w,h}[]: boxes never covered, such as card
+   *   titles, paths: number[][][]: every drawn arrow, so a label prefers a spot that hides no other arrow's line})
+   * Output: {spots: {x, y, w, h, shown, text?}[] (same order as items; x,y the label's centre, on its own arrow or, inside
+   *   one of its end cards, on the arrow's own line carried on into that card; text is set when the short form was
+   *   placed), taken: {x,y,w,h}[]}
    * Processing: Highest rank first (the arrow standing for most arrows). A label is always centred on its own line (a
    *   pill over the line), never beside it, so it cannot look as if it belongs to another arrow. Candidate spots run
    *   along the arrow's straight runs, runs the label fits along first and longest first, from the middle of the run
    *   outwards (FRACTIONS). A keepClear box (a card's title) is a hard obstacle at every step: no label ever covers one.
+   *   No label sits on a card's border either: off the cards a label keeps gap (default 0.3 font) clear of every card.
    *   In order, the first spot that works wins: the full label covering no placed label, no card and no other arrow's
    *   line; then one that may cross another line; then the same two with the short label (shortLabel: "15 · 3");
-   *   with overCards then the spot covering the least card body (cards count a little smaller, by inset, so a label
-   *   may touch a card's edge), full label then short. No spot: shown is false (the label shows on hover only) and it
-   *   sits on its own line at the first spot clear of every keepClear box (else the middle of its longest run).
+   *   with overCards then a spot wholly inside a card, gap clear of its border (the line carried on into the card it
+   *   starts from, then into the one it ends at, just past the border: an arrow in a gap too narrow for its label), full
+   *   label then short; then, as a last resort, the spot on its line covering the least card body (cards count a little
+   *   smaller, by inset), still on no border. No spot: shown is false (the label shows on hover only) and it sits on its
+   *   own line at the first spot clear of every keepClear box (else the middle of its longest run).
    */
   // Where along a straight run a label is tried, middle first.
   const FRACTIONS = [0.5, 0.4, 0.6, 1 / 3, 2 / 3, 0.25, 0.75, 0.2, 0.8, 1 / 6, 5 / 6];
 
   function placeLabels(items, obstacles, font, opts = {}) {
-    const inset = opts.inset ?? font * 0.4;
-    const cards = (obstacles || []).map(r => ({ x: r.x + inset, y: r.y + inset, w: r.w - 2 * inset, h: r.h - 2 * inset })).filter(r => r.w > 0 && r.h > 0);
+    const inset = opts.inset ?? font * 0.4, gap = opts.gap ?? font * 0.3;
+    const grow = (r, d) => ({ x: r.x - d, y: r.y - d, w: r.w + 2 * d, h: r.h + 2 * d });
+    const boxes = (obstacles || []).filter(r => r.w > 0 && r.h > 0);
+    const cards = boxes.map(r => grow(r, -inset)).filter(r => r.w > 0 && r.h > 0); // the last resort's card bodies
+    const near = boxes.map(r => grow(r, gap));                                      // off the cards: gap clear of them
+    const bodies = boxes.map(r => grow(r, -gap));                                   // inside a card: gap clear of its border
     const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    // On no card's border: each card is either missed (by gap) or holds the whole label (gap inside its border).
+    const offBorders = bx => boxes.every((r, k) => !hits(bx, near[k]) || within(bx, bodies[k]));
     const clear = opts.keepClear || [];
     const segsOf = pts => { const out = []; for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k]; out.push({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) }); } return out; };
     const lines = (opts.paths || items.map(it => it.pts || [])).map(pts => ({ pts, segs: segsOf(pts) }));
@@ -261,13 +273,29 @@ Date: 2026-12-22
       for (const t of texts) {
         const sh = shapeOf(t);
         for (const overLines of [false, true]) {
-          const c = candsFor(sh).find(c => { const bx = box(c, sh); return free(bx, overLines) && !cards.some(o => hits(bx, o)); });
+          const c = candsFor(sh).find(c => { const bx = box(c, sh); return free(bx, overLines) && !near.some(o => hits(bx, o)); });
           if (c) { best = { c, sh }; break; }
         }
         if (best) break;
       }
-      // Still nowhere: with overCards, the spot covering the least card body (a label may be half on a card's edge),
-      // never a title (keepClear) and never another label.
+      // An arrow in a gap too narrow for its label: the label goes inside the card it starts from (else the one it ends
+      // at), on the arrow's own line carried on just past the border, never on the border, a title or another label.
+      if (!best && opts.overCards && pts.length > 1) {
+        const ends = [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]];
+        for (const t of texts) {
+          const sh = shapeOf(t), spots = [];
+          for (const [p, q] of ends) {
+            const L = Math.hypot(p[0] - q[0], p[1] - q[1]);
+            if (!L) continue;
+            const dx = (p[0] - q[0]) / L, dy = (p[1] - q[1]) / L, reach = Math.abs(dx) * sh.w / 2 + Math.abs(dy) * sh.h / 2;
+            for (let step = 0; step < 4; step++) { const d = reach + gap * 1.5 + step * sh.h; spots.push([p[0] + dx * d, p[1] + dy * d]); }
+          }
+          const c = spots.find(c => { const bx = box(c, sh); return boxes.some((r, k) => within(bx, bodies[k])) && offBorders(bx) && !taken.some(o => hits(bx, o)) && !clear.some(o => hits(bx, o)); });
+          if (c) { best = { c, sh }; break; }
+        }
+      }
+      // Still nowhere: with overCards, the spot on its line covering the least card body, never a title (keepClear),
+      // another label or a card's border (a label half on a card's edge waits for a hover instead).
       if (!best && opts.overCards) {
         const area = (bx, list) => list.reduce((sum, o) => sum + Math.max(0, Math.min(bx.x + bx.w, o.x + o.w) - Math.max(bx.x, o.x)) * Math.max(0, Math.min(bx.y + bx.h, o.y + o.h) - Math.max(bx.y, o.y)), 0);
         for (const t of texts) {
@@ -275,7 +303,7 @@ Date: 2026-12-22
           let least = Infinity;
           for (const c of candsFor(sh)) {
             const bx = box(c, sh);
-            if (taken.some(o => hits(bx, o)) || clear.some(o => hits(bx, o))) continue;
+            if (taken.some(o => hits(bx, o)) || clear.some(o => hits(bx, o)) || !offBorders(bx)) continue;
             const cover = area(bx, cards);
             if (cover < least - 1e-6) { least = cover; best = { c, sh }; }
           }

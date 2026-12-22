@@ -300,24 +300,35 @@ Date: 2026-11-14
    * Input: kids (object[]), r (object)
    * Output: object[]
    * Processing: Where a level's cards go: layered by their arrows (layout.js: importers above what they import, ordered to
-   *   cut crossings), else the plain grid; remembered per level, box size and arrow set, so redraws and zooms cost nothing.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   *   cut crossings; function calls count too), else the plain grid; remembered per level, box size and arrow set
+   *   (and how many function calls are known), so redraws and zooms cost nothing.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   /**
    * Input: ids (string[]: the cards drawn together)
    * Output: Array<[string, string, number]> (source, target, how many arrows)
-   * Processing: The project's arrows lifted to these cards (an end climbs its drawn parents, arrows.js merge), same-pair arrows counted.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Processing: The project's arrows and the calls between functions (levelArrows) lifted to these cards (an end climbs
+   *   its drawn parents, arrows.js merge), same-pair arrows counted.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function levelEdges(ids){const A=window.PlovaneArrows;if(!A||!state.data)return [];const board=state.data.board||state.data,arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),all=boardBlocks(),set=new Set(ids);
-    return A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>set.has(id)).map(g=>[g.s,g.t,g.count])}
+  function levelEdges(ids){const A=window.PlovaneArrows;if(!A||!state.data)return [];const all=boardBlocks(),set=new Set(ids);
+    return A.merge(levelArrows(),id=>all[id]?drawnParent(all[id]):null,id=>set.has(id)).map(g=>[g.s,g.t,g.count])}
+  /**
+   * Input: none
+   * Output: object[] (arrows)
+   * Processing: Every arrow a level is laid out by and drawn with: the project's, plus the calls between functions
+   *   inside files (functions-view.js), so a function level is ordered by its calls as its arrows are drawn.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function levelArrows(){const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),fn=window.PlovaneFunctions?.arrows?.()||[];return fn.length?arrows.concat(fn):arrows}
   const cellsCache=new Map();
   function cellsOf(kids,r){const L=window.PlovaneLayout;if(!L||!window.PlovaneArrows||kids.length<2)return grid(kids.length,r);
-    const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),ids=kids.map(k=>k.id),key=ids.join('\u0001')+`|${r.x},${r.y},${r.w},${r.h}`;
-    const hit=cellsCache.get(key);if(hit&&hit.arrows===arrows&&hit.raw===rawBlocks())return hit.cells;
-    const edges=levelEdges(ids),cells=edges.length?L.place(ids,edges,r):grid(kids.length,r);if(cellsCache.size>200)cellsCache.clear();cellsCache.set(key,{arrows,raw:rawBlocks(),cells});return cells}
+    const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),fns=window.PlovaneFunctions?.arrows?.().length||0,ids=kids.map(k=>k.id),key=ids.join('\u0001')+`|${r.x},${r.y},${r.w},${r.h}`;
+    const hit=cellsCache.get(key);if(hit&&hit.arrows===arrows&&hit.fns===fns&&hit.raw===rawBlocks())return hit.cells;
+    const edges=levelEdges(ids),cells=edges.length?L.place(ids,edges,r):grid(kids.length,r);if(cellsCache.size>200)cellsCache.clear();cellsCache.set(key,{arrows,fns,raw:rawBlocks(),cells});return cells}
   /**
    * Input: b (object)
    * Output: boolean
@@ -485,7 +496,7 @@ Date: 2026-11-14
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -530,7 +541,7 @@ Date: 2026-11-14
    */
   function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,A=window.PlovaneArrows;
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
-    const arrows=(state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{})).concat(window.PlovaneFunctions?.arrows?.()||[]);  // + calls inside files (functions-view.js)
+    const arrows=levelArrows();  // + calls inside files (functions-view.js)
     // Each end climbs to the card drawn at this level; same-pair arrows merge into one counted arrow.
     const merged=A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>!!all[id]&&nest.items.get(id)?.level===1);
     const groups=new Map(merged.map(g=>[g.s+'>'+g.t,{...g,ids:g.arrows.map(a=>a.id),detail:[...new Set(g.arrows.flatMap(a=>a.meta?.detail||[]))]}]));
@@ -591,11 +602,22 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Put the camera on screen: transform, fade level, which text is big enough to show (lod.js), grid and minimap window.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Processing: Put the camera on screen: transform, fade level, which text is big enough to show (lod.js; a card's
+   *   summary only where its tiles are not shown, tileSummaries), grid and minimap window.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale);updateGrid();updateMiniView()}
+  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale);tileSummaries();updateGrid();updateMiniView()}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: A card showing its preview tiles keeps its one-line summary (title-only mode, lod.css) out of the way:
+   *   centred under its name it was drawn under the tiles ("Helpers of main"); it comes back once the tiles give way to
+   *   "N inside" (lod-collapsed). Only cards whose state changed are touched.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function tileSummaries(){for(const card of document.querySelectorAll('#blocks > .nest-card.has-tiles')){const show=card.classList.contains('lod-collapsed')?'1':'0';if(card.dataset.sumShown===show)continue;card.dataset.sumShown=show;const sum=card.querySelector(':scope > header > .nest-sum');if(sum)sum.style.display=show==='1'?'':'none'}}
   /**
    * Input: none
    * Output: void
@@ -625,11 +647,12 @@ Date: 2026-11-14
    * Input: id (string), rect (object)
    * Output: void
    * Processing: Make a card the focus, keeping it exactly where it is on screen; a file, or a folder that
-   *   ends up partly off screen (or a function level, drawn shorter than the card was), then glides to fit the screen.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   *   ends up partly off screen (or a function level, drawn shorter than the card was, or one whose top, with its
+   *   big title, is under the bars and the focus bar), then glides to fit the screen.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||Math.abs(top.h-rect.h*f)>rect.h*f*.08||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
+  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||Math.abs(top.h-rect.h*f)>rect.h*f*.08||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5||state.y<freeRoom().t-2)fit(true)}
   /**
    * Input: none
    * Output: boolean
@@ -708,9 +731,10 @@ Date: 2026-11-14
    * Input: none
    * Output: number
    * Processing: Pixels at the top of the canvas kept clear for the toolbars and the focus bar, so a zoomed-in level's
-   *   title is never drawn under them (the overlay bar pushes the focus bar down by 46 px).
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   *   title is never drawn under them (the overlay bar pushes the focus bar down by 46 px): at least 104 (150 under the
+   *   overlay bar), more when the focus bar as drawn reaches lower (a long name, extra buttons), 6 px under its bottom.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   /**
    * Input: none
@@ -735,7 +759,7 @@ Date: 2026-11-14
     const slimDock=document.body.classList.contains('dock-auto');  // the prompt panel opens over the board only while you type (agent-chat.js): fit for the board as you work on it
     for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','#minimap',...(slimDock?[]:['.prompt-dock'])]){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
     return out}
-  function topRoom(){return $('#canvas-viewport')?.classList.contains('ex-has-bar')?150:104}
+  function topRoom(){const vp=$('#canvas-viewport'),base=vp?.classList.contains('ex-has-bar')?150:104,bar=$('#focus-bar');if(!vp||!bar||!bar.offsetParent)return base;const b=bar.getBoundingClientRect();return b.height?Math.max(base,Math.ceil(b.bottom-vp.getBoundingClientRect().top+6)):base}
   /**
    * Input: id (string)
    * Output: boolean
@@ -766,12 +790,13 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: The overview map: the focus frame, its cards and the part of it on screen.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The overview map: the focus frame, its cards (each tagged with its block id, data-mini: two cards
+   *   may share a name) and the part of it on screen.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   function renderMinimap(){const mini=$('.mini-inner');if(!mini)return;const top=focusEntry(),rect=mini.getBoundingClientRect(),k=Math.min((rect.width-8)/top.w,(rect.height-8)/top.h)||0;nest.mini={k,ox:(rect.width-top.w*k)/2,oy:(rect.height-top.h*k)/2,w:rect.width,h:rect.height};const label=$('#minimap .mini-label'),here=top.id?boardBlocks()[top.id]?.name:rootTitle();if(label)label.textContent=here?`OVERVIEW · ${here}`:'OVERVIEW';
-    mini.innerHTML=[...nest.items].filter(([,it])=>it.level===1).map(([id,it])=>{const b=boardBlocks()[id]||{};return `<i class="mini-rect ${esc(b.kind||'')}" title="${esc(b.name||id)}" style="left:${nest.mini.ox+it.rect.x*k}px;top:${nest.mini.oy+it.rect.y*k}px;width:${Math.max(2,it.rect.w*k)}px;height:${Math.max(2,it.rect.h*k)}px"></i>`}).join('')+'<i class="mini-view"></i>';updateMiniView()}
+    mini.innerHTML=[...nest.items].filter(([,it])=>it.level===1).map(([id,it])=>{const b=boardBlocks()[id]||{};return `<i class="mini-rect ${esc(b.kind||'')}" data-mini="${esc(id)}" title="${esc(b.name||id)}" style="left:${nest.mini.ox+it.rect.x*k}px;top:${nest.mini.oy+it.rect.y*k}px;width:${Math.max(2,it.rect.w*k)}px;height:${Math.max(2,it.rect.h*k)}px"></i>`}).join('')+'<i class="mini-view"></i>';updateMiniView()}
   /**
    * Input: none
    * Output: void

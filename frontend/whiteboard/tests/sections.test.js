@@ -6,7 +6,8 @@ Processing: The top of a project under the Files base (no diagram, folders below
   into the folders they hold; a top with only services shows them as plain cards; everything hidden draws nothing.
   The code base still draws its diagram. The top of "How the code works" keeps to 12 cards when the diagram leaves less
   than two a section (proj_big: 5 + 4 x 2 = 13 before), even when grouping cannot come down to a section's quota; and a
-  short wide window gets cards drawn bigger rather than a thin strip over a blank bottom.
+  short wide window gets cards drawn bigger rather than a thin strip over a blank bottom; a top too tall for a short
+  wide window reflows into wider rows (a smaller density) and fills it, instead of a narrow column with blank sides.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -107,5 +108,20 @@ for (const h of [600, 900, 1200, 1600, 2000]) { // HEAD: 3 + 1 at 600, 5 + 2 at 
     assert.ok(Math.max(...lens) - Math.min(...lens) <= 1, `${f} at height ${h}: rows of ${lens.join(' + ')}`);
   }
 }
+
+// A top too tall for a short wide room (qa3 py's "How the code works" at 1280x720: diagram over click and rich, four
+// parts each, drawn in two rows per section and shrunk to the room's height, under half the window wide): reflowed at
+// a smaller density into one row per section, so it fits the room edge to edge, its cards no shorter on screen.
+const py = [...['r', 'c', 'o'].map(id => ({ id, kind: 'service', name: id, parent: null })), ...folder('click', 4), ...folder('rich', 4)];
+const SHORT = { x: 0, y: 0, w: 1600, h: 525 }, SHORT_IN = { x: 0, y: 83, w: 1600, h: 442, head: 83 };
+out = load({ top: 'flow', bottom: 'parts' }, [], { layered: true }).layout(py.filter(b => !b.parent), SHORT, SHORT_IN, helpers(py), [['r', 'c'], ['c', 'o']]);
+assert.ok(out.height <= SHORT.h * 1.01, `fits the short wide room (was 891 of 525): ${Math.round(out.height)}`);
+for (const f of ['click', 'rich']) {
+  const ys = new Set(out.cards.filter(c => c.id.startsWith(f + '-')).map(c => Math.round(c.rect.y)));
+  assert.equal(ys.size, 1, `${f}'s four parts in one row`);
+}
+// On screen a card is as tall as before: 525/891 of a density-1 part card (1600 x 0.058 x 1.7 = 158 tall), 93.
+const part = out.cards.find(c => c.id === 'click-f0').rect;
+assert.ok(part.h * Math.min(1, SHORT.h / out.height) >= 158 * 525 / 891 * 0.94, `part card on screen: ${Math.round(part.h)}`);
 
 console.log('sections.js ok');
