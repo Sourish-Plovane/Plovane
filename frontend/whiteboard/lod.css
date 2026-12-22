@@ -2,7 +2,7 @@
 Input: Classes set by lod.js from the camera's zoom
 Output: Text under 11px on screen is hidden: a card shows all its text or only its title (as big as fits, never under 11px); a preview tile shows its text, its title, or goes (its card counts it)
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 #blocks .lod-hide, #connections .lod-hide { display:none !important; }
 
@@ -39,3 +39,7 @@ body[data-theme="dark"] #blocks .nest-card.lod-block { background:#2c2f3a; }
 #blocks .nest-card.fn-leaf.lod-title .nest-name { font-size:max(min(var(--lod-fs), 1.2em), calc(11.5px / var(--z, 1))) !important; }
 /* ...and its summary may run to four lines: a function card is mostly empty below two, so cutting there hid half the sentence. */
 #blocks .nest-card.fn-leaf.lod-title > header > .nest-sum { -webkit-line-clamp:4; }
+
+/* A section's or frame's title too small to read grows inside its header band (up to 1.6x, lod.js headerLevel) to at
+   least 11.5px on screen; smaller still, lod-hide takes it away. */
+#blocks .wb-section > header > b.lod-grow, #blocks .nest-frame > header > b.lod-grow { font-size:min(1.6em, max(1em, calc(11.5px / var(--z, 1)))); white-space:nowrap; }

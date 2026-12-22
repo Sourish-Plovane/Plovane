@@ -6,10 +6,35 @@ Processing: Text shows from 11px on screen and, once hidden, comes back only at 
   arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden.
 Run: node frontend/whiteboard/tests/lod.test.js
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible } = require('../lod.js');
+
+// Section and frame titles: readable as drawn, grown up to 1.6x in their band, else hidden (never drawn under 11px).
+assert.equal(headerLevel(12), 'full');
+assert.equal(headerLevel(8), 'grow');      // 8 x 1.6 = 12.8px
+assert.equal(headerLevel(6.1), 'hide');    // the fully-out "How it fits together" (6.1px): 9.8px even grown
+assert.equal(headerLevel(10.9, 'full'), 'grow');
+assert.equal(headerLevel(11.5, 'grow'), 'grow');  // back to full only at 12px
+assert.equal(headerLevel(7.2, 'hide'), 'hide');   // 7.2 x 1.6 = 11.5: hidden stays hidden under 12px grown
+assert.equal(headerLevel(7.6, 'hide'), 'grow');
+assert.ok(['full', 'grow', 'hide'].every(l => headerLevel(0.1, l) === 'hide'));
+
+// Card titles at overview: a title cut to "cl..." is noise, so the card turns into a plain block instead.
+assert.equal(titleLegible(30, 4, 12), false);                 // 30px card: ~3.4 bold characters at 11.5px
+assert.equal(titleLegible(80, 4, 12), true);                  // ~9 characters: "cloud_se..." reads
+assert.equal(titleLegible(30, 4, 3), true);                   // "cli" fits whole
+assert.equal(titleLegible(30, 4, 4), false);                  // "__init__.py" cut to "__i..." does not
+assert.equal(titleLegible(400, 40, 8), true);                 // big title on a big card
+assert.equal(titleLegible(48, 11.5, 12, true), true);         // 5.4 characters: shown stays shown...
+assert.equal(titleLegible(48, 11.5, 12, false), false);       // ...hidden needs one more (no flicker)
+assert.equal(cardLevel({ bodyPx: 2, titlePx: 3 }, undefined, titleLegible(30, 3, 12)), 'block');
+
+// A word too long for the normal size shrinks the title to fit (lod.css floors it at 11.5px on screen) instead of
+// cutting it ("library_..."); a word that fits keeps at least the normal size.
+assert.ok(Math.abs(titleFit(80, 40, 14, 12, 14) - 80 * 0.86 / (14 * 0.62)) < 1e-9);
+assert.equal(titleFit(200, 30, 4, 12, 4), 12);
 const { placeLabels } = require('../arrows.js');
 
 // Text: the 11px line, with a 12px way back.

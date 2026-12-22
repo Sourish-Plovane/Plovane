@@ -4,10 +4,12 @@ Output: Classes on them that hide text too small to read: a card shows all its t
   or becomes a plain tinted block; code previews and small print appear only once readable
 Processing: What a piece of text measures on screen is its font size times the zoom. Text under 11px is hidden.
   To stop text flickering when the zoom sits near the line, hidden text comes back only at 12px (hysteresis).
-  The decisions are pure functions (textVisible, cardLevel, titleFit) that node tests load through module.exports;
+  A card keeps its title (at least 11.5px) unless that cuts it to a stub ("cl..."): then it is a plain block. A section's or frame's title grows up to 1.6x in its band, else hides.
+  The decisions are pure functions (textVisible, cardLevel, titleFit, titleLegible, headerLevel) that node
+  tests load through module.exports;
   apply() measures each element once (font sizes do not change with zoom) and only flips classes that change.
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 (function (root) {
   'use strict';
@@ -47,13 +49,46 @@ Date: 2026-12-21
    * Output: number (font size, same units as w and h)
    * Processing: The biggest size at which the title fits on one line (at most a third of the height) or on two
    *   (at most a quarter of the height each), counting at most 16 characters a line, and at which its longest word
-   *   still fits the width (titles break between words, never inside one); never smaller than the normal size.
+   *   still fits the width (titles break between words, never inside one); never smaller than the normal size unless
+   *   its longest word needs it ("library_access" shrinks to fit rather than end "library_..."; lod.css still draws
+   *   it at least 11.5px on screen).
    */
   function titleFit(w, h, chars, font, word) {
     const n = Math.max(4, Math.min(chars || 0, 16)), n2 = Math.max(4, Math.min(Math.ceil((chars || 0) / 2) + 2, 16));
     const fitsWord = word ? (w * 0.86) / (word * 0.62) : Infinity;
     const one = Math.min(h * 0.34, (w * 0.86) / (n * 0.6), fitsWord), two = Math.min(h * 0.25, (w * 0.86) / (n2 * 0.6), fitsWord);
-    return Math.max(font || 0, one, two);
+    return Math.max(Math.min(font || 0, fitsWord), one, two);
+  }
+
+  const MIN_TITLE = 11.5; // px on screen: lod.css never draws a card's title smaller (title mode)
+  const STUB = 4;         // characters: a title cut to fewer than this reads as noise (unless that is the whole title)
+
+  /**
+   * Input: wPx (number: the card's width on screen), titlePx (number: its title's size on screen at the fitted size),
+   *   chars (number: the title's length), wasLegible (boolean | undefined: the last decision)
+   * Output: boolean
+   * Processing: How many bold characters fit on a line of the card at the size the title is drawn (never under
+   *   MIN_TITLE): legible when the whole title fits, or STUB characters plus the ellipsis do ("cl..." is noise: the card
+   *   is then a plain block instead). A hidden title comes back only once one more character fits (no flicker).
+   */
+  function titleLegible(wPx, titlePx, chars, wasLegible) {
+    const fs = Math.max(titlePx || 0, MIN_TITLE), fits = (wPx * 0.86) / (fs * 0.66);
+    const need = Math.min(Math.max(chars || 0, 1), STUB + 1) + (wasLegible === false ? 1 : 0);
+    return fits >= need;
+  }
+
+  const GROW = 1.6; // a section or frame title may grow to 1.6x inside its header band before it is hidden
+
+  /**
+   * Input: px (number: on-screen size of a section's or frame's title), prev ('full' | 'grow' | 'hide' | undefined)
+   * Output: 'full' | 'grow' | 'hide'
+   * Processing: full when the title is readable as drawn; grow when drawing it up to GROW times bigger (lod.css:
+   *   at least 11.5px on screen) makes it readable; else hide. Both steps keep the hysteresis of textVisible.
+   */
+  function headerLevel(px, prev) {
+    if (textVisible(px, prev === undefined ? undefined : prev === 'full')) return 'full';
+    if (textVisible(px * GROW, prev === undefined ? undefined : prev !== 'hide')) return 'grow';
+    return 'hide';
   }
 
   // ------------------------------------------------------------------ DOM (browser only) -----
@@ -81,7 +116,7 @@ Date: 2026-12-21
     const text = (name?.textContent || '').trim(), word = Math.max(0, ...text.split(/\s+/).map(t => t.length));
     const fit = titleFit(w, h, text.length, title, word);
     el.style.setProperty('--lod-fs', `${fit}px`);
-    return { kind: 'card', body: Math.min(body, title), fit };
+    return { kind: 'card', body: Math.min(body, title), fit, w, chars: text.length };
   }
 
   /**
@@ -110,7 +145,9 @@ Date: 2026-12-21
       }
       for (const el of els) {
         const s = seen.get(el), fit = s.shared ?? s.fit;
-        const level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, s.level, el.classList.contains('nest-card'));
+        const isCard = el.classList.contains('nest-card');
+        if (isCard) s.legible = titleLegible(s.w * scale, fit * scale, s.chars, s.legible);
+        const level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, s.level, isCard && s.legible);
         if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
         if (s.parent != null && level === 'block') hidden.set(s.parent, (hidden.get(s.parent) || 0) + 1);
       }
@@ -123,6 +160,12 @@ Date: 2026-12-21
         }
       }
       for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale);
+      for (const el of host.querySelectorAll('.wb-section > header > b, .nest-frame > header > b')) {
+        let s = seen.get(el);
+        if (!s) { s = { fs: parseFloat(getComputedStyle(el).fontSize) || 0 }; seen.set(el, s); }
+        const level = headerLevel(s.fs * scale, s.head);
+        if (level !== s.head) { el.classList.toggle('lod-grow', level === 'grow'); el.classList.toggle('lod-hide', level === 'hide'); s.head = level; }
+      }
     }
     const svg = document.getElementById('connections');
     if (svg) for (const el of svg.querySelectorAll('[data-lod-fs]')) toggleText(el, parseFloat(el.dataset.lodFs), scale);
@@ -137,7 +180,7 @@ Date: 2026-12-21
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, apply, HIDE_BELOW, SHOW_AT };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);
