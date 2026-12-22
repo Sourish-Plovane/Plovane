@@ -112,13 +112,18 @@ class Bench:
 
     # Input: query (str), language (str)
     # Output: dict
-    # Processing: The brief search reply for a query (cached: the same query gives the same reply).
+    # Processing: The search_helpers reply (results and advice) for a query, cached: the same query gives the same reply.
     # Changed by: Claude Code
     # Date: 2026-12-21
     def search(self, query: str, language: str) -> dict:
         key = (query, language)
+        if key not in self.searches and hasattr(self.engine, "search_helpers"):  # a stand-in engine (tests)
+            self.searches[key] = self.engine.search_helpers(query, language)
         if key not in self.searches:
-            self.searches[key] = self.engine.search(query, language=language, k=3, brief=True)
+            from ml.serving import federated
+
+            # What search_helpers returns (results plus data.advice), without the live GitHub look.
+            self.searches[key] = federated.search(query, language=language, k=3, online=False, engine=self.engine)
         return self.searches[key]
 
     # Input: text (str)
@@ -248,16 +253,26 @@ class Bench:
             oracle = oracle or verdict["ok"]
         record["any_top3_passes"] = oracle
         self.helper_log.append(record)
-        if not top or top.get("fit") != "strong":
-            return Step("helper", spec.path, write, look + write, note=f"searched, fit {record['fit']}: wrote it")
-        entry = self.engine.by_id.get(top.get("block_id") or top.get("id"))
-        written = Cost(input=self.tools.use_reply(entry.name, entry.signature))  # the "written" part of the reply
-        if record["passes"]:
-            return Step("helper", spec.path, write, look + written, note=f"reused {entry.id}")
-        # The project's tests run either way; a failing helper costs one extra run and reading the failure.
-        tested = Cost(input=TEST_RUN_TOKENS // 2, output=TEST_RUN_TOKENS // 2)
-        return Step("helper", spec.path, write, look + written + tested + write,
-                    note=f"took {entry.id}, failed its tests ({record['why'][:80]}): wrote it")
+        advice = reply.get("data", {}).get("advice") or {}
+        record["advice"] = advice.get("do")
+        entry = self.engine.by_id.get(advice.get("id")) if advice.get("id") else None
+        if advice.get("do") not in ("use", "check") or entry is None:
+            return Step("helper", spec.path, write, look + write, note=f"advice {advice.get('do')}: wrote it")
+        verdict = self.verdict(entry, helper, language)
+        record["advised_passes"] = verdict["ok"]
+        if advice["do"] == "use":
+            written = Cost(input=self.tools.use_reply(entry.name, entry.signature))  # data.written, same call
+            if verdict["ok"]:
+                return Step("helper", spec.path, write, look + written, note=f"use: reused {entry.id}")
+            # The project's tests run either way; a failing helper costs one extra run and reading the failure.
+            tested = Cost(input=TEST_RUN_TOKENS // 2, output=TEST_RUN_TOKENS // 2)
+            return Step("helper", spec.path, write, look + written + tested + write,
+                        note=f"use: took {entry.id}, failed its tests ({verdict.get('why', '')[:80]}): wrote it")
+        read = Cost(input=self.n(entry.code), output=self.call("get_helper", block_id=entry.id))
+        if verdict["ok"]:
+            take = Cost(input=self.tools.use_reply(entry.name, entry.signature), output=self.tools.use_call(entry.id, spec.path))
+            return Step("helper", spec.path, write, look + read + take, note=f"check: kept {entry.id}")
+        return Step("helper", spec.path, write, look + read + write, note=f"check: read {entry.id}, not right: wrote it")
 
     # Input: entry (Entry), helper (Helper), language (str)
     # Output: dict
@@ -290,11 +305,13 @@ class Bench:
         recs = reply.get("data", {}).get("recommendations", [])
         look = Cost(input=self.n(json.dumps(reply)), output=self.call("search_helpers", query=query, language=kind))
         top = recs[0] if recs else None
-        # Template results carry no fit label: the agent takes the top one and changes what differs.
-        if not top or top.get("fit") in ("weak", "possible"):
-            return Step("config", spec.path, write, look + write, note=f"no usable template ({top and top.get('fit')})")
-        entry = self.engine.by_id.get(top.get("block_id") or top.get("id"))
+        advice = reply.get("data", {}).get("advice") or {}
+        entry = self.engine.by_id.get(advice.get("id")) if advice.get("id") else None
+        if advice.get("do") not in ("use", "check") or entry is None:
+            return Step("config", spec.path, write, look + write, note=f"advice {advice.get('do')}: wrote it")
         take = Cost(input=self.tools.use_reply(entry.name, entry.signature), output=self.tools.use_call(entry.id, spec.path))
+        if advice["do"] == "check":  # read it first (get_helper), then take it
+            take = take + Cost(input=self.n(entry.code), output=self.call("get_helper", block_id=entry.id))
         changed = [line[1:] for line in difflib.unified_diff(entry.code.splitlines(), text.splitlines(), lineterm="", n=0)
                    if line.startswith("+") and not line.startswith("+++")]
         adapt = Cost(input=self.n(entry.code), output=self.n("\n".join(changed)) + self.call("Edit", file_path=spec.path))
@@ -451,6 +468,11 @@ def summarise(reports: list[ProjectReport], bench: Bench, meta: dict) -> dict[st
         "strong_and_passes": sum(1 for h in log if h["fit"] == "strong" and h.get("passes")),
         "strong_but_fails": sum(1 for h in log if h["fit"] == "strong" and not h.get("passes")),
         "any_top3_passes": sum(1 for h in log if h.get("any_top3_passes")),
+        "advice_use": sum(1 for h in log if h.get("advice") == "use"),
+        "advice_use_passes": sum(1 for h in log if h.get("advice") == "use" and h.get("advised_passes")),
+        "advice_check": sum(1 for h in log if h.get("advice") == "check"),
+        "advice_check_passes": sum(1 for h in log if h.get("advice") == "check" and h.get("advised_passes")),
+        "advice_write": sum(1 for h in log if h.get("advice") == "write"),
     }
     distinct = {}
     for h in log:
@@ -477,9 +499,10 @@ def markdown(summary: dict) -> str:
                          " | ".join(f"{row[p]}%" for p in PHASES) + " |")
     lines.append("| **all** | " + " | ".join(f"**{summary['overall'][p]}%**" for p in PHASES) + " |")
     h = summary["helper_reuse"]
-    lines += ["", f"Helper searches: {h['searched']}; top result a strong fit {h['top_strong']} times; strong and passed "
-              f"the helper's tests {h['strong_and_passes']}; strong but failed {h['strong_but_fails']}; "
-              f"some top-3 result passes {h['any_top3_passes']}.", ""]
+    lines += ["", f"Helper searches: {h['searched']}. Advice: use {h['advice_use']} (passed the helper's tests "
+              f"{h['advice_use_passes']}), check {h['advice_check']} (passed {h['advice_check_passes']}), write "
+              f"{h['advice_write']}. Top result a strong fit {h['top_strong']} times, of which {h['strong_and_passes']} "
+              f"passed; some top-3 result passes {h['any_top3_passes']}.", ""]
     return "\n".join(lines)
 
 

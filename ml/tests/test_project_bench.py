@@ -106,7 +106,16 @@ class FakeEngine:
             code = code.replace("return", "return None and", 1) if language == "python" else f"function {name}() {{ return 42; }}"
         entry = FakeEntry(f"fake:{helper.key}:{language}", name, code, language)
         self.by_id[entry.id] = entry
-        return {"ok": True, "data": {"recommendations": [{"id": entry.id, "use": name, "fit": "strong"}]}}
+        return {"ok": True, "data": {"recommendations": [{"id": entry.id, "use": name, "fit": "strong"}],
+                                     "advice": {"do": "use", "id": entry.id, "p_right": 0.93}}}
+
+    # Input: query (str), language (str)
+    # Output: dict
+    # Processing: The search_helpers reply: the same result with advice "use".
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def search_helpers(self, query, language):
+        return self.search(query, language)
 
 
 # Input: tmp_path (Path)
@@ -120,7 +129,7 @@ def test_helper_reuse_counts_only_when_tests_pass(tmp_path):
     tools = Tools(lambda text: max(1, len(text) // 4))
     good = Bench(FakeEngine(broken=False), tools).helper_step(project, spec)
     bad = Bench(FakeEngine(broken=True), tools).helper_step(project, spec)
-    assert good.note.startswith("reused") and good.plovane.priced < good.scratch.priced
+    assert good.note.startswith("use: reused") and good.plovane.priced < good.scratch.priced
     assert "failed its tests" in bad.note and bad.plovane.priced > bad.scratch.priced
 
 
