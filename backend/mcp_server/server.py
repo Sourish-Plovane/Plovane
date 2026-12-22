@@ -2,7 +2,7 @@
 
     python -m backend.mcp_server
 
-Basic tools: search_helpers, use_helper, outline_code, read_lines, read_symbol, find_helpers_in_file, get_helper,
+Basic tools: search_helpers, use_helper, outline_code, read_lines, read_symbol, find_callers, find_helpers_in_file, get_helper,
 list_categories, model_status. Complex tools: rerank_candidates,
 check_file_against_library, recommend_for_file, explain_ranking,
 batch_search. Library tools: list_library_sources, discover_library_sources,
@@ -61,6 +61,11 @@ read_symbol(path, name) directly ("name" or "Class.method"): one call, just that
 outline first. Use outline_code only to discover names you do not know: it lists one line per
 definition, "start-end name(args)", then read_lines(path, start, end) for the part you need,
 instead of reading whole files.
+
+To find who calls a function or method (adding a parameter, renaming, changing what it returns), call
+find_callers(path, name) on the project folder instead of grep: one line per call site,
+"path:line[-end]  <call line>  @enclosing_function start-end", strings, comments, imports and the
+definition left out. Then read_lines(path, line, end) only for the calls you must see whole, and Edit.
 
 After you write a function that looks reusable, call suggest_reusable_code(path). For a chunk the person
 wants to keep, save_to_my_library(path, name) saves it privately (only they find it in later searches), then
@@ -283,6 +288,25 @@ def read_symbol(path: str, name: str) -> dict[str, Any]:
     from ml.serving.outline import read_symbol as read
 
     return read(path, name)
+
+
+# Input: path (str), name (str)
+# Output: dict[str, Any]
+# Processing: MCP tool: every call site of a function or method under a file or folder, one compact line each with its enclosing function.
+# Changed by: Claude
+# Date: 2026-12-22
+@mcp.tool()
+def find_callers(path: str, name: str) -> dict[str, Any]:
+    """Find who calls a function or method: every name(...) and obj.name(...)
+    call under a folder (or in one file), Python and JS/TS, strings,
+    comments and the definition left out. Use it instead of grep for "who
+    calls X". One line per call site: "path:line[-end]  <call line>
+    @enclosing_function start-end"; line-end is the call's exact span, so
+    read_lines(path, line, end) shows just that call. "Class.method" is
+    matched by the method name."""
+    from ml.serving.references import find_callers as find
+
+    return find(path, name)
 
 
 # Input: language (str | None)

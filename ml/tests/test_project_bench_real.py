@@ -98,6 +98,31 @@ def test_caller_finding_is_priced_in_both_arms(tmp_path):
         assert task.write.output > 2 * one_edit  # the signature plus an Edit per call site
 
 
+# Input: tmp_path (Path)
+# Output: None
+# Processing: With --plovane-callers off nothing changes; on, Plovane pays find_callers and exact-span reads instead of grep and windows, scratch and the writes stay the same.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_plovane_callers_flag(tmp_path):
+    repo = make_python_repo(tmp_path)
+    (repo / "use.py").write_text((repo / "use.py").read_text() + "\n\ndef later():\n    return compute(\n        5,\n        6,\n    )\n")
+    target = next(t for t in functions(repo) if t.name == "compute")
+    off = RealBench(grep_bench()).task_add_param("pyrepo", repo, target, None)
+    default = RealBench(grep_bench(), callers=False).task_add_param("pyrepo", repo, target, None)
+    on = RealBench(grep_bench(), callers=True).task_add_param("pyrepo", repo, target, None)
+    assert off.plovane == default.plovane and off.scratch == default.scratch
+    assert off.plovane["find"] == off.scratch["find"]
+    assert on.scratch == off.scratch and on.write == off.write and on.plovane["target"] == off.plovane["target"]
+    assert on.callers == 3 and on.plovane_callers == 3
+    assert on.plovane["find"] != off.plovane["find"] and on.plovane["find"].input > 0 and on.plovane["find"].output > 0
+    assert 0 < on.plovane["callers"].input < off.plovane["callers"].input  # exact spans, not 10-line windows
+    assert sum(on.plovane.values(), Cost()).priced < sum(off.plovane.values(), Cost()).priced
+    first = fingerprint(RealBench(grep_bench()).run("pyrepo", repo, 1))
+    assert first == fingerprint(RealBench(grep_bench(), callers=False).run("pyrepo", repo, 1))
+    with_callers = RealBench(grep_bench(), callers=True).run("pyrepo", repo, 1)
+    assert [f[:3] for f in fingerprint(with_callers)] == [f[:3] for f in first]  # same tasks, same scratch prices
+
+
 # Input: none
 # Output: None
 # Processing: The dev/held-out split is fixed, disjoint, covers every repository and halves each language.

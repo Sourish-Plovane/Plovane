@@ -259,6 +259,23 @@ def test_explain_reports_every_stage(engine):
     assert {"bm25_rank", "vector_rank", "rrf_rank", "cross_encoder_score", "final_score"} <= set(top)
 
 
+# Input: tmp_path
+# Output: None
+# Processing: Check that find_callers lists each call site on one line with its span and enclosing function, and the instructions steer agents to it.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_find_callers_tool(tmp_path):
+    from backend.mcp_server.server import INSTRUCTIONS, find_callers
+
+    (tmp_path / "lib.py").write_text("def price(n):\n    return n\n")
+    (tmp_path / "shop.py").write_text("import lib\n\n\ndef checkout(cart):\n    # price(0)\n    return lib.price(\n        cart,\n    )\n")
+    (tmp_path / "ui.js").write_text("function show(p) {\n  return 'price(' + price(p);\n}\n")
+    reply = find_callers(str(tmp_path), "price")
+    assert reply == {"callers": "shop.py:6-8  return lib.price(  @checkout 4-8\nui.js:2  return 'price(' + price(p);  @show 1-3",
+                     "count": 2}
+    assert "find_callers(path, name)" in INSTRUCTIONS and "instead of grep" in INSTRUCTIONS
+
+
 # Input: engine
 # Output: None
 # Processing: Check that server registers the library tools and no whiteboard tools.
@@ -269,7 +286,7 @@ def test_server_registers_the_tools(engine):
 
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert names == {
-        "search_helpers", "use_helper", "suggest_reusable_code", "save_to_my_library", "publish_to_library", "outline_code", "read_lines", "read_symbol", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
+        "search_helpers", "use_helper", "suggest_reusable_code", "save_to_my_library", "publish_to_library", "outline_code", "read_lines", "read_symbol", "find_callers", "find_helpers_in_file", "get_helper", "list_categories", "model_status",
         "rerank_candidates", "check_file_against_library", "recommend_for_file", "explain_ranking",
         "batch_search", "ask_llm", "list_library_sources", "discover_library_sources", "add_to_library",
     }

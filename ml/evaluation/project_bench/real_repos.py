@@ -28,6 +28,10 @@ uniformly over all the repository's functions, weighted by nothing, so files wit
   read with 10 lines of context (scratch: Read offset/limit, or under the whole-file scratch the caller's whole file
   once; Plovane: read_lines; no misses, the line numbers come from grep). Writes: one Edit for the signature line
   and one per call site, the same in both arms. Dunder methods and JS constructors are not drawn for this kind.
+  With ``--plovane-callers`` (opt-in; off reproduces v7/v7b) Plovane uses its find_callers tool instead: it pays the
+  find_callers call and reply (``ml.serving.references``: one line per call site with the call's exact span and the
+  enclosing function), then read_lines only each call's span (its parentheses, not a 10-line window). Scratch is
+  unchanged (one grep, 10-line windows), and the writes stay the grep call sites' Edits in both arms.
 - ``add-function``: add a function next to a related one (the drawn one). Both arms look over the file's definitions
   (scratch: grep of definition lines, ``Bench.grep_definitions``; Plovane: outline_code) and read the related
   function, then write a new function of the same size with one Edit anchored on its last line.
@@ -134,6 +138,7 @@ class TaskPrice:
     write: Cost
     callers: int = 0
     unlocated: bool = False
+    plovane_callers: int = 0  # call sites find_callers listed (--plovane-callers), else the grep's
     step: Step | None = field(default=None, repr=False)
 
 
@@ -283,13 +288,14 @@ def working_dir(path: Path) -> Iterator[None]:
 class RealBench:
     """Prices maintenance tasks on one real repository with a configured Bench (the v5/v6 reading rules)."""
 
-    # Input: bench (Bench)
+    # Input: bench (Bench), callers (bool)
     # Output: None
-    # Processing: Keep the Bench whose reading rules and flags price both arms, and an empty file cache.
+    # Processing: Keep the Bench whose reading rules and flags price both arms, whether Plovane finds callers with find_callers, and an empty file cache.
     # Changed by: Claude
     # Date: 2026-12-22
-    def __init__(self, bench: Bench):
+    def __init__(self, bench: Bench, callers: bool = False):
         self.bench = bench
+        self.callers = callers
         self.texts: dict[tuple[str, str], list[str]] = {}
         self.unlocated = 0
 
@@ -424,6 +430,26 @@ class RealBench:
             plovane = plovane + Cost(input=b.n(json.dumps(part)), output=b.call("read_lines", path=rel, start=start, end=end))
         return scratch, plovane
 
+    # Input: root (Path), target (Target)
+    # Output: tuple[Cost, Cost, int]
+    # Processing: Plovane finding callers with find_callers (the call out, the reply in), then read_lines of each call's exact span; returns both costs and the number of call sites it listed.
+    # Changed by: Claude
+    # Date: 2026-12-22
+    def plovane_callers(self, root: Path, target: Target) -> tuple[Cost, Cost, int]:
+        from ml.serving.outline import read_lines
+        from ml.serving.references import call_sites, find_callers
+
+        b = self.bench
+        reply = find_callers(root, target.name)
+        asked = json.dumps({"name": "find_callers", "input": {"path": ".", "name": target.name}})  # Bench.call takes name itself
+        find = Cost(input=b.n(json.dumps(reply)), output=b.n(asked))
+        reads = Cost()
+        for site in call_sites(root, target.name) or []:
+            start, end = site["lines"]
+            part = read_lines(root / site["path"], start, end)
+            reads = reads + Cost(input=b.n(json.dumps(part)), output=b.call("read_lines", path=site["path"], start=start, end=end))
+        return find, reads, reply.get("count", 0)
+
     # Input: repo (str), root (Path), target (Target), rng (random.Random)
     # Output: TaskPrice
     # Processing: Price an edit task: read the function both ways, write the same Edit.
@@ -446,6 +472,9 @@ class RealBench:
         plovane, unlocated = self.plovane_target(root, target)
         find, sites = self.find_callers(root, target)
         scratch_calls, plovane_calls = self.read_callers(root, sites, whole_seen)
+        plovane_find, plovane_sites = find, len(sites)
+        if self.callers:  # --plovane-callers: find_callers and exact spans replace Plovane's grep and windows
+            plovane_find, plovane_calls, plovane_sites = self.plovane_callers(root, target)
         head = self.lines(root, target.path)[target.lines[0] - 1]
         write = self.edit_call(target.path, head.strip(), head.strip().replace("(", "(extra, ", 1))
         for rel, _, line in sites:
@@ -455,8 +484,8 @@ class RealBench:
             write = write + self.edit_call(rel, old, new)
         return TaskPrice("add-param", repo, f"{target.path}:{target.qualified}",
                          {"target": scratch_target, "find": find, "callers": scratch_calls},
-                         {"target": plovane, "find": find, "callers": plovane_calls},
-                         write, callers=len(sites), unlocated=unlocated)
+                         {"target": plovane, "find": plovane_find, "callers": plovane_calls},
+                         write, callers=len(sites), unlocated=unlocated, plovane_callers=plovane_sites)
 
     # Input: repo (str), root (Path), target (Target), rng (random.Random)
     # Output: TaskPrice
@@ -540,6 +569,7 @@ def summarise(by_repo: dict[str, list[TaskPrice]], groups: dict[str, list[str]])
     for repo, tasks in by_repo.items():
         repos[repo] = {"language": REPOS[repo][0] if repo in REPOS else "?",
                        "unlocated": sum(t.unlocated for t in tasks), "call_sites": sum(t.callers for t in tasks),
+                       "plovane_call_sites": sum(t.plovane_callers for t in tasks),
                        **{k: totals([t for t in tasks if t.kind in ks]) for k, ks in kinds.items()}}
     out = {}
     for group, names in groups.items():
@@ -601,6 +631,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 2])
     parser.add_argument("--split", choices=("dev", "held-out", "all"), default="all")
     parser.add_argument("--flags", nargs="+", default=list(FLAG_SETS), choices=list(FLAG_SETS))
+    parser.add_argument("--plovane-callers", action="store_true",
+                        help="Plovane finds callers with find_callers and reads each call's exact span (scratch unchanged)")
     args = parser.parse_args(argv)
     groups = split()
     names = groups["dev"] + groups["held-out"] if args.split == "all" else groups[args.split]
@@ -615,13 +647,13 @@ def main(argv: list[str] | None = None) -> None:
     with working_dir(scratch_dir):  # tool calls and replies carry repository-relative paths, as an agent in the repo sends
         for flags in args.flags:
             bench = Bench(None, tools, small_file_lines=SMALL_FILE_LINES, **FLAG_SETS[flags])
-            real = RealBench(bench)
+            real = RealBench(bench, callers=args.plovane_callers)
             by_repo = {name: [t for seed in args.seeds for t in real.run(name, Path(name), seed)] for name in names}
             results[flags] = {**summarise(by_repo, {**groups, "all": names}), "plovane_misses": bench.misses}
             print(json.dumps({"flags": flags, **{g: v["pooled"]["all"] for g, v in results[flags]["groups"].items()}}), flush=True)
     meta = {"repos": names, "split": groups, "split_seed": SPLIT_SEED, "seeds": args.seeds, "tasks_per_repo": EDIT_TASKS,
             "tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO, "small_file_lines": SMALL_FILE_LINES,
-            "caller_context": CALLER_CONTEXT, "flag_sets": FLAG_SETS,
+            "caller_context": CALLER_CONTEXT, "flag_sets": FLAG_SETS, "plovane_callers": args.plovane_callers,
             "sources": {n: str(REPOS[n][1]) for n in names},
             "files": {n: len(source_files(scratch_dir / n)) for n in names},
             "lines": {n: sum(len((scratch_dir / n / f).read_text(errors="replace").splitlines())
