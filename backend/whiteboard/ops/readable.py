@@ -76,6 +76,27 @@ LICENCE = re.compile(r"^(?:copyright\b|\(c\)|©|licen[cs]e (?:for|notice|informa
 """A comment paragraph that is a copyright or licence notice, or says where copied code came from or whose work it builds
 on (credits, not a description: "This module is based on the excellent work by …")."""
 
+PREPROCESSOR = re.compile(r"""^#\s*(?:include|include_next|import)\s*[<"]|^#(?:pragma|define|undef|ifdef|ifndef|endif|elif|if|else|error|warning|line)\b|^#\s+(?:pragma|ifdef|ifndef|endif|elif|undef)\b""")
+"""A C preprocessor line (#include "x.h", #pragma once, #ifndef X_H): code, never a comment that could summarise a file."""
+
+C_FAMILY = (".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++", ".m", ".mm", ".ino", ".cu", ".cuh")
+"""Extensions of C, C++, Objective-C and CUDA files, whose summaries come from their declarations, never #include lines."""
+
+C_HEADERS = (".h", ".hpp", ".hh", ".hxx", ".h++", ".cuh")
+"""Extensions of C-family header files: they declare, sources implement."""
+
+C_KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "catch", "else", "do", "case", "new", "delete", "throw",
+              "defined", "decltype", "alignof", "static_assert", "typeof", "__attribute__", "operator", "using", "typedef"}
+"""Words before "(" that are no function's name."""
+
+C_TYPE_HEAD = re.compile(r"^(typedef\s+)?(?:template\s*<.*>\s*)?(?:class|struct|union|enum(?:\s+class|\s+struct)?)\b\s*"
+                         r"(?:[A-Z_]+_EXPORT\s+|__attribute__\s*\(\(.*?\)\)\s*|alignas\s*\(.*?\)\s*)*([A-Za-z_]\w*)?\s*"
+                         r"(?:final\s*)?(?::.*)?$", re.S)
+"""The head of a class, struct, union or enum body: its name (none for "typedef struct {")."""
+
+C_FUNC_HEAD = re.compile(r"^(?P<before>[^()=]*?)(?P<name>~?[A-Za-z_][\w:~]*)\s*\(", re.S)
+"""The head of a function: the words before its name (return type, static, inline) and the name, Foo::bar for a method."""
+
 CHANGELOG = re.compile(r"^(?:changes (?:from|since|to)\b|change ?log\b|history\s*:|release notes\b|version history\b)", re.I)
 """A comment paragraph that starts a list of changes: the header's description, if any, came before it."""
 
@@ -176,7 +197,7 @@ def useful_paragraph(para: str) -> bool:
 # Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def leading_comment(text: str) -> str:
+def leading_comment(text: str, c_like: bool = False) -> str:
     paragraphs: list[list[str]] = [[]]
     blocks = [0]  # which comment block each paragraph is in: a licence anywhere in a block drops all of it
     closing = None  # the mark that ends the block comment being read
@@ -194,6 +215,10 @@ def leading_comment(text: str) -> str:
                     closing = "*/"
                 paragraphs.append([])
                 blocks.append(blocks[-1] + 1)
+            elif PREPROCESSOR.match(bare) or c_like and (bare.startswith("#") or bare.startswith("@import")):
+                paragraphs.append([])  # #pragma once, #include "x.h", #import <UIKit/UIKit.h>: code, never a summary
+                blocks.append(blocks[-1] + 1)
+                continue
             elif bare.startswith(("#", "//")):
                 bare = bare.lstrip("#/!").strip()
             elif not bare:
@@ -936,6 +961,113 @@ def manifest_summary(path: str, text: str) -> str:
     return f"{head}: " + listing([p.replace("devD", "dev d") for p in parts]) if parts else head
 
 
+# Input: text (str)
+# Output: str
+# Processing: C-family code without comments, string or character literals and preprocessor lines (continued lines too).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def c_code(text: str) -> str:
+    text = re.sub(r"""/\*[\s\S]*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", " ", text)
+    return re.sub(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", "", text, flags=re.M)
+
+
+# Input: text (str)
+# Output: tuple[list[str], list[str], list[str]]
+# Processing: What a C, C++ or Objective-C file declares at its top (inside namespace and extern "C" too): types (@interface, @protocol, class, struct, union, enum, typedef names), implemented classes (@implementation, owners of Foo::bar bodies) and free functions (static ones only when there are no others), in file order.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def c_declarations(text: str) -> tuple[list[str], list[str], list[str]]:
+    code = c_code(text)
+    types: list[str] = []
+    implemented: list[str] = []
+    functions: list[str] = []
+    hidden: list[str] = []  # static functions: only named when nothing else is
+
+    # Input: bucket (list[str]), name (str | None)
+    # Output: None
+    # Processing: Adds a public name (no leading underscore) to the bucket once.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def add(bucket: list[str], name: str | None) -> None:
+        if name and not name.startswith("_") and name not in bucket:
+            bucket.append(name)
+
+    for m in re.finditer(r"^[ \t]*@(interface|protocol|implementation)\s+([A-Za-z_]\w*)", code, re.M):
+        add(implemented if m.group(1) == "implementation" else types, m.group(2))
+    stack: list[str] = []  # open blocks: "top" (namespace, extern "C"), "typedef" (its name follows the }), "body"
+    last, typedef_closed = 0, False
+    for m in re.finditer(r"[{};]", code):
+        stmt, mark = code[last:m.start()].strip(), m.group()
+        last = m.end()
+        if any(kind != "top" for kind in stack):
+            if mark == "{":
+                stack.append("body")
+            elif mark == "}":
+                closed = stack.pop()
+                typedef_closed = closed == "typedef" and all(kind == "top" for kind in stack)
+            continue
+        if mark == "}":
+            if stack:
+                stack.pop()  # the end of a namespace or extern "C" block
+            continue
+        if mark == ";":
+            if typedef_closed and re.fullmatch(r"[A-Za-z_]\w*", stmt):
+                add(types, stmt)  # typedef struct { ... } Name;
+            elif "@" not in stmt and not re.match(r"(?:typedef|using|return|extern\s*$)\b", stmt) and (f := C_FUNC_HEAD.match(stmt)):
+                before, name = f.group("before"), f.group("name")  # a prototype: int parse_args(int argc, char **argv);
+                if "::" not in name and name not in C_KEYWORDS and re.search(r"[\w*&>]\s*$", before) and not re.search(r"\b(?:return|typedef)\b", before):
+                    add(hidden if re.search(r"\bstatic\b", before) else functions, name)
+            typedef_closed = False
+            continue
+        typedef_closed = False
+        if re.search(r"(?:\bnamespace\b[\w\s:]*|\bextern)$", stmt):
+            stack.append("top")
+            continue
+        if t := C_TYPE_HEAD.match(stmt):
+            add(types, t.group(2))
+            stack.append("typedef" if t.group(1) else "body")
+            continue
+        stack.append("body")
+        if "@" in stmt or re.match(r"(?:if|for|while|switch|else|do|return)\b", stmt):
+            continue
+        if f := C_FUNC_HEAD.match(stmt):
+            before, name = f.group("before"), f.group("name")
+            if "::" in name:
+                add(implemented, name.split("::")[-2].lstrip("~"))
+            elif name not in C_KEYWORDS and (name == "main" or re.search(r"[\w*&>]\s*$", before)):
+                add(hidden if re.search(r"\bstatic\b", before) else functions, name)
+    return types, implemented, functions or hidden  # static functions only when the file has no other
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: A C, C++ or Objective-C file's summary from what it declares, never its #include or #pragma lines: a header "Declares RNFoo, Vec3 and dot" (types first), a source "Implements RNFoo" or its functions' verbs ("Parses args; prints usage") or names, macros or the headers it gathers when that is all; else "".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def c_summary(path: str, text: str) -> str:
+    types, implemented, functions = c_declarations(text)
+    more = lambda names, cap: listing(names[:cap]) + (f" and {len(names) - cap} more" if len(names) > cap else "")
+    if implemented and not path.lower().endswith(C_HEADERS):
+        if re.search(r"\bRCT_EXPORT_MODULE\s*\(", text):
+            return first_sentence(f"Implements {listing(implemented[:2])}, a React Native native module")
+        return first_sentence(f"Implements {listing(implemented[:2])}")
+    if path.lower().endswith(C_HEADERS) and (types or functions):
+        return first_sentence("Declares " + more(types + [f for f in functions if f not in types], 4))
+    if functions == ["main"]:
+        return "Program entry point (main)"
+    if functions:
+        rest = [f for f in functions if f != "main"]
+        return first_sentence(names_phrase(rest) or (name_phrase(rest[0]) if len(rest) == 1 else "") or defines(functions))
+    if types:
+        return defines(types)
+    macros = [m for m in re.findall(r"^[ \t]*#\s*define\s+([A-Za-z_]\w*)", text, re.M)
+              if not re.search(r"_H(?:PP|XX)?_*$|_INCLUDED_*$", m)]  # an include guard is no macro worth naming
+    if macros:
+        return "Defines the macros " + more(macros, 3)
+    included = [Path(m).name for m in re.findall(r"""^[ \t]*#\s*(?:include|import)\s*[<"]([^>"]+)[>"]""", text, re.M)]
+    return "Gathers the headers " + more(included, 3) if included else ""
+
+
 # Input: path (str), text (str), root (str)
 # Output: str
 # Processing: A free one-line summary: manifest, header purpose, docstring or comment, main definition's doc, loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, exception list, main class, exports or definitions, package words last, never a line count.
@@ -1002,13 +1134,16 @@ def file_summary(path: str, text: str, root: str = "") -> str:
     else:
         if manifest := manifest_summary(path, text):
             return manifest
-        if comment := leading_comment(text):
+        c_like = path.lower().endswith(C_FAMILY)
+        if comment := leading_comment(text, c_like):
             return first_sentence(f"Type declarations: {comment}" if path.endswith(".d.ts") else comment)
         package, about, is_main = js_package(path, root) if language in ("javascript", "typescript") else ("", "", False)
         if is_main and about and not loader_summary(text):
             return first_sentence(about)  # the package's main entry: its description says what the file is for
         if kind := kind_summary(path, root):
             return kind
+        if c_like:
+            return c_summary(path, text)  # what it declares says what it is; its #include and #pragma lines never do
         if comment := main_js_doc(path, text):
             return first_sentence(comment)
         if words := loader_summary(text) or usage_summary(path, text) or cli_summary(path, text, root):

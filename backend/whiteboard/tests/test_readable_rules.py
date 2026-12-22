@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from backend.whiteboard.ops.readable import (echoes_name, exports_summary, first_sentence, free_summary, header_purpose,
                                              name_phrase, names_phrase, rule_line)
@@ -363,3 +364,35 @@ def test_package_manifest_summary():
     bare = '{"name": "web", "private": true, "scripts": {"dev": "vite"}, "devDependencies": {"vite": "5"}}'
     assert free_summary("web/package.json", bare) == "Package manifest for web: scripts and dev dependencies"
     assert free_summary("web/package.json", "{not json") == ""
+
+
+# Input: none
+# Output: None
+# Processing: C, C++ and Objective-C summaries come from what the file declares, never a #pragma, #include or #import line.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_preprocessor_lines_are_never_a_c_summary():
+    header = '#pragma once\n#import <UIKit/UIKit.h>\n#include "Bar.h"\n\n@interface RNFoo : NSObject <RCTBridgeModule>\n- (void)show;\n@end\n'
+    source = '#import "RNFoo.h"\n#import <React/RCTLog.h>\n\n@implementation RNFoo\nRCT_EXPORT_MODULE()\n- (void)show {}\n@end\n'
+    cpp = ('#pragma once\n#include <vector>\n\nnamespace m {\nstruct Vec3 { float x, y, z; };\nclass Matrix {\npublic:\n'
+           '  Matrix();\n};\nfloat dot(const Vec3& a, const Vec3& b);\n}\n')
+    c = '#include "util.h"\n#include <stdio.h>\n#define MAX 4\n\nstatic int helper(int x) { return x; }\nint parse_args(int argc, char** argv) { return 0; }\n'
+    guarded = ('#ifndef T_H\n#define T_H\n#ifdef __cplusplus\nextern "C" {\n#endif\ntypedef struct {\n  int a;\n} Point;\n'
+               'int point_dist(const Point *a, const Point *b);\n#ifdef __cplusplus\n}\n#endif\n#endif\n')
+    method = '#include "m.h"\n\nnamespace m {\nMatrix::Matrix() : a(1), b(2) {}\nvoid Matrix::scale(float k) { if (k) {} }\n}\n'
+    got = {path: free_summary(path, text) for path, text in [("ios/RNFoo.h", header), ("ios/RNFoo.m", source),
+                                                             ("src/vec.hpp", cpp), ("src/util.c", c), ("src/t.h", guarded),
+                                                             ("src/m.cpp", method), ("src/all.h", '#pragma once\n#include "a.h"\n#include "b.h"\n')]}
+    for path, summary in got.items():
+        assert summary and not re.match(r"(?i)(pragma|include|import|define|ifn?def)\b", summary), (path, summary)
+    assert got["ios/RNFoo.h"] == "Declares RNFoo"
+    assert got["ios/RNFoo.m"] == "Implements RNFoo, a React Native native module"
+    assert got["src/vec.hpp"] == "Declares Vec3, Matrix and dot"
+    assert got["src/util.c"] == "Parses arguments"
+    assert got["src/t.h"] == "Declares Point and point_dist"
+    assert got["src/m.cpp"] == "Implements Matrix"
+    assert got["src/all.h"] == "Gathers the headers a.h and b.h"
+    # A real comment after the #include lines still says what the file is; a Python "# if ..." comment is no directive.
+    documented = '#pragma once\n#include <x.h>\n\n/// A ring buffer of fixed size for audio samples.\nclass Ring {};\n'
+    assert free_summary("src/ring.h", documented) == "A ring buffer of fixed size for audio samples."
+    assert free_summary("tools/warm.sh", "#!/bin/sh\n# Warms the build cache before CI runs.\nmake warm\n").startswith("Warms the build cache")

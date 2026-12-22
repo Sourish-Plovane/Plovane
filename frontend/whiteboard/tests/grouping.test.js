@@ -161,4 +161,19 @@ const bg = grouped(built);
 assert.ok(bg.some(u => u.isGroup && u.key === 'role:build' && u.name === 'Build output') || bg.filter(u => /^(dist|coverage)$/.test(u.name || '')).length === 2, 'build folders stay together and apart from code');
 for (const g of bg.filter(u => u.isGroup && u.key !== 'role:build')) assert.ok(!leafPaths(g).some(p => /\/(dist|coverage)$/.test(p)), `"${g.name}" holds a build folder`);
 
+// Rule: an __init__.py never leads a group's subtitle while its siblings say more, and no group name runs past two
+// words ("A, b & c" was cut to "A, b &…" on its card); a pair of raw file names collapses to their shared words.
+const pyPkg = ['__init__.py', 'adapters.py', 'api.py', 'auth.py', 'certs.py', 'compat.py', 'cookies.py', 'exceptions.py', 'help.py',
+  'hooks.py', 'models.py', 'packages.py', 'sessions.py', 'status_codes.py', 'structures.py', 'utils.py', 'version.py']
+  .map(n => file('lib/requests', n));
+const walkAll = units => units.flatMap(u => u.isGroup ? [u, ...walkAll(u.members)] : []);
+for (const g of walkAll(group(pyPkg, [['lib/requests/__init__.py', 'lib/requests/api.py'], ['lib/requests/__init__.py', 'lib/requests/models.py'],
+  ['lib/requests/__init__.py', 'lib/requests/sessions.py'], ['lib/requests/sessions.py', 'lib/requests/adapters.py']], MAX_CARDS) || [])) {
+  assert.ok(!/^__init__\.py/.test(g.summary || '') || g.members.length === 1, `"${g.name}" subtitle starts with __init__.py: ${g.summary}`);
+  assert.ok(!g.name.includes(', ') && g.name.split(' & ').length <= 2, `"${g.name}" has more than two words`);
+}
+const rn = ['DismissAllNotificationsAsync.ts', 'dismissNotificationAsync.ts', 'Badge.ts', 'Sound.ts', 'Channel.ts', 'Category.ts', 'Permissions.ts',
+  'Presenting.ts', 'Scheduling.ts', 'Tokens.ts', 'Types.ts', 'Handler.ts', 'Listeners.ts', 'Environment.ts'].map(n => file('src', n));
+for (const g of walkAll(group(rn, [], MAX_CARDS) || [])) assert.ok(!/Async/.test(g.name), `"${g.name}" is made of raw file names`);
+
 console.log('grouping.js ok');

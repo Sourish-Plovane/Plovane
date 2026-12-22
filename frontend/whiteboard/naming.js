@@ -19,7 +19,9 @@ Date: 2026-12-22
 (function (root) {
   'use strict';
 
-  const MAX_WORDS = 3;           // a name longer than this stops being a name
+  const MAX_WORDS = 2;           // "A & b" at most: a third word ("A, b & c") no longer fits a card's two title lines
+  const COVER_WORDS = 3;         // words weighed for whether a name speaks for most files; only the best MAX_WORDS are shown
+  const MAX_CHARS = 26;          // a two-word name longer than this ("Configuration & exceptions") drops its weaker word
   const KEEP_RATIO = 0.75;       // a second or third word must score at least this share of the best one
   const FILE_WEIGHT = 1, FOLDER_WEIGHT = 0.6, SUMMARY_WEIGHT = 0.35;
   const PART_WEIGHT = 0.7;       // a word only part of a file name (worker in worker_threads) never sits beside a whole one (zlib) that speaks for as many files
@@ -31,8 +33,9 @@ Date: 2026-12-22
     'backend server client code impl default v1 v2 handles handle uses use makes make gets get sets set does ' +
     'none what them they their which when where each every also than then only more less some other have were will ' +
     'your about after before over under just like used using shows show does done ' +
-    // Adjectives that only qualify the noun after them (isValidEmail is about email, not "valid") name nothing alone.
-    'valid invalid'
+    // Adjectives that only qualify the noun after them (isValidEmail is about email, not "valid") name nothing alone,
+    // nor do words that say how a function runs (dismissNotificationAsync is about notifications, not "async").
+    'valid invalid async sync'
   ).split(' '));
   // Function words (articles, prepositions, conjunctions, pronouns, helper verbs) never name anything, wherever the name's
   // words come from: a hub file or function (functionsOf -> "Functions", never "Functions & of"), a folder, a file name.
@@ -105,17 +108,63 @@ Date: 2026-12-22
     return text ? text[0].toUpperCase() + text.slice(1) : text;
   }
 
+  // Input: parts (string[], best first)  Output: string  Processing: The name built to fit a card: at most MAX_WORDS parts,
+  //   and when the joined name is longer than MAX_CHARS the weaker (later) part is dropped rather than left for the card to cut.
+  function fit(parts) {
+    const kept = parts.filter(Boolean).slice(0, MAX_WORDS);
+    while (kept.length > 1 && join(kept).length > MAX_CHARS) kept.pop();
+    return join(kept.length ? kept : parts);
+  }
+
+  // Qualifiers that say how, never what: dismissNotificationAsync and DismissAllNotificationsAsync are both about dismissing notifications.
+  const QUALIFIERS = new Set('async sync await all any each every some none default base generic simple basic my own'.split(' '));
+  // Input: name (string)  Output: string[]  Processing: The words a file or group name is about: camelCase split, extensions and qualifiers dropped.
+  const nameWords = name => words(String(name || '').split('/').pop().replace(/^[._]+/, '').replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0])
+    .filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !QUALIFIERS.has(w));
+  // A package's __init__.py or index.js says only "this folder"; a file named so never names its group while siblings say more.
+  const PACKAGE_FILE = /^(?:__init__|__main__|index|mod)(?:\.[a-z0-9]+)*$/i;
+
+  /*
+   * Input: names (string[]: file or group names, shown order)
+   * Output: string
+   * Processing: A short name for a few files or groups. Words every name shares collapse into one phrase
+   *   (DismissAllNotificationsAsync + dismissNotificationAsync -> "Dismiss notifications", the plural kept when any
+   *   name has it); with none shared, the names' own words, at most two joined by "&" and fitted to a card. Package
+   *   files (__init__.py, index.js) are left out while other names remain. "" when nothing is left.
+   */
+  function listName(names) {
+    const all = [...new Set((names || []).map(String).filter(Boolean))];
+    const kept = all.filter(n => !PACKAGE_FILE.test(n.split('/').pop().replace(/^\.+(?=[^.])/, '')));
+    const list = (kept.length ? kept : all).map(n => ({ raw: n, ws: nameWords(n) })).filter(x => x.ws.length);
+    if (!list.length) return fit(all.map(n => n.split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0].replace(/^[._]+|[._]+$/g, '').replace(/[_-]+/g, ' ')).filter(Boolean));
+    if (list.length >= 2) {
+      const shared = list[0].ws.filter(w => meaningful(w) && list.every(x => x.ws.some(v => stem(v) === stem(w))));
+      const uniq = [...new Set(shared.map(stem))].slice(0, 3);
+      if (uniq.length) {
+        const shown = uniq.map(k => { const forms = list.flatMap(x => x.ws.filter(v => stem(v) === k)); return forms.find(v => v !== k && v.endsWith('s')) || forms[0] });
+        let phrase = shown.map(display).join(' ');
+        while (shown.length > 1 && phrase.length > MAX_CHARS) { shown.pop(); phrase = shown.map(display).join(' ') }
+        return phrase[0].toUpperCase() + phrase.slice(1);
+      }
+    }
+    return fit(list.map(x => x.ws.join(' ')));
+  }
+
   /*
    * Input: group ({paths: string[], summaries?: string[]})
    * Output: {weights: Map<string, number>, forms: Map<string, Map<string, number>>, size: number}
    * Processing: Each stem's term weight in the group: the share of its files whose name (1), folders (0.6) or
-   *   summary (0.35) carry it, counted once per file at the best weight. forms counts the spellings seen, so the
+   *   summary (0.35) carry it, counted once per file at the best weight; a package file's (__init__.py, index.js)
+   *   summary counts only when the group holds nothing else. forms counts the spellings seen, so the
    *   name shows "sessions" when the files say sessions.
    */
   function termWeights(group) {
     const paths = (group && group.paths) || [], summaries = (group && group.summaries) || [];
     const weights = new Map(), forms = new Map(), carried = [];
     const size = Math.max(1, paths.length);
+    // A package file's summary ("Sets up the ops package and exposes a, b and c") repeats its siblings' words: it ranks
+    // nothing while the group holds other files.
+    const quiet = paths.some(p => !PACKAGE_FILE.test(String(p).split('/').pop()));
     paths.forEach((path, i) => {
       const best = new Map();
       const add = (word, weight) => {
@@ -128,7 +177,7 @@ Date: 2026-12-22
       folders.forEach(w => add(w, FOLDER_WEIGHT));
       file.forEach(w => add(w, file.length > 1 ? FILE_WEIGHT * PART_WEIGHT : FILE_WEIGHT));
       carried.push(new Set(best.keys()));   // a name speaks for a file when its path says so (summaries only rank words)
-      words(summaries[i]).filter(w => w.length >= 4 && meaningful(w)).forEach(w => add(w, SUMMARY_WEIGHT));
+      if (!(quiet && PACKAGE_FILE.test(String(path).split('/').pop()))) words(summaries[i]).filter(w => w.length >= 4 && meaningful(w)).forEach(w => add(w, SUMMARY_WEIGHT));
       best.forEach((weight, key) => weights.set(key, (weights.get(key) || 0) + weight / size));
     });
     return { weights, forms, size, carried };
@@ -177,13 +226,26 @@ Date: 2026-12-22
     // themselves ("App & theme"), else the words that cover the most.
     const majority = g => Math.floor(g.size / 2) + 1;
     const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
+    // A one-word name whose word always comes with another in the same file names (dismissNotificationAsync,
+    // DismissAllNotificationsAsync) takes that word too, as a phrase in the files' order: "Dismiss notifications".
+    const shared = (i, key) => {
+      const g = list[i], top = ranked[i][0][1];
+      const named = (groups[i].paths || []).map(p => pathWords(p).file.map(stem)).filter(f => f.includes(key));
+      if (named.length < 2) return '';
+      const next = ranked[i].find(([k, sc]) => k !== key && sc >= top * KEEP_RATIO && named.every(f => f.includes(k)));
+      if (!next) return '';
+      const order = [key, next[0]].sort((a, b) => named[0].indexOf(a) - named[0].indexOf(b));
+      const plural = k => [...g.forms.get(k).keys()].find(w => w !== k && stem(w) === k && w.endsWith('s'));   // several files: "notifications"
+      const phrase = order.map((k, j) => display(j === order.length - 1 && plural(k) || surface(g, k))).join(' ');
+      return phrase.length <= MAX_CHARS ? phrase[0].toUpperCase() + phrase.slice(1) : '';
+    };
     const names = list.map((g, i) => {
       // A second or third word must also speak for a file the words before it miss: agent-chat.js and agent-studio.js
       // make "Agent", never "Agent, chat & studio".
       const keys = [];
-      ranked[i].slice(0, MAX_WORDS).filter(([, s], j) => j === 0 || s >= ranked[i][0][1] * KEEP_RATIO)
+      ranked[i].slice(0, COVER_WORDS).filter(([, s], j) => j === 0 || s >= ranked[i][0][1] * KEEP_RATIO)
         .forEach(([key]) => { if (!keys.length || covered(g, [...keys, key]) > covered(g, keys)) keys.push(key) });
-      while (keys.length && keys.length < MAX_WORDS && covered(g, keys) < majority(g)) {
+      while (keys.length && keys.length < COVER_WORDS && covered(g, keys) < majority(g)) {
         const gain = k => covered(g, [...keys, k]) - covered(g, keys);
         // Only words that set the group apart: one every sibling carries (test_ in a tests folder) names none of them.
         const next = ranked[i].map(([key]) => key).filter(k => !keys.includes(k) && (n < 2 || df.get(k) < n) && gain(k) > 0).sort((a, b) => gain(b) - gain(a))[0];
@@ -193,16 +255,25 @@ Date: 2026-12-22
       // Files gathered round one file they all use (grouping.js "near" groups): that file names the group unless one
       // or two words already speak for most of the files.
       const hub = groups[i].hub ? hubWords(groups[i].hub) : [];
-      if (keys.length && covered(g, keys) >= majority(g) && (keys.length <= 2 || !hub.length)) return join(keys.map(k => surface(g, k)));
+      if (keys.length === 1 && covered(g, keys) >= majority(g)) {
+        const phrase = shared(i, keys[0]);
+        if (phrase) return phrase;
+      }
+      if (keys.length && covered(g, keys) >= majority(g) && (keys.length <= 2 || !hub.length)) return fit(keys.map(k => surface(g, k)));
       const folder = commonFolder(groups[i].paths || []).split('/').pop();
       const files = [...new Set(stemsOf(i))];
-      if (hub.length && files.length > 3) return join(hub);
+      if (hub.length && files.length > 3) return fit(hub);
       if (folder) return join(words(folder).length ? [words(folder).join(' ')] : [folder]);
-      if (files.length >= 2 && files.length <= 3 && files.join(' ').split(' ').length <= 3) return join(files);
-      if (hub.length) return join(hub);
+      // Two or three files: the words they share ("Dismiss notifications"), else the files themselves when short.
+      const own = groups[i].paths || [];   // listName leaves package files (__init__.py) out while others remain
+      if (own.length >= 2 && own.length <= 3) {
+        const listed = listName(own);
+        if (listed && listed.split(/ & |, /).length <= MAX_WORDS && (files.join(' ').split(' ').length <= 3 || !listed.includes(' & '))) return listed;
+      }
+      if (hub.length) return fit(hub);
       // No words speak for most files: the words that stand out most (as before), never a long "& more" list.
-      const top = pick(i, MAX_WORDS);
-      if (top.length) return join(top);
+      const top = pick(i, COVER_WORDS);
+      if (top.length) return fit(top);
       return folder ? join(words(folder).length ? [words(folder).join(' ')] : [folder]) : 'Files';
     });
     // Siblings with the same name: widen each with its next best word that the others lack.
@@ -211,9 +282,9 @@ Date: 2026-12-22
     seen.forEach(indexes => {
       if (indexes.length < 2) return;
       indexes.forEach(i => {
-        const used = new Set(pick(i, MAX_WORDS).map(stem));
+        const used = new Set(pick(i, COVER_WORDS).map(stem));
         const extra = ranked[i].find(([key]) => !used.has(key) && indexes.some(j => j !== i && !list[j].weights.has(key)));
-        if (extra) names[i] = join([...pick(i, MAX_WORDS - 1), surface(list[i], extra[0])]);
+        if (extra) names[i] = fit([...pick(i, MAX_WORDS - 1), surface(list[i], extra[0])]);
       });
     });
     // A name already in use above or beside the level (a group inside "Console" also gathered round console.py) gets
@@ -224,7 +295,7 @@ Date: 2026-12-22
       const shown = new Set(words(name).map(stem));
       const g = list[i], have = [...shown].filter(k => g.weights.has(k));
       const extra = ranked[i].find(([key]) => !shown.has(key) && g.carried.some(c => c.has(key)) && covered(g, [...have, key]) > covered(g, have));
-      if (extra) names[i] = join([...words(name).length <= 2 ? words(name) : words(name).slice(0, 2), surface(g, extra[0])]);
+      if (extra) names[i] = fit([words(name).join(' '), surface(g, extra[0])]);
     });
     return names;
   }
@@ -233,7 +304,7 @@ Date: 2026-12-22
   const groupName = (paths, siblings, summaries) =>
     nameGroups([{ paths, summaries }, ...(siblings || []).map(p => ({ paths: p }))])[0];
 
-  const api = { words, stem, pathWords, commonFolder, nameGroups, groupName };
+  const api = { words, stem, pathWords, commonFolder, nameGroups, groupName, listName, fit, MAX_WORDS, MAX_CHARS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.PlovaneNaming = api;
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);

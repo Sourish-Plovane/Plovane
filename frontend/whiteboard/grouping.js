@@ -31,6 +31,8 @@ Date: 2026-12-22
     [/\.(java|kt)$/i, 'Java and Kotlin'], [/\.rb$/i, 'Ruby'], [/\.(sh|bash|zsh|ps1)$/i, 'Scripts'], [/\.sql$/i, 'SQL'],
   ];
 
+  // A package's __init__.py or index.js says only "this folder": listed last, after the files that say more.
+  const PACKAGE_FILE = /^(?:__init__|__main__)\.py$|^index\.[a-z]+$/i;
   // Input: b (object)  Output: string  Processing: The block's file or folder name, as shown.
   const nameOf = b => b.isGroup ? b.name : String(b.name || b.path || b.id || '').split('/').pop();
   // Input: n (string)  Output: string  Processing: A file name without its extensions: explorer.test.js -> explorer.
@@ -40,7 +42,7 @@ Date: 2026-12-22
   // Input: s (string)  Output: string  Processing: s with a capital first letter.
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
   // Input: list (object[])  Output: string  Processing: "a, b and 3 more" from the blocks' names.
-  const listing = list => { const names = list.map(nameOf); return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` };
+  const listing = list => { const all = list.map(nameOf), rest = all.filter(n => !PACKAGE_FILE.test(n)), names = rest.length ? [...rest, ...all.filter(n => PACKAGE_FILE.test(n))] : all; return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` };
 
   /*
    * Input: blocks (object[]), edges ([string, string][])
@@ -267,8 +269,8 @@ Date: 2026-12-22
 
   // Input: g (object)  Output: string[]  Processing: The paths of the real blocks inside a group, at any depth.
   const leafPaths = g => g.members.flatMap(m => m.isGroup ? leafPaths(m) : [String(m.path || m.name || m.id || '')]);
-  // Input: g (object)  Output: string[]  Processing: The one-line summaries of the real blocks inside a group.
-  const leafSummaries = g => g.members.flatMap(m => m.isGroup ? leafSummaries(m) : m.meta?.summary ? [String(m.meta.summary)] : []);
+  // Input: g (object)  Output: string[]  Processing: The one-line summaries of the real blocks inside a group, "" for a block without one (so they line up with leafPaths).
+  const leafSummaries = g => g.members.flatMap(m => m.isGroup ? leafSummaries(m) : [m.meta?.summary ? String(m.meta.summary) : '']);
   /*
    * Input: units (object[])
    * Output: void
@@ -276,8 +278,8 @@ Date: 2026-12-22
    *   that set them apart from their siblings (naming.js), level by level. Role and shared-name groups keep their
    *   names (Tests, Settings, Agent); without naming.js every group keeps the name it was made with.
    */
-  // Input: list (object[])  Output: string  Processing: "Agent, code & explorer" from the first blocks' names, without extensions, in at most three words.
-  const listName = list => { let words = 0; const n = [...new Set(list.map(nameOf).map(x => x.replace(/^[._]+/, '').split('.')[0].replace(/[_-]+/g, ' ')))].filter((x, i) => (words += x.split(' ').length) <= 3 || !i).map((x, i) => i ? x.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : cap(x)); return n.length < 2 ? n[0] || '' : n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] };
+  // Input: list (object[])  Output: string  Processing: A name from the blocks' names: naming.js's listName (shared words, else at most "A & b"), else "Agent, code & explorer" in at most three words.
+  const listName = list => { const N = root.PlovaneNaming || (typeof require === 'function' ? (() => { try { return require('./naming.js') } catch (_) { return null } })() : null); if (N && N.listName) return cap(N.listName(list.map(nameOf))); let words = 0; const n = [...new Set(list.map(nameOf).map(x => x.replace(/^[._]+/, '').split('.')[0].replace(/[_-]+/g, ' ')))].filter((x, i) => (words += x.split(' ').length) <= 3 || !i).map((x, i) => i ? x.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : cap(x)); return n.length < 2 ? n[0] || '' : n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] };
   function rename(units) {
     const N = root.PlovaneNaming || (typeof require === 'function' ? (() => { try { return require('./naming.js') } catch (_) { return null } })() : null);
     if (!N || !N.nameGroups) return;

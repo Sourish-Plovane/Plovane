@@ -5,7 +5,8 @@ Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plur
   chosen by tf-idf against sibling groups: the words that set a group apart, acronyms in capitals, the common
   folder when nothing stands out, and repeated names widened so siblings differ; no redundant words, path words
   before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats,
-  numbers kept in ipv4/base64 but not http2, valid/invalid never a name word.
+  numbers kept in ipv4/base64 but not http2, valid/invalid never a name word; names fit a card (at most "A & b",
+  the weaker word dropped past MAX_CHARS), raw file names collapse to their shared words, __init__.py never drives a name.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -45,7 +46,7 @@ assert.match(groupName(['pkg/a.py', 'pkg/b.py'], [['pkg/c.py']], ['Sends passwor
 
 // Nothing distinctive: the common folder, then "Files".
 assert.equal(groupName(['src/payments/index.js', 'src/payments/utils.js']), 'Payments');
-assert.equal(groupName(['index.js', 'main.py']), 'Index & main');
+assert.equal(groupName(['index.js', 'main.py']), 'Main');   // index.js says only "this folder" (package files never name a group beside others)
 assert.equal(groupName(['index.js', 'main.py', 'mod.py', 'lib.py']), 'Files');
 
 // Same name among siblings: each is widened with a word the other lacks.
@@ -84,8 +85,8 @@ assert.equal(groupName(['ops/english.py', 'ops/library.py', 'ops/english_rules.p
   ['Writes plain sentences', 'Plain library lookups', 'Plain rules']), 'English');
 
 // Rule: a whole file name (zlib) outranks a word that is only part of one (decoder in string_decoder).
-assert.match(groupName(['zlib.d.ts', 'v8.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), /^V8, zlib & /);
-assert.equal(groupName(['zlib.d.ts', 'v8.d.ts', 'stream.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), 'Stream, v8 & zlib');
+assert.match(groupName(['zlib.d.ts', 'v8.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), /^V8 & zlib$/);
+assert.equal(groupName(['zlib.d.ts', 'v8.d.ts', 'stream.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), 'Stream & v8');   // two words at most
 
 // Rule: no mid-word breaks: run-together names split at a code noun, real words stay whole, versions are no words.
 assert.equal(groupName(['ops/boardfile.py', 'ops/boardfile_io.py'], [['ops/view.py']]), 'Board file');
@@ -129,5 +130,37 @@ assert.equal(groupName(['src/net/isIpv4.js', 'src/net/ipv4Range.js'], [['src/net
 // Rule: "valid"/"invalid" only qualify the noun after them: isValidEmail and isInvalidUrl are about email and URLs.
 assert.deepEqual(pathWords('src/utils/isValidEmail.js').file, ['email']);
 assert.ok(!/valid/i.test(nameGroups([{ paths: ['isValidEmail.js', 'isValidUrl.js', 'isInvalidPhone.js'] }, { paths: ['hexToRgb.js', 'humanSize.js'] }])[0]));
+
+// Rule: a name is built to fit its card: at most two words joined by "&" (never "A, b & c", which the card cut to
+// "A, b &…"), and a two-word name longer than MAX_CHARS drops its weaker word instead of being cut.
+const { listName, fit, MAX_CHARS } = require('../naming.js');
+const pkg = ['configuration.py', 'configuration_loader.py', 'exceptions.py', 'exceptions_base.py', 'metadata.py', 'metadata_models.py', 'models.py'];
+const fitted = nameGroups([{ paths: pkg.map(f => 'lib/pkg/' + f) }, { paths: ['lib/pkg/cli.py', 'lib/pkg/console.py'] }, { paths: ['lib/pkg/http.py', 'lib/pkg/session.py'] }]);
+for (const name of fitted) {
+  assert.ok(!name.includes(',') && name.split(' & ').length <= 2, `at most two words: "${name}"`);
+  assert.ok(name.length <= MAX_CHARS || !name.includes(' & '), `fits a card: "${name}"`);
+}
+assert.equal(fit(['configuration', 'exceptions', 'metadata']), 'Configuration & exceptions');
+assert.equal(fit(['internationalization', 'configuration']), 'Internationalization');   // 37 characters: the weaker word goes
+assert.ok(nameGroups(level.map((_, i) => ({ paths: [['explorer.js', 'explorer.css'], ['memory-3d.js', 'memory-board.js'], ['code-view.js', 'open-view.js', 'agent-chat.js', 'tasks.js', 'lod.js']][i].map(x => F + x) }))).every(n => !n.includes(',')));
+
+// Rule: names made of raw file names collapse to the words the files share ("Dismiss notifications"), qualifiers
+// (async, all) dropped; with nothing shared, at most two of the names' own words, split at camelCase.
+assert.equal(listName(['DismissAllNotificationsAsync.ts', 'dismissNotificationAsync.ts']), 'Dismiss notifications');
+assert.equal(listName(['get_user_profile.py', 'set_user_profile.py']), 'User profile');
+assert.equal(listName(['configuration.py', 'exceptions.py', 'metadata.py']), 'Configuration & exceptions');
+assert.equal(listName(['fooBarBaz.js', 'quxQuux.js']), 'Foo bar baz & qux quux');
+assert.equal(groupName(['ios/DismissAllNotificationsAsync.ts', 'ios/dismissNotificationAsync.ts', 'ios/scheduleNotificationAsync.ts'], [['ios/Badge.ts', 'ios/Sound.ts']]).toLowerCase().includes('async'), false);
+assert.equal(groupName(['a/DismissAllNotificationsAsync.ts', 'b/dismissNotificationAsync.ts'], [['other/x.py']]), 'Dismiss notifications');
+
+// Rule: an __init__.py (or index.js) never drives a group's name while its siblings say more: left out of file lists,
+// and its summary ("Sets up the pkg package and exposes ...") ranks no words.
+assert.equal(listName(['__init__.py', 'config.py', 'exceptions.py']), 'Config & exceptions');
+assert.equal(listName(['index.js', 'parser.js']), 'Parser');
+assert.equal(listName(['__init__.py']), 'Init');   // alone, it is all there is
+const initDriven = nameGroups([
+  { paths: ['pkg/__init__.py', 'pkg/routing.py', 'pkg/routes.py', 'pkg/router.py'], summaries: ['Sets up the pkg package and exposes Widget, Widget and Widget', 'Maps paths', 'Lists paths', 'Dispatches paths'] },
+  { paths: ['pkg/cache.py', 'pkg/store.py'] }]);
+assert.ok(!/widget|init/i.test(initDriven[0]), `"${initDriven[0]}" is not named by __init__.py`);
 
 console.log('naming.js ok');
