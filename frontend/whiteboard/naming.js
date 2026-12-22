@@ -13,6 +13,7 @@ Processing: Every path is cut into words (folders, then the file name without it
   Function words (of, the, to, ...) never become name words, whatever the name was built from (a hub like functionsOf).
   CamelCase with acronyms splits with the acronyms shown in capitals (XMLParser -> XML parser) and a vendor prefix
   (NS, UI, RCT, RNC, EX, ABI49_0_0, or one most of the level's files share) is dropped: RNCSafeAreaView -> Safe area view.
+  A card line that is only a deep path keeps its last two parts (pathTail: …/notifications/service).
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
@@ -361,7 +362,20 @@ Date: 2026-12-22
   const groupName = (paths, siblings, summaries) =>
     nameGroups([{ paths, summaries }, ...(siblings || []).map(p => ({ paths: p }))])[0];
 
-  const api = { words, stem, pathWords, commonFolder, nameGroups, groupName, listName, fit, MAX_WORDS, MAX_CHARS };
+  // Input: text (string), path (string)  Output: string  Processing: A card line that is only the block's own path (no
+  // summary known) keeps its last two parts, "…/notifications/service" (only the last past 30 characters): a deep path
+  // has no space to wrap at and ran past the card's edge cut mid-word, and the breadcrumb already says where the card
+  // is. Any other text is kept.
+  const pathTail = (text, path) => {
+    const t = String(text || '');
+    if (!path || t !== String(path) || /\s/.test(t)) return t;
+    const parts = t.split('/').filter(Boolean);
+    if (parts.length <= 2) return t;
+    const two = `…/${parts.slice(-2).join('/')}`;
+    return two.length > 30 ? `…/${parts[parts.length - 1]}` : two;
+  };
+
+  const api = { words, stem, pathWords, commonFolder, nameGroups, groupName, listName, fit, pathTail, MAX_WORDS, MAX_CHARS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.PlovaneNaming = api;
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);

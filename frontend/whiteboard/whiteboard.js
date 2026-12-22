@@ -408,6 +408,15 @@ Date: 2026-11-14
    */
   function summaryOf(b){return plainSummary(rawSummaryOf(b))}
   /**
+   * Input: b (object)
+   * Output: string
+   * Processing: The summary line on a card: summaryOf, except that a bare path (no summary known) shows only its last
+   *   two parts (naming.js pathTail), so a deep folder's path is not cut at the card's edge.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function cardSum(b){const s=summaryOf(b);return window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s}
+  /**
    * Input: text (string)
    * Output: string
    * Processing: A file's five-line comment header ("Input: … Output: … Processing: …") as readable text: its Output
@@ -501,7 +510,7 @@ Date: 2026-11-14
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(cardSum(b)||b.kind)}</small>${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object

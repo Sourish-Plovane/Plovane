@@ -7,7 +7,8 @@ Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plur
   before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats,
   numbers kept in ipv4/base64 but not http2, valid/invalid never a name word; names fit a card (at most "A & b",
   the weaker word dropped past MAX_CHARS), raw file names collapse to their shared words, __init__.py never drives a name;
-  CamelCase with acronyms (RNCSafeAreaView, NSURLSession, XMLParser) splits with acronyms in capitals and vendor prefixes dropped.
+  CamelCase with acronyms (RNCSafeAreaView, NSURLSession, XMLParser) splits with acronyms in capitals and vendor prefixes dropped;
+  a card line that is only a deep path keeps its last two parts (pathTail).
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -194,5 +195,18 @@ assert.equal(listName(['user_session.py', 'user-session.js']), 'User session');
 assert.equal(listName(['get_user_profile.py', 'set_user_profile.py']), 'User profile');
 assert.deepEqual(pathWords('src/auth/user_session.test.ts'), { folders: ['auth'], file: ['user', 'session'] });
 assert.deepEqual(nameGroups([{ paths: ['web/agent-chat.js', 'web/agent-studio.js'] }, { paths: ['web/memory_board.py', 'web/memory_3d.py'] }]), ['Agent', 'Memory']);
+
+// A card line that is only the block's own deep path keeps its last two parts (the last one past 30 characters);
+// summaries, short paths and text that is not the block's path stay whole.
+const { pathTail } = require('../naming.js');
+const deep = 'android/src/main/java/expo/modules/notifications/service';
+assert.equal(pathTail(deep, deep), '…/notifications/service');
+const longFile = 'android/src/main/java/expo/modules/notifications/NotificationsPackage.java';
+assert.equal(pathTail(longFile, longFile), '…/NotificationsPackage.java');
+assert.equal(pathTail('pip_internal/cli', 'pip_internal/cli'), 'pip_internal/cli');
+assert.equal(pathTail('Loads the config from a/b/c', 'a/b/c'), 'Loads the config from a/b/c');
+assert.equal(pathTail('a/b/c/d.py', 'x/y/z.py'), 'a/b/c/d.py');
+assert.equal(pathTail('', 'a/b/c'), '');
+assert.equal(pathTail('kotlin', undefined), 'kotlin');
 
 console.log('naming.js ok');
