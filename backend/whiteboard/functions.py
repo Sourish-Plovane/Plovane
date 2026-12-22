@@ -10,6 +10,8 @@ Processing: The outline comes from ml.serving.outline.outline_file. For language
   A function holding nested functions keeps the calls on its own lines. Entry points: Python __all__, decorated
   defs and names used under `if __name__ == "__main__"`; JavaScript export / module.exports / window.X = {...};
   and, for both, public names another project file of the same language uses (a file that names this module).
+  Objective-C (.m, .mm, an ObjC .h) and Swift files come from backend.whiteboard.native_scan instead: methods by
+  selector, init and computed properties, their calls and RCT_EXPORT_METHOD entries.
   Used by GET /api/v1/whiteboard/code/functions, the whiteboard's last zoom level (a file's functions as cards).
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -33,6 +35,7 @@ PLAIN_DECORATORS = {"property", "staticmethod", "classmethod", "abstractmethod",
                     "asynccontextmanager", "total_ordering", "singledispatch", "final"}
 FAMILIES = {"python": (".py",), "javascript": (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"),
             "typescript": (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")}
+NATIVE_SUFFIXES = (".m", ".mm", ".h", ".swift")  # read by native_scan, not the outline
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv", ".next", "vendor", ".plovane"}
 MAX_FILES = 4000          # other files read when looking for outside users of a file's functions
 MAX_FILE_BYTES = 400_000
@@ -476,6 +479,26 @@ def mark_entries(cards: list[dict[str, Any]], reasons: dict[str, str], users: di
             c["entry"] = "its methods are used by other files"
 
 
+# Input: file (Path)
+# Output: tuple[str, dict[str, Any]] | None
+# Processing: (text, native_scan result) for an Objective-C (.m, .mm, an ObjC .h) or Swift file, else None (a file too big to scan is None too).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def scan_native(file: Path) -> tuple[str, dict[str, Any]] | None:
+    from backend.whiteboard.native_scan import scan
+
+    if file.suffix.lower() not in NATIVE_SUFFIXES:
+        return None
+    try:
+        if file.stat().st_size > MAX_TEXT:
+            return None
+        text = file.read_text(errors="replace")
+    except OSError:
+        return None
+    found = scan(file.name, text)
+    return (text, found) if found is not None else None
+
+
 # Input: root (Path), rel (str)
 # Output: dict[str, Any]
 # Processing: A file's function cards (with entry points marked), the calls between them and its text (for the comment above each def), or an error.
@@ -490,8 +513,14 @@ def file_functions(root: Path, rel: str) -> dict[str, Any]:
         return {"error": "INVALID_ARGS", "message": f"{rel!r} is not a file in the project"}
     if not found.is_file():
         return {"error": "NOT_FOUND", "message": f"no file {rel!r} in the project"}
-    outline = outline_file(found)
     path = found.relative_to(base).as_posix()
+    native = scan_native(found)
+    if native is not None:  # Objective-C and Swift: the whiteboard's own scanner (methods by selector, init, computed properties)
+        text, scanned = native
+        mark_entries(scanned["items"], scanned["reasons"], {})
+        return {"file": path, "language": scanned["language"], "lines": text.count("\n") + 1, "items": scanned["items"],
+                "calls": scanned["calls"], "text": text if len(text) <= MAX_TEXT else ""}
+    outline = outline_file(found)
     if outline.get("error"):
         return {"file": path, "language": None, "items": [], "calls": [], "text": "", "note": outline["error"]}
     text = found.read_text(errors="replace")

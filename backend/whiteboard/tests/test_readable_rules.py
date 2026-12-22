@@ -396,3 +396,20 @@ def test_preprocessor_lines_are_never_a_c_summary():
     documented = '#pragma once\n#include <x.h>\n\n/// A ring buffer of fixed size for audio samples.\nclass Ring {};\n'
     assert free_summary("src/ring.h", documented) == "A ring buffer of fixed size for audio samples."
     assert free_summary("tools/warm.sh", "#!/bin/sh\n# Warms the build cache before CI runs.\nmake warm\n").startswith("Warms the build cache")
+
+
+# Input: none
+# Output: None
+# Processing: An Objective-C NS_ENUM / NS_OPTIONS header is named by its enum, never by the macro; ALL_CAPS macro calls are never declared names.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_ns_enum_is_named_by_its_enum_not_the_macro():
+    mode = '#import <Foundation/Foundation.h>\n\ntypedef NS_ENUM(NSInteger, RNCSafeAreaViewMode) {\n  RNCSafeAreaViewModePadding,\n  RNCSafeAreaViewModeMargin,\n};\n'
+    assert free_summary("ios/RNCSafeAreaViewMode.h", mode) == "Defines the RNCSafeAreaViewMode enum"
+    options = '#import <UIKit/UIKit.h>\ntypedef NS_OPTIONS(NSUInteger, EdgeMask) { EdgeTop = 1 << 0 };\n@interface Box : NSObject\n@end\n'
+    assert free_summary("ios/Box.h", options) == "Declares Box and EdgeMask"
+    plain = 'enum class Color { Red, Green };\n'
+    assert free_summary("src/color.hpp", plain) == "Defines the Color enum"
+    macros = '#import "X.h"\nFOO_EXTERN_C_BEGIN(x)\nRCT_EXTERN void RCTRegister(Class cls);\nRCT_ENUM_CONVERTER(Mode, (@{}), 0, integerValue)\n'
+    got = free_summary("ios/X.h", macros)
+    assert "FOO_EXTERN_C_BEGIN" not in got and "RCT_ENUM_CONVERTER" not in got and "NS_ENUM" not in got, got

@@ -94,6 +94,12 @@ C_TYPE_HEAD = re.compile(r"^(typedef\s+)?(?:template\s*<.*>\s*)?(?:class|struct|
                          r"(?:final\s*)?(?::.*)?$", re.S)
 """The head of a class, struct, union or enum body: its name (none for "typedef struct {")."""
 
+C_MACRO_ENUM = re.compile(r"^(?:typedef\s+)?(?:NS|CF)_(?:ENUM|OPTIONS|CLOSED_ENUM|ERROR_ENUM)\s*\(\s*[^,()]*,\s*([A-Za-z_]\w*)\s*\)")
+"""An Objective-C enum declared through a macro: typedef NS_ENUM(NSInteger, Name) / NS_OPTIONS / CF_ENUM: its name."""
+
+C_MACRO_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
+"""An ALL_CAPS word: before "(" it is a macro (RCT_EXPORT_METHOD, NS_ENUM), never a declared function or type."""
+
 C_FUNC_HEAD = re.compile(r"^(?P<before>[^()=]*?)(?P<name>~?[A-Za-z_][\w:~]*)\s*\(", re.S)
 """The head of a function: the words before its name (return type, static, inline) and the name, Foo::bar for a method."""
 
@@ -972,16 +978,17 @@ def c_code(text: str) -> str:
 
 
 # Input: text (str)
-# Output: tuple[list[str], list[str], list[str]]
-# Processing: What a C, C++ or Objective-C file declares at its top (inside namespace and extern "C" too): types (@interface, @protocol, class, struct, union, enum, typedef names), implemented classes (@implementation, owners of Foo::bar bodies) and free functions (static ones only when there are no others), in file order.
+# Output: tuple[list[str], list[str], list[str], list[str]]
+# Processing: What a C, C++ or Objective-C file declares at its top (inside namespace and extern "C" too): types (@interface, @protocol, class, struct, union, enum, typedef names, NS_ENUM/NS_OPTIONS names), implemented classes (@implementation, owners of Foo::bar bodies), free functions (static ones only when there are no others; ALL_CAPS macro calls never) and which types are enums, in file order.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def c_declarations(text: str) -> tuple[list[str], list[str], list[str]]:
+def c_declarations(text: str) -> tuple[list[str], list[str], list[str], list[str]]:
     code = c_code(text)
     types: list[str] = []
     implemented: list[str] = []
     functions: list[str] = []
     hidden: list[str] = []  # static functions: only named when nothing else is
+    enums: list[str] = []  # the types that are enums (enum X {, typedef NS_ENUM(NSInteger, X))
 
     # Input: bucket (list[str]), name (str | None)
     # Output: None
@@ -1013,9 +1020,12 @@ def c_declarations(text: str) -> tuple[list[str], list[str], list[str]]:
         if mark == ";":
             if typedef_closed and re.fullmatch(r"[A-Za-z_]\w*", stmt):
                 add(types, stmt)  # typedef struct { ... } Name;
+            elif e := C_MACRO_ENUM.match(stmt):
+                add(types, e.group(1))  # typedef NS_ENUM(NSInteger, Mode); a forward declaration
+                add(enums, e.group(1))
             elif "@" not in stmt and not re.match(r"(?:typedef|using|return|extern\s*$)\b", stmt) and (f := C_FUNC_HEAD.match(stmt)):
                 before, name = f.group("before"), f.group("name")  # a prototype: int parse_args(int argc, char **argv);
-                if "::" not in name and name not in C_KEYWORDS and re.search(r"[\w*&>]\s*$", before) and not re.search(r"\b(?:return|typedef)\b", before):
+                if "::" not in name and name not in C_KEYWORDS and not C_MACRO_NAME.fullmatch(name) and re.search(r"[\w*&>]\s*$", before) and not re.search(r"\b(?:return|typedef)\b", before):
                     add(hidden if re.search(r"\bstatic\b", before) else functions, name)
             typedef_closed = False
             continue
@@ -1023,8 +1033,15 @@ def c_declarations(text: str) -> tuple[list[str], list[str], list[str]]:
         if re.search(r"(?:\bnamespace\b[\w\s:]*|\bextern)$", stmt):
             stack.append("top")
             continue
+        if e := C_MACRO_ENUM.match(stmt):
+            add(types, e.group(1))  # typedef NS_ENUM(NSInteger, Mode) {: the enum's name, never the macro's
+            add(enums, e.group(1))
+            stack.append("body")
+            continue
         if t := C_TYPE_HEAD.match(stmt):
             add(types, t.group(2))
+            if re.match(r"(?:typedef\s+)?enum\b", stmt):
+                add(enums, t.group(2))
             stack.append("typedef" if t.group(1) else "body")
             continue
         stack.append("body")
@@ -1034,23 +1051,25 @@ def c_declarations(text: str) -> tuple[list[str], list[str], list[str]]:
             before, name = f.group("before"), f.group("name")
             if "::" in name:
                 add(implemented, name.split("::")[-2].lstrip("~"))
-            elif name not in C_KEYWORDS and (name == "main" or re.search(r"[\w*&>]\s*$", before)):
+            elif name not in C_KEYWORDS and not C_MACRO_NAME.fullmatch(name) and (name == "main" or re.search(r"[\w*&>]\s*$", before)):
                 add(hidden if re.search(r"\bstatic\b", before) else functions, name)
-    return types, implemented, functions or hidden  # static functions only when the file has no other
+    return types, implemented, functions or hidden, enums  # static functions only when the file has no other
 
 
 # Input: path (str), text (str)
 # Output: str
-# Processing: A C, C++ or Objective-C file's summary from what it declares, never its #include or #pragma lines: a header "Declares RNFoo, Vec3 and dot" (types first), a source "Implements RNFoo" or its functions' verbs ("Parses args; prints usage") or names, macros or the headers it gathers when that is all; else "".
+# Processing: A C, C++ or Objective-C file's summary from what it declares, never its #include or #pragma lines: a lone enum "Defines the Mode enum", a header "Declares RNFoo, Vec3 and dot" (types first), a source "Implements RNFoo" or its functions' verbs ("Parses args; prints usage") or names, macros or the headers it gathers when that is all; else "".
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def c_summary(path: str, text: str) -> str:
-    types, implemented, functions = c_declarations(text)
+    types, implemented, functions, enums = c_declarations(text)
     more = lambda names, cap: listing(names[:cap]) + (f" and {len(names) - cap} more" if len(names) > cap else "")
     if implemented and not path.lower().endswith(C_HEADERS):
         if re.search(r"\bRCT_EXPORT_MODULE\s*\(", text):
             return first_sentence(f"Implements {listing(implemented[:2])}, a React Native native module")
         return first_sentence(f"Implements {listing(implemented[:2])}")
+    if len(enums) == 1 and types == enums and not functions and not implemented:
+        return f"Defines the {enums[0]} enum"  # typedef NS_ENUM(NSInteger, Mode) {...}: never "Declares NS_ENUM"
     if path.lower().endswith(C_HEADERS) and (types or functions):
         return first_sentence("Declares " + more(types + [f for f in functions if f not in types], 4))
     if functions == ["main"]:
