@@ -43,7 +43,8 @@ assert.match(groupName(['pkg/a.py', 'pkg/b.py'], [['pkg/c.py']], ['Sends passwor
 
 // Nothing distinctive: the common folder, then "Files".
 assert.equal(groupName(['src/payments/index.js', 'src/payments/utils.js']), 'Payments');
-assert.equal(groupName(['index.js', 'main.py']), 'Files');
+assert.equal(groupName(['index.js', 'main.py']), 'Index & main');
+assert.equal(groupName(['index.js', 'main.py', 'mod.py', 'lib.py']), 'Files');
 
 // Same name among siblings: each is widened with a word the other lacks.
 const twins = nameGroups([{ paths: ['api/user.py', 'api/user_admin.py'] }, { paths: ['api/user.py', 'api/user_export.py'] }]);
@@ -52,5 +53,23 @@ assert.notEqual(twins[0], twins[1]);
 // Deterministic: the same input always gives the same names.
 const twice = () => nameGroups([{ paths: ['a/zeta.py'] }, { paths: ['a/alpha.py'] }]);
 assert.deepEqual(twice(), twice());
+
+// A name speaks for most of its files: one file's word never names the group (app.py + theme.py is not "Theme").
+const pair = nameGroups([{ paths: ['app.py', 'theme.py'] }, { paths: ['config.py', 'credentials.py'] }]);
+assert.equal(pair[0], 'App & theme');
+assert.equal(pair[1], 'Config & credentials');
+// Words are added until more than half the files carry one of them.
+const mixed = nameGroups([
+  { paths: ['auth/login.py', 'auth/session.py', 'billing/invoice.py', 'billing/refund.py', 'mail/send.py'] },
+  { paths: ['search/index_docs.py', 'search/rank.py'] },
+]);
+const carries = (name, paths) => paths.filter(p => name.toLowerCase().split(/, | & /).some(w => p.toLowerCase().includes(w))).length;
+assert.ok(carries(mixed[0], ['auth/login.py', 'auth/session.py', 'billing/invoice.py', 'billing/refund.py', 'mail/send.py']) >= 3, mixed[0]);
+// Majority check over many random-ish groups: every name with words covers more than half its files (or is a folder / file list).
+const F2 = 'frontend/whiteboard/';
+const sets = [['explorer.js', 'explorer.css', 'markdown.js'], ['memory-3d.js', 'memory-board.js', 'memory-board.css', 'next.js'],
+  ['code-view.js', 'code-view.css', 'open-view.js', 'live-view.js', 'arrows.js']];
+nameGroups(sets.map(g => ({ paths: g.map(x => F2 + x) }))).forEach((name, i) =>
+  assert.ok(carries(name, sets[i]) * 2 > sets[i].length, `"${name}" covers most of ${sets[i].join(', ')}`));
 
 console.log('naming.js ok');

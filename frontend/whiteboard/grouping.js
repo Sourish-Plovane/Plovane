@@ -3,16 +3,19 @@ Input: The blocks one level of the whiteboard would show (folders, files, functi
 Output: The same blocks gathered into a few named groups, nested where needed, when there are too many to read at once
 Processing: Files that belong together become one group: tests, docs, settings, images and fonts, package
   files, files that share a name or first word (explorer.js + explorer.css; agent-chat, agent-studio), and
-  files that import each other ("Around engine"). Still too many: the rest gather by language, then into
-  name ranges ("agent_chat … engine"), so no level shows more than MAX_CARDS. Groups are only drawn, never
-  written to the project, and a group of one is just that block.
+  files that import each other (named after the file they gather round). Still too many: the rest gather by
+  language (unless one language holds most of them), then into name ranges, so no level shows more than MAX_CARDS.
+  Then levels are tidied: groups of fewer than MIN_GROUP files open into their level while it still fits, and no
+  level shows two cards or fewer that only lead to another level. Subtitles list the files inside. Groups are only
+  drawn, never written to the project, and a group of one is just that block.
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 (function (root) {
   'use strict';
 
   const MAX_CARDS = 12;          // more cards than this at one level are hard to read: group them
+  const MIN_GROUP = 4;           // a group of fewer files is a zoom level that says little: keep them loose when they fit
   const ROLES = [                // checked in order; the first that matches names the group
     ['tests', 'Tests', 'Checks that the code works', (n, b) => b.kind === 'folder' ? /^(tests?|__tests__|spec|specs|e2e)$/i.test(n) : /(^test_|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|^conftest\.py$)/i.test(n)],
     ['docs', 'Docs', 'Notes and guides', (n, b) => b.kind !== 'folder' && (/\.(md|mdx|rst|txt)$/i.test(n) && !/^requirements/i.test(n) || /^(LICENSE|NOTICE|CHANGELOG|AUTHORS|THIRD_PARTY_LICENSES)(\.|$)/i.test(n)) || b.kind === 'folder' && /^docs?$/i.test(n)],
@@ -120,8 +123,7 @@ Date: 2026-12-21
     const groups = [];
     const make = (key, name, summary, members) => {
       if (members.length >= units.length) return null;   // a group of everything shown says nothing
-      const g = { isGroup: true, key, name, summary, members: members.slice().sort((a, b) => (order.get(firstId(a)) ?? 0) - (order.get(firstId(b)) ?? 0)) };
-      g.summary = summary ? `${summary}: ${listing(g.members)}` : listing(g.members);
+      const g = { isGroup: true, key, name, about: summary || '', members: members.slice().sort((a, b) => (order.get(firstId(a)) ?? 0) - (order.get(firstId(b)) ?? 0)) };
       const gone = new Set(members);
       const at = units.findIndex(u => gone.has(u));
       units = units.filter(u => !gone.has(u));
@@ -149,13 +151,15 @@ Date: 2026-12-21
     }
     // 3. Too many: files that import each other become one group, named after the file most of them use.
     if (units.length > max) {
-      for (const c of clusters(loose(), edges)) make('near:' + c[0].id, 'Around ' + stemOf(nameOf(c[0])), 'Work together', c);
+      for (const c of clusters(loose(), edges)) { const g = make('near:' + c[0].id, listName(c), null, c); if (g) g.hub = c[0] }
     }
     // 4. Too many: the files left gather by language.
     if (units.length > max) {
       const by = new Map();
       loose().forEach(b => { const lang = (LANGUAGES.find(([re]) => re.test(nameOf(b))) || [null, 'Other files'])[1]; if (!by.has(lang)) by.set(lang, []); by.get(lang).push(b) });
-      for (const [lang, members] of by) if (members.length >= 2) make('lang:' + lang, lang, null, members);
+      // A language most of the files share (Python in a Python folder) says nothing: name ranges split those instead.
+      const n = loose().length;
+      for (const [lang, members] of by) if (members.length >= 2 && members.length <= n * 0.6) make('lang:' + lang, lang, null, members);
     }
     // 5. Too many: the rest go into name ranges, like a dictionary, so the level fits.
     if (units.length > max) {
@@ -175,8 +179,56 @@ Date: 2026-12-21
     // A group still holding more than MAX_CARDS is grouped the same way inside, so every level fits (a smaller `max`
     // is for a crowded overview only: inside a group the usual limit holds).
     for (const g of units) if (g.isGroup && g.members.length > MAX_CARDS && depth < 4) { const inner = group(g.members, edges, MAX_CARDS, depth + 1); if (inner) g.members = inner }
-    if (!depth) rename(units);
+    if (depth) return units;
+    units = tidy(units, max);
+    if (!units.some(u => u.isGroup)) return null;
+    rename(units);
+    describe(units);
     return units;
+  }
+
+  /*
+   * Input: units (object[]), max (number)
+   * Output: object[]
+   * Processing: Fewer, fuller levels, bottom up. A group showing two cards or fewer where one is a group takes that
+   *   group's members in its place (no level of two cards that only leads to another level). Then groups of fewer
+   *   than MIN_GROUP blocks are opened into the level, smallest first, while the level still holds at most `max`
+   *   cards, so a pair of files is never a zoom level of its own unless the level would be too crowded without it.
+   */
+  function tidy(units, max) {
+    for (const g of units) {
+      if (!g.isGroup) continue;
+      g.members = tidy(g.members, MAX_CARDS);
+      while (g.members.length <= 2 && g.members.some(m => m.isGroup)) {
+        const flat = g.members.flatMap(m => m.isGroup ? m.members : [m]);
+        if (flat.length > MAX_CARDS) break;
+        g.members = tidy(flat, MAX_CARDS);
+      }
+    }
+    let out = units.slice();
+    for (;;) {
+      const small = out.filter(u => u.isGroup && leafCount(u) < MIN_GROUP && out.length - 1 + u.members.length <= max)
+        .sort((a, b) => a.members.length - b.members.length || out.indexOf(a) - out.indexOf(b))[0];
+      if (!small) break;
+      const at = out.indexOf(small);
+      out.splice(at, 1, ...small.members);
+    }
+    return out;
+  }
+  // Input: g (object)  Output: number  Processing: How many real blocks a group holds, at any depth.
+  const leafCount = g => g.members.reduce((n, m) => n + (m.isGroup ? leafCount(m) : 1), 0);
+  /*
+   * Input: units (object[])
+   * Output: void
+   * Processing: Each group's subtitle, once names are final: what it is for (tests, settings...) and a short list
+   *   of what it shows ("a.py, b.py and 3 more"), never the name of a group made from arrows.
+   */
+  function describe(units) {
+    for (const g of units) {
+      if (!g.isGroup) continue;
+      describe(g.members);
+      g.summary = g.about ? `${g.about}: ${listing(g.members)}` : listing(g.members);
+    }
   }
 
   // Input: g (object)  Output: string[]  Processing: The paths of the real blocks inside a group, at any depth.
@@ -190,8 +242,8 @@ Date: 2026-12-21
    *   that set them apart from their siblings (naming.js), level by level. Role and shared-name groups keep their
    *   names (Tests, Settings, Agent); without naming.js every group keeps the name it was made with.
    */
-  // Input: list (object[])  Output: string  Processing: "Agent, code & explorer" (and "& more" past three) from the blocks' names.
-  const listName = list => { const n = list.map(nameOf).map((x, i) => i ? x.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : cap(x)); return n.length <= 3 ? n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] : `${n.slice(0, 3).join(', ')} & more` };
+  // Input: list (object[])  Output: string  Processing: "Agent, code & explorer" from the first blocks' names, without extensions, in at most three words.
+  const listName = list => { let words = 0; const n = [...new Set(list.map(nameOf).map(x => x.replace(/^[._]+/, '').split('.')[0].replace(/[_-]+/g, ' ')))].filter((x, i) => (words += x.split(' ').length) <= 3 || !i).map((x, i) => i ? x.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : cap(x)); return n.length < 2 ? n[0] || '' : n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] };
   function rename(units) {
     const N = root.PlovaneNaming || (typeof require === 'function' ? (() => { try { return require('./naming.js') } catch (_) { return null } })() : null);
     if (!N || !N.nameGroups) return;
@@ -204,7 +256,7 @@ Date: 2026-12-21
         // ...and without a first word every file shares (test_ in a tests folder).
         const files = all.flat().map(p => p.split('/').pop()), lead = (/^[a-z0-9]+[_-]/i.exec(files[0] || '') || [''])[0];
         const trim = p => { const parts = p.split('/').slice(k), last = parts.pop(); return [...parts, lead && files.every(f => f.startsWith(lead)) ? last.slice(lead.length) : last].join('/') };
-        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g) })));
+        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })));
         const taken = new Set([...gs.filter(g => !/^(near|lang|range):/.test(g.key)).map(g => g.name), ...above]);
         gs.forEach((g, i) => {
           if (!/^(near|lang|range):/.test(g.key) || !names[i]) return;

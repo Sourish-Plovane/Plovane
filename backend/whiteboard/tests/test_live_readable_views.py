@@ -145,6 +145,22 @@ def test_summaries_free_cached_and_shared(tmp_path):
 
 # Input: tmp_path
 # Output: None
+# Processing: A free summary an older parser copied from a file's "Input: … Output: …" header is rewritten readable
+#   even though the file did not change; a person's line is never touched.
+# Changed by: Claude Code
+# Date: 2026-12-22
+def test_raw_comment_header_summaries_are_rewritten(tmp_path):
+    ws = shop(tmp_path)
+    ok(ws, "/summary")
+    block = next(b for b in ws.board.blocks.values() if b.path == "src/payments/email.py")
+    block.meta["summary"] = "Input: an address Output: a receipt sent by email"
+    assert ok(ws, "/summary")["files"]["src/payments/email.py"] == "Defines send"
+    block.meta.update(summary="Input: kept as written", summary_by="claude")
+    assert ok(ws, "/summary")["files"]["src/payments/email.py"] == "Input: kept as written"
+
+
+# Input: tmp_path
+# Output: None
 # Processing: With a provider, every stale file is summarised in a single AI call, the project line too.
 # Changed by: Claude Code
 # Date: 2026-11-18

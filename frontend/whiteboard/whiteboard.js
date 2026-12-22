@@ -365,13 +365,14 @@ Date: 2026-11-14
    * Input: text (string)
    * Output: string
    * Processing: A file's five-line comment header ("Input: … Output: … Processing: …") as readable text: its Output
-   *   part, else its Processing part, else nothing; any other text as it is.
+   *   part, else its Processing part, else what it takes in (the first of three words or more), else nothing; any
+   *   other text as it is.
    * Changed by: Claude Code
    * Date: 2026-12-22
    */
   function plainSummary(text){const t=String(text||'');if(!/^\s*(Input|Output|Processing)\s*:/i.test(t))return t;
     const part=k=>{const m=new RegExp(`\\b${k}\\s*:\\s*([\\s\\S]*?)(?=\\b(?:Input|Output|Processing|Changed by|Date|Run)\\s*:|$)`,'i').exec(t);return m?m[1].replace(/[\s…]+$/,'').trim():''};
-    const out=part('Output')||part('Processing');return out?out[0].toUpperCase()+out.slice(1):''}
+    const enough=x=>x.split(/\s+/).length>=3,out=[part('Output'),part('Processing'),part('Input')].find(enough)||'';return out?out[0].toUpperCase()+out.slice(1):''}
   function rawSummaryOf(b){if(['service','server'].includes(b.kind)){const eps=Object.values((state.data?.board||{}).endpoints||{}).filter(e=>e.service===b.id);if(eps.length)return eps.slice(0,4).map(e=>`${e.method} ${e.path}`).join(' · ')}
     const l=b.meta?.lines;return b.meta?.summary||b.meta?.description||(l?`lines ${l[0]}–${l[1]}${b.meta?.file?` of ${b.meta.file.split('/').pop()}`:''}`:'')||b.path||b.meta?.language||''}
   /**

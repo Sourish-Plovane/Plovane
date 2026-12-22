@@ -977,7 +977,9 @@ def summary(ctx: Context, target: str = "", provider: str | None = None, refresh
         text = file.read_text(encoding="utf-8", errors="replace")
         mark = fingerprint(text)
         upgrade = bool(provider) and block.meta.get("summary_by") == "parser"  # the AI replaces free lines
-        if block.meta.get("summary_hash") == mark and block.meta.get("summary") and not flag(refresh) and not upgrade:
+        # A free line an older parser copied from the file's "Input: … Output: …" header is written again, readable.
+        raw = block.meta.get("summary_by") == "parser" and re.match(r"\s*(Input|Output|Processing)\s*:", str(block.meta.get("summary") or ""))
+        if block.meta.get("summary_hash") == mark and block.meta.get("summary") and not flag(refresh) and not upgrade and not raw:
             counts["cached"] += 1
             continue
         if block.meta.get("summary_by") not in (None, "parser") and block.meta.get("summary_hash") == mark:

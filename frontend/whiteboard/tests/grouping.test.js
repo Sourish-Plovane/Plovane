@@ -10,7 +10,15 @@ Date: 2026-12-21
 */
 const assert = require('node:assert/strict');
 globalThis.PlovaneNaming = require('../naming.js');
-const { group, MAX_CARDS } = require('../grouping.js');
+const { group, MAX_CARDS, leafPaths } = require('../grouping.js');
+const MIN_GROUP = 4;
+const ROLE_NAMES = new Set(['Tests', 'Docs', 'Settings', 'Images and fonts', 'Package files', 'Outside code']);
+const leaves = u => u.isGroup ? u.members.flatMap(leaves) : [u];
+// Input: name (string), paths (string[])  Output: number  Processing: How many paths carry a word of the name (first 4 letters, so plurals match).
+const carried = (name, paths) => {
+  const ws = name.toLowerCase().split(/, | & | /).map(w => w.replace(/[^a-z0-9]/g, '')).filter(w => w.length >= 2).map(w => w.slice(0, 4));
+  return paths.filter(p => ws.some(w => p.toLowerCase().includes(w))).length;
+};
 
 const file = (dir, name) => ({ id: `${dir}/${name}`, name, path: `${dir}/${name}`, kind: 'file' });
 const folder = (dir, name) => ({ id: `${dir}/${name}`, name, path: `${dir}/${name}`, kind: 'folder' });
@@ -22,6 +30,16 @@ function check(units, max, where) {
   for (const u of units) {
     if (!u.isGroup) { ids.push(u.id); continue }
     assert.ok(u.members.length >= 2, `${where}: group "${u.name}" holds one block`);
+    // Small groups only when the level would be too crowded with their files loose.
+    if (leaves(u).length < MIN_GROUP) assert.ok(units.length - 1 + u.members.length > max, `${where}: group "${u.name}" of ${leaves(u).length} could be loose`);
+    // A level of two cards or fewer is only ever made of real blocks (no level that just leads to another level).
+    if (u.members.length <= 2) assert.ok(u.members.every(x => !x.isGroup) || leaves(u).length > MAX_CARDS, `${where}: "${u.name}" shows ${u.members.length} cards, one a group`);
+    // The subtitle lists what is inside, never "Around x".
+    assert.ok(!/Around /.test(u.summary || ''), `${where}: "${u.name}" subtitle says ${u.summary}`);
+    // A name made from words speaks for most of the files (role names, name ranges and "& more" lists aside).
+    if (!/ … /.test(u.name)) assert.ok(!/& more|\.[a-z]+\b/.test(u.name) && u.name.split(/, | & /).length <= 3, `${where}: "${u.name}" is a list or a file name`);
+    // Groups gathered by name or around one file speak for most of their files (name ranges of unrelated files cannot).
+    if (/^(word|near):/.test(u.key)) { const ps = leafPaths(u).map(p => p.split('/').slice(-2).join('/')); assert.ok(carried(u.name, ps) * 2 > ps.length, `${where}: "${u.name}" names ${carried(u.name, ps)} of ${ps.length}: ${ps.join(', ')}`) }
     assert.ok(u.name && !/undefined/.test(u.name), `${where}: a group has no name`);
     ids.push(...check(u.members, MAX_CARDS, `${where} > ${u.name}`));
   }
@@ -54,7 +72,9 @@ for (let i = 0; i < 31; i++) mixed.push(file('app', `module${String.fromCharCode
 const edges = [];
 for (let i = 21; i < 40; i++) edges.push([mixed[i].id, mixed[i + 1].id]);
 const m = grouped(mixed, edges);
-for (const role of ['Tests', 'Docs', 'Settings']) assert.ok(m.some(u => u.isGroup && u.name === role), `role group ${role} keeps its name`);
+for (const role of ['Tests', 'Docs']) assert.ok(m.some(u => u.isGroup && u.name === role), `role group ${role} keeps its name`);
+// Three settings files are too few for a level of their own while the top has room: they show loose.
+assert.ok(m.some(u => u.isGroup && u.name === 'Settings') || m.filter(u => /^conf/.test(u.name || '')).length === 3, 'settings files are grouped or loose at the top');
 
 // 3. Very crowded: 300 files of one language, which only name ranges can split. Nested groups appear and still fit.
 const many = [];
@@ -68,7 +88,22 @@ const backend = ['cloud_server', 'credits', 'library_access', 'library_db', 'loc
 backend.push(file('backend', '__init__.py'));
 grouped(backend, [], 3);
 
-// 5. A level that already fits is left alone.
+// 5. A real folder: frontend/whiteboard's files with their imports. Pairs like explorer.js + explorer.css stay loose
+// where the level has room, and no level is two cards leading to another level.
+const fs = require('node:fs'), pathMod = require('node:path');
+const dir = pathMod.join(__dirname, '..');
+const real = fs.readdirSync(dir).filter(n => fs.statSync(pathMod.join(dir, n)).isFile()).map(n => file('frontend/whiteboard', n));
+const r = grouped(real);
+const depthOf = u => u.isGroup ? 1 + Math.max(...u.members.map(depthOf)) : 0;
+assert.ok(Math.max(...r.map(depthOf)) <= 2, 'a folder of about 60 files needs at most two levels of groups');
+
+// 6. A group made of two pairs (app.py + theme.py, config.py + credentials.py) opens into one level of four files.
+const cli = ['app.py', 'theme.py', 'config.py', 'credentials.py', 'commands.py', 'render.py', 'repl.py', 'auth.py', 'http.py', 'jobs.py', 'state.py', 'paths.py', 'logs.py', 'errors.py'].map(n => file('cli', n));
+const cliEdges = [['cli/app.py', 'cli/theme.py'], ['cli/config.py', 'cli/credentials.py'], ['cli/app.py', 'cli/config.py']];
+const c = grouped(cli, cliEdges);
+assert.ok(!c.some(u => u.isGroup && u.name === 'Theme'), 'no "Theme" group holding app.py');
+
+// 7. A level that already fits is left alone.
 assert.equal(group(tests.slice(0, MAX_CARDS)), null);
 
 console.log('grouping.js ok');
