@@ -99,8 +99,7 @@ HEADER_FIELD = re.compile(r"^\s*(?:[*#/!<\-]+\s*)?(Input|Output|Processing|Chang
 
 # Input: text (str)
 # Output: str
-# Processing: What a file says it does in its Input/Output/Processing header: the Processing field (its
-#   continuation lines joined), else the Output field; "" when the comment at the top of the file has no such header.
+# Processing: The Processing (else Output) field of the file's leading Input/Output/Processing header comment, or "".
 # Changed by: Claude Code
 # Date: 2026-12-21
 def header_purpose(text: str) -> str:
@@ -145,8 +144,7 @@ def header_purpose(text: str) -> str:
 
 # Input: path (str), text (str)
 # Output: str
-# Processing: A free one-line summary of a file: its Input/Output/Processing header first, then its docstring,
-#   leading comment or definitions.
+# Processing: A free one-line summary of a file: its header's purpose, else its docstring, leading comment or definitions.
 # Changed by: Claude Code
 # Date: 2026-12-21
 def free_summary(path: str, text: str) -> str:

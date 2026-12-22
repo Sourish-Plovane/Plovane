@@ -1,0 +1,542 @@
+"""Price building and then maintaining a whole generated project, written from scratch or with Plovane.
+
+The agent is replayed, not run: every step is priced from the real files, the real library search and the
+real outline, so the benchmark costs nothing and gives the same answer every time. Two ways of working:
+
+**Scratch.** Each file is its own task. The agent reads every file it builds on in full, then writes the
+new file. Helpers and config files are written by hand. Later changes read whole files.
+
+**Plovane.** For files it builds on, the agent reads the outline (signatures with line ranges), and reads in
+full only the files whose details it needs (a model's fields). For a general-purpose helper of at least
+``MIN_LINES`` lines it searches the library first; when the top result is a strong fit it takes it with
+use_helper, and **the taken code must pass the helper's tests as it is**, run for real
+(:mod:`verify`). If it fails, the agent paid for the search and the attempt, and writes the helper anyway.
+For a CI workflow, Dockerfile or compose file it searches for a template, takes the top strong fit, and then
+writes only the lines that differ from the project's file. Later changes read an outline and the lines of
+the functions they change.
+
+Tokens are priced as in the published study: output costs OUTPUT_PRICE_RATIO times input.
+
+    python -m ml.evaluation.project_bench.bench --sizes small medium large --seeds 1 2 --out results/
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import random
+import statistics
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ml.evaluation.project_bench.catalog import BY_KEY, reference
+from ml.evaluation.project_bench.generator import LANGUAGES, SIZES, FileSpec, Project, generate
+from ml.evaluation.project_bench.verify import check
+from ml.evaluation.token_savings import OUTPUT_PRICE_RATIO, Cost, Tools, load_counter
+
+MIN_LINES = 5
+"""Helpers shorter than this (non-blank lines) are written by hand without searching, as the server advises."""
+TEST_RUN_TOKENS = 60
+"""Tokens of one extra test run and reading its failure, paid only when a taken helper fails."""
+EDIT_TASKS = 30
+"""Maintenance tasks per project."""
+
+CONFIG_QUERIES = {
+    ("python", ".github/workflows/ci.yml"): ("CI that runs pytest and flake8 on every push for a Python app", "yaml"),
+    ("javascript", ".github/workflows/ci.yml"): ("build and test a Node.js project on several Node versions in CI", "yaml"),
+    ("typescript", ".github/workflows/ci.yml"): ("build and test a Node.js project on several Node versions in CI", "yaml"),
+    ("python", "Dockerfile"): ("Dockerfile for a Python web backend", "dockerfile"),
+    ("javascript", "Dockerfile"): ("Dockerfile for a Node.js web server", "dockerfile"),
+    ("typescript", "Dockerfile"): ("Dockerfile for a Node.js web server", "dockerfile"),
+    ("python", "docker-compose.yml"): ("docker compose with postgres, adminer and a backend service", "yaml"),
+    ("javascript", "docker-compose.yml"): ("docker compose with postgres, adminer and a backend service", "yaml"),
+    ("typescript", "docker-compose.yml"): ("docker compose with postgres, adminer and a backend service", "yaml"),
+}
+"""Config files the agent looks for a template for, and how it asks."""
+
+
+@dataclass
+class Step:
+    """One priced step of building or changing the project."""
+
+    phase: str  # config | helper | code | edit | add-field | add-endpoint
+    path: str
+    scratch: Cost
+    plovane: Cost
+    note: str = ""
+
+
+@dataclass
+class ProjectReport:
+    """Every step of one project, and their totals."""
+
+    name: str
+    language: str
+    size: str
+    files: int
+    lines: int
+    steps: list[Step] = field(default_factory=list)
+
+    # Input: phases (tuple[str, ...] | None)
+    # Output: dict[str, Any]
+    # Processing: Totals and the priced saving for some phases (all when None).
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def totals(self, phases: tuple[str, ...] | None = None) -> dict[str, Any]:
+        chosen = [s for s in self.steps if phases is None or s.phase in phases]
+        scratch = sum((s.scratch for s in chosen), Cost())
+        plovane = sum((s.plovane for s in chosen), Cost())
+        saved = 100 * (1 - plovane.priced / scratch.priced) if scratch.priced else 0.0
+        return {"steps": len(chosen), "scratch_priced": round(scratch.priced), "plovane_priced": round(plovane.priced),
+                "scratch_tokens": scratch.total, "plovane_tokens": plovane.total, "saved_priced_pct": round(saved, 1)}
+
+
+class Bench:
+    """Prices projects against one library engine, caching searches and test runs across projects."""
+
+    # Input: engine, tools (Tools)
+    # Output: None
+    # Processing: Keep the engine, the token counter, the small-file rule and empty caches.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def __init__(self, engine, tools: Tools, small_file_lines: int = 0):
+        self.engine = engine
+        self.small = small_file_lines  # files this short are read whole instead of outlined (0 = never)
+        self.tools = tools
+        self.searches: dict[tuple[str, str], dict] = {}
+        self.verdicts: dict[tuple[str, str, str], dict] = {}
+        self.helper_log: list[dict] = []
+
+    # Input: query (str), language (str)
+    # Output: dict
+    # Processing: The brief search reply for a query (cached: the same query gives the same reply).
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def search(self, query: str, language: str) -> dict:
+        key = (query, language)
+        if key not in self.searches:
+            self.searches[key] = self.engine.search(query, language=language, k=3, brief=True)
+        return self.searches[key]
+
+    # Input: text (str)
+    # Output: int
+    # Processing: Tokens in a text.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def n(self, text: str) -> int:
+        return self.tools.count(text)
+
+    # Input: name (str), **inputs
+    # Output: int
+    # Processing: Output tokens of one tool call.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def call(self, name: str, **inputs) -> int:
+        return self.n(json.dumps({"name": name, "input": inputs}))
+
+    # Input: root (Path), path (str)
+    # Output: tuple[str, dict]
+    # Processing: A file's text and its outline.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def file(self, root: Path, path: str) -> tuple[str, dict]:
+        from ml.serving.outline import outline_file
+
+        full = root / path
+        return full.read_text(errors="replace"), outline_file(full)
+
+    # Input: root (Path), path (str)
+    # Output: Cost
+    # Processing: Reading a whole file: the Read call out, the file in.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def read_whole(self, root: Path, path: str) -> Cost:
+        text = (root / path).read_text(errors="replace")
+        return Cost(input=self.n(text), output=self.call("Read", file_path=path))
+
+    # Input: root (Path), path (str)
+    # Output: Cost
+    # Processing: Reading a file's outline: the outline_code call out, the outline in.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def read_outline(self, root: Path, path: str) -> Cost:
+        from ml.serving.outline import outline_text
+
+        text, outline = self.file(root, path)
+        if not outline.get("items") or self.is_small(text):
+            return self.read_whole(root, path)  # nothing to outline (a config, a test of top-level calls): read it
+        return Cost(input=self.n(json.dumps({"outline": outline_text(outline)})), output=self.call("outline_code", path=path))
+
+    # Input: text (str)
+    # Output: bool
+    # Processing: Whether the small-file rule says to read this file whole.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def is_small(self, text: str) -> bool:
+        return bool(self.small) and len(text.splitlines()) <= self.small
+
+    # Input: root (Path), path (str), lines (list[int])
+    # Output: Cost
+    # Processing: Reading what a change needs: the outline and the changed lines, or the whole file if it is small.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def read_for_change(self, root: Path, path: str, lines: list[int]) -> Cost:
+        if self.is_small((root / path).read_text(errors="replace")):
+            return self.read_whole(root, path)
+        return self.read_outline(root, path) + self.read_part(root, path, lines)
+
+    # Input: root (Path), path (str), lines (list[int])
+    # Output: Cost
+    # Processing: Reading some lines of a file with read_lines.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def read_part(self, root: Path, path: str, lines: list[int]) -> Cost:
+        from ml.serving.outline import read_lines
+
+        part = read_lines(root / path, *lines)
+        return Cost(input=self.n(json.dumps(part)), output=self.call("read_lines", path=path, start=lines[0], end=lines[1]))
+
+    # ------------------------------------------------------------ build
+
+    # Input: project (Project), spec (FileSpec)
+    # Output: Step
+    # Processing: Price writing one ordinary file: read what it builds on, write it.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def code_step(self, project: Project, spec: FileSpec) -> Step:
+        root = Path(project.root)
+        text = (root / spec.path).read_text(errors="replace")
+        write = Cost(output=self.n(text))
+        scratch, plovane = write, write
+        for dep in spec.deps:
+            scratch = scratch + self.read_whole(root, dep)
+            plovane = plovane + (self.read_whole(root, dep) if dep in spec.detail_deps else self.read_outline(root, dep))
+        return Step("code", spec.path, scratch, plovane)
+
+    # Input: project (Project), spec (FileSpec)
+    # Output: Step
+    # Processing: Price one helper file: write it by hand, or search, take, test, and fall back to writing.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def helper_step(self, project: Project, spec: FileSpec) -> Step:
+        helper = BY_KEY[spec.helper]
+        language = project.language
+        code, name = reference(helper, language)
+        text = (Path(project.root) / spec.path).read_text(errors="replace")
+        write = Cost(output=self.n(text))
+        lines = len([line for line in code.splitlines() if line.strip()])
+        if lines < MIN_LINES:
+            return Step("helper", spec.path, write, write, note="short: written by hand")
+        reply = self.search(helper.query, language)
+        recs = reply.get("data", {}).get("recommendations", [])
+        # search_helpers with path: a "use" is written into the file in the same call (data.written).
+        look = Cost(input=self.n(json.dumps(reply)),
+                    output=self.call("search_helpers", query=helper.query, language=language, path=spec.path))
+        top = recs[0] if recs else None
+        record = {"helper": helper.key, "language": language, "top": top.get("id") if top else None,
+                  "fit": top.get("fit") if top else None}
+        oracle = False
+        for rank, rec in enumerate(recs[:3]):
+            entry = self.engine.by_id.get(rec.get("block_id") or rec.get("id"))
+            verdict = self.verdict(entry, helper, language) if entry else {"ok": False, "why": "unknown id"}
+            if rank == 0:
+                record["passes"] = verdict["ok"]
+                record["why"] = verdict.get("why", "")
+            oracle = oracle or verdict["ok"]
+        record["any_top3_passes"] = oracle
+        self.helper_log.append(record)
+        if not top or top.get("fit") != "strong":
+            return Step("helper", spec.path, write, look + write, note=f"searched, fit {record['fit']}: wrote it")
+        entry = self.engine.by_id.get(top.get("block_id") or top.get("id"))
+        written = Cost(input=self.tools.use_reply(entry.name, entry.signature))  # the "written" part of the reply
+        if record["passes"]:
+            return Step("helper", spec.path, write, look + written, note=f"reused {entry.id}")
+        # The project's tests run either way; a failing helper costs one extra run and reading the failure.
+        tested = Cost(input=TEST_RUN_TOKENS // 2, output=TEST_RUN_TOKENS // 2)
+        return Step("helper", spec.path, write, look + written + tested + write,
+                    note=f"took {entry.id}, failed its tests ({record['why'][:80]}): wrote it")
+
+    # Input: entry (Entry), helper (Helper), language (str)
+    # Output: dict
+    # Processing: Whether a library entry passes a helper's tests (cached).
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def verdict(self, entry, helper, language: str) -> dict:
+        key = (entry.id, helper.key, language)
+        if key not in self.verdicts:
+            run_as = language if entry.language in ("javascript", "typescript") and language != "python" else entry.language
+            if (language == "python") != (entry.language == "python"):
+                self.verdicts[key] = {"ok": False, "why": f"wrong language ({entry.language})"}
+            else:
+                self.verdicts[key] = check(entry.code, entry.name, run_as, helper.cases)
+        return self.verdicts[key]
+
+    # Input: project (Project), spec (FileSpec)
+    # Output: Step
+    # Processing: Price one config file: write it, or search for a template, take it and write the lines that differ.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def config_step(self, project: Project, spec: FileSpec) -> Step:
+        text = (Path(project.root) / spec.path).read_text(errors="replace")
+        write = Cost(output=self.n(text))
+        ask = CONFIG_QUERIES.get((project.language, spec.path))
+        if not ask:
+            return Step("config", spec.path, write, write, note="written by hand")
+        query, kind = ask
+        reply = self.search(query, kind)
+        recs = reply.get("data", {}).get("recommendations", [])
+        look = Cost(input=self.n(json.dumps(reply)), output=self.call("search_helpers", query=query, language=kind))
+        top = recs[0] if recs else None
+        # Template results carry no fit label: the agent takes the top one and changes what differs.
+        if not top or top.get("fit") in ("weak", "possible"):
+            return Step("config", spec.path, write, look + write, note=f"no usable template ({top and top.get('fit')})")
+        entry = self.engine.by_id.get(top.get("block_id") or top.get("id"))
+        take = Cost(input=self.tools.use_reply(entry.name, entry.signature), output=self.tools.use_call(entry.id, spec.path))
+        changed = [line[1:] for line in difflib.unified_diff(entry.code.splitlines(), text.splitlines(), lineterm="", n=0)
+                   if line.startswith("+") and not line.startswith("+++")]
+        adapt = Cost(input=self.n(entry.code), output=self.n("\n".join(changed)) + self.call("Edit", file_path=spec.path))
+        plovane = look + take + adapt
+        if plovane.priced > (look + write).priced:
+            return Step("config", spec.path, write, look + write, note=f"template {entry.id} too far off: wrote it")
+        return Step("config", spec.path, write, plovane, note=f"template {entry.id}, {len(changed)} lines changed")
+
+    # ------------------------------------------------------------ maintain
+
+    # Input: project (Project), rng (random.Random)
+    # Output: list[Step]
+    # Processing: Price EDIT_TASKS later changes: edit a function, add a field to an entity, add an endpoint.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def maintenance(self, project: Project, rng: random.Random) -> list[Step]:
+        from ml.serving.outline import read_lines
+
+        root = Path(project.root)
+        by_role: dict[str, list[FileSpec]] = {}
+        for spec in project.files:
+            by_role.setdefault(spec.role, []).append(spec)
+        steps = []
+        kinds = ["edit"] * 3 + ["add-field", "add-endpoint"]
+        for _ in range(EDIT_TASKS):
+            kind = rng.choice(kinds)
+            if kind == "edit":
+                spec = rng.choice(by_role["service"] + by_role["routes"] + by_role["model"] + by_role["shared"])
+                items = self.functions(root, spec.path)
+                if not items:
+                    continue
+                item = rng.choice(items)
+                change = Cost(output=self.n(read_lines(root / spec.path, *item["lines"])["code"]) + self.call("Edit", file_path=spec.path))
+                steps.append(Step("edit", spec.path, self.read_whole(root, spec.path) + change,
+                                  self.read_for_change(root, spec.path, item["lines"]) + change,
+                                  note=item["sig"][:60]))
+            elif kind == "add-field":
+                entity = rng.choice(by_role["model"]).entity
+                touched = [s for s in project.files if s.entity == entity and s.role in ("model", "service", "routes", "test")]
+                scratch = plovane = Cost()
+                for spec in touched:
+                    # What changes: the model's class or field list, the service's prepare(), the test sample.
+                    items = self.functions(root, spec.path)
+                    target = self.pick(items, ("class ", "prepare", "FIELDS", "make", "validate")) if spec.role in ("model", "service") else None
+                    text = (root / spec.path).read_text(errors="replace")
+                    if spec.role == "routes":
+                        part_cost, write = Cost(), 0  # routes pass every field through: read the outline only to check
+                        plovane = plovane + self.read_outline(root, spec.path)
+                        scratch = scratch + self.read_whole(root, spec.path)
+                        continue
+                    if target:
+                        code = read_lines(root / spec.path, *target["lines"])["code"]
+                        write = self.n(code) // 4 + self.call("Edit", file_path=spec.path)  # a few lines change
+                        plovane = plovane + self.read_for_change(root, spec.path, target["lines"])
+                    else:
+                        write = self.n(text) // 8 + self.call("Edit", file_path=spec.path)
+                        plovane = plovane + self.read_whole(root, spec.path)
+                    scratch = scratch + self.read_whole(root, spec.path)
+                    scratch, plovane = scratch + Cost(output=write), plovane + Cost(output=write)
+                steps.append(Step("add-field", entity, scratch, plovane, note=f"{len(touched)} files"))
+            else:
+                route = rng.choice(by_role["routes"])
+                service = next(s for s in project.files if s.entity == route.entity and s.role == "service")
+                items = self.functions(root, route.path)
+                example = self.pick(items, ("create", "update")) or (items[0] if items else None)
+                new_handler = self.n(read_lines(root / route.path, *example["lines"])["code"]) if example else 80
+                svc_items = self.functions(root, service.path)
+                svc_example = self.pick(svc_items, ("change", "create")) or (svc_items[0] if svc_items else None)
+                new_rule = self.n(read_lines(root / service.path, *svc_example["lines"])["code"]) if svc_example else 80
+                write = Cost(output=new_handler + new_rule + 2 * self.call("Edit", file_path=route.path))
+                scratch = self.read_whole(root, route.path) + self.read_whole(root, service.path) + write
+                plovane = write
+                plovane = plovane + (self.read_for_change(root, route.path, example["lines"]) if example
+                                     else self.read_outline(root, route.path))
+                plovane = plovane + (self.read_for_change(root, service.path, svc_example["lines"]) if svc_example
+                                     else self.read_outline(root, service.path))
+                steps.append(Step("add-endpoint", route.path, scratch, plovane))
+        return steps
+
+    # Input: root (Path), path (str)
+    # Output: list[dict]
+    # Processing: The definitions in a file worth changing (at least four lines), class members included.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def functions(self, root: Path, path: str) -> list[dict]:
+        from ml.evaluation.token_savings import definitions
+
+        _, outline = self.file(root, path)
+        return [i for i in definitions(outline) if i["lines"][1] - i["lines"][0] >= 3]
+
+    # Input: items (list[dict]), words (tuple[str, ...])
+    # Output: dict | None
+    # Processing: The first definition whose signature contains one of the words, in the words' order.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    @staticmethod
+    def pick(items: list[dict], words: tuple[str, ...]) -> dict | None:
+        for word in words:
+            for item in items:
+                if word in item["sig"]:
+                    return item
+        return None
+
+    # ------------------------------------------------------------ whole project
+
+    # Input: project (Project), seed (int)
+    # Output: ProjectReport
+    # Processing: Price building the project file by file, then maintaining it.
+    # Changed by: Claude Code
+    # Date: 2026-12-21
+    def run(self, project: Project, seed: int = 0) -> ProjectReport:
+        root = Path(project.root)
+        lines = sum(len((root / f.path).read_text(errors="replace").splitlines()) for f in project.files)
+        report = ProjectReport(project.name, project.language, project.size, len(project.files), lines)
+        for spec in project.files:
+            if spec.role == "config":
+                report.steps.append(self.config_step(project, spec))
+            elif spec.role == "helper":
+                report.steps.append(self.helper_step(project, spec))
+            else:
+                report.steps.append(self.code_step(project, spec))
+        report.steps.extend(self.maintenance(project, random.Random(f"{project.name}:{seed}")))
+        return report
+
+
+PHASES = {"configs": ("config",), "helpers": ("helper",), "writing code": ("code",),
+          "build total": ("config", "helper", "code"), "maintenance": ("edit", "add-field", "add-endpoint"),
+          "everything": None}
+
+
+# Input: reports (list[ProjectReport]), bench (Bench), meta (dict)
+# Output: dict[str, Any]
+# Processing: Per-project and pooled results, by size and language, with the helper reuse log.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def summarise(reports: list[ProjectReport], bench: Bench, meta: dict) -> dict[str, Any]:
+    projects = []
+    for r in reports:
+        projects.append({"name": r.name, "language": r.language, "size": r.size, "files": r.files, "lines": r.lines,
+                         **{phase: r.totals(kinds) for phase, kinds in PHASES.items()}})
+    grouped: dict[str, Any] = {}
+    for label, key in (("by_size", "size"), ("by_language", "language")):
+        out = {}
+        for value in sorted({p[key] for p in projects}):
+            chosen = [p for p in projects if p[key] == value]
+            out[value] = {"projects": len(chosen), "mean_lines": round(statistics.mean(p["lines"] for p in chosen)),
+                          **{phase: round(statistics.mean(p[phase]["saved_priced_pct"] for p in chosen), 1) for phase in PHASES}}
+        grouped[label] = out
+    log = bench.helper_log
+    helpers = {
+        "searched": len(log),
+        "top_strong": sum(1 for h in log if h["fit"] == "strong"),
+        "top_passes_tests": sum(1 for h in log if h.get("passes")),
+        "strong_and_passes": sum(1 for h in log if h["fit"] == "strong" and h.get("passes")),
+        "strong_but_fails": sum(1 for h in log if h["fit"] == "strong" and not h.get("passes")),
+        "any_top3_passes": sum(1 for h in log if h.get("any_top3_passes")),
+    }
+    distinct = {}
+    for h in log:
+        distinct[(h["helper"], h["language"])] = h
+    return {**meta, "projects": projects, **grouped,
+            "overall": {phase: round(statistics.mean(p[phase]["saved_priced_pct"] for p in projects), 1) for phase in PHASES},
+            "helper_reuse": helpers,
+            "helper_reuse_distinct": sorted(distinct.values(), key=lambda h: (h["language"], h["helper"]))}
+
+
+# Input: summary (dict)
+# Output: str
+# Processing: A short Markdown report of the results.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def markdown(summary: dict) -> str:
+    lines = ["# Project benchmark: building and maintaining whole projects", "",
+             f"{len(summary['projects'])} generated projects, tokenizer {summary['tokenizer']}, output priced "
+             f"{summary['output_price_ratio']}x input. Saved = price-weighted tokens saved by working with Plovane.", "",
+             "| | " + " | ".join(PHASES) + " |", "|---|" + "---|" * len(PHASES)]
+    for label in ("by_size", "by_language"):
+        for value, row in summary[label].items():
+            lines.append(f"| {value} ({row['projects']}, ~{row['mean_lines']} lines) | " +
+                         " | ".join(f"{row[p]}%" for p in PHASES) + " |")
+    lines.append("| **all** | " + " | ".join(f"**{summary['overall'][p]}%**" for p in PHASES) + " |")
+    h = summary["helper_reuse"]
+    lines += ["", f"Helper searches: {h['searched']}; top result a strong fit {h['top_strong']} times; strong and passed "
+              f"the helper's tests {h['strong_and_passes']}; strong but failed {h['strong_but_fails']}; "
+              f"some top-3 result passes {h['any_top3_passes']}.", ""]
+    return "\n".join(lines)
+
+
+# Input: argv (list[str] | None)
+# Output: None
+# Processing: CLI: generate projects, price them, write JSON and Markdown results.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Price building and maintaining generated projects.")
+    parser.add_argument("--languages", nargs="+", default=list(LANGUAGES))
+    parser.add_argument("--sizes", nargs="+", default=list(SIZES))
+    parser.add_argument("--seeds", nargs="+", type=int, default=[1])
+    parser.add_argument("--projects", default="generated_projects", help="where to write the generated projects")
+    parser.add_argument("--out", default="ml/evaluation/project_bench/results")
+    parser.add_argument("--small-file-lines", nargs="+", type=int, default=[0, 150],
+                        help="policies to compare: read files up to this many lines whole (0 = always outline)")
+    args = parser.parse_args(argv)
+    os.environ.setdefault("PLOVANE_LIVE_GITHUB", "0")  # no live GitHub fallback: the library alone, repeatable
+
+    from ml.serving.engine import get_engine
+
+    count, tokenizer = load_counter()
+    engine, tools = get_engine(), Tools(count)
+    projects = [(generate(language, size, seed, Path(args.projects)), seed)
+                for size in args.sizes for language in args.languages for seed in args.seeds]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    shared: Bench | None = None
+    report_md = []
+    for small in args.small_file_lines:
+        bench = Bench(engine, tools, small_file_lines=small)
+        if shared:  # same searches and test verdicts: only the reading rule changes
+            bench.searches, bench.verdicts = shared.searches, shared.verdicts
+        shared = bench
+        reports = []
+        started = time.time()
+        for project, seed in projects:
+            report = bench.run(project, seed)
+            reports.append(report)
+            print(json.dumps({"small_file_lines": small, "project": report.name, "lines": report.lines,
+                              "build": report.totals(PHASES["build total"])["saved_priced_pct"],
+                              "maintenance": report.totals(PHASES["maintenance"])["saved_priced_pct"],
+                              "everything": report.totals()["saved_priced_pct"]}), flush=True)
+        summary = summarise(reports, bench, {"tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO,
+                                             "min_lines": MIN_LINES, "edit_tasks": EDIT_TASKS,
+                                             "small_file_lines": small, "seconds": round(time.time() - started)})
+        tag = f"small{small}"
+        (out / f"summary_{tag}.json").write_text(json.dumps(summary, indent=2))
+        (out / f"steps_{tag}.json").write_text(json.dumps([{"project": r.name, "steps": [asdict(s) for s in r.steps]}
+                                                            for r in reports]))
+        report_md.append(f"## Small files read whole: {'never' if not small else f'up to {small} lines'}\n\n" + markdown(summary))
+    (out / "REPORT.md").write_text("\n".join(report_md))
+    print("\n".join(report_md))
+
+
+if __name__ == "__main__":
+    main()
