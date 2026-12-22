@@ -5,6 +5,7 @@
     python -m ml.evaluation.whiteboard_accuracy.run --json     # machine-readable
     python -m ml.evaluation.whiteboard_accuracy.run --set heldout   # summaries on the 40 held-out files
     python -m ml.evaluation.whiteboard_accuracy.run --set all       # dev and held-out summary scores
+    python -m ml.evaluation.whiteboard_accuracy.run --groups [--set dev|heldout|all]   # group names only
 
 Offline and free: no AI provider is called.
 """
@@ -15,7 +16,7 @@ import argparse
 import json
 import os
 
-from ml.evaluation.whiteboard_accuracy import heldout, outline_ranges, summaries
+from ml.evaluation.whiteboard_accuracy import group_names, heldout, outline_ranges, summaries
 
 
 # Input: ranges (dict), show (int)
@@ -54,6 +55,25 @@ def print_summaries(scores: dict, every: bool, name: str = "dev") -> None:
         print(f"  skipped (missing here): {', '.join(scores['skipped'])}")
 
 
+# Input: which (str), every (bool), as_json (bool)
+# Output: int
+# Processing: Score the group names of the dev, held-out or both sets and print them (or JSON).
+# Changed by: Claude
+# Date: 2026-12-21
+def run_groups(which: str, every: bool, as_json: bool) -> int:
+    sets = [which] if which != "all" else ["dev", "heldout"]
+    results = [group_names.evaluate(name) for name in sets]
+    if as_json:
+        print(json.dumps(results, indent=1, default=str))
+        return 0
+    for scores in results:
+        group_names.report(scores, every)
+    if len(results) > 1:
+        print("\nGroup names acceptable: " + "; ".join(
+            f"{s['set']} {s['accepted']}/{s['labelled']} ({s['accept_rate']:.1%})" for s in results))
+    return 0
+
+
 # Input: argv (list[str] | None)
 # Output: int
 # Processing: Run both evaluations offline and print the scores (or JSON).
@@ -65,9 +85,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the full results as JSON")
     parser.add_argument("--set", choices=("dev", "heldout", "all"), default="dev",
                         help="summary labels to score: dev (the 32 tuned on), heldout (40 new) or all (both)")
+    parser.add_argument("--groups", action="store_true", help="score the whiteboard's group names instead")
     args = parser.parse_args(argv)
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"):
         os.environ.pop(key, None)  # never pay: the evaluation only uses the free parsers
+    if args.groups:
+        return run_groups(args.set, args.all, args.json)
     ranges = outline_ranges.evaluate()
     sets = {}
     if args.set in ("dev", "all"):
