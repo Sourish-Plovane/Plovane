@@ -14,19 +14,26 @@ The LLM answers one level at a time, one line per group, in this grammar::
   Edges are counted from the imports, never taken from the LLM, so a stub is only checked, not trusted.
 
 The answer is checked strictly (every file in exactly one group, at most 12 groups, unique ids, names of at
-most 4 words). Problems come back as short lines the driver sends with a retry; after two failed retries the
-level falls back to grouping by folder, so a drawing always appears.
+most 3 words). Problems come back as short lines the driver sends with a retry; after two failed retries the
+best answer is repaired (ids fixed, missed files homed by folder, small groups merged, names trimmed) when the model
+still grouped most files, else the level falls back to grouping by folder, so a valid drawing always appears.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 MAX_GROUPS = 12
-MAX_NAME_WORDS = 4
+MAX_NAME_WORDS = 3
+MAX_NAME_CHARS = 40
+MIN_REPAIR_COVER = 0.5  # a repaired answer must have grouped at least this share of the files itself
+ALWAYS_MORE = 24  # a group with more files than this can always be opened, whatever the model said
+DANGLING = {"and", "or", "of", "for", "the", "to", "with", "in", "a", "an", "&", "+", "-", "/"}  # never end a cut name
+BULLET = re.compile(r"^(?:[-*\u2022]\s+|\d+[.)]\s+)")
 MAX_RETRIES = 2
 LEAF_FILES = 6  # a fallback group with more files than this is zoomable
 MAX_FILE_LINES = 60  # above this many files a prompt lists folders with counts instead of files
@@ -37,7 +44,7 @@ ID_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789_-")
 
 GRAMMAR = ('Answer with one line per group and nothing else:\n'
            'group ID "Name" @path/prefix [@more/prefixes ...] [+]\n'
-           '- ID: lowercase letters, digits, - or _; unique.  Name: at most 4 words, in quotes.\n'
+           f'- ID: lowercase letters, digits, - or _; unique.  Name: at most {MAX_NAME_WORDS} words, in quotes.\n'
            '- A file belongs to the group with the longest @prefix it starts with; every file listed must '
            'belong to exactly one group.\n'
            f'- At most {MAX_GROUPS} groups. End a line with + if the group is big enough to open later.\n'
@@ -103,8 +110,8 @@ def parse(text: str) -> tuple[list[Group], list[str], list[str]]:
     stubs: list[str] = []
     errors: list[str] = []
     for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith(("#", "```")):
+        line = BULLET.sub("", raw.strip().strip("`").strip())
+        if not line or line.startswith("#"):
             continue
         if line.startswith("^"):
             stub = line[1:].split()[0] if line[1:].split() else ""
@@ -124,8 +131,20 @@ def parse(text: str) -> tuple[list[Group], list[str], list[str]]:
         if bad or not rest:
             errors.append(f"line {number}: after the name only @prefixes and a final + are allowed: {line[:60]}")
             continue
-        groups.append(Group(parts[1], parts[2].strip(), [p[1:] for p in rest], more))
+        groups.append(Group(parts[1], " ".join(parts[2].split()), [clean_prefix(p[1:]) for p in rest], more))
     return groups, stubs, errors
+
+
+# Input: prefix (str)
+# Output: str
+# Processing: A path prefix as files are listed: no leading "./" or "/", no trailing glob stars.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def clean_prefix(prefix: str) -> str:
+    text = prefix.strip().strip(",;").rstrip("*")
+    while text.startswith(("./", "/")):
+        text = text[2:] if text.startswith("./") else text[1:]
+    return text
 
 
 # Input: groups (list[Group]), paths (list[str])
@@ -170,8 +189,9 @@ def validate(text: str, paths: list[str], siblings: dict[str, list[str]] | None 
         if g.id in seen:
             errors.append(f"id {g.id!r} is used twice")
         seen.add(g.id)
-        if not g.name or len(g.name.split()) > MAX_NAME_WORDS:
-            errors.append(f"group {g.id}: name {g.name!r} must be 1 to {MAX_NAME_WORDS} words")
+        if not g.name or len(g.name.split()) > MAX_NAME_WORDS or len(g.name) > MAX_NAME_CHARS:
+            errors.append(f"group {g.id}: name {g.name!r} must be 1 to {MAX_NAME_WORDS} words, "
+                          f"at most {MAX_NAME_CHARS} characters")
     owner, missing, ties = assign(groups, paths)
     if missing:
         errors.append(f"{len(missing)} files in no group, e.g. {', '.join(missing[:5])}")
@@ -180,7 +200,7 @@ def validate(text: str, paths: list[str], siblings: dict[str, list[str]] | None 
     for g in groups:
         g.files = [p for p in paths if owner.get(p) == g.id]
         if not g.files:
-            errors.append(f"group {g.id}: no file starts with {' or '.join('@' + p for p in g.prefixes)}")
+            errors.append(f"group {g.id}: no file starts with {' or '.join('@' + p for p in g.prefixes)[:120]}")
         elif g.more and len(g.files) == 1:
             errors.append(f"group {g.id} has one file; drop the +")
     unknown = [s for s in stubs if s not in (siblings or {})]
@@ -302,24 +322,194 @@ def by_folder(paths: list[str]) -> list[Group]:
     groups: list[Group] = []
     keep = folders[:MAX_GROUPS - 1 - (1 if loose else 0)] if len(folders) + bool(loose) > MAX_GROUPS else folders
     for prefix, members in keep:
-        groups.append(Group(slugify(prefix.rstrip("/").split("/")[-1]), prefix.rstrip("/").split("/")[-1][:40],
-                            [prefix], len(members) > LEAF_FILES, sorted(members)))
+        name = prefix.rstrip("/").split("/")[-1]
+        groups.append(Group(slugify(name), tidy_name(name.replace("_", " "), "folder"), [prefix],
+                            len(members) > LEAF_FILES, sorted(members)))
     other = [kv for kv in folders if kv not in keep]
     if loose and not folders:  # a flat folder: alphabetical ranges of whole paths
         size = -(-len(loose) // MAX_GROUPS)
         for i in range(0, len(loose), max(size, 1)):
             chunk = loose[i:i + size]
-            first, last = chunk[0].split("/")[-1], chunk[-1].split("/")[-1]
-            groups.append(Group(f"files-{i // size + 1}", f"{first[:12]} to {last[:12]}" if len(chunk) > 1 else first[:30],
-                                chunk, len(chunk) > LEAF_FILES, chunk))
+            groups.append(Group(f"files-{i // size + 1}", range_name(chunk), chunk, len(chunk) > LEAF_FILES, chunk))
     elif loose or other:
         members = sorted(loose + [p for _, v in other for p in v])
-        groups.append(Group("other", "Other files", [k for k, _ in other] + loose, len(members) > LEAF_FILES, members))
-    ids = Counter(g.id for g in groups)
-    for i, g in enumerate(groups):
-        if ids[g.id] > 1:
-            g.id = f"{g.id}-{i + 1}"
+        seg = root.rstrip("/").split("/")[-1].replace("_", " ")
+        name = f"Other {seg} files" if seg and len(seg.split()) == 1 else "Other files"
+        groups.append(Group("other", tidy_name(name, "Other files"), [k for k, _ in other] + loose,
+                            len(members) > LEAF_FILES, members))
+    unique_ids(groups)
+    unique_names(groups)
     return groups
+
+
+# Input: chunk (list[str]) paths sorted by name
+# Output: str
+# Processing: A short name for an alphabetical run of files: "auth–views" from the first words of its first and last file names, "auth 10–19" from the first word they differ in, the bare file name for a single file.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def range_name(chunk: list[str]) -> str:
+    stems = [p.split("/")[-1] for p in (chunk[0], chunk[-1])]
+    if len(chunk) == 1:
+        return tidy_name(stems[0], "file")
+    first, last = ([w for w in re.split(r"[_\-.\s]+", stem.rsplit(".", 1)[0].lower()) if w] or ["file"]
+                   for stem in stems)
+    if first[0] != last[0]:
+        return tidy_name(f"{first[0][:16]}\u2013{last[0][:16]}", "files")
+    at = next((i for i, (a, b) in enumerate(zip(first, last)) if a != b), None)
+    if at is None:
+        return tidy_name(f"{first[0]} files", "files")
+    return tidy_name(f"{first[0]} {first[at][:12]}\u2013{last[at][:12]}", "files")
+
+
+# Input: name (str), default (str)
+# Output: str
+# Processing: A group name of 1 to MAX_NAME_WORDS words and at most MAX_NAME_CHARS characters, cut at word boundaries, never ending on 'and', 'of' and the like (a single long word cut at its last _ - . break, else with an ellipsis); default when nothing is left.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def tidy_name(name: str, default: str = "group") -> str:
+    words = str(name or "").replace('"', "").replace(";", " ").replace("->", " ").split()[:MAX_NAME_WORDS]
+    while len(words) > 1 and (len(" ".join(words)) > MAX_NAME_CHARS or words[-1].lower() in DANGLING):
+        words.pop()
+    text = " ".join(words)
+    if len(text) > MAX_NAME_CHARS:
+        cut = max(text.rfind(c, 0, MAX_NAME_CHARS) for c in "_-.")
+        text = text[:cut] if cut >= MAX_NAME_CHARS // 2 else text[:MAX_NAME_CHARS - 1] + "\u2026"
+    return text or tidy_name(default) if default else text
+
+
+# Input: groups (list[Group])
+# Output: None
+# Processing: Make ids valid and unique in place (slugified; a repeat gets -2, -3, ...).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def unique_ids(groups: list[Group]) -> None:
+    seen: set[str] = set()
+    for g in groups:
+        base = slugify(g.id)
+        gid, n = base, 2
+        while gid in seen:
+            gid, n = f"{base[:26]}-{n}", n + 1
+        seen.add(gid)
+        g.id = gid
+
+
+# Input: groups (list[Group])
+# Output: None
+# Processing: Make names unique in place (case-blind): a repeat gets a number, its last word dropped if it would pass the word limit.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def unique_names(groups: list[Group]) -> None:
+    seen: set[str] = set()
+    for g in groups:
+        g.name = tidy_name(g.name, g.id.replace("-", " ").replace("_", " "))
+        name, n = g.name, 2
+        while name.lower() in seen:
+            words = g.name.split()[:MAX_NAME_WORDS - 1]
+            name, n = tidy_name(" ".join(words + [str(n)])), n + 1
+        seen.add(name.lower())
+        g.name = name
+
+
+# Input: prefixes (list[str]), paths (list[str])
+# Output: list[str]
+# Processing: Prefixes that match files: as given, else ignoring case, else found after a dropped leading folder ("routes/" for "app/routes/x.py"); a prefix that still matches nothing is dropped.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def resolve_prefixes(prefixes: list[str], paths: list[str]) -> list[str]:
+    out: list[str] = []
+    for prefix in prefixes:
+        if any(p.startswith(prefix) for p in paths):
+            out.append(prefix)
+            continue
+        low = prefix.lower()
+        found = sorted({p[:len(low)] for p in paths if p.lower().startswith(low)})
+        if not found and low:
+            found = sorted({p[:i + 1 + len(low)] for p in paths for i in [("/" + p.lower()).find("/" + low)]
+                            if i > 0})
+        out += [f for f in found if f not in out]
+    return out
+
+
+# Input: groups (list[Group]) with files, path (str)
+# Output: Group | None
+# Processing: The group owning most files in the path's nearest folder that has any owned file, or None.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def nearest_group(groups: list[Group], path: str) -> Group | None:
+    parts = path.split("/")[:-1]
+    for depth in range(len(parts), 0, -1):
+        here = "/".join(parts[:depth]) + "/"
+        best = max(groups, key=lambda g: sum(1 for f in g.files if f.startswith(here)), default=None)
+        if best is not None and any(f.startswith(here) for f in best.files):
+            return best
+    return None
+
+
+# Input: text (str) an answer that failed validation, paths (list[str])
+# Output: tuple[list[Group], float]
+# Processing: Repair an answer: readable lines only, prefixes resolved, ids fixed, ties to the first group, empty groups dropped, missed files homed with their nearest folder's group (else "Other files"), the smallest groups merged so at most MAX_GROUPS remain, names trimmed and unique; also the share of files the model grouped itself.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def repair(text: str, paths: list[str]) -> tuple[list[Group], float]:
+    parsed, _, _ = parse(text or "")
+    groups = [Group(g.id, g.name, resolve_prefixes(g.prefixes, paths), g.more) for g in parsed]
+    groups = [g for g in groups if g.prefixes]
+    unique_ids(groups)
+    order = {g.id: i for i, g in enumerate(groups)}
+    owner: dict[str, str] = {}
+    for path in paths:
+        best = [(-len(p), order[g.id], g.id) for g in groups for p in g.prefixes if path.startswith(p)]
+        if best:
+            owner[path] = min(best)[2]
+    for g in groups:
+        g.files = [p for p in paths if owner.get(p) == g.id]
+    groups = [g for g in groups if g.files]
+    cover = len(owner) / len(paths) if paths else 0.0
+    if not groups:
+        return [], cover
+    rest: list[str] = []
+    for path in paths:
+        if path not in owner:
+            home = nearest_group(groups, path)
+            (home.files.append(path) if home is not None else rest.append(path))
+    groups.sort(key=lambda g: -len(g.files))
+    if len(groups) + bool(rest) > MAX_GROUPS:
+        keep = MAX_GROUPS - 1
+        rest += [p for g in groups[keep:] for p in g.files]
+        groups = groups[:keep]
+    if rest:
+        groups.append(Group("other", "Other files", sorted(rest), False, sorted(rest)))
+    for g in groups:
+        g.files = sorted(set(g.files))
+        g.more = len(g.files) > 1 and (g.more or len(g.files) > LEAF_FILES)
+    unique_ids(groups)
+    unique_names(groups)
+    return groups, cover
+
+
+# Input: groups (list[Group]), paths (list[str])
+# Output: list[str]
+# Processing: What makes a level invalid: a file in no group or two, unknown files, empty or too many groups, bad or repeated ids, names past the word or character limit, + on a one-file group, one group holding several files.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def level_problems(groups: list[Group], paths: list[str]) -> list[str]:
+    problems: list[str] = []
+    counts = Counter(p for g in groups for p in g.files)
+    wanted = set(paths)
+    if set(counts) != wanted or any(n > 1 for n in counts.values()):
+        problems.append("files not in exactly one group")
+    if not groups or len(groups) > MAX_GROUPS or (len(groups) == 1 and len(paths) > 1):
+        problems.append(f"{len(groups)} groups")
+    if len({g.id for g in groups}) != len(groups) or any(not g.id or set(g.id) - ID_CHARS for g in groups):
+        problems.append("bad or repeated ids")
+    for g in groups:
+        if not g.files:
+            problems.append(f"group {g.id} is empty")
+        if not g.name or len(g.name.split()) > MAX_NAME_WORDS or len(g.name) > MAX_NAME_CHARS:
+            problems.append(f"group {g.id}: name {g.name!r}")
+        if g.more and len(g.files) < 2:
+            problems.append(f"group {g.id}: + with one file")
+    return problems
 
 
 # Input: text (str)
@@ -375,6 +565,7 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
     prompt = build_prompt(fmap, edge_list, parent, siblings) if llm is not None else ""
     errors: list[str] = []
     groups: list[Group] = []
+    replies: list[str] = []
     tries = 0
     for tries in range(1, MAX_RETRIES + 2) if llm is not None else ():
         ask = prompt if tries == 1 else (prompt + "\n\nYour last answer had these problems; answer again:\n- "
@@ -384,12 +575,24 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
         except Exception as exc:  # a failing model is treated like a bad answer
             reply, errors = "", [f"model call failed: {type(exc).__name__}"]
             continue
-        groups, errors = validate(reply or "", paths, siblings)
+        reply = reply if isinstance(reply, str) else ""
+        replies.append(reply)
+        groups, errors = validate(reply, paths, siblings)
         if not errors:
             break
     source = "llm" if groups and not errors else "fallback"
-    if source == "fallback":
-        groups = by_folder(paths)
+    if source == "llm":
+        for g in groups:
+            g.more = len(g.files) > 1 and (g.more or len(g.files) > ALWAYS_MORE)
+        unique_names(groups)
+    else:
+        for reply in reversed(replies):  # the latest answer first: it saw the most feedback
+            fixed, cover = repair(reply, paths)
+            if cover >= MIN_REPAIR_COVER and not level_problems(fixed, paths):
+                groups, source = fixed, "repaired"
+                break
+    if source == "fallback" or level_problems(groups, paths):
+        groups, source = by_folder(paths), "fallback"
     owner = {p: g.id for g in groups for p in g.files}
     if siblings:
         for g in groups:

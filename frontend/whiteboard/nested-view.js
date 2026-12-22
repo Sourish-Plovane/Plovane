@@ -17,8 +17,8 @@ Date: 2026-12-21
     return nested && nested.more && typeof nested.path === 'string' && nested.path.trim() ? nested.path.trim() : null;
   };
 
-  // Input: reply (object)  Output: string  Processing: "Grouped by AI" only when a model really grouped this level, else "Grouped by folder".
-  const badgeText = reply => (reply && reply.mode === 'ai' && reply.source === 'llm') ? 'Grouped by AI' : 'Grouped by folder';
+  // Input: reply (object)  Output: string  Processing: "Grouped by AI" only when a model really grouped this level (as answered, or its answer repaired), else "Grouped by folder".
+  const badgeText = reply => (reply && reply.mode === 'ai' && (reply.source === 'llm' || reply.source === 'repaired')) ? 'Grouped by AI' : 'Grouped by folder';
 
   // Input: reply (object)  Output: boolean  Processing: Whether the server says the nested_ai_drawing setting is on.
   const settingOn = reply => !!(reply && reply.setting && reply.setting.on);
@@ -114,11 +114,21 @@ Date: 2026-12-21
     badge.title = text === 'Grouped by AI' ? 'The whiteboard AI grouped these files and named the groups' : text === 'Grouped by folder' ? 'These groups follow the project folders' : '';
   }
 
-  // Input: reply (object)  Output: void  Processing: Fly to the drawn level: its first group's block, so the level's groups fill the view.
+  // Input: none  Output: void  Processing: Undo what the double-click's first click did: close the details panel (a not-yet-drawn
+  //   group is not enterable, so the board opens it at once) and hide the selection toolbar, which would float over the new level.
+  function closePanel() {
+    try { window.PlovaneOpen?.close?.(); } catch (_) { /* no panel */ }
+    document.getElementById('selection-popup')?.classList.remove('show');
+    document.querySelectorAll('#blocks .nest-card.selected').forEach(card => card.classList.remove('selected'));
+  }
+
+  // Input: reply (object)  Output: void  Processing: Fly into the opened group's own block, so all its inner groups fill the view
+  //   and nothing is selected (flying to one inner group would select it, open its panel and crop its siblings).
   function showLevel(reply) {
-    const wb = window.PlovaneWhiteboard, first = reply && reply.groups && reply.groups[0];
-    if (!wb || !first) return;
-    const hit = Object.values(wb.blocks() || {}).find(b => b && b.meta && b.meta.nested && b.meta.nested.path === first.path);
+    closePanel();
+    const wb = window.PlovaneWhiteboard, where = reply && reply.where;
+    if (!wb || !where) return;
+    const hit = Object.values(wb.blocks() || {}).find(b => b && b.meta && b.meta.nested && b.meta.nested.path === where);
     if (hit) wb.flyTo(hit.id);
   }
 
@@ -130,7 +140,7 @@ Date: 2026-12-21
     onShow: showLevel,
     onSkip: block => block && window.PlovaneWhiteboard?.flyTo?.(block.id),
     onBadge: showBadge,
-    onBusy: path => path ? showBadge(`Opening ${path}…`, null) : document.getElementById('nested-badge')?.remove(),
+    onBusy: path => { if (path) { closePanel(); showBadge(`Opening ${path}…`, null); } else document.getElementById('nested-badge')?.remove(); },
   });
   Object.assign(root.PlovaneNested, exported);
 })(typeof window !== 'undefined' ? window : globalThis);

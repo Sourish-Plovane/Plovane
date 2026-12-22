@@ -38,6 +38,7 @@ const block = (path, more = true) => ({ id: path, meta: { nested: { path, more, 
   assert.equal(pathToOpen({ id: 'x' }), null);
   assert.equal(pathToOpen(undefined), null);
   assert.equal(badgeText({ mode: 'ai', source: 'llm' }), 'Grouped by AI');
+  assert.equal(badgeText({ mode: 'ai', source: 'repaired' }), 'Grouped by AI');
   assert.equal(badgeText({ mode: 'ai', source: 'fallback' }), 'Grouped by folder');
   assert.equal(badgeText({ mode: 'folders', source: 'fallback' }), 'Grouped by folder');
 

@@ -252,12 +252,15 @@ def level_of(diagram: Diagram, where: str) -> Level:
 
 # Input: name (str)
 # Output: str
-# Processing: A group name safe inside a quoted /sketch name: no quotes, ";" or "->", trimmed.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: A group name safe inside a quoted /sketch name: no quotes, ";" or "->", cut at a word boundary to MAX_NAME_CHARS.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def clean_name(name: str) -> str:
-    text = " ".join(str(name).replace('"', "").replace(";", " ").replace("->", " ").split())
-    return text[:MAX_NAME_CHARS].strip() or "group"
+    words = str(name).replace('"', "").replace(";", " ").replace("->", " ").split()
+    while len(words) > 1 and len(" ".join(words)) > MAX_NAME_CHARS:
+        words.pop()
+    text = " ".join(words)
+    return (text if len(text) <= MAX_NAME_CHARS else text[:MAX_NAME_CHARS - 1] + "\u2026") or "group"
 
 
 # Input: n (int)
@@ -271,34 +274,39 @@ def imports_label(n: int) -> str:
 
 # Input: level (Level), where (str), outside (dict[str, Group]) sibling groups by id, file_edges (list of (src, dst) paths)
 # Output: dict[str, Any]
-# Processing: A level as JSON for the frontend: groups with unique block names, directed import counts, stubs and /sketch lines.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: A level as JSON for the frontend: groups with unique block names, directed import counts, stubs (a stub whose id an inner group also uses is "^id" in edges, given as its key) and /sketch lines.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def level_reply(level: Level, where: str, outside: dict[str, Any],
                 file_edges: list[tuple[str, str]]) -> dict[str, Any]:
     from backend.whiteboard.model import slug
 
+    inside = {g.id for g in level.groups}
+    stub_ids = sorted({sid for g in level.groups for sid in g.stubs if sid in outside})
+    key = {sid: f"^{sid}" if sid in inside else sid for sid in stub_ids}  # a sibling may share an inner group's id
     taken: set[str] = set()
     label: dict[str, str] = {}
-    stub_ids = sorted({sid for g in level.groups for sid in g.stubs})
-    for gid, name in [(g.id, g.name) for g in level.groups] + [(s, outside[s].name) for s in stub_ids if s in outside]:
-        name = clean_name(name)
-        if slug(name) in taken:
-            name = clean_name(f"{name} {gid}")
+    for k, name in [(g.id, g.name) for g in level.groups] + [(key[s], outside[s].name) for s in stub_ids]:
+        base = clean_name(name)
+        name, n = base, 2
+        while slug(name) in taken:  # a stub named like an inner group: number it, words and length kept in bounds
+            name, n = clean_name(" ".join(base.split()[:nested_sketch.MAX_NAME_WORDS - 1] + [str(n)])), n + 1
         taken.add(slug(name))
-        label[gid] = name
+        label[k] = name
     owner = {p: g.id for g in level.groups for p in g.files}
     for sid in stub_ids:
-        owner.update({p: sid for p in getattr(outside.get(sid), "files", [])})
-    inside = {g.id for g in level.groups}
+        owner.update({p: key[sid] for p in getattr(outside.get(sid), "files", []) if p not in owner})
     edges = {k: v for k, v in nested_sketch.count_edges(owner, file_edges).items()
              if k[0] in inside or k[1] in inside}
     prefix = f"{where}/" if where else ""
     groups = [{"id": g.id, "path": prefix + g.id, "name": g.name, "block": label[g.id], "more": g.more,
                "file_count": len(g.files), "files": g.files[:MAX_LISTED_FILES], "prefixes": g.prefixes,
                "stubs": g.stubs} for g in level.groups]
-    stubs = [{"id": s, "name": outside[s].name, "block": label[s],
-              "count": sum(g.stubs.get(s, 0) for g in level.groups)} for s in stub_ids if s in outside]
+    stubs = [{"id": s, "name": outside[s].name, "block": label[key[s]],
+              "count": sum(g.stubs.get(s, 0) for g in level.groups)} for s in stub_ids]
+    for stub in stubs:
+        if key[stub["id"]] != stub["id"]:
+            stub["key"] = key[stub["id"]]  # the id its edges use
     lines = [f'service "{label[g.id]}"' for g in level.groups] + [f'service "{s["block"]}"' for s in stubs]
     lines += [f'"{label[a]}" -> "{label[b]}" "{imports_label(n)}"' for (a, b), n in sorted(edges.items()) if a in label and b in label]
     return {"where": where, "source": level.source, "tries": level.tries, "errors": level.errors[:10],
@@ -383,7 +391,7 @@ def free_name(ctx: Context, name: str, holder: Any) -> str:
 # Input: ctx (Context), reply (dict[str, Any])
 # Output: list[str]
 # Processing: Draw an opened group's inner groups as children of its block (drawing the levels above first if needed), with labelled import arrows.
-# Changed by: Claude
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def apply_inside(ctx: Context, reply: dict[str, Any]) -> list[str]:
     from backend.whiteboard.ops.arrows import new_arrow
@@ -420,7 +428,7 @@ def apply_inside(ctx: Context, reply: dict[str, Any]) -> list[str]:
     for stub in reply["stubs"]:
         block = nested_block(ctx, f"{up}/{stub['id']}" if up else stub["id"]) or find(ctx, stub["block"])
         if block is not None:
-            blocks[stub["id"]] = block
+            blocks[stub.get("key", stub["id"])] = block
     for edge in reply["edges"]:
         a, b = blocks.get(edge["from"]), blocks.get(edge["to"])
         if a is None or b is None or a.id == b.id:

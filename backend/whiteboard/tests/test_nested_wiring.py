@@ -235,6 +235,26 @@ def test_apply_inside_a_group_nests_its_blocks(tmp_path, monkeypatch):
     assert again.to_dict() == ws.board.to_dict()
 
 
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: Check an inner group sharing a sibling's id keeps its own arrows: the sibling stub is keyed "^id" and drawn to the right block.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_inner_id_equal_to_a_sibling_id_keeps_arrows_apart(tmp_path, monkeypatch):
+    monkeypatch.setenv(nested_draw.ENV, "1")
+    inside = INSIDE_API.replace("group routes", "group store")  # inner "store" and the top-level "store"
+    ws = project(tmp_path, FILES, llm=ScriptedLLM(TOP, inside))
+    reply = ok(ws, "/nested api")
+    stub = next(s for s in reply["stubs"] if s["id"] == "store")
+    assert stub["key"] == "^store" and stub["block"] != next(g["block"] for g in reply["groups"] if g["id"] == "store")
+    edges = {(e["from"], e["to"]): e["count"] for e in reply["edges"]}
+    assert edges == {("store", "accounts"): 1, ("store", "^store"): 1, ("accounts", "^store"): 2, ("web", "store"): 1}
+    ok(ws, "/nested api --apply")
+    labels = {(ws.board.blocks[a.source].meta["nested"]["path"], ws.board.blocks[a.target].meta["nested"]["path"]):
+              a.style.get("label") for a in ws.board.arrows.values()}
+    assert labels[("api/store", "store")] == "1 import" and labels[("api/accounts", "store")] == "2 imports"
+
 # Input: tmp_path
 # Output: None
 # Processing: Check zooming reuses the project's inputs (no re-read, no summaries in folder mode) and an edit re-reads only that file.

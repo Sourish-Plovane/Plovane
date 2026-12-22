@@ -68,7 +68,7 @@ def test_validator_rules() -> None:
     paths = list(file_map(FILES))
     _, errors = validate('group a "One" @app\ngroup a "Way too many words here" @tests/\nnonsense line', paths)
     text = "\n".join(errors)
-    assert "line 3 not understood" in text and "used twice" in text and "1 to 4 words" in text
+    assert "line 3 not understood" in text and "used twice" in text and "1 to 3 words" in text
     _, errors = validate('group a "A" @app/routes\ngroup b "B" @app/db', paths)
     assert any("2 files in no group" in e and "app/main.py" in e for e in errors)
     _, errors = validate('group a "A" @app\ngroup b "B" @app\ngroup t "T" @tests', paths)
@@ -193,3 +193,19 @@ def test_summaries_are_lazy_per_level() -> None:
     asked.clear()
     Diagram(FakeLLM("bad"), many, [], summarize=summarize).top()
     assert len(asked) <= 60 and len(set(asked)) == len(asked)
+
+
+# Input: none
+# Output: None
+# Processing: An answer still flawed after the retries is repaired when it grouped most files: bad ids, a missed file, an empty group, long names.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_flawed_answer_is_repaired_not_dropped() -> None:
+    flawed = ('Here you go:\n- group API! "HTTP API and every route handler" @./app/routes +\n'
+              '- group store "Storage" @APP/DB\ngroup ghost "Ghost" @nope/\ngroup tests "Tests" @tests/test_ord')
+    level = draw_level(FakeLLM(flawed), FILES, EDGES)
+    assert (level.source, level.tries) == ("repaired", 3) and level.errors
+    groups = {g.id: g for g in level.groups}
+    assert set(groups) == {"api", "store", "tests"} and groups["api"].name == "HTTP API"
+    assert "app/main.py" in groups["api"].files + groups["store"].files  # the missed file joins its folder's group
+    assert sorted(p for g in level.groups for p in g.files) == sorted(file_map(FILES))
