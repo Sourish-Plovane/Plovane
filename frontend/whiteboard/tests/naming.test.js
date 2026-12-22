@@ -6,7 +6,8 @@ Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plur
   folder when nothing stands out, and repeated names widened so siblings differ; no redundant words, path words
   before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats,
   numbers kept in ipv4/base64 but not http2, valid/invalid never a name word; names fit a card (at most "A & b",
-  the weaker word dropped past MAX_CHARS), raw file names collapse to their shared words, __init__.py never drives a name.
+  the weaker word dropped past MAX_CHARS), raw file names collapse to their shared words, __init__.py never drives a name;
+  CamelCase with acronyms (RNCSafeAreaView, NSURLSession, XMLParser) splits with acronyms in capitals and vendor prefixes dropped.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -162,5 +163,36 @@ const initDriven = nameGroups([
   { paths: ['pkg/__init__.py', 'pkg/routing.py', 'pkg/routes.py', 'pkg/router.py'], summaries: ['Sets up the pkg package and exposes Widget, Widget and Widget', 'Maps paths', 'Lists paths', 'Dispatches paths'] },
   { paths: ['pkg/cache.py', 'pkg/store.py'] }]);
 assert.ok(!/widget|init/i.test(initDriven[0]), `"${initDriven[0]}" is not named by __init__.py`);
+
+// CamelCase / PascalCase names with acronyms split into words, acronyms kept in capitals, vendor prefixes dropped
+// (found as "Rncsafeareaview" on an untuned React Native package).
+assert.deepEqual(words('RNCSafeAreaView'), ['rnc', 'safe', 'area', 'view']);   // plain words() keeps every word
+assert.deepEqual(pathWords('ios/RNCSafeAreaView.m').file, ['safe', 'area', 'view']);
+assert.deepEqual(pathWords('ios/NSURLSession.h').file, ['url', 'session']);
+assert.deepEqual(pathWords('ios/ABI49_0_0EXNotificationsHandler.m').file, ['notifications', 'handler']);
+assert.equal(listName(['RNCSafeAreaView.h', 'RNCSafeAreaView.m']), 'Safe area view');
+assert.equal(listName(['EXNotificationsHandler.h', 'EXNotificationsHandler.m']), 'Notifications handler');
+assert.equal(listName(['NSURLSession.h', 'NSURLSession.m']), 'URL session');
+assert.equal(listName(['UIViewController.h', 'UIViewController.m']), 'View controller');
+assert.equal(listName(['RCTBridge.h', 'RCTBridge.m']), 'Bridge');
+assert.equal(listName(['HTTPClient.ts', 'HTTPClient.spec.ts']), 'HTTP');   // HTTP is a word, never a vendor (client is a stopword)
+assert.equal(listName(['XMLParser.java', 'XMLParser.kt']), 'XML parser');
+assert.equal(listName(['XMLParser.java']), 'XML parser');
+assert.equal(listName(['RNCSafeAreaViewLocalData.h', 'RNCSafeAreaViewLocalData.m']), 'View local data');   // over 3 words: the head noun stays
+assert.notEqual(listName(['RNCSafeAreaViewMode.h', 'RNCSafeAreaViewMode.m']), listName(['RNCSafeAreaView.h', 'RNCSafeAreaView.m']));
+assert.equal(listName(['UI.js', 'UI.css']), 'UI');   // a prefix alone is the name
+assert.equal(listName(['ui-button.js', 'ui-button.css']), 'UI button');   // lower-case ui is no vendor prefix
+// A prefix most of the level shares (an unknown one) is learned and dropped; one only a few files carry stays.
+const ex = nameGroups([{ paths: ['ios/EXNotifications.m', 'ios/EXNotificationsHandler.m'] }, { paths: ['ios/EXBadge.m', 'ios/EXBadgeModule.m'] },
+  { paths: ['ios/EXSound.m', 'ios/EXSoundPlayer.m'] }]);
+assert.deepEqual(ex, ['Notifications', 'Badge', 'Sound']);
+const zz = nameGroups([{ paths: ['a/ZZQueue.m', 'a/ZZQueueWorker.m'] }, { paths: ['a/ZZCache.m', 'a/ZZCacheStore.m'] }, { paths: ['a/ZZLog.m', 'a/ZZLogger.m'] }]);
+assert.ok(zz.every(n => !/zz/i.test(n)), `learned prefix dropped: ${zz}`);
+assert.match(nameGroups([{ paths: ['a/XMLReader.ts', 'a/XMLWriter.ts'] }, { paths: ['a/JSONReader.ts', 'a/JSONWriter.ts'] }, { paths: ['a/YAMLStream.ts', 'a/YAMLLoader.ts'] }])[0], /^XML/);
+// snake_case and kebab-case do not regress.
+assert.equal(listName(['user_session.py', 'user-session.js']), 'User session');
+assert.equal(listName(['get_user_profile.py', 'set_user_profile.py']), 'User profile');
+assert.deepEqual(pathWords('src/auth/user_session.test.ts'), { folders: ['auth'], file: ['user', 'session'] });
+assert.deepEqual(nameGroups([{ paths: ['web/agent-chat.js', 'web/agent-studio.js'] }, { paths: ['web/memory_board.py', 'web/memory_3d.py'] }]), ['Agent', 'Memory']);
 
 console.log('naming.js ok');

@@ -11,6 +11,8 @@ Processing: Every path is cut into words (folders, then the file name without it
   run-together names split (boardfile -> Board file), versions are no words (http2 -> http) while numbers that are
   part of a name stay (ipv4, base64), qualifiers name nothing (isValidEmail -> email), and a name used above is widened.
   Function words (of, the, to, ...) never become name words, whatever the name was built from (a hub like functionsOf).
+  CamelCase with acronyms splits with the acronyms shown in capitals (XMLParser -> XML parser) and a vendor prefix
+  (NS, UI, RCT, RNC, EX, ABI49_0_0, or one most of the level's files share) is dropped: RNCSafeAreaView -> Safe area view.
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
@@ -46,15 +48,55 @@ Date: 2026-12-22
     'what when where why how all any each every some such about after before over under up out'
   ).split(' '));
   const UPPER = new Set(['api', 'ui', 'ux', 'css', 'html', 'js', 'mcp', 'llm', 'ai', 'db', 'sql', 'cli', 'http',
-    'https', 'url', 'json', 'id', 'io', 'sdk', 'jwt', 'oauth', 'smtp', 'ci', 'gpu', 'ml', 'pdf', 'csv', 'svg', 'sse']);
+    'https', 'url', 'json', 'id', 'io', 'sdk', 'jwt', 'oauth', 'smtp', 'ci', 'gpu', 'ml', 'pdf', 'csv', 'svg', 'sse',
+    'xml', 'tcp', 'udp', 'dns', 'ssl', 'tls', 'ssh', 'ftp', 'rpc', 'uri', 'utc', 'gif', 'png', 'jpeg']);
+  // Vendor prefixes on native class names (NSURLSession, UIViewController, RCTBridge, RNCSafeAreaView,
+  // EXNotificationsHandler, ABI49_0_0...): a capitalised prefix before another word says whose code it is, never
+  // what it does, so it is dropped from names. Lower-case ui-button keeps its word; a prefix alone (UI.js) stays.
+  const VENDOR = new Set(['ns', 'ui', 'cg', 'ca', 'cf', 'cl', 'av', 'mk', 'sk', 'wk', 'rct', 'rn', 'rnc', 'rns', 'ex', 'abi']);
+  // Acronyms seen in capitals in the names being named (XMLParser -> xml): shown in capitals like UPPER. Set while
+  // nameGroups or listName runs (both synchronous), so display() needs no extra argument.
+  let seenUpper = new Set();
 
   // Words whose number is part of the name, never a version: address families, encodings, hashes, number widths
   // (ipv4, utf8, base64, sha256, int32, float64). "ipv" or "base" alone would name something else or nothing.
   const NUMBERED = /^(ipv|utf|ucs|base|sha|int|uint|float|bigint|biguint|latin)\d+$/;
   // Input: text (string)  Output: string[]  Processing: Lower-case words of a name: fooBar_baz-qux.v2 -> foo, bar, baz, qux, v2 (a number after three letters or more is dropped: http2 -> http, unless it is part of the name: ipv4, base64).
-  const words = text => String(text || '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .split(/[^A-Za-z0-9]+/).map(w => w.toLowerCase()).map(w => NUMBERED.test(w) ? w : w.replace(/^([a-z]{3,})\d+$/, '$1')).filter(Boolean);   // alpha12 -> alpha, http2 -> http, ipv4 stays
+  //   drop (optional; true or a Set of learned prefixes): the text is a file or folder name, so a vendor prefix is dropped (see dropVendor).
+  const words = (text, drop) => { const t = tokens(text, !!drop); return (drop ? dropVendor(t, drop) : t)
+    .map(w => w.toLowerCase()).map(w => NUMBERED.test(w) ? w : w.replace(/^([a-z]{3,})\d+$/, '$1')).filter(Boolean) };   // alpha12 -> alpha, http2 -> http, ipv4 stays
+
+  // Input: text (string), isName (boolean)  Output: string[]  Processing: The words of a text in their own case, split at
+  //   camelCase and acronym ends (RNCSafeAreaView -> RNC, Safe, Area, View; XMLParser -> XML, Parser); in a name, an Expo
+  //   version prefix (ABI49_0_0) goes and a vendor prefix run into an acronym is cut off it (NSURL -> NS, URL).
+  function tokens(text, isName) {
+    const raw = String(text || '').replace(isName ? /^ABI\d+(?:_\d+)*_?(?=[A-Za-z])/ : /^$/, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
+    if (!isName || !raw.length || !/^[A-Z]{4,}$/.test(raw[0])) return raw;
+    const v = [...VENDOR].sort((a, b) => b.length - a.length).find(p => raw[0].toLowerCase().startsWith(p) && UPPER.has(raw[0].slice(p.length).toLowerCase()));
+    return v ? [raw[0].slice(0, v.length), raw[0].slice(v.length), ...raw.slice(1)] : raw;
+  }
+  // Input: t (string)  Output: boolean  Processing: Whether a word was written as an acronym (2-5 capitals: RNC, XML, HTTP; not README).
+  const isAcronym = t => /^[A-Z]{2,5}$/.test(t);
+  // Input: toks (string[], own case), learned (true or Set of lower-case prefixes)  Output: string[]  Processing: The
+  //   words without a leading vendor prefix: a known one (NS, UI, RCT, RNC, EX...) or one most of the level's files
+  //   share (learned), unless it is a word in its own right (HTTPClient keeps HTTP). Nothing is dropped from a
+  //   one-word name.
+  function dropVendor(toks, learned) {
+    if (toks.length < 2 || !isAcronym(toks[0])) return toks;
+    const lead = toks[0].toLowerCase();
+    return VENDOR.has(lead) || (learned instanceof Set && learned.has(lead) && !UPPER.has(lead)) ? toks.slice(1) : toks;
+  }
+  // Input: names (string[]: file names or paths)  Output: Set<string>  Processing: The acronym prefixes (lower-case)
+  //   that lead most of the names (at least 3 and more than half): EXNotifications, EXBadge, EXSound -> ex.
+  function learnVendor(names) {
+    const counts = new Map(), list = (names || []).map(n => String(n).split('/').pop().replace(/^[._]+/, '').split('.')[0]).filter(Boolean);
+    list.forEach(n => { const t = tokens(n, true); if (t.length >= 2 && isAcronym(t[0])) counts.set(t[0].toLowerCase(), (counts.get(t[0].toLowerCase()) || 0) + 1) });
+    return new Set([...counts].filter(([, c]) => c >= 3 && c > list.length / 2).map(([k]) => k));
+  }
+  // Input: names (string[])  Output: Set<string>  Processing: The words the names write in capitals (XMLParser -> xml), vendor prefixes left out.
+  const upperOf = (names, learned) => new Set((names || []).flatMap(n => String(n).split('/').flatMap(part => dropVendor(tokens(part.split('.')[0], true), learned || true)))
+    .filter(isAcronym).map(t => t.toLowerCase()));
 
   // Input: word (string)  Output: string  Processing: The word with a plural ending folded: sessions -> session, queries -> query.
   const stem = word => word.length > 4 && word.endsWith('ies') ? word.slice(0, -3) + 'y'
@@ -64,16 +106,17 @@ Date: 2026-12-22
   const meaningful = word => word.length >= 2 && !/^\d+$/.test(word) && !STOPWORDS.has(word) && !STOPWORDS.has(stem(word));
 
   // Input: path (string)  Output: {folders: string[], file: string[]}  Processing: The words of a path's folders and of its file name (extensions dropped).
-  function pathWords(path) {
+  function pathWords(path, learned) {
     // A version is not a word: ts5.6 and python3.11 are named by their letters, never "ts5" cut from "ts5.6".
     const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean).map(p => p.replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1'));
     const name = (parts.pop() || '').replace(/^\.+/, '');
     const bare = name.includes('.') ? name.slice(0, name.indexOf('.')) || name : name;
-    return { folders: parts.flatMap(words).filter(meaningful), file: words(bare).filter(meaningful) };
+    const drop = learned || true;
+    return { folders: parts.flatMap(p => words(p, drop)).filter(meaningful), file: words(bare, drop).filter(meaningful) };
   }
 
   // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js and utils.py name nothing).
-  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0]).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
+  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0], true).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
 
   // Input: paths (string[])  Output: string  Processing: The deepest folder every path sits in ("" when they share none).
   function commonFolder(paths) {
@@ -92,9 +135,10 @@ Date: 2026-12-22
     'username', 'usernames', 'nickname', 'hostname', 'dirname', 'basename', 'rename', 'codename', 'webview', 'listview']);
   // Input: word (string)  Output: string  Processing: How a word is shown: acronyms in capitals (api -> API, apis -> APIs), run-together names split (boardfile -> board file), the rest as is.
   const display = word => {
-    if (UPPER.has(word)) return word.toUpperCase();
+    if (/\s/.test(word)) return word.split(/\s+/).map(display).join(' ');   // a phrase: each word shown as it would be alone
+    if (UPPER.has(word) || seenUpper.has(word)) return word.toUpperCase();
     if (NUMBERED.test(word) && /^(ipv|utf|ucs|sha)/.test(word)) return word.replace(/^[a-z]+/, p => p === 'ipv' ? 'IPv' : p.toUpperCase());   // IPv4, UTF8, SHA256
-    if (/s$/.test(word) && UPPER.has(word.slice(0, -1))) return word.slice(0, -1).toUpperCase() + 's';
+    if (/s$/.test(word) && (UPPER.has(word.slice(0, -1)) || seenUpper.has(word.slice(0, -1)))) return word.slice(0, -1).toUpperCase() + 's';
     const m = !WHOLE.has(word) && COMPOUND_TAIL.exec(word);
     return m ? `${m[1]} ${m[2]}` : word;
   };
@@ -119,7 +163,7 @@ Date: 2026-12-22
   // Qualifiers that say how, never what: dismissNotificationAsync and DismissAllNotificationsAsync are both about dismissing notifications.
   const QUALIFIERS = new Set('async sync await all any each every some none default base generic simple basic my own'.split(' '));
   // Input: name (string)  Output: string[]  Processing: The words a file or group name is about: camelCase split, extensions and qualifiers dropped.
-  const nameWords = name => words(String(name || '').split('/').pop().replace(/^[._]+/, '').replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0])
+  const nameWords = (name, learned) => words(String(name || '').split('/').pop().replace(/^[._]+/, '').replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0], learned || true)
     .filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !QUALIFIERS.has(w));
   // A package's __init__.py or index.js says only "this folder"; a file named so never names its group while siblings say more.
   const PACKAGE_FILE = /^(?:__init__|__main__|index|mod)(?:\.[a-z0-9]+)*$/i;
@@ -133,17 +177,24 @@ Date: 2026-12-22
    *   files (__init__.py, index.js) are left out while other names remain. "" when nothing is left.
    */
   function listName(names) {
+    const prev = seenUpper, learned = learnVendor(names);
+    seenUpper = new Set([...prev, ...upperOf(names, learned)]);
+    try { return listNameOf(names, learned) } finally { seenUpper = prev }
+  }
+  function listNameOf(names, learned) {
     const all = [...new Set((names || []).map(String).filter(Boolean))];
     const kept = all.filter(n => !PACKAGE_FILE.test(n.split('/').pop().replace(/^\.+(?=[^.])/, '')));
-    const list = (kept.length ? kept : all).map(n => ({ raw: n, ws: nameWords(n) })).filter(x => x.ws.length);
+    const list = (kept.length ? kept : all).map(n => ({ raw: n, ws: nameWords(n, learned) })).filter(x => x.ws.length);
     if (!list.length) return fit(all.map(n => n.split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0].replace(/^[._]+|[._]+$/g, '').replace(/[_-]+/g, ' ')).filter(Boolean));
     if (list.length >= 2) {
       const shared = list[0].ws.filter(w => meaningful(w) && list.every(x => x.ws.some(v => stem(v) === stem(w))));
-      const uniq = [...new Set(shared.map(stem))].slice(0, 3);
+      // Too long a phrase keeps its last words: the head noun comes last (RNCSafeAreaViewManager -> "Area view manager",
+      // never "Safe area view" for every RNCSafeAreaView* file).
+      const uniq = [...new Set(shared.map(stem))].slice(-3);
       if (uniq.length) {
         const shown = uniq.map(k => { const forms = list.flatMap(x => x.ws.filter(v => stem(v) === k)); return forms.find(v => v !== k && v.endsWith('s')) || forms[0] });
         let phrase = shown.map(display).join(' ');
-        while (shown.length > 1 && phrase.length > MAX_CHARS) { shown.pop(); phrase = shown.map(display).join(' ') }
+        while (shown.length > 1 && phrase.length > MAX_CHARS) { shown.shift(); phrase = shown.map(display).join(' ') }
         return phrase[0].toUpperCase() + phrase.slice(1);
       }
     }
@@ -158,7 +209,7 @@ Date: 2026-12-22
    *   summary counts only when the group holds nothing else. forms counts the spellings seen, so the
    *   name shows "sessions" when the files say sessions.
    */
-  function termWeights(group) {
+  function termWeights(group, learned) {
     const paths = (group && group.paths) || [], summaries = (group && group.summaries) || [];
     const weights = new Map(), forms = new Map(), carried = [];
     const size = Math.max(1, paths.length);
@@ -173,7 +224,7 @@ Date: 2026-12-22
         if (!forms.has(key)) forms.set(key, new Map());
         forms.get(key).set(word, (forms.get(key).get(word) || 0) + 1);
       };
-      const { folders, file } = pathWords(path);
+      const { folders, file } = pathWords(path, learned);
       folders.forEach(w => add(w, FOLDER_WEIGHT));
       file.forEach(w => add(w, file.length > 1 ? FILE_WEIGHT * PART_WEIGHT : FILE_WEIGHT));
       carried.push(new Set(best.keys()));   // a name speaks for a file when its path says so (summaries only rank words)
@@ -199,7 +250,13 @@ Date: 2026-12-22
    *   "Files". Names that would repeat among siblings, or repeat a name in avoid, get the next distinctive word added.
    */
   function nameGroups(groups, avoid) {
-    const list = (groups || []).map(termWeights);
+    const paths = (groups || []).flatMap(g => (g && g.paths) || []), learned = learnVendor(paths);
+    const prev = seenUpper;
+    seenUpper = new Set([...prev, ...upperOf(paths, learned)]);
+    try { return nameGroupsOf(groups, avoid, learned) } finally { seenUpper = prev }
+  }
+  function nameGroupsOf(groups, avoid, learned) {
+    const list = (groups || []).map(g => termWeights(g, learned));
     const df = new Map();
     list.forEach(g => g.weights.forEach((w, key) => { if (w > 0) df.set(key, (df.get(key) || 0) + 1) }));
     const n = list.length;
@@ -225,12 +282,12 @@ Date: 2026-12-22
     // files carry one of them. When no words do: the group's common folder, else (two or three files) the files
     // themselves ("App & theme"), else the words that cover the most.
     const majority = g => Math.floor(g.size / 2) + 1;
-    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
+    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p, learned).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
     // A one-word name whose word always comes with another in the same file names (dismissNotificationAsync,
     // DismissAllNotificationsAsync) takes that word too, as a phrase in the files' order: "Dismiss notifications".
     const shared = (i, key) => {
       const g = list[i], top = ranked[i][0][1];
-      const named = (groups[i].paths || []).map(p => pathWords(p).file.map(stem)).filter(f => f.includes(key));
+      const named = (groups[i].paths || []).map(p => pathWords(p, learned).file.map(stem)).filter(f => f.includes(key));
       if (named.length < 2) return '';
       const next = ranked[i].find(([k, sc]) => k !== key && sc >= top * KEEP_RATIO && named.every(f => f.includes(k)));
       if (!next) return '';
@@ -263,7 +320,7 @@ Date: 2026-12-22
       const folder = commonFolder(groups[i].paths || []).split('/').pop();
       const files = [...new Set(stemsOf(i))];
       if (hub.length && files.length > 3) return fit(hub);
-      if (folder) return join(words(folder).length ? [words(folder).join(' ')] : [folder]);
+      if (folder) return join(words(folder, true).length ? [words(folder, true).join(' ')] : [folder]);
       // Two or three files: the words they share ("Dismiss notifications"), else the files themselves when short.
       const own = groups[i].paths || [];   // listName leaves package files (__init__.py) out while others remain
       if (own.length >= 2 && own.length <= 3) {
@@ -274,7 +331,7 @@ Date: 2026-12-22
       // No words speak for most files: the words that stand out most (as before), never a long "& more" list.
       const top = pick(i, COVER_WORDS);
       if (top.length) return fit(top);
-      return folder ? join(words(folder).length ? [words(folder).join(' ')] : [folder]) : 'Files';
+      return folder ? join(words(folder, true).length ? [words(folder, true).join(' ')] : [folder]) : 'Files';
     });
     // Siblings with the same name: widen each with its next best word that the others lack.
     const seen = new Map();
