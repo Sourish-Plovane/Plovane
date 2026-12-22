@@ -49,3 +49,20 @@ def test_free_file_summaries_read_like_sentences():
     assert free_summary("app/settings.py", "DEBUG = True\nPORT = 80\n") == "Settings: DEBUG and PORT"
     newer = "def first[T](items: list[T]) -> T:\n    return items[0]\n\ndef last(items):\n    return items[-1]\n"
     assert free_summary("app/util.py", newer) == "Defines first and last"
+
+
+# Input: none
+# Output: None
+# Processing: A file's Input/Output/Processing header gives its summary, but only when it is the comment at the top.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def test_free_summary_reads_the_file_header():
+    py = "# Input: x\n# Output: y\n# Processing: Adds two numbers and\n#   returns the total\n# Date: 2026\nimport os\n"
+    assert free_summary("a.py", py) == "Adds two numbers and returns the total"
+    js = "/*\nInput: a\nOutput: b\nProcessing: Draws the map\nChanged by: X\n*/\n(() => {\n/** Processing: inner */\n})()\n"
+    assert free_summary("b.js", js) == "Draws the map"
+    html = "<!doctype html>\n<!--\nInput: none\nOutput: The contact page\n-->\n<html></html>\n"
+    assert free_summary("c.html", html) == "The contact page"
+    late = "const x = 1;\n/* Processing: not the file's header */\n"
+    assert "not the file" not in free_summary("d.js", late)
+    assert free_summary("e.py", '"""Handles the forum."""\nimport os\n') == "Handles the forum."

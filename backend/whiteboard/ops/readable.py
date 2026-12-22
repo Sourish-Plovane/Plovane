@@ -93,12 +93,65 @@ def listing(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+HEADER_FIELD = re.compile(r"^\s*(?:[*#/!<\-]+\s*)?(Input|Output|Processing|Changed by|Date)\s*:\s*(.*)$")
+"""One field of a file header written as Input / Output / Processing / Changed by / Date, in any comment style."""
+
+
+# Input: text (str)
+# Output: str
+# Processing: What a file says it does in its Input/Output/Processing header: the Processing field (its
+#   continuation lines joined), else the Output field; "" when the comment at the top of the file has no such header.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def header_purpose(text: str) -> str:
+    comment: list[str] = []  # the file's leading comment, one entry per line, without comment marks
+    closing = None  # the mark that ends the block comment being read
+    for line in text.splitlines()[:60]:
+        bare = line.strip()
+        if closing is None:
+            start = next((pair for pair in (("/*", "*/"), ("<!--", "-->"), ('"""', '"""'), ("'''", "'''"))
+                          if bare.startswith(pair[0])), None)
+            if start:
+                bare = bare[len(start[0]):]
+                if start[1] not in bare:
+                    closing = start[1]
+                comment.append(bare.split(start[1])[0])
+            elif bare.startswith(("#", "//")) or not bare or bare.lower().startswith("<!doctype"):
+                comment.append(bare.lstrip("#/!").strip() if not bare.startswith("#!") else "")
+            else:
+                break  # the first line of code: a header only counts at the top of the file
+        else:
+            if closing in bare:
+                bare, closing = bare.split(closing)[0], None
+            comment.append(re.sub(r"^\*+\s?", "", bare))
+    fields: dict[str, list[str]] = {}
+    current = None
+    for line in comment:
+        if m := HEADER_FIELD.match(line):
+            current = m.group(1) if m.group(1) not in fields else None
+            if current:
+                fields[current] = [m.group(2).strip()]
+        elif current and line.strip():
+            fields[current].append(line.strip())
+        else:
+            current = None
+    for key in ("Processing", "Output"):
+        words = " ".join(fields.get(key, [])).strip()
+        words = re.sub(r"\s*(\*/|-->)\s*$", "", words).strip()
+        if words and not re.fullmatch(r"(none|n/a|-)\.?", words, re.I):
+            return words[0].upper() + words[1:]
+    return ""
+
+
 # Input: path (str), text (str)
 # Output: str
-# Processing: A free one-line summary of a file from its docstring, leading comment or definitions.
+# Processing: A free one-line summary of a file: its Input/Output/Processing header first, then its docstring,
+#   leading comment or definitions.
 # Changed by: Claude Code
-# Date: 2026-11-21
+# Date: 2026-12-21
 def free_summary(path: str, text: str) -> str:
+    if purpose := header_purpose(text):
+        return first_sentence(purpose)
     language = codegen.language_of(path) or path.rsplit(".", 1)[-1]
     if path.endswith(".py"):
         try:

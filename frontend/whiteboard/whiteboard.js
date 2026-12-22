@@ -136,7 +136,8 @@ Date: 2026-11-14
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
   const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
-  const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,slot:2,file:3,class:4,function:4,group:4,step:4,code:5,note:6};
+  const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};  // see ensureGroups
+  const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
   const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
   // own zoom path and camera. Switching boards saves the current one's view and restores the next.
@@ -171,7 +172,50 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function boardBlocks(){return (state.data?.board||state.data||{}).blocks||{}}
+  function boardBlocks(){const raw=rawBlocks();return ensureGroups(raw).merged||raw}
+  /**
+   * Input: none
+   * Output: object
+   * Processing: The board's own blocks by id, without the groups drawn for crowded levels.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function rawBlocks(){return (state.data?.board||state.data||{}).blocks||{}}
+  /* ---- Groups for crowded levels (grouping.js) ----
+   * A level with more than PlovaneGrouping.MAX_CARDS blocks shows them gathered into named groups (tests, settings,
+   * files that share a name or import each other, ...), nested where needed. Groups are drawn only: they are
+   * never sent to the server, so commands, files and undo see the real blocks. Recomputed when the board changes. */
+  /**
+   * Input: raw (object)
+   * Output: object
+   * Processing: The groups for every crowded level of the board (cached per board version): merged (real and group
+   *   blocks by id), kids (level id or '' for the top -> the ids it shows) and parentOf (block id -> its group).
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function ensureGroups(raw){if(groupsCache.src===raw)return groupsCache;groupsCache.src=raw;groupsCache.merged=null;groupsCache.kids=new Map();groupsCache.parentOf=new Map();
+    const G=window.PlovaneGrouping;if(!G)return groupsCache;const virtual={},byParent=new Map();
+    Object.values(raw).forEach(b=>{if(HIDDEN.has(b.kind))return;const key=b.parent&&raw[b.parent]?b.parent:'';if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(b)});
+    const arrows=state.data?.arrows?.length?state.data.arrows:Object.values((state.data?.board||state.data||{}).arrows||{});
+    // Input: list (object[])  Output: [string,string][]  Processing: The arrows between these blocks, counting arrows to anything inside them.
+    const edgesAmong=list=>{const inList=new Map(list.map(b=>[b.id,b]));const holder=id=>{let cur=raw[id],guard=0;while(cur&&guard++<40){if(inList.has(cur.id))return cur.id;cur=raw[cur.parent]}return null};
+      const out=[];arrows.forEach(a=>{const s=holder(a.source||a.from),t=holder(a.target||a.to);if(s&&t&&s!==t)out.push([s,t])});return out};
+    // Input: levelId (string), list (object[]), edges (array), depth (number)  Output: void  Processing: Group one level and, inside each big group, its members.
+    const place=(levelId,list,edges,depth)=>{const units=depth>3?null:G.group(sortLevel(list),edges);if(!units)return;
+      groupsCache.kids.set(levelId,units.map(u=>u.isGroup?register(u,levelId,edges,depth):u.id))};
+    const register=(g,parentId,edges,depth)=>{const id=`group:${parentId||'top'}:${g.key}`;virtual[id]={id,kind:'group',name:g.name,parent:parentId||null,meta:{summary:g.summary,virtual:true,count:g.members.length}};
+      const members=g.members.map(m=>m.isGroup?register(m,id,edges,depth+1):m.id);groupsCache.kids.set(id,members);members.forEach(m=>groupsCache.parentOf.set(m,id));
+      const real=g.members.filter(m=>!m.isGroup);if(real.length===g.members.length&&real.length>G.MAX_CARDS)place(id,real,edges,depth+1);return id};
+    for(const [key,list] of byParent){const shown=outlineFilter(list);if(shown.length>G.MAX_CARDS)place(key,shown,edgesAmong(shown),0)}
+    groupsCache.merged=Object.keys(virtual).length?Object.assign({},raw,virtual):null;return groupsCache}
+  /**
+   * Input: b (object)
+   * Output: string | null
+   * Processing: The block a block is drawn inside: its group on a crowded level, else its parent.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function drawnParent(b){if(!b)return null;ensureGroups(rawBlocks());return groupsCache.parentOf.get(b.id)||b.parent||null}
   /**
    * Input: b (object)
    * Output: number
@@ -187,9 +231,26 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function childrenOf(id){const all=boardBlocks();let list=Object.values(all).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!all[b.parent]):b.parent===id));
-    if(list.some(b=>b.meta?.source==='ai'))list=list.filter(b=>b.meta?.source==='ai'||!['function','class','step'].includes(b.kind));
-    return list.sort((a,b)=>(KIND_ORDER[a.kind]??7)-(KIND_ORDER[b.kind]??7)||lineOf(a)-lineOf(b)||String(a.name).localeCompare(String(b.name)))}
+  function childrenOf(id){const raw=rawBlocks(),cache=ensureGroups(raw),all=cache.merged||raw,grouped=cache.kids.get(id==null?'':id);
+    if(grouped)return grouped.map(k=>all[k]).filter(Boolean);
+    if(all[id]?.meta?.virtual)return [];
+    return sortLevel(outlineFilter(Object.values(raw).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))))}
+  /**
+   * Input: list (object[])
+   * Output: object[]
+   * Processing: A level's blocks without the parser's function blocks once the AI has outlined that code.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function outlineFilter(list){return list.some(b=>b.meta?.source==='ai')?list.filter(b=>b.meta?.source==='ai'||!['function','class','step'].includes(b.kind)):list}
+  /**
+   * Input: list (object[])
+   * Output: object[]
+   * Processing: A level's blocks in reading order: services, then folders, then files, then code; by line; by name.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function sortLevel(list){return list.slice().sort((a,b)=>(KIND_ORDER[a.kind]??7)-(KIND_ORDER[b.kind]??7)||lineOf(a)-lineOf(b)||String(a.name).localeCompare(String(b.name)))}
   /**
    * Input: b (object)
    * Output: object | null
@@ -389,7 +450,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-27
    */
-  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,holder=id=>{let b=all[id],guard=0;while(b&&guard++<20){const it=nest.items.get(b.id);if(it&&it.level===1)return b.id;b=all[b.parent]}return null};
+  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,holder=id=>{let b=all[id],guard=0;while(b&&guard++<20){const it=nest.items.get(b.id);if(it&&it.level===1)return b.id;b=all[drawnParent(b)]}return null};
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
     const seen=new Set(),arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{});
     const groups=new Map();arrows.forEach(a=>{const s=holder(a.source||a.from||a.source_node_id),t=holder(a.target||a.to||a.target_node_id);if(!s||!t||s===t)return;const key=s+'>'+t;if(!groups.has(key))groups.set(key,{s,t,first:a,endpoints:[],detail:[],ids:[]});const g=groups.get(key);g.ids.push(a.id);(a.meta?.detail||[]).forEach(d=>{if(!g.detail.includes(d))g.detail.push(d)});if(a.endpoint&&!g.endpoints.includes(a.endpoint))g.endpoints.push(a.endpoint)});
@@ -408,7 +469,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function bindCards(){$$('#blocks .nest-card').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();state.selected=n.dataset.block;$$('#blocks .nest-card').forEach(x=>x.classList.toggle('selected',x===n));showSelection(n);window.PlovaneOpen?.open(n.dataset.block)});n.addEventListener('dblclick',e=>{e.stopPropagation();flyInto(n.dataset.block)})});
+  function bindCards(){$$('#blocks .nest-card').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();state.selected=n.dataset.block;$$('#blocks .nest-card').forEach(x=>x.classList.toggle('selected',x===n));showSelection(n);if(!boardBlocks()[n.dataset.block]?.meta?.virtual)window.PlovaneOpen?.open(n.dataset.block)});n.addEventListener('dblclick',e=>{e.stopPropagation();flyInto(n.dataset.block)})});
     $$('#blocks .nest-tile').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();const parent=nest.items.get(n.dataset.tile)?.parent;state.selected=n.dataset.tile;const card=parent&&$(`#blocks .nest-card[data-block="${CSS.escape(parent)}"]`);if(card)showSelection(card,n.dataset.tile);window.PlovaneOpen?.open(n.dataset.tile)});n.addEventListener('dblclick',e=>{e.stopPropagation();flyTo(n.dataset.tile)})})}
   /**
    * Input: none
@@ -427,7 +488,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function renderFocusBar(){const top=nest.stack[nest.stack.length-1],b=top?.id?boardBlocks()[top.id]:null,bar=$('#focus-bar');if(!bar)return;const src=b&&(b.path||b.meta?.file),code=b&&(codeSource(b)||b.kind==='file'),folderSub=b&&b.kind==='folder'&&subboardFor(b.id);const canLeave=nest.stack.length>1||!!currentBoard().parent;
-    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (creates a .plo marker). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b?'<button data-action="focus-info">ⓘ</button>':''}`}
+    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (creates a .plo marker). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b&&!b.meta?.virtual?'<button data-action="focus-info">ⓘ</button>':''}`}
   /**
    * Input: none
    * Output: object
@@ -556,7 +617,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function flyTo(id){const all=boardBlocks();if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[b.parent]}
+  function flyTo(id){const all=boardBlocks();if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[drawnParent(b)]}
     nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=grid(kids.length,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
     if(nest.stack[nest.stack.length-1].id!==id)state.selected=id;render();fit();fadeIn()}
   /**
@@ -654,7 +715,8 @@ Date: 2026-11-14
     }
     host.onclick=e=>{if(e.target.closest('[data-action],[data-command]'))return;const open=e.target.closest('[data-open]');if(open)flyTo(open.dataset.open)};
   }
-  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button><button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
+  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;if(b.meta?.virtual){p.innerHTML=`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in · ${b.meta.count} inside</button>`;p.classList.add('show');return}
+    p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button><button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
   /**
    * Input: command (string), result (object)
    * Output: string | null
