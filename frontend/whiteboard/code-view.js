@@ -3,7 +3,9 @@ Input: Current whiteboard view and selected file
 Output: Plain-English file blocks and the code reader panel
 Processing: Draws file details at the right zoom level and opens the code reader: imports folded into one
   "Setup" row, long functions in labelled foldable blocks, a sticky current-function header and a jump list
-  (analysis in code-blocks.js); Edit hands the file to the editor tabs
+  (analysis in code-blocks.js); the labelled comment above each def (Input / Output / Processing / Changed by /
+  Date) folds into one muted line with its Processing text. Files clicked in the Explorer open here first; Edit
+  hands the file to the editor tabs at the current function
 Changed by: Claude Code
 Date: 2026-12-21
 */
@@ -279,6 +281,12 @@ Date: 2026-12-21
     }
     info.blocks.forEach(b => folds.push({ kind: 'block', start: b.start, end: b.end, title: b.title, from: b.from, indent: b.indent,
       sub: `${b.end - b.start + 1} lines` }))
+    // The labelled comment above a def (Input / Output / Processing / Changed by / Date) folds into one muted
+    // line with its Processing text; dropped where it would cross another fold's edge.
+    const crosses = d => folds.some(f => f.start <= d.end && f.end >= d.start && !(f.start <= d.start && d.end <= f.end))
+    ;(info.docs || []).forEach(d => {
+      if (!crosses(d)) folds.push({ kind: 'doc', start: d.start, end: d.end, title: d.text || 'Notes', indent: d.indent, def: d.def })
+    })
     folds.sort((a, b) => a.start - b.start || b.end - a.end) // outer folds first, so nested ones open inside them
     reader.info = { path, lines: lines.length, items: info.items, folds }
     const heads = new Map(info.items.filter(item => item.end - item.start >= 2).map(item => [item.start, item]))
@@ -290,6 +298,11 @@ Date: 2026-12-21
       for (let fold = folds[next]; fold && fold.start === n; fold = folds[++next]) {
         openFolds.push(fold)
         const open = foldOpen(path, fold)
+        if (fold.kind === 'doc') {
+          html += `<div class="cv-fold doc${open ? ' open' : ''}" data-fold="${fold.start}"><button class="cv-fold-head cv-doc-head" data-fd="fold" data-start="${fold.start}"
+            aria-expanded="${open}" style="--i:${fold.indent}" title="${open ? 'Hide' : 'Show'} the full comment (lines ${fold.start}–${fold.end})"><span class="cv-doc-mark" aria-hidden="true">↳</span><span class="cv-doc-text">${esc(fold.title)}</span></button><div class="cv-fold-body">`
+          continue
+        }
         html += `<div class="cv-fold ${fold.kind}${open ? ' open' : ''}" data-fold="${fold.start}">
           <button class="cv-fold-head" data-fd="fold" data-start="${fold.start}" aria-expanded="${open}" style="--i:${fold.indent}"
             title="${open ? 'Fold' : 'Unfold'} lines ${fold.start}–${fold.end}"><span class="cv-chev" aria-hidden="true">›</span><b>${esc(fold.title)}</b><span class="cv-sub">· ${esc(fold.sub)}</span>${fold.detail ? `<span class="cv-detail">${esc(fold.detail)}</span>` : ''}<span class="cv-range">${fold.start}–${fold.end}</span></button><div class="cv-fold-body">`
@@ -321,7 +334,11 @@ Date: 2026-12-21
     probe: for (const dy of [0, 12, 24, 40]) { // a gap above a definition is not a row: look a little lower
       for (const x of [box.left + 24, box.left + 90]) {
         const row = document.elementFromPoint(x, y + dy)?.closest('[data-ln],.cv-fold-head')
-        if (row && scroller.contains(row)) { line = +(row.dataset.ln || row.dataset.start); break probe }
+        if (row && scroller.contains(row)) {
+          line = +(row.dataset.ln || row.dataset.start)
+          if (row.matches('.cv-doc-head')) line = reader.info.folds.find(f => f.kind === 'doc' && f.start === line)?.def || line // the def it describes
+          break probe
+        }
       }
     }
     const chain = line ? around(line) : [], inner = chain[chain.length - 1]
@@ -356,7 +373,8 @@ Date: 2026-12-21
     el.classList.toggle('open', open)
     const head = el.querySelector('.cv-fold-head')
     head.setAttribute('aria-expanded', open)
-    head.title = `${open ? 'Fold' : 'Unfold'} lines ${head.dataset.start}–${reader.info?.folds.find(f => f.start === +start)?.end ?? ''}`
+    const fold = reader.info?.folds.find(f => f.start === +start)
+    head.title = fold?.kind === 'doc' ? `${open ? 'Hide' : 'Show'} the full comment (lines ${fold.start}–${fold.end})` : `${open ? 'Fold' : 'Unfold'} lines ${head.dataset.start}–${fold?.end ?? ''}`
     if (!reader.folds.has(panel.path)) reader.folds.set(panel.path, new Map())
     reader.folds.get(panel.path).set(+start, open)
     updateSticky()
@@ -369,7 +387,8 @@ Date: 2026-12-21
     ;(reader.info?.folds || []).forEach(f => { if (f.start < line && line <= f.end) toggleFold(f.start, true) })
     const row = scroller.querySelector(`[data-ln="${line}"]`)
     if (!row) return
-    const target = row.closest('.cv-fold') && +row.closest('.cv-fold').dataset.fold === line ? row.closest('.cv-fold') : row
+    const doc = reader.info?.folds.find(f => f.kind === 'doc' && f.def === line) // keep a def's one-line summary in view above it
+    const target = (doc && scroller.querySelector(`.cv-fold[data-fold="${doc.start}"]`)) || (row.closest('.cv-fold') && +row.closest('.cv-fold').dataset.fold === line ? row.closest('.cv-fold') : row)
     const sticky = scroller.querySelector('.cv-sticky')
     scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (sticky?.offsetHeight || 0) - 6
     if (flash) { row.classList.remove('cv-flash'); void row.offsetWidth; row.classList.add('cv-flash') }
@@ -561,33 +580,8 @@ Date: 2026-12-21
   }
   document.addEventListener('click', e => { if (e.target.closest('#file-detail')) onClick(e) })
 
-  // "Read code" on the panel a clicked file or function card opens (open-view.js), and on anything marked
-  // data-code-read="path" (data-code-line="12" to jump). The button is added beside "Zoom in" after each render.
-  const where = b => ({ path: b?.path || b?.meta?.file || '', line: b?.kind === 'file' ? 0 : (b?.meta?.lines?.[0] || b?.meta?.line || b?.line || 0) })
-  function addReadButton(host) {
-    const actions = host.querySelector('.op-actions'), zoom = actions?.querySelector('[data-op-zoom]')
-    if (!zoom || actions.querySelector('[data-code-read]')) return
-    const { path, line } = where(board().blocks?.[zoom.dataset.opZoom])
-    if (!path) return
-    const button = document.createElement('button')
-    button.dataset.codeRead = path
-    if (line) button.dataset.codeLine = line
-    button.title = 'Read the code, with imports folded and long functions in labelled blocks'
-    button.textContent = '</> Read code'
-    actions.prepend(button)
-  }
-  function watchOpenPanel() {
-    const host = document.querySelector('.op-panel')
-    if (!host || host.dataset.codeReadWatch) return !!host
-    host.dataset.codeReadWatch = '1'
-    new MutationObserver(() => addReadButton(host)).observe(host, { childList: true })
-    addReadButton(host)
-    return true
-  }
-  if (!watchOpenPanel()) {
-    const area = $('.canvas-area')
-    if (area) { const mo = new MutationObserver(() => { if (watchOpenPanel()) mo.disconnect() }); mo.observe(area, { childList: true }) }
-  }
+  // Anything marked data-code-read="path" opens the reader (data-code-line="12" jumps there): the "Read code"
+  // button open-view.js puts on a clicked file or function card, and any other link to a file's code.
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-code-read]')
     if (!el) return
@@ -675,6 +669,7 @@ Date: 2026-12-21
     return `<div class="side-section-title">PROJECT FILES <button data-action="open-file" title="Open any file (⌘P)">⌕</button></div>${rows}`
   }
 
-  window.PlovaneCodeView = { focus, draw, maxScale, open, read: open, close, show, filesTree, highlight, quickOpen, jump }
+  window.PlovaneCodeView = { focus, draw, maxScale, open, read: open, close, show, filesTree, highlight, quickOpen, jump,
+    get reading() { return panel.el && !panel.el.hidden ? panel.path : null } }
   if (wb.board) wb.render()
 })()

@@ -265,4 +265,74 @@ assert.equal(CB.commentTitle('/* Build the index */'), 'Build the index');
 assert.ok(CB.commentTitle('# ' + 'word '.repeat(30)).length <= 57);
 assert.equal(CB.words('fetchHTTPRows'), 'fetch HTTP rows');
 
+// -- Labelled doc comments above a definition ------------------------------------------------------------
+const docPy = L(`
+import json
+
+# -- Parsing ---------------------------------
+# Input: text (str)
+# Output: Any
+# Processing: Parse a model's JSON reply, tolerating a \`\`\`json fence
+#   around it.
+# Changed by: Claude Code
+# Date: 2026-11-09
+@cache
+def parse_model_json(text):
+    return json.loads(text)
+
+# Just a note, not a doc block
+def plain():
+    pass
+
+class Box:
+    # Input: none
+    # Output: int
+    def size(self):
+        return 1
+`);
+const pyDocs = CB.docComments(docPy, 'python');
+assert.deepEqual(pyDocs.map(d => [d.start, d.end, d.def, d.indent]), [[4, 9, 10, 0], [19, 20, 21, 4]]);
+assert.equal(pyDocs[0].text, "Parse a model's JSON reply, tolerating a ```json fence around it");
+assert.equal(pyDocs[0].fields['changed by'], 'Claude Code');
+assert.equal(pyDocs[1].text, 'int'); // no Processing: falls back to Output
+assert.deepEqual(CB.analyse(docPy, 'python').docs.map(d => d.def), [10, 21]);
+
+const docJs = L(`
+// Input: name (string)
+// Output: number
+// Processing: A steady hue for an agent.
+// Changed by: Claude Code
+// Date: 2026-11-18
+function hue(name) { return 1 }
+
+  /**
+   * Input: b (object)
+   * Output: string
+   * Processing: The project path a block stands for, if any.
+   * Changed by: Claude Code
+   */
+  const pathOf = b => {
+    return b.path
+  }
+
+/* a closed comment */
+// Input: only one label
+function lonely() {}
+`);
+const jsDocs = CB.docComments(docJs, 'javascript');
+assert.deepEqual(jsDocs.map(d => [d.start, d.end, d.def, d.text]), [
+  [1, 5, 6, 'A steady hue for an agent'],
+  [8, 13, 14, 'The project path a block stands for, if any'],
+]);
+// A docstring-looking comment inside a Python string is not a doc block; plain text has none.
+assert.deepEqual(CB.docComments(L(`
+s = """
+# Input: x
+# Output: y
+"""
+def f():
+    pass
+`), 'python'), []);
+assert.deepEqual(CB.docComments(['# Input: a', '# Output: b', 'def f(): pass'], 'text'), []);
+
 console.log('code-blocks.js ok');

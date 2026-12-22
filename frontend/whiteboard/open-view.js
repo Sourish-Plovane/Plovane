@@ -261,9 +261,11 @@ Date: 2026-11-23
       || (isFolder ? `A folder with ${[folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' and ') || 'nothing in it yet'}.` : null)
       || (b.kind === 'external' ? `An outside API${usedBy.length ? `, called from ${plural(new Set(usedBy).size, 'place')} in your code` : ' that no code is connected to yet'}.` : null)
     const kind = isFile ? (b.meta?.language || 'file') : (KIND_NAME[b.kind] || b.kind)
+    // "Read code" (code-view.js opens anything marked data-code-read): a file from its top, a function card at its line.
+    const readPath = isFolder ? '' : (b.path || b.meta?.file || ''), readLine = isFile ? 0 : (b.meta?.lines?.[0] || b.meta?.line || b.line || 0)
     panel.innerHTML = `
       <div class="op-head"><span class="op-icon">${icon(b)}</span><div><h3>${esc(b.name)}</h3><div class="op-path">${esc(b.path || kind)}</div></div>
-        <div class="op-actions"><button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
+        <div class="op-actions">${readPath ? `<button data-code-read="${esc(readPath)}"${readLine ? ` data-code-line="${readLine}"` : ''} title="Read the code, with imports folded and long functions in labelled blocks">&lt;/&gt; Read code</button>` : ''}<button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
         <p class="op-about${about ? '' : ' loading'}" id="op-about">${esc(about || (isFile ? 'Reading what this file does…' : `${kind[0].toUpperCase()}${kind.slice(1)} on your whiteboard.`))}</p>
         <div class="op-sec"><h4>Connections</h4>

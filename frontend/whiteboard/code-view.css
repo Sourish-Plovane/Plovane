@@ -590,3 +590,17 @@ body[data-theme="dark"] .cv-jump.current { background:#323743; }
 body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
 body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }
 body[data-theme="dark"] .cv-line .cv-ln { color:#7d8494; }
+
+/* The labelled comment above a def (Input / Output / Processing / Changed by / Date), folded into one muted line */
+.cv-fold.doc > .cv-doc-head {
+    margin:10px 0 0; padding:1px 18px 1px calc(var(--cv-gutter) + var(--i, 0) * 1ch);
+    font:italic 12.5px/1.6 var(--cv-ui); color:#5f6673; gap:6px; align-items:baseline;
+}
+.cv-fold.doc > .cv-doc-head .cv-doc-mark { flex:none; color:#8a919d; font-style:normal; }
+.cv-fold.doc > .cv-doc-head .cv-doc-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cv-fold.doc > .cv-doc-head:hover .cv-doc-text { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
+.cv-fold.doc.open > .cv-doc-head .cv-doc-text { white-space:normal; }
+.cv-fold.doc + .cv-line.cv-def { margin-top:0; }
+body[data-theme="dark"] .cv-fold.doc > .cv-doc-head { color:#a3a9b6; }
+/* With editor tabs open, the reader sits under their strip so the tabs stay reachable */
+body.wb-has-tabs .code-panel.reading { top:40px; }

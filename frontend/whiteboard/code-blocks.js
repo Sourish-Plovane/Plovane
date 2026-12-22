@@ -524,9 +524,70 @@ Date: 2026-12-21
     return cap(`${nameWords[0] || 'call'} ${target || arg || ownerWords}`.trim());
   }
 
+  // -- Labelled doc comments above a definition ----------------------------------------------------
+  const DOC_LABEL = /^(Input|Output|Processing|Changed by|Date|Run)\s*:\s*(.*)$/i;
+  const RULER = /^[-=*_~#/\s]{3,}$|^[-=]{2,}\s.*\s[-=]{2,}$/;
+
+  // The text of one comment line without its marker ("# ", "// ", " * ", "/**", "*/").
+  const commentText = line => line.trim().replace(/^(#+|\/\/+|\/\*+|\*+(?!\/))\s?/, '').replace(/\s*\*+\/\s*$/, '').trim();
+
+  /**
+   * Input: lines (string[]), language, items (optional, the outline)
+   * Output: [{ start, end, def, indent, text, fields }] (1-based) — one entry per definition that has the repo's
+   *   labelled comment right above it (# Input: / # Output: / # Processing: / # Changed by: / # Date:, or the same
+   *   as // lines or a /** … *\/ block); text is the Processing line (joined across continuation lines), else the
+   *   unlabelled lead-in, else the Output line; fields maps lowercased label -> value
+   * Processing: For each outline item, walk up from the line above it (decorators are already in item.start) over
+   *   one run of line comments, or one block comment ending there; keep it when at least two labels appear and one
+   *   of them is Input, Output or Processing. A divider line at the top of the run is left out of the fold.
+   */
+  function docComments(lines, language, items) {
+    if (language === 'text') return [];
+    items = items || outline(lines, language);
+    const strings = language === 'python' ? pythonStringLines(lines) : null;
+    const lineComment = i => {
+      const t = (lines[i] || '').trim();
+      if (strings && strings[i]) return false;
+      return language === 'python' ? t.startsWith('#') && !t.startsWith('#!') : t.startsWith('//');
+    };
+    const out = [], used = new Set();
+    for (const item of items) {
+      const end = item.start - 2;
+      if (end < 0 || used.has(end)) continue;
+      const above = lines[end].trim();
+      let start = -1;
+      if (cLike(language) && above.endsWith('*/')) {
+        for (let j = end; j >= Math.max(0, end - 80); j--) {
+          const t = lines[j].trim();
+          if (t.startsWith('/*')) { start = j; break; }
+          if (j < end && t.includes('*/')) break; // the end of an earlier comment: this one has no opening here
+        }
+      } else if (lineComment(end)) {
+        start = end;
+        while (start > 0 && lineComment(start - 1)) start--;
+        while (start < end && RULER.test(commentText(lines[start]))) start++;
+      }
+      if (start < 0) continue;
+      const fields = {}, intro = [];
+      let current = null, labels = 0;
+      for (let j = start; j <= end; j++) {
+        const t = commentText(lines[j]), m = DOC_LABEL.exec(t);
+        if (m) { current = m[1].toLowerCase(); fields[current] = m[2].trim(); labels++; }
+        else if (!t) current = null;
+        else if (current) fields[current] = (fields[current] + ' ' + t).trim();
+        else intro.push(t);
+      }
+      if (labels < 2 || !('processing' in fields || 'input' in fields || 'output' in fields)) continue;
+      const text = (fields.processing || intro.join(' ') || fields.output || '').replace(/\s+/g, ' ').replace(/\.$/, '');
+      out.push({ start: start + 1, end: end + 1, def: item.start, indent: indentOf(lines[start]), text, fields });
+      used.add(end);
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+
   /**
    * Input: lines (string[]), language, long (optional)
-   * Output: { imports, header, items, blocks } — everything the reader needs in one call; blocks is a list of
+   * Output: { imports, header, items, blocks, docs } — everything the reader needs in one call; blocks is a list of
    *   { start, end, title, from, fn } for every function over `long` lines, sorted by start; a long function
    *   nested in a split one gets its own blocks, each inside one block of its parent
    */
@@ -540,10 +601,10 @@ Date: 2026-12-21
       if (parts.length && inside.every(b => parts.every(p => b.start <= p.start && p.end <= b.end))) parts.forEach(p => blocks.push({ ...p, fn: item.name }));
     }
     blocks.sort((a, b) => a.start - b.start || b.end - a.end);
-    return { imports, header, items, blocks };
+    return { imports, header, items, blocks, docs: docComments(lines, language, items) };
   }
 
-  const api = { languageOf, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, analyse, LONG };
+  const api = { languageOf, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneCodeBlocks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

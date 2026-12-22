@@ -1,5 +1,6 @@
 // Workbench: a VS Code-style editor over the canvas. The Files tab is its Explorer (every project
-// file, collapsible folders); files open in tabs with line numbers, live colours, auto-indent and ⌘S
+// file, collapsible folders); a click reads a file in code-view.js's reader, and the reader's Edit button or a
+// double-click opens it in tabs with line numbers, live colours, auto-indent and ⌘S
 // saving through /file save (undoable, refuses to overwrite newer changes on disk). The tab strip is
 // pinned at the top of the canvas area, so open files stay visible over the whiteboard too; the first
 // tab returns to the whiteboard; the prompt stays at the bottom the whole time.
@@ -58,7 +59,8 @@
     }
     for (const f of node.files.sort((a, b) => a.path.localeCompare(b.path))) {
       const t = tabOf(f.path)
-      html += `<div class="wb-row wb-file${st.active === f.path && st.shown ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" title="${esc(f.path)}">
+      const on = st.shown ? st.active === f.path : window.PlovaneCodeView?.reading === f.path
+      html += `<div class="wb-row wb-file${on ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" title="${esc(f.path)} · click to read, double-click to edit">
         <span class="wb-chev"></span>${icon(f.path)}<span class="wb-fname">${esc(f.path.split('/').pop())}</span>${dirty(t) ? '<i class="wb-dot"></i>' : f.on_board ? '<i class="wb-onboard" title="On the board">◆</i>' : ''}</div>`
     }
     return html
@@ -189,6 +191,13 @@
     show(true)
     showTab(path)
   }
+  // Read a file in the reader, over the whiteboard or the editor; the Explorer marks it.
+  function read(path) {
+    path.split('/').slice(0, -1).forEach((_, i, a) => st.open.add(a.slice(0, i + 1).join('/')))
+    saveOpenState()
+    window.PlovaneCodeView.open(path, 'code')
+    paintExplorer()
+  }
   function show(on) {
     st.shown = on
     shell.hidden = !on
@@ -273,6 +282,10 @@
     const el = e.target.closest('[data-wb]')
     if (!el) return
     const action = el.dataset.wb, path = el.dataset.path
+    // Opening a file from the Explorer reads it first (code-view.js's reader: imports folded, labelled blocks);
+    // the reader's Edit button, a double-click here, or a new file go to the editor tabs.
+    if (action === 'open' && window.PlovaneCodeView?.open && e.detail < 2) { read(path); return }
+    if (['open', 'tab', 'board'].includes(action)) window.PlovaneCodeView?.close?.() // the editor shows under the reader
     if (action === 'open') open(path)
     else if (action === 'toggle') { st.open.has(path) ? st.open.delete(path) : st.open.add(path); saveOpenState(); paintExplorer() }
     else if (action === 'collapse') { st.open.clear(); saveOpenState(); paintExplorer() }
@@ -291,5 +304,5 @@
   window.addEventListener('beforeunload', e => { if (st.tabs.some(t => dirty(t) || (t.path === st.active && input.value !== t.text && t.text != null))) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)
 
-  window.PlovaneWorkbench = { open, show, explorerHTML, refreshFiles: () => { st.files = null; loadFiles(true) }, get shown() { return st.shown } }
+  window.PlovaneWorkbench = { open, read, show, explorerHTML, refreshFiles: () => { st.files = null; loadFiles(true) }, get shown() { return st.shown } }
 })()
