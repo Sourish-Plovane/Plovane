@@ -310,12 +310,17 @@
   /**
    * Input: edges (object[]: {s, t, cls, tag, label, count}), rectOf (function), frame (object), extra (object[]: more boxes to avoid)
    * Output: string
-   * Processing: SVG for every arrow, routed through the gaps: A* over a grid of lines beside the boxes (bends cost extra, a gap already used costs a little), then parallel arrows spread into lanes, rounded corners, and each label in a pill on its own arrow where it covers no other label (arrows.js placeLabels; the rest show on hover).
+   * Processing: SVG for every arrow, routed through the gaps: A* over a grid of lines beside the boxes (bends cost extra, a gap already used costs a little), then two-way pairs made one line with a head at each end (arrows.js pairUp), arrows sharing a corridor spread into lanes ~10px apart on screen (assignLanes), rounded corners, and each label in a pill centred on its own arrow where it covers no other label and, if it can, no other line (placeLabels; the rest show on hover).
    * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Date: 2026-12-22
    */
   function arrows(edges, rectOf, frame, extra = []) {
     if (!edges.length) return ''
+    const A = window.PlovaneArrows
+    // On the sectioned top level, import arrows wait until you point at a card (they would crowd the overview).
+    const quiet = e => extra.length > 0 && /\bimport\b/.test(e.cls)
+    // A->B and B->A become one line with a head at each end and both labels ("3 calls · 15 imports"); the shown kind leads.
+    edges = A.pairUp(edges, (a, b) => quiet(a) - quiet(b) || (b.count || 1) - (a.count || 1))
     const ids = [...new Set(edges.flatMap(e => [e.s, e.t]))]
     const boxes = new Map(ids.map(id => [id, rectOf(id)]))
     const obstacles = [...new Map([...boxes, ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([id, it]) => [id, it.rect]) : [])]).values(), ...extra]
@@ -344,8 +349,6 @@
     const used = new Map(), STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]], bend = m * 4
     const segKey = (a, b) => a < b ? `${a}-${b}` : `${b}-${a}`
     const routed = []
-    // On the sectioned top level, import arrows wait until you point at a card (they would crowd the overview).
-    const quiet = e => extra.length > 0 && /\bimport\b/.test(e.cls)
     // Shown arrows first and shortest first, so long arrows go around what is already drawn.
     const order = edges.map((e, k) => ({ e, k, A: boxes.get(e.s), B: boxes.get(e.t) }))
       .sort((p, q) => quiet(p.e) - quiet(q.e) || Math.hypot(p.A.x - p.B.x, p.A.y - p.B.y) - Math.hypot(q.A.x - q.B.x, q.A.y - q.B.y))
@@ -382,15 +385,18 @@
       routed.push({ e, pts: simplify(pts) })
     }
     repaintLabels()
-    spread(routed, Math.min(m * 0.32, frame.w * 0.004))
+    // Arrows sharing a corridor go side by side, LANE_PX apart on screen when the level fits the window (closer if
+    // the bundle would come nearer a card than a quarter of the margin).
+    const lane = LANE_PX / fitScaleOf(frame)
+    A.assignLanes(routed, lane, { maxSpread: m * 1.5, tol: Math.min(lane, m) * 0.5 })
     routed.forEach(r => { r.pts = simplify(r.pts.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])) })
     // Labels are sized to read at least LABEL_PX on screen when this level is fitted to the window (lod.js hides
     // them again when zoomed out under 11px).
     const base = frame.w / 118, font = Math.max(base, LABEL_PX / fitScaleOf(frame)), r = m * 0.55, small = base * DETAIL_SIZE
-    // Each label goes on its own arrow, busiest arrows first (arrows.js), never over a card's title band; one with
+    // Each label goes on its own arrow, busiest arrows first (arrows.js), over a card's title band (its top quarter) at most at a corner; one with
     // no free spot waits for a hover.
     const named = routed.filter(({ e }) => e.label)
-    const { spots, taken: labels } = window.PlovaneArrows.placeLabels(named.map(({ e, pts }) => ({ pts, text: e.label, rank: (quiet(e) ? 0 : 1e6) + (e.count || 1) })), obstacles, font, { overCards: true, keepClear: [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])].map(c => ({ x: c.x, y: c.y, w: c.w, h: Math.min(c.h * 0.3, font * 3.2) })) })
+    const { spots, taken: labels } = A.placeLabels(named.map(({ e, pts }) => ({ pts, text: e.label, rank: (quiet(e) ? 0 : 1e6) + (e.count || 1) })), obstacles, font, { overCards: true, paths: routed.filter(r => !quiet(r.e)).map(r => r.pts), keepClear: [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])].map(c => ({ x: c.x, y: c.y, w: c.w, h: Math.min(c.h * 0.25, font * 3.2) })) })
     const spotOf = new Map(named.map(({ e }, i) => [e, spots[i]]))
     const lines = [], words = []
     routed.forEach(({ e, pts }) => {
@@ -402,18 +408,20 @@
       // A small pill behind the words keeps them readable where they sit on a line or a card.
       // Placed at the size it has when the level fits the window; zoomed in, it shrinks about its centre to stay
       // ~LABEL_PX on screen (never under the base size), so it never grows into its neighbours.
-      const text = spot ? `<g class="wb-tag" style="--f:${font.toFixed(2)};--b:${(base / font).toFixed(4)}" data-lod-fs="${font}"><rect class="wb-pill${q}" ${e.tag} x="${(spot.x - spot.w / 2).toFixed(1)}" y="${(spot.y - spot.h / 2).toFixed(1)}" width="${spot.w.toFixed(1)}" height="${spot.h.toFixed(1)}" rx="${(spot.h / 2).toFixed(1)}"/><text ${e.tag}${more} x="${spot.x.toFixed(1)}" y="${(spot.y + font * 0.36).toFixed(1)}" text-anchor="middle" style="font-size:${font}px" class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${escText(e.label)}</text></g>` : ''
+      const text = spot ? `<g class="wb-tag" style="--f:${font.toFixed(2)};--b:${(base / font).toFixed(4)}" data-lod-fs="${font}"><rect class="wb-pill${q}" ${e.tag} x="${(spot.x - spot.w / 2).toFixed(1)}" y="${(spot.y - spot.h / 2).toFixed(1)}" width="${spot.w.toFixed(1)}" height="${spot.h.toFixed(1)}" rx="${Math.min(spot.h / 2, font * 0.7).toFixed(1)}"/><text ${e.tag}${more} x="${spot.x.toFixed(1)}" y="${(spot.y + font * 0.36).toFixed(1)}" text-anchor="middle" style="font-size:${font}px" class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${spot.lines ? spot.lines.map((t, i) => `<tspan x="${spot.x.toFixed(1)}" dy="${(i ? font * 1.15 : -font * 0.575).toFixed(1)}">${escText(t)}</tspan>`).join('') : escText(e.label)}</text></g>` : ''
       // Where the arrow happens in the code, in small print near the label where there is room: readable once you zoom in.
-      const box = detail.length ? detailSpot(pts, { x: spot.x, y: spot.y + font * 0.36 }, detail, small, font, labels, obstacles) : null
+      const box = detail.length ? detailSpot(pts, { x: spot.x, y: spot.y + font * 0.36 + (spot.h - font * 1.4) / 2 }, detail, small, font, labels, obstacles) : null
       const fine = box ? detail.map((line, i) => {
         const where = `x="${box.x}" y="${box.y + small * 1.35 * i}" text-anchor="middle" style="font-size:${small}px" data-lod-fs="${small}"`
         return `<text class="wb-halo wb-detail" ${where} aria-hidden="true">${escText(line)}</text><text ${e.tag}${more} ${where} class="wb-label wb-detail">${escText(line)}</text>`
       }).join('') : ''
-      lines.push(`<path class="${e.cls} routed${quiet(e) ? ' wb-quiet' : ''}" ${e.tag} d="${d}" marker-end="url(#arrowhead)"/>`)
+      lines.push(`<path class="${e.cls} routed${quiet(e) ? ' wb-quiet' : ''}" ${e.tag} d="${d}"${e.both ? ' marker-start="url(#arrowhead-start)"' : ''} marker-end="url(#arrowhead)"/>`)
       words.push(text + fine)
     })
-    // Every line first, then every label, so no line runs across a label.
-    return lines.join('') + words.join('')
+    // Every line first, then every label, so no line runs across a label. A two-way arrow's second head is the same
+    // head turned round (auto-start-reverse).
+    const startHead = '<defs><marker id="arrowhead-start" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M0,0 L0,6 L6,3 z" fill="#8a82c4"/></marker></defs>'
+    return lines.join('') + words.join('') + startHead
   }
 
   /**
@@ -457,6 +465,7 @@
 
   const DETAIL_SIZE = 0.66 // the small print under an arrow's label, as a share of the label's size
   const LABEL_PX = 12.5 // an arrow label's size on screen when its level is fitted to the window
+  const LANE_PX = 10 // the gap between arrows sharing a corridor, on screen when the level is fitted to the window
 
   /**
    * Input: frame (object: the level's frame in world units)
@@ -488,37 +497,6 @@
       out.push([p[0], p[1]])
     }
     return out
-  }
-
-  /**
-   * Input: routed (object[]), lane (number)
-   * Output: void
-   * Processing: Arrows sharing a stretch of the same gap line are moved apart into side-by-side lanes so each can be followed.
-   * Changed by: Claude Code
-   * Date: 2026-11-27
-   */
-  function spread(routed, lane) {
-    const runs = new Map()
-    routed.forEach((r, n) => {
-      for (let i = 1; i < r.pts.length; i++) {
-        const a = r.pts[i - 1], b = r.pts[i], vertical = a[0] === b[0]
-        const key = vertical ? `v${a[0]}` : `h${a[1]}`, lo = Math.min(vertical ? a[1] : a[0], vertical ? b[1] : b[0]), hi = Math.max(vertical ? a[1] : a[0], vertical ? b[1] : b[0])
-        ;(runs.get(key) || runs.set(key, []).get(key)).push({ n, i, lo, hi, vertical })
-      }
-    })
-    for (const list of runs.values()) {
-      if (list.length < 2) continue
-      const groups = []
-      list.sort((a, b) => a.lo - b.lo).forEach(s => { const g = groups.find(g => g.some(o => o.n !== s.n && o.lo < s.hi && s.lo < o.hi)); g ? g.push(s) : groups.push([s]) })
-      for (const g of groups) {
-        const members = [...new Set(g.map(s => s.n))]
-        if (members.length < 2) continue
-        members.forEach((n, idx) => {
-          const off = (idx - (members.length - 1) / 2) * lane
-          g.filter(s => s.n === n).forEach(s => { const p = routed[n].pts, ax = s.vertical ? 0 : 1; p[s.i - 1][ax] += off; p[s.i][ax] += off })
-        })
-      }
-    }
   }
 
   /**
