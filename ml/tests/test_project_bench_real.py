@@ -112,12 +112,12 @@ def test_split_is_fixed_and_balanced():
         assert sum(REPOS[n][0] == language for n in groups["dev"]) == sum(REPOS[n][0] == language for n in groups["held-out"])
 
 
-# Input: tmp_path (Path)
+# Input: tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
 # Output: None
-# Processing: A JS class method the outline does not list is still a target; Plovane pays the failed read_symbol and then grep and windows.
+# Processing: A target the outline does not list (forced here, as the outline now lists class methods) costs Plovane the failed read_symbol, then grep and windows.
 # Changed by: Claude
 # Date: 2026-12-22
-def test_unlisted_js_method_falls_back_to_grep(tmp_path):
+def test_unlisted_js_method_falls_back_to_grep(tmp_path, monkeypatch):
     repo = tmp_path / "jsrepo"
     repo.mkdir()
     body = "".join(f"    step{i}() {{\n      this.n += {i};\n      this.n *= 2;\n      return this.n;\n    }}\n" for i in range(18))
@@ -126,6 +126,8 @@ def test_unlisted_js_method_falls_back_to_grep(tmp_path):
     assert [t.name for t in targets][:2] == ["step0", "step1"] and targets[0].lines == (2, 6)
     real = RealBench(grep_bench())
     target = targets[5]
+    assert real.locate(repo, target) is not None  # the outline lists class methods now
+    monkeypatch.setattr(real, "locate", lambda root, t: None)
     assert real.locate(repo, target) is None
     cost, unlocated = real.plovane_target(repo, target)
     text = (repo / "index.js").read_text().splitlines()

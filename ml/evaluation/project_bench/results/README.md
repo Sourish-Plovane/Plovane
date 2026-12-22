@@ -141,3 +141,7 @@ Honest claim: against a grep-first agent, Plovane now breaks even with outline +
 Pooled, against a grep-first agent with 3 turns: outline + read_lines +2.5% (dev -0.6%, held-out +5.8%); read_symbol **+24.9%** (dev +26.9%, held-out +22.7%); read_symbol with 5% misses +6.9%; with 20% misses Plovane loses (-47.8% read_symbol, -70.2% outline). Against a whole-file reader +70.4%.
 
 Caveats: tasks write small diffs (no new-file phase), so reads weigh more than in v4-v6; a miss rereads a whole real file, so misses hurt more; the outline misses JS class methods, nested functions and `X.prototype.f = function` (137 of 720 tasks fall back to grep), which is why the JS repos gain little.
+
+## v7b: outline lists JS class and object members (2026-12-22)
+
+The JS outline and read_symbol now list class methods (static, get/set, async, #private, field arrows), object-literal methods (incl. `module.exports = {...}`), `X.prototype.f` / `exports.f` / `this.f` assignments and named nested functions. They find 301 of 304 real-repo JS targets (was 205); grep fallbacks 137 → 0. v7 pooled, dev / held-out: read_symbol 26.9 → 28.6 / 22.7 → **33.7**; outline 1 -0.6 → -0.1 / 5.8 → 10.9; read_symbol with 5% misses 7.9 → 9.3 / 5.8 → 13.0; with 20% misses -61.3 → -55.2 / -33.2 → -45.2 (worse on held-out, not investigated). The range-accuracy checker was corrected for members (a comma or an unopened closing bracket ends an object/class member; checked by hand on react's `isMounted`, 704-706): old and new outlines both score 0 wrong. Summary: results/real_v2/summary.json.

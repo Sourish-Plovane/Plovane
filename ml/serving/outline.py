@@ -40,13 +40,6 @@ def language_for_path(path: str) -> str | None:
     return LANGUAGES.get(Path(path).suffix.lower())
 
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv", ".next", "vendor"}
-BRACED = re.compile(
-    r"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:"
-    r"(?:async\s+)?function(?:\s*\*\s*|\s+)(?P<fn>[A-Za-z_$][\w$]*)\s*(?P<fargs>\([^)]*\))"
-    r"|class\s+(?P<cls>[A-Za-z_$][\w$]*)"
-    r"|(?:const|let|var)\s+(?P<arrow>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?P<aargs>\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
-    r"|(?:interface|type)\s+(?P<type>[A-Za-z_$][\w$]*)"
-    r")", re.M)
 CPP = re.compile(
     r"^(?P<indent>[ \t]*)(?:template\s*<[^>]*>\s*)?(?:(?:static|inline|virtual|constexpr|__global__|__device__|__host__)\s+)*"
     r"(?:class|struct)\s+(?P<cls>\w+)(?![^;{]*;)"
@@ -392,23 +385,26 @@ def js_code(source: str) -> str:
     return "".join(out)
 
 
-# Input: code (str), start (int), declaration (bool)
+# Input: code (str), start (int), declaration (bool), nested (bool)
 # Output: int
-# Processing: The last line of the JS/TS definition at offset start of blanked code (a body's brace, or the statement's end).
+# Processing: The last line of the JS/TS definition at offset start of blanked code (a body's brace, or the statement's end; when nested, a closer it never opened ends the block it sits in, so it ends there too).
 # Changed by: Claude
-# Date: 2026-12-21
-def js_end(code: str, start: int, declaration: bool) -> int:
+# Date: 2026-12-22
+def js_end(code: str, start: int, declaration: bool, nested: bool = False) -> int:
     pairs = {")": "(", "]": "[", "}": "{"}
     stack: list[str] = []
     seen = False
     first = code.count("\n", 0, start)
     lines = code[start:].split("\n")
+    last = first + 1  # the line of the last code character seen
     for offset, text in enumerate(lines):
         for col, ch in enumerate(text):
             if ch in "([{":
                 stack.append(ch)
                 seen = True
             elif ch in ")]}":
+                if not stack and nested:
+                    return last  # the enclosing block closes here: the definition ended before it
                 if stack and stack[-1] == pairs[ch]:
                     stack.pop()
                 seen = True
@@ -420,6 +416,8 @@ def js_end(code: str, start: int, declaration: bool) -> int:
                 return first + offset + 1
             elif not ch.isspace():
                 seen = True
+            if not ch.isspace():
+                last = first + offset + 1
         if declaration or stack or not seen:
             continue
         bare = text.rstrip()
@@ -430,6 +428,262 @@ def js_end(code: str, start: int, declaration: bool) -> int:
             continue
         return first + offset + 1
     return first + len(lines)
+
+
+JS_NAME = r"[A-Za-z_$][\w$]*"
+JS_GENERIC = r"(?:<[^<>()\n]*(?:<[^<>()\n]*>[^<>()\n]*)*>\s*)?"
+"""A TypeScript type parameter list (one level of nested <> allowed)."""
+JS_MODIFIERS = r"(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*"
+JS_VALUE = (rf"(?P<async>async\s+)?(?:function\b\s*\*?\s*(?:{JS_NAME})?\s*{JS_GENERIC}(?P<fopen>\()"
+            rf"|{JS_GENERIC}(?P<aopen>\()|(?P<bare>{JS_NAME})\s*=>)")
+"""A function value: function (args), (args) => or x =>; the named group marks where its parameters start."""
+JS_DEFS = [
+    ("function", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*"
+                            rf"(?P<name>{JS_NAME})\s*{JS_GENERIC}(?P<fopen>\()", re.M)),
+    ("class", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:(?:const|let|var)\s+{JS_NAME}\s*=\s*"
+                         rf"|(?:{JS_NAME}\.)*{JS_NAME}\s*=\s*)?(?:abstract\s+)?class\s+"
+                         rf"(?P<name>{JS_NAME})", re.M)),
+    ("const", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:const|let|var)\s+(?P<name>{JS_NAME})\s*(?::[^=;\n]+)?=\s*"
+                         + JS_VALUE, re.M)),
+    ("type", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:declare\s+)?(?:interface|type)\s+(?P<name>{JS_NAME})", re.M)),
+    ("assign", re.compile(rf"^(?P<indent>[ \t]*)(?P<owner>(?:{JS_NAME}\.)+)(?P<name>{JS_NAME})\s*=\s*" + JS_VALUE, re.M)),
+    ("method", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS})(?:\*\s*)?(?P<name>#?{JS_NAME})\s*{JS_GENERIC}"
+                          rf"(?P<fopen>\()", re.M)),
+    ("prop", re.compile(rf"^(?P<indent>[ \t]*)(?P<name>{JS_NAME})\s*:\s*" + JS_VALUE, re.M)),
+    ("field", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS})(?P<name>#?{JS_NAME})\s*[?!]?\s*(?::[^=;\n]+)?=\s*"
+                         + JS_VALUE, re.M)),
+]
+"""JS/TS definitions at any depth: declarations, classes, function values bound by const, by a dotted assignment
+(X.prototype.f, exports.f, module.exports.f) or as an object property, class methods (getters, setters, static,
+async, #private) and class fields holding a function."""
+JS_NOT_NAMES = {"if", "for", "while", "switch", "catch", "function", "return", "with", "else", "do", "try", "typeof",
+                "await", "new", "yield", "import", "super", "this", "delete", "void", "throw", "case", "in", "of",
+                "instanceof", "export", "const", "let", "var", "class"}
+"""Words that start a statement or expression, never a method or property name here."""
+JS_MODIFIERS_SHOWN = {"static", "get", "set", "async"}
+"""Modifiers an outline line keeps: the rest (public, readonly...) do not change how the method is called."""
+
+
+# Input: code (str), at (int)
+# Output: int
+# Processing: The index of the bracket that closes the one opened at `at` in blanked code, or -1.
+# Changed by: Claude
+# Date: 2026-12-22
+def js_match(code: str, at: int) -> int:
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack: list[str] = []
+    for i in range(at, len(code)):
+        ch = code[i]
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack or stack[-1] != pairs[ch]:
+                return -1
+            stack.pop()
+            if not stack:
+                return i
+    return -1
+
+
+# Input: code (str), open_at (int)
+# Output: bool
+# Processing: Whether the parenthesis at open_at in blanked code is an arrow's parameter list (=> after it, past a return type).
+# Changed by: Claude
+# Date: 2026-12-22
+def js_is_arrow(code: str, open_at: int) -> bool:
+    close = js_match(code, open_at)
+    return close > 0 and bool(re.match(r"\s*(?::[^;\n]*?)?=>", code[close + 1:close + 400]))
+
+
+# Input: code (str), i (int), newline_ends (bool)
+# Output: int
+# Processing: The last line of a brace-less arrow body starting at i: it ends at a comma or semicolon outside brackets, before the closer of the object or class it sits in, or (class fields, newline_ends) at a line the next one does not continue.
+# Changed by: Claude
+# Date: 2026-12-22
+def js_expression_end(code: str, i: int, newline_ends: bool) -> int:
+    depth, last = 0, code.count("\n", 0, i) + 1
+    line = last
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return last
+            depth -= 1
+        elif ch in ",;" and depth == 0:
+            return line
+        elif ch == "\n":
+            if depth == 0 and newline_ends and last == line:
+                bare = code[code.rfind("\n", 0, i) + 1:i].rstrip()
+                upcoming = code[i + 1:].lstrip()
+                if not (bare and bare[-1] in JS_CONTINUES_AFTER) and not upcoming.startswith(
+                        (".", "?", ":", "&&", "||", "|", "&", "+", "-", "*", "=>", "as ", "satisfies ")):
+                    return line
+            line += 1
+        if not ch.isspace():
+            last = line
+        i += 1
+    return last
+
+
+# Input: code (str), open_at (int), newline_ends (bool), start (int)
+# Output: int | None
+# Processing: The last line of a function whose parameters open at open_at: its body's closing brace (js_end from start when the brackets do not balance), the end of a brace-less arrow body, or None when there is no body (a TypeScript overload or an interface method).
+# Changed by: Claude
+# Date: 2026-12-22
+def js_body_end(code: str, open_at: int, newline_ends: bool = False, start: int = -1) -> int | None:
+    close = js_match(code, open_at)
+    if close < 0:
+        return js_end(code, start, declaration=True, nested=True) if start >= 0 else None
+    i, n = close + 1, len(code)
+    while i < n and code[i].isspace():
+        i += 1
+    if i < n and code[i] == ":":  # a TypeScript return type: skip it to the body's brace or the arrow
+        i += 1
+        while i < n:
+            ch = code[i]
+            if code.startswith("=>", i):
+                break
+            if ch == "{":
+                before = code[:i].rstrip()[-1:]
+                if before and before not in ":|&<,(?" and not code[:i].rstrip().endswith("=>"):
+                    break  # the body
+                end = js_match(code, i)
+                if end < 0:
+                    return None
+                i = end + 1
+                continue
+            if ch in "([":
+                end = js_match(code, i)
+                if end < 0:
+                    return None
+                i = end + 1
+                continue
+            if ch in ";,)}]=":
+                return None
+            i += 1
+    if code.startswith("=>", i):
+        i += 2
+        while i < n and code[i].isspace():
+            i += 1
+    if i < n and code[i] == "{":
+        end = js_match(code, i)
+        if end < 0:
+            return js_end(code, start, declaration=True, nested=True) if start >= 0 else None
+        return code.count("\n", 0, end) + 1
+    if code.startswith("=>", close + 1) or code[close + 1:i].strip().endswith("=>") or "=>" in code[close + 1:i]:
+        return js_expression_end(code, i, newline_ends)
+    return None
+
+
+# Input: source (str), code (str), m (re.Match)
+# Output: str
+# Processing: A JS/TS function's parameter list as written, on one line ("(a, b)", or "x" for x =>).
+# Changed by: Claude
+# Date: 2026-12-22
+def js_args(source: str, code: str, m: re.Match) -> str:
+    g = m.groupdict()
+    if g.get("bare"):
+        return g["bare"]
+    at = m.start("fopen") if g.get("fopen") else m.start("aopen")
+    close = js_match(code, at)
+    text = source[at:close + 1] if close > 0 else "()"
+    return " ".join(text.split())
+
+
+# Input: source (str), language (str)
+# Output: list[dict[str, Any]]
+# Processing: Every JS/TS definition with its exact lines; one inside another's lines is a member of the top-level definition around it ("of" names its direct parent when that is not the top one).
+# Changed by: Claude
+# Date: 2026-12-22
+def outline_js(source: str, language: str) -> list[dict[str, Any]]:
+    code = js_code(source)
+    found: dict[int, dict[str, Any]] = {}
+    for kind, pattern in JS_DEFS:
+        for m in pattern.finditer(source):
+            line = source.count("\n", 0, m.start()) + 1
+            name = m.group("name")
+            at = m.start() + len(m.group("indent"))
+            if line in found or (code[at] == " " and not source[at].isspace()):
+                continue  # this line already has a definition, or the match is inside a string or comment
+            if kind in ("method", "prop", "field") and name.lstrip("#") in JS_NOT_NAMES:
+                continue
+            if m.groupdict().get("aopen") and not js_is_arrow(code, m.start("aopen")):
+                continue  # (a + b) and no => after it: not a function
+            arrow = bool(m.groupdict().get("aopen") or m.groupdict().get("bare"))
+            if kind == "class":
+                sig, end = f"class {name}", js_end(code, m.start(), declaration=True)
+            elif kind == "type":
+                sig, end = f"type {name}", js_end(code, m.start(), declaration=False)
+            elif kind in ("function", "const", "assign"):
+                args = js_args(source, code, m)
+                owner = m.group("owner") if kind == "assign" else ""
+                sig = f"{name} = {args} =>" if kind == "const" and arrow else f"{owner}{name}{args}"
+                if kind == "function":
+                    if js_body_end(code, m.start("fopen"), start=m.start()) is None:
+                        continue  # a TypeScript overload or declare function: no body
+                    end = js_end(code, m.start(), declaration=True)
+                else:
+                    end = js_end(code, m.start(), declaration=False)
+            else:
+                open_at = m.start("fopen") if m.groupdict().get("fopen") else (
+                    m.start("aopen") if m.groupdict().get("aopen") else -1)
+                if open_at >= 0:
+                    end = js_body_end(code, open_at, newline_ends=kind == "field", start=m.start())
+                else:  # x => body
+                    after = m.end()
+                    while after < len(code) and code[after].isspace():
+                        after += 1
+                    end = (code.count("\n", 0, js_match(code, after)) + 1 if code[after:after + 1] == "{"
+                           else js_expression_end(code, after, kind == "field"))
+                if end is None:
+                    continue
+                mods = [w for w in (m.groupdict().get("mods") or "").split() if w in JS_MODIFIERS_SHOWN]
+                if m.groupdict().get("async"):
+                    mods.append("async")
+                args = js_args(source, code, m)
+                sig = " ".join(mods + [f"{name}{args if args.startswith('(') else f'({args})'}"])
+            item = {"sig": sig[:160], "lines": [line, max(line, end)], "kind": kind}
+            doc = leading_comment(source, m.start())
+            if doc:
+                item["doc"] = doc
+            found[line] = item
+    return js_nest([found[line] for line in sorted(found)])
+
+
+# Input: items (list[dict[str, Any]])
+# Output: list[dict[str, Any]]
+# Processing: Nest definitions by their ranges, keeping class fields only inside a class and dropping members of a TypeScript type; members flatten under the top-level item.
+# Changed by: Claude
+# Date: 2026-12-22
+def js_nest(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    top: list[dict[str, Any]] = []
+    stack: list[dict[str, Any]] = []
+    for item in items:
+        while stack and stack[-1]["lines"][1] < item["lines"][0]:
+            stack.pop()
+        parent = stack[-1] if stack else None
+        kind = item.pop("kind")
+        if parent is not None and item["lines"][1] > parent["lines"][1]:
+            continue  # it runs past what holds it: not a real definition
+        if (kind == "field" and (parent is None or parent["kind"] != "class")) or (parent and parent["kind"] == "type") \
+                or (kind == "prop" and parent and parent["kind"] == "class"):
+            continue  # a field outside a class is a plain assignment; `name: T` in a class or type is a type
+        item["kind"] = kind
+        if parent is None:
+            top.append(item)
+        else:
+            if parent is not stack[0]:
+                item["of"] = symbol_name(parent["sig"])
+            stack[0].setdefault("members", []).append(item)
+        stack.append(item)
+    for item in top:
+        item.pop("kind", None)
+        for member in item.get("members", []):
+            member.pop("kind", None)
+    return top
 
 
 # Input: source (str), line (int)
@@ -458,14 +712,15 @@ def end_block(source: str, line: int) -> int:
 
 # Input: source (str), language (str)
 # Output: list[dict[str, Any]]
-# Processing: Top-level and class-level declarations in a file of any language but Python.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: Top-level and class-level declarations in a file of any language but Python (JS/TS: every definition, nested, from outline_js).
+# Changed by: Claude
+# Date: 2026-12-22
 def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
+    if language in JS_LANGUAGES:
+        return outline_js(source, language)
     pattern = (CPP if language in ("cpp", "cuda") else KEYWORD if language in KEYWORD_LANGUAGES
-               else C_LIKE if language in C_LIKE_LANGUAGES else BRACED)
+               else C_LIKE)
     items = []
-    code = js_code(source) if language in JS_LANGUAGES else ""
     for m in pattern.finditer(source):
         indent = m.group("indent") if m.group("indent") is not None else (m.groupdict().get("indent2") or "")
         if len(indent.replace("\t", "    ")) > INDENT_LIMIT.get(language, 4):
@@ -479,8 +734,6 @@ def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
             sig = f"{g['fn']}{' '.join((g.get('fargs') or '()').split())}"
             if language in KEYWORD_LANGUAGES and "." in g["fn"]:
                 sig = sig.split(".", 1)[1]  # Kotlin's String.slug(), Ruby's self.call: the name is after the dot
-        elif g.get("arrow"):
-            sig = f"{g['arrow']} = {g.get('aargs') or '()'} =>"
         elif g.get("type"):
             sig = f"type {g['type']}"
         else:
@@ -488,11 +741,6 @@ def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
         line = source.count("\n", 0, m.start()) + 1
         if language in END_LANGUAGES:
             end = end_block(source, line)
-        elif code:
-            at = m.start() + len(indent)
-            if code[at] == " " and not source[at].isspace():
-                continue  # the match is inside a string, template or comment
-            end = js_end(code, m.start(), declaration=not (g.get("arrow") or g.get("type")))
         else:
             end = block_end(source, m.start())
         item = {"sig": sig[:160], "lines": [line, end]}
@@ -697,35 +945,40 @@ def read_lines(path: str | Path, start: int, end: int) -> dict[str, Any]:
 
 # Input: sig (str)
 # Output: str
-# Processing: The bare name a signature declares (def foo(...) -> foo, Class::run(...) -> run).
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: The bare name a signature declares (def foo(...) -> foo, Class::run(...) -> run, static get size() -> size, X.prototype.f(a) -> f).
+# Changed by: Claude
+# Date: 2026-12-22
 def symbol_name(sig: str) -> str:
     head = re.sub(r"^(async def|def|class|type|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|"
                   r"actor|record|mixin)\s+", "", sig.strip())
+    head = re.sub(r"^(?:(?:static|async|get|set)\s+)+(?=[#\w$])", "", head)  # JS method modifiers
     head = re.split(r"[\s(<:=]", head.split("(")[0].split("::")[-1], maxsplit=1)[0]  # Class::run, not an argument's Self::Item
-    return head
+    return head.split(".")[-1] if "." in head else head  # X.prototype.f, exports.f: the name is after the last dot
 
 
 # Input: path (str | Path), name (str)
 # Output: dict[str, Any]
-# Processing: One definition's code by name (Class.method or Class::method for members), or the names it could have meant.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: One definition's code by name (Class.method or Class::method for members, X.f for X.prototype.f), or the names it could have meant.
+# Changed by: Claude
+# Date: 2026-12-22
 def read_symbol(path: str | Path, name: str) -> dict[str, Any]:
     outline = outline_file(Path(path).expanduser())
-    wanted = re.split(r"\.|::", name.strip())
+    wanted = [w for w in re.split(r"\.|::", name.strip()) if w != "prototype"]
     found, names = [], []
     for item in outline.get("items", []):
         owner = symbol_name(item["sig"])
-        names.append(owner)
-        if (len(wanted) == 1 and owner == wanted[0]) or \
-                (len(wanted) == 2 and f"{wanted[0]}::{wanted[1]}(" in item["sig"].replace(" ", "")):
+        head = (item["sig"].split("(")[0].split() or [""])[-1]
+        dotted = [w for w in head.split(".") if w != "prototype"] if "." in head else []  # X.prototype.f -> [X, f]
+        names.append(".".join(dotted) or owner)
+        if (len(wanted) == 1 and owner.lstrip("#") == wanted[0].lstrip("#")) or \
+                (len(wanted) == 2 and f"{wanted[0]}::{wanted[1]}(" in item["sig"].replace(" ", "")) or \
+                (len(wanted) > 1 and dotted[-len(wanted):] == wanted):
             found.append(item)
         for member in item.get("members", []):
             member_name = symbol_name(member["sig"])
-            names.append(f"{owner}.{member_name}")
-            if member_name == wanted[-1] and (len(wanted) == 1 or owner == wanted[0]):
+            parent = member.get("of", owner)
+            names.append(f"{parent}.{member_name}")
+            if member_name.lstrip("#") == wanted[-1].lstrip("#") and (len(wanted) == 1 or wanted[-2] in (owner, parent)):
                 found.append(member)
     if not found:
         close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)

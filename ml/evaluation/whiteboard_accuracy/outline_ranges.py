@@ -76,8 +76,8 @@ FILES = [
 CONTINUES_AFTER = set("=,(+-*/%&|?:.[{<>!")
 """A line ending with one of these goes on to the next line."""
 
-CONTINUES_BEFORE = (".", "?", ":", "&&", "||", "|", "&", "+", "-", "*", "=>", ")", "]", "}", ",", "as ", "satisfies ")
-"""A next line starting with one of these continues the statement above it."""
+CONTINUES_BEFORE = (".", "?", ":", "&&", "||", "|", "&", "+", "-", "*", "=>", ",", "as ", "satisfies ")
+"""A next line starting with one of these continues the statement above it (a closing bracket instead ends a member: see js_statement_end)."""
 
 REGEX_BEFORE = set("(,=:[!&|?{};+-*%<>~^\n")
 """After one of these characters a ``/`` starts a regex literal, not a division."""
@@ -192,6 +192,9 @@ def js_statement_end(lines: list[str], start: int) -> int:
     stack: list[str] = []
     pairs = {")": "(", "]": "[", "}": "{"}
     seen = False
+    # A member of an object or class ends at a comma or at a bracket it never opened;
+    # a var/let/const declaration may list several names after commas.
+    declaration = lines[start - 1].lstrip().startswith(("var ", "let ", "const "))
     for number in range(start - 1, len(lines)):
         text = lines[number]
         for ch in text:
@@ -199,11 +202,16 @@ def js_statement_end(lines: list[str], start: int) -> int:
                 stack.append(ch)
                 seen = True
             elif ch in ")]}":
-                if stack and stack[-1] == pairs[ch]:
+                if not stack:
+                    leading = text.lstrip().startswith(ch)
+                    return max(start, number) if leading else number + 1
+                if stack[-1] == pairs[ch]:
                     stack.pop()
                 if not stack and ch == "}":
                     seen = True
             elif ch == ";" and not stack:
+                return number + 1
+            elif ch == "," and not stack and seen and not declaration:
                 return number + 1
             elif not ch.isspace():
                 seen = True

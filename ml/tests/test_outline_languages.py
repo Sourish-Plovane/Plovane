@@ -169,13 +169,14 @@ def outline_vs_grep(path: Path) -> tuple[int, int]:
 
 # Input: tmp_path (Path)
 # Output: list[Path]
-# Processing: Every language fixture plus a Python and a TypeScript file written for this test.
+# Processing: Every language fixture plus a Python, a TypeScript and a JS members file written for this test.
 # Changed by: Claude
 # Date: 2026-12-22
 def compact_fixtures(tmp_path: Path) -> list[Path]:
     (tmp_path / "bill.py").write_text(PY_SOURCE)
     (tmp_path / "ui.ts").write_text(JS_SOURCE)
-    return sorted(FIXTURES.iterdir()) + [tmp_path / "bill.py", tmp_path / "ui.ts"]
+    (tmp_path / "members.js").write_text(JS_MEMBERS)
+    return sorted(FIXTURES.iterdir()) + [tmp_path / "bill.py", tmp_path / "ui.ts", tmp_path / "members.js"]
 
 
 # Input: tmp_path (Path)
@@ -236,3 +237,163 @@ def test_compact_lines(tmp_path):
     assert "    8-10 def total(self, tax: float=0.2, *, rounding: str='half-up') -> float  # Sum with tax." in full
     tree = outline_tree(tmp_path, text=True)["outline"].splitlines()
     assert tree[:2] == ["bill.py (19 lines)", " 5-14 class Invoice(Base,Mixin)"]
+
+
+JS_MEMBERS = """class Cart extends Base {
+  static from(list) {
+    return new Cart(list)
+  }
+  get size() {
+    return this.items.length
+  }
+  set size(n) {
+    this.items.length = n
+  }
+  async load(id) {
+    return fetch(id)
+  }
+  *walk() {
+    yield 1
+  }
+  #secret(key) {
+    return key
+  }
+  onClick = (e) => {
+    this.load(e)
+  }
+  total() {
+    return 1
+  }
+}
+module.exports = {
+  parse(text) {
+    return text
+  },
+  format: function (value) {
+    return String(value)
+  },
+  twice: (x) => x * 2,
+  later: async (x) => {
+    await x
+  }
+}
+Foo.prototype.bar = function (a, b) {
+  return a + b
+}
+exports.baz = (x) => {
+  return x
+}
+module.exports.qux = function () {
+  return 1
+}
+function outer(a) {
+  function inner(b) {
+    return b
+  }
+  const helper = (c) => {
+    return c
+  }
+  class Local {
+    run() {
+      return 2
+    }
+  }
+  return inner(a)
+}
+"""
+JS_MEMBER_RANGES = {
+    "class Cart": (1, 26), "static from(list)": (2, 4), "get size()": (5, 7), "set size(n)": (8, 10),
+    "async load(id)": (11, 13), "walk()": (14, 16), "#secret(key)": (17, 19), "onClick(e)": (20, 22),
+    "total()": (23, 25), "parse(text)": (28, 30), "format(value)": (31, 33), "twice(x)": (34, 34),
+    "async later(x)": (35, 37), "Foo.prototype.bar(a, b)": (39, 41), "exports.baz(x)": (42, 44),
+    "module.exports.qux()": (45, 47), "outer(a)": (48, 61), "inner(b)": (49, 51), "helper = (c) =>": (52, 54),
+    "class Local": (55, 59), "run()": (56, 58),
+}
+
+
+# Input: tmp_path (Path)
+# Output: dict[str, tuple[int, int]]
+# Processing: Every definition of the JS_MEMBERS file (top-level and members) by signature with its line range.
+# Changed by: Claude
+# Date: 2026-12-22
+def js_member_ranges(tmp_path: Path) -> dict[str, tuple[int, int]]:
+    from ml.evaluation.token_savings import definitions
+
+    path = tmp_path / "members.js"
+    path.write_text(JS_MEMBERS)
+    return {item["sig"]: tuple(item["lines"]) for item in definitions(outline_file(path))}
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Class methods (static, getters, setters, async, generators, #private, arrow fields), object-literal methods, prototype and exports assignments and nested functions are listed with exact ranges.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_js_members_listed_with_ranges(tmp_path):
+    found = js_member_ranges(tmp_path)
+    for sig, lines in JS_MEMBER_RANGES.items():
+        assert found.get(sig) == lines, (sig, found)
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Methods are members of their class; nested functions and a nested class's methods are members of the top-level function, "of" naming the direct parent.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_js_members_nest_under_parent(tmp_path):
+    path = tmp_path / "members.js"
+    path.write_text(JS_MEMBERS)
+    items = {item["sig"]: item for item in outline_file(path)["items"]}
+    assert [m["sig"] for m in items["class Cart"]["members"]][:3] == ["static from(list)", "get size()", "set size(n)"]
+    outer = {m["sig"]: m.get("of") for m in items["outer(a)"]["members"]}
+    assert outer == {"inner(b)": None, "helper = (c) =>": None, "class Local": None, "run()": "Local"}
+    assert "parse(text)" in items and "Foo.prototype.bar(a, b)" in items
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: read_symbol finds each new construct by bare name and by Owner.name (X.f for X.prototype.f, Class.method in a nested class).
+# Changed by: Claude
+# Date: 2026-12-22
+def test_js_read_symbol_members(tmp_path):
+    path = tmp_path / "members.js"
+    path.write_text(JS_MEMBERS)
+    expect = {"from": 2, "Cart.size": 5, "#secret": 17, "secret": 17, "Cart.onClick": 20, "walk": 14, "format": 31,
+              "twice": 34, "later": 35, "bar": 39, "Foo.bar": 39, "Foo.prototype.bar": 39, "baz": 42, "exports.baz": 42,
+              "qux": 45, "outer.inner": 49, "helper": 52, "Local.run": 56, "outer.run": 56, "Cart.total": 23}
+    for name, start in expect.items():
+        reply = read_symbol(path, name)
+        assert reply.get("start") == start, (name, reply)
+    assert read_symbol(path, "Cart.size").get("also_at") == [[8, 10]]  # the getter first, then the setter
+    assert "Cart.load" in read_symbol(path, "Cart.lod")["did_you_mean"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: TypeScript: overloads and interface members have no body and are not listed; a typed property in a class is a type, a class field arrow is a method; return types are skipped.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_ts_members(tmp_path):
+    path = tmp_path / "a.ts"
+    path.write_text("interface Store {\n  get(key: string): string;\n  onChange: (v: string) => void;\n}\n"
+                    "function pick(a: string): string;\nfunction pick(a: any): any {\n  return a\n}\n"
+                    "export class Box<T> {\n  private handler: (e: Event) => void;\n  public async open<K>(key: K): Promise<{ ok: boolean }> {\n"
+                    "    return { ok: true }\n  }\n  close = async (why?: string): Promise<void> => {\n    this.done = why\n  }\n}\n")
+    from ml.evaluation.token_savings import definitions
+
+    found = {item["sig"]: tuple(item["lines"]) for item in definitions(outline_file(path))}
+    assert found == {"type Store": (1, 4), "pick(a: any)": (6, 8), "class Box": (9, 17),
+                     "async open(key: K)": (11, 13), "async close(why?: string)": (14, 16)}, found
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A function value bound by a dotted assignment or a const is not confused with a call in parentheses or an IIFE.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_js_not_functions(tmp_path):
+    path = tmp_path / "a.js"
+    path.write_text("const total = (a + b) * 2\nconst store = (() => {\n  return {}\n})()\nobj.size = (n)\n"
+                    "if (ready) {\n  go()\n}\nconst real = (x) => x\n")
+    sigs = [item["sig"] for item in outline_file(path)["items"]]
+    assert sigs == ["real = (x) =>"], sigs
