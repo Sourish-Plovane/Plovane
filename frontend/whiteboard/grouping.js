@@ -7,7 +7,8 @@ Processing: Files that belong together become one group: tests, docs, settings, 
   language (unless one language holds most of them), then into name ranges, so no level shows more than MAX_CARDS.
   Then levels are tidied: groups of fewer than MIN_GROUP files open into their level while it still fits, and no
   level shows two cards or fewer that only lead to another level. Subtitles list the files inside. Groups are only
-  drawn, never written to the project, and a group of one is just that block.
+  drawn, never written to the project, and a group of one is just that block. Shared-name groups are named by the
+  words the names share (RNCSafeAreaView.h/.m -> "Safe area view"), and no group repeats the group it sits in.
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -37,8 +38,9 @@ Date: 2026-12-22
   const nameOf = b => b.isGroup ? b.name : String(b.name || b.path || b.id || '').split('/').pop();
   // Input: n (string)  Output: string  Processing: A file name without its extensions: explorer.test.js -> explorer.
   const stemOf = n => n.replace(/^\.+/, '').split('.')[0].toLowerCase();
-  // Input: n (string)  Output: string[]  Processing: The words of a name: agent-chat -> agent, chat; memoryBoard -> memory, board.
-  const wordsOf = n => n.replace(/^\.+/, '').split('.')[0].replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s\-_]+/).filter(Boolean).map(w => w.toLowerCase());
+  // Input: n (string)  Output: string[]  Processing: The words of a name: agent-chat -> agent, chat; memoryBoard -> memory, board;
+  //   acronyms end where the next word starts, as in naming.js: RNCSafeAreaView -> rnc, safe, area, view; HTTPServer -> http, server.
+  const wordsOf = n => n.replace(/^\.+/, '').split('.')[0].replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s\-_]+/).filter(Boolean).map(w => w.toLowerCase());
   // Input: s (string)  Output: string  Processing: s with a capital first letter.
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
   // Input: list (object[])  Output: string  Processing: "a, b and 3 more" from the blocks' names.
@@ -161,7 +163,15 @@ Date: 2026-12-22
     for (const key of [wordOf, stemOf]) {
       const by = new Map();
       loose().forEach(b => { const k = key(nameOf(b)); if (k && k.length >= 3) { if (!by.has(k)) by.set(k, []); by.get(k).push(b) } });
-      for (const [k, members] of by) if (members.length >= 2 && members.length < list.length) make('word:' + k, cap(k), null, members);
+      // Named by the words the names share (naming.js): "Safe area" for SafeAreaView + SafeAreaContext, "Safe area view"
+      // for RNCSafeAreaView.h/.m (never the run-together stem "Rncsafeareaview"); the word alone (Agent) when the shared
+      // words leave it out or carry the level's common first word (test_ in a tests folder).
+      const wordName = (k, members) => {
+        const named = listName(members), ws = named ? wordsOf(named.replace(/[&,]/g, ' ')) : [];
+        const whole = members.every(m => wordsOf(nameOf(m)).includes(k));
+        return named && (!whole || ws.includes(k) && !(common && ws.includes(common))) ? named : cap(k);
+      };
+      for (const [k, members] of by) if (members.length >= 2 && members.length < list.length) make('word:' + k, wordName(k, members), null, members);
     }
     // 3. Too many: files that import each other become one group, named after the file most of them use.
     if (units.length > max) {
@@ -217,6 +227,7 @@ Date: 2026-12-22
     units = tidy(units, max);
     if (!units.some(u => u.isGroup)) return null;
     rename(units);
+    unrepeat(units, []);
     describe(units);
     return units;
   }
@@ -307,6 +318,31 @@ Date: 2026-12-22
       gs.forEach(g => walk(g.members, [...above, g.name]));
     };
     walk(units, []);
+  }
+
+  /*
+   * Input: units (object[]), above (string[]: the names of the groups this level sits in)
+   * Output: void
+   * Processing: A group named like a group it sits in ("Safe area" inside "Safe area") is named by the words of its
+   *   files those names lack (RNCSafeAreaUtils -> "Utils"); with none left it keeps its name. Bottom levels last.
+   */
+  function unrepeat(units, above) {
+    const taken = new Set(above.map(a => String(a).toLowerCase()));
+    for (const g of units) {
+      if (!g.isGroup) continue;
+      if (taken.has(String(g.name).toLowerCase())) {
+        const N = root.PlovaneNaming || (typeof require === 'function' ? (() => { try { return require('./naming.js') } catch (_) { return null } })() : null);
+        const split = n => N && N.words ? N.words(n, true) : wordsOf(n);   // naming.js also drops vendor prefixes (RNC)
+        const known = new Set(above.flatMap(a => split(a)));
+        const stems = [...new Set(leaves(g).map(b => nameOf(b).replace(/^\.+/, '').split('.')[0]))];
+        const own = stems.map(st => split(st).filter(w => !known.has(w) && w.length >= 2 && !/^\d+$/.test(w))).filter(ws => ws.length);
+        // The words every file has that the names above lack, else the first file's.
+        const shared = own.length ? own[0].filter(w => own.every(ws => ws.includes(w))) : [];
+        const pick = (shared.length ? shared : own[0] || []).slice(-3).join(' ');
+        if (pick && !taken.has(pick)) g.name = cap(pick);
+      }
+      unrepeat(g.members, [...above, g.name]);
+    }
   }
 
   const api = { group, clusters, leafPaths, MAX_CARDS };

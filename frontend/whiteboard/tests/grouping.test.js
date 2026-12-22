@@ -5,7 +5,8 @@ Processing: Crowded levels (a 43-file tests folder, a 60-file mixed folder, 300 
   3 cards) are grouped and every level of the result, nested groups included, is checked: at most the limit, no
   group of one, every block shown exactly once, role names kept, and range/language groups named from their files.
   Also: a widely imported file does not lead a cluster, linked clusters gather into one card before name ranges,
-  and tests and build folders never gather with code.
+  and tests and build folders never gather with code; CamelCase names with acronyms and vendor prefixes (RNCSafeAreaView)
+  name groups by their words, and no group repeats the name of the group it sits in.
 Run: node frontend/whiteboard/tests/grouping.test.js
 Changed by: Claude Code
 Date: 2026-12-22
@@ -175,5 +176,30 @@ for (const g of walkAll(group(pyPkg, [['lib/requests/__init__.py', 'lib/requests
 const rn = ['DismissAllNotificationsAsync.ts', 'dismissNotificationAsync.ts', 'Badge.ts', 'Sound.ts', 'Channel.ts', 'Category.ts', 'Permissions.ts',
   'Presenting.ts', 'Scheduling.ts', 'Tokens.ts', 'Types.ts', 'Handler.ts', 'Listeners.ts', 'Environment.ts'].map(n => file('src', n));
 for (const g of walkAll(group(rn, [], MAX_CARDS) || [])) assert.ok(!/Async/.test(g.name), `"${g.name}" is made of raw file names`);
+
+// Native class files with acronym and vendor prefixes (react-native-safe-area-context's ios folder, untuned): groups
+// are named by the words of the names, never a run-together stem ("Rncsafeareaview"), and a group inside never repeats
+// the name of the group it sits in ("Safe area" inside "Safe area").
+const ios = ['Context', 'Provider', 'ProviderManager', 'ShadowView', 'Utils', 'View', 'ViewEdgeMode', 'ViewEdges', 'ViewLocalData', 'ViewManager', 'ViewMode']
+  .flatMap(s => ['h', 'm'].map(e => file('ios', `RNCSafeArea${s}.${e}`)));
+const iosGroups = walkAll(group(ios, [], MAX_CARDS) || []);
+assert.ok(iosGroups.length, 'the ios level is grouped');
+for (const g of iosGroups) {
+  assert.ok(!/rnc|safeareaview/i.test(g.name), `"${g.name}" is a run-together file name or keeps the RNC prefix`);
+  assert.ok(g.name.split(' ').length <= 3, `"${g.name}" is over three words`);
+}
+assert.ok(iosGroups.some(g => g.name === 'Safe area view'), `RNCSafeAreaView.h/.m make "Safe area view": ${iosGroups.map(g => g.name)}`);
+const repeats = (units, above) => units.flatMap(u => u.isGroup ? [...(above.includes(u.name) ? [u.name] : []), ...repeats(u.members, [...above, u.name])] : []);
+assert.deepEqual(repeats(group(ios, [], MAX_CARDS), []), [], 'no group repeats the name of a group it sits in');
+// Shared-word groups still take the plain word when that is all the names share, and lower-case names are unchanged.
+const plain = ['agent-chat.js', 'agent-chat.css', 'agent-studio.js', 'explorer.js', 'explorer.css', 'lod.js', 'lod.css', 'tasks.js', 'tasks.css',
+  'sections.js', 'sections.css', 'markdown.js', 'layout.js', 'arrows.js'].map(n => file('web', n));
+const plainNames = walkAll(group(plain, [], MAX_CARDS) || []).map(g => g.name);
+assert.ok(plainNames.includes('Agent'), `"Agent" in ${plainNames}`);
+// HTTPServer.ts, HTTPServerOptions.ts and HTTPClient.ts share the word "http": acronyms end where the next word starts.
+const http = ['HTTPServer.ts', 'HTTPServerOptions.ts', 'HTTPClient.ts', 'XMLParser.ts', 'XMLWriter.ts', 'a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts',
+  'f.ts', 'g.ts', 'h.ts', 'i.ts'].map(n => file('net', n));
+const httpNames = walkAll(group(http, [], MAX_CARDS) || []).map(g => g.name);
+assert.ok(httpNames.some(n => /^HTTP/.test(n)), `an HTTP group (HTTPServer was one word, httpserver): ${httpNames}`);
 
 console.log('grouping.js ok');
