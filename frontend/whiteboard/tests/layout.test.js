@@ -54,12 +54,12 @@ for (let k = 0; k < 200; k++) {
   before += b; after += a; levels++;
   if (a > b) worse++;
   const at = new Map(ids.map((id, i) => [id, rects[i]]));
-  for (const [s, t] of edges) { arrows++; if (at.get(s).y < at.get(t).y - 1e-6) down++; }
+  for (const [s, t] of edges) { arrows++; const a = at.get(s), b = at.get(t); if (a.y < b.y - 1e-6 || (Math.abs(a.y - b.y) < 1e-6 && a.x < b.x)) down++; }
 }
-console.log(`random DAGs: crossings ${before} -> ${after} (${levels} levels, worse on ${worse}); ${down}/${arrows} arrows point down`);
+console.log(`random DAGs: crossings ${before} -> ${after} (${levels} levels, worse on ${worse}); ${down}/${arrows} arrows point forward`);
 assert.ok(after < before * 0.5, `crossings fall by at least half (${before} -> ${after})`);
 assert.ok(worse <= levels * 0.1, `few levels get worse (${worse})`);
-assert.ok(down / arrows > 0.85, 'most arrows point down, from importer to imported');
+assert.ok(down / arrows > 0.85, 'most arrows point forward in reading order (down, or right along a row), from importer to imported');
 
 // Layers: importers above what they import.
 const r = rank(['a', 'b', 'c', 'd'], [['a', 'b'], ['b', 'c'], ['a', 'c']]);
@@ -116,5 +116,45 @@ for (const n of [1, 3, 5, 8, 9, 12]) {
   assert.ok(g.cols * g.rows >= n && g.cols <= 6 && g.cw * s >= 120, `${n} cards: ${g.cols}x${g.rows}, ${Math.round(g.cw * s)}px wide`);
 }
 assert.deepEqual([compactGrid(5, 1600, null).cols, compactGrid(5, 1600, null).rows], [3, 2]);
+
+// ---- Tidy like the File explorer: balanced rows (lengths differ by at most one, no lone card above a long row).
+const rowLens = rects => { const m = new Map(); rects.forEach(q => m.set(Math.round(q.y), (m.get(Math.round(q.y)) || 0) + 1)); return [...m].sort((a, b) => a[0] - b[0]).map(([, k]) => k); };
+const wide = { x: 0, y: 0, w: 1600, h: 560 };   // a zoomed-in level's card area in a 1440x900 window
+// One arrow among six cards (proj_big's Cloud & CLI): was cli alone on a row above five; now two rows of three.
+const six = ['Backend', 'cloud API', 'cloud_server', 'backend', 'anthropic', 'cli'];
+assert.deepEqual(rowLens(place(six, [['cli', 'backend']], wide)), [3, 3]);
+// A chain over four layers (http2-wrapper/source): was four rows, three of them one squashed card; now 3 + 3, no arrow up.
+const src = ['agent', 'auto', 'client', 'incoming', 'index', 'utils'];
+const srcEdges = [['index', 'auto'], ['auto', 'client'], ['client', 'agent'], ['client', 'utils'], ['client', 'incoming'], ['index', 'agent'], ['index', 'incoming'], ['auto', 'utils']];
+const srcRects = place(src, srcEdges, wide), srcAt = new Map(src.map((id, i) => [id, srcRects[i]]));
+assert.deepEqual(rowLens(srcRects), [3, 3]);
+const back = srcEdges.filter(([s, t]) => { const a = srcAt.get(s), b = srcAt.get(t); assert.ok(a.y <= b.y + 1e-6, `${s} -> ${t} never points up`); return !(a.y < b.y - 1e-6 || a.x < b.x); });
+assert.ok(back.length <= 1, 'at most one arrow points back along a row');
+checkInside(srcRects, wide);
+// Over random levels in that wide box, nearly every layout is balanced and crossings stay far under the reading-order grid.
+{
+  let bal = 0, cb = 0, ca = 0;
+  for (let k = 0; k < 120; k++) {
+    const n = 4 + Math.floor(rand() * 9), cards = Array.from({ length: n }, (_, i) => `c${i}`), perm = cards.slice().sort(() => rand() - 0.5), es = [], p = 0.08 + rand() * 0.3;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (rand() < p) es.push([perm[i], perm[j]]);
+    const rects = place(cards, es, wide), lens = rowLens(rects);
+    if (Math.max(...lens) - Math.min(...lens) <= 1) bal++;
+    cb += crossings(cards, grid(n, wide), es); ca += crossings(cards, rects, es);
+  }
+  console.log(`wide box: ${bal}/120 balanced, crossings ${cb} -> ${ca}`);
+  assert.ok(bal >= 108, `balanced rows on at least 90% of levels (${bal}/120)`);
+  assert.ok(ca < cb * 0.4, `crossings well under the reading-order grid (${cb} -> ${ca})`);
+}
+// Barycenter ordering: a, b, c import z, y, x; in reading order all three arrows cross, ordered none do.
+{
+  const ids3 = ['a', 'b', 'c', 'x', 'y', 'z'], es3 = [['a', 'z'], ['b', 'y'], ['c', 'x']];
+  const tall = { x: 0, y: 0, w: 1600, h: 1000 }, g3 = grid(6, tall);
+  assert.equal(crossings(ids3, g3, es3), 3, 'the reading-order grid crosses');
+  assert.equal(crossings(ids3, place(ids3, es3, tall), es3), 0, 'barycenter order uncrosses');
+  assert.equal(crossings(ids3, place(ids3, es3, wide), es3), 0, 'also in a wide box');
+  assert.deepEqual(layers(ids3, es3).map(l => l.length), [3, 3]);
+  const [top, bottom] = layers(ids3, es3);
+  assert.deepEqual(bottom, top.map(s => es3.find(e => e[0] === s)[1]), 'each importer sits over what it imports');
+}
 
 console.log('layout.js ok');

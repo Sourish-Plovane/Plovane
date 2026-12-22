@@ -5,9 +5,12 @@ Processing: A small Sugiyama layout. Cycles are broken (greedy feedback-arc orde
   each card goes one layer below everything that imports it (longest path; a card nothing imports sits just above
   what it uses, cards with no arrows at the bottom), and the layers become rows of equal cells sized like the old
   grid (closest to 16:10, filling the box; with many layers, consecutive layers share a row left to right; a
-  too-wide layer wraps). Within each layer, barycenter sweeps (down, up, down, up) and adjacent swaps order the cards to cut crossings; the best order wins,
-  ties keep reading order. No randomness: the same input always gives the same positions, and a card with no
-  arrows keeps its reading-order place, so a small change moves few cards.
+  too-wide layer wraps), or are poured in order into a balanced grid like the File explorer's (row lengths differ by at
+  most one); empty cells cost, so a lone card above a long row loses to the balanced grid. Within each layer,
+  barycenter sweeps (down, up, down, up) order the cards to cut crossings, then swaps (any two cards on levels of up
+  to 12) while they lower a cost of crossings, arrows over cards, and arrows pointing up or back along a row; the best
+  order wins, ties keep reading order. No randomness: the same input always gives the same positions, and a card with
+  no arrows keeps its reading-order place, so a small change moves few cards.
   levelHeight shapes a zoomed-in level's frame like the window's free room, so the level fits at a readable zoom.
   Pure functions: whiteboard.js and sections.js call them (window.PlovaneLayout); node tests load them through module.exports.
 Changed by: Claude Code
@@ -113,7 +116,8 @@ Date: 2026-12-22
    * Input: centers (Array<[x, y]>), rects (object[]), edges (Array<[number, number, number]>)
    * Output: number
    * Processing: What an order costs: weighted crossings, half a point for each straight arrow that runs over another
-   *   card, and a third of a point for each arrow that points up (an imported card above its importer).
+   *   card, a point for each arrow that points up (an imported card above its importer) and half a point for one
+   *   that points left along a row (reading order is importer first).
    */
   function cost(centers, rects, edges) {
     let c = 0;
@@ -128,7 +132,11 @@ Date: 2026-12-22
       const sides = [[[r.x, r.y], [r.x + r.w, r.y]], [[r.x + r.w, r.y], [r.x + r.w, r.y + r.h]], [[r.x, r.y + r.h], [r.x + r.w, r.y + r.h]], [[r.x, r.y], [r.x, r.y + r.h]]];
       if (sides.some(([p, q]) => segmentsCross(A, B, p, q))) c += 0.5;
     }
-    for (const [s, t] of edges) if (centers[t][1] < centers[s][1] - 1e-6) c += 0.34;
+    for (const [s, t] of edges) {
+      const dy = centers[t][1] - centers[s][1];
+      if (dy < -1e-6) c += 1;
+      else if (Math.abs(dy) <= 1e-6 && centers[t][0] < centers[s][0]) c += 0.5; // same row, pointing back
+    }
     return c;
   }
 
@@ -166,6 +174,29 @@ Date: 2026-12-22
   }
 
   /**
+   * Input: sizes (number[]: cards per layer), lines (number: rows)
+   * Output: Array<Array<[layer, from, to]>> (rows of a balanced grid)
+   * Processing: The File explorer's shape: n cards in `lines` rows whose lengths differ by at most one (longer rows
+   *   first), filled with the layers in order, left to right and top to bottom, a layer wrapping onto the next row
+   *   when it does not fit; importers still come before what they import in reading order.
+   */
+  function flowRows(sizes, lines) {
+    const n = sizes.reduce((a, b) => a + b, 0), base = Math.floor(n / lines), extra = n % lines, rows = [];
+    let l = 0, k = 0;
+    for (let line = 0; line < lines; line++) {
+      let want = base + (line < extra ? 1 : 0);
+      const row = [];
+      while (want > 0 && l < sizes.length) {
+        if (k >= sizes[l]) { l++; k = 0; continue; }
+        const take = Math.min(want, sizes[l] - k);
+        row.push([l, k, k + take]); k += take; want -= take;
+      }
+      if (row.length) rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
    * Input: n (number), bands (number[][]: node indices per layer, in order), rows (rowsOf result), box (object),
    *   f (frameOf result), cw, ch (numbers)
    * Output: object[] (rect by node index)
@@ -183,13 +214,14 @@ Date: 2026-12-22
   }
 
   /**
-   * Input: bands (number[][]), place (bands -> rects), edges (Array<[number, number, number]>), sweeps (number)
+   * Input: bands (number[][]), place (bands -> rects), edges (Array<[number, number, number]>), sweeps (number),
+   *   wide (boolean: also try swapping any two cards)
    * Output: {bands, rects, cost}
    * Processing: Barycenter sweeps: going down, each band sorts by the mean x of its neighbours in the bands above
-   *   (up: below); a card with none keeps its x; ties keep the current order. Then adjacent swaps inside each band
-   *   while they lower the cost. The cheapest order seen wins (the reading order counts as one).
+   *   (up: below); a card with none keeps its x; ties keep the current order. Then swaps (adjacent inside a band, or
+   *   with wide any two cards) while they lower the cost. The cheapest order seen wins (the reading order counts as one).
    */
-  function orderBands(bands, place, edges, sweeps) {
+  function orderBands(bands, place, edges, sweeps, wide) {
     const bandOf = new Map();
     bands.forEach((b, i) => b.forEach(v => bandOf.set(v, i)));
     const score = bs => { const rects = place(bs), centers = rects.map(r => r && [r.x + r.w / 2, r.y + r.h / 2]); return { bands: bs, rects, cost: cost(centers, rects, edges) }; };
@@ -218,13 +250,18 @@ Date: 2026-12-22
       cur = score(next);
       if (cur.cost < best.cost - 1e-9) best = cur;
     }
-    // Adjacent swaps on the best order while any lowers the cost.
+    // Swaps on the best order while any lowers the cost: neighbours in a layer, and with wide (any two cards, also
+    // across layers: the cost's up and backwards penalties keep importers first).
+    const slots = [];
+    best.bands.forEach((b, bi) => b.forEach((_, i) => slots.push([bi, i])));
     let improved = true, guard = 0;
     while (improved && guard++ < 20) {
       improved = false;
-      for (let bi = 0; bi < best.bands.length; bi++) for (let i = 0; i + 1 < best.bands[bi].length; i++) {
+      for (let a = 0; a < slots.length; a++) for (let z = a + 1; z < slots.length; z++) {
+        const [bi, i] = slots[a], [bj, j] = slots[z];
+        if (!wide && !(bi === bj && j === i + 1)) continue;
         const trial = best.bands.map(b => b.slice());
-        [trial[bi][i], trial[bi][i + 1]] = [trial[bi][i + 1], trial[bi][i]];
+        [trial[bi][i], trial[bj][j]] = [trial[bj][j], trial[bi][i]];
         const t = score(trial);
         if (t.cost < best.cost - 1e-9) { best = t; improved = true; }
       }
@@ -241,6 +278,7 @@ Date: 2026-12-22
    *   (orderBands) and the one with the lowest cost, then closest ratio, wins. With no arrows this is the old grid
    *   with each row centred.
    */
+  const SHAPE_WEIGHT = 2.5; // crossings one step of shape score is worth (a tidy grid beats saving one crossing)
   function place(ids, edges, box, opts) {
     const n = ids.length;
     if (!n) return [];
@@ -248,26 +286,32 @@ Date: 2026-12-22
     const g = indexGraph(ids, edges), layer = rank(n, g.edges), L = Math.max(...layer) + 1, f = frameOf(box, opts);
     const bands = Array.from({ length: L }, () => []);
     for (let v = 0; v < n; v++) bands[layer[v]].push(v);
-    const sizes = bands.map(b => b.length), widest = Math.max(...sizes), shapes = [];
-    for (const pack of [false, true]) for (let cols = 1; cols <= Math.max(widest, pack ? n : 1); cols++) {
-      const rows = rowsOf(sizes, cols, pack), lines = rows.length, across = Math.max(...rows.map(r => r.reduce((a, [, x, y]) => a + y - x, 0)));
-      if (pack && rows.every(r => r.length === 1)) continue; // same as not packing
+    const sizes = bands.map(b => b.length), widest = Math.max(...sizes), shapes = [], seen = new Set();
+    const addShape = rows => {
+      const key = JSON.stringify(rows);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const lines = rows.length, across = Math.max(...rows.map(r => r.reduce((a, [, x, y]) => a + y - x, 0)));
       const cw = (f.W - f.gap * (across - 1)) / across, ch = (f.H - f.gap * (lines - 1)) / lines;
-      if (cw <= 0 || ch <= 0) continue;
-      // Layers sharing a row and layers wrapped over rows hide which way arrows go, so they cost a little.
+      if (cw <= 0 || ch <= 0) return;
+      // Layers sharing a row and layers wrapped over rows hide which way arrows go, so they cost a little; empty
+      // cells (a lone card on a row above a long one) leave holes the File explorer's balanced grid does not have.
       const shared = rows.reduce((a, r) => a + r.length - 1, 0), wraps = rows.filter(r => r.length === 1 && (r[0][1] > 0 || r[0][2] < sizes[r[0][0]])).length;
-      const shapeScore = Math.abs(Math.log(cw / ch / ratio)) + 0.25 * shared / L + 0.04 * wraps;
+      const holes = (lines * across - n) / (lines * across);
+      const shapeScore = Math.abs(Math.log(cw / ch / ratio)) + 0.12 * shared / L + 0.04 * wraps + 2.5 * holes;
       shapes.push({ rows, cw, ch, shapeScore });
-    }
+    };
+    for (const pack of [false, true]) for (let cols = 1; cols <= Math.max(widest, pack ? n : 1); cols++) addShape(rowsOf(sizes, cols, pack));
+    for (let lines = 1; lines <= n; lines++) addShape(flowRows(sizes, lines));
     if (!shapes.length) return ids.map(() => ({ x: box.x, y: box.y, w: 0, h: 0 }));
     shapes.sort((a, b) => a.shapeScore - b.shapeScore);
     const bestShape = shapes[0].shapeScore;
     let best = null;
     for (const s of shapes.slice(0, 12)) {
-      if (s.shapeScore > bestShape + 0.8) break;
+      if (s.shapeScore > bestShape + 0.6) break;
       const placeFn = bs => geometry(n, bs, s.rows, box, f, s.cw, s.ch);
-      const res = orderBands(bands, placeFn, g.edges, sweeps);
-      const total = res.cost + 1 * (s.shapeScore - bestShape);
+      const res = orderBands(bands, placeFn, g.edges, sweeps, n <= 12);
+      const total = res.cost + SHAPE_WEIGHT * (s.shapeScore - bestShape);
       if (!best || total < best.total - 1e-9) best = { total, rects: res.rects };
     }
     return best.rects;
