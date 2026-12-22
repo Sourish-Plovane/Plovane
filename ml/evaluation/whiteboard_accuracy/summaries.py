@@ -98,6 +98,103 @@ LABELS: list[dict[str, str]] = [
 ]
 """Hand-labelled files: gold one-liner and the words a good summary must use."""
 
+SYS_SITE = "/opt/miniconda3/lib/python3.11/site-packages"
+
+NEW_LABELS: list[dict[str, str]] = [
+    # project_bench DEV repos only (click, jinja2, requests; debug, fs-extra, semver), files drawn with
+    # random.Random("summary-dev2-2026-12-22") after leaving out every file already in LABELS or heldout.HELDOUT
+    {"path": f"{SYS_SITE}/click/utils.py", "must": r"echo|util|helper|stream|file",
+     "gold": "Click utilities: echo, lazy files, stream helpers, app config dir, filename formatting."},
+    {"path": f"{SYS_SITE}/click/exceptions.py", "must": r"exception|error",
+     "gold": "Click's exceptions: usage errors, bad parameters, abort and exit."},
+    {"path": f"{SYS_SITE}/click/core.py", "must": r"command|context|option|param|core|click",
+     "gold": "Click's core: Context, Command, Group, Option and Argument classes."},
+    {"path": f"{SYS_SITE}/click/_winconsole.py", "must": r"windows|console",
+     "gold": "Unicode console input and output streams for the Windows console."},
+    {"path": f"{SYS_SITE}/jinja2/compiler.py", "must": r"compil|python code|code gen",
+     "gold": "Compiles Jinja's parsed template nodes into Python code."},
+    {"path": f"{SYS_SITE}/jinja2/loaders.py", "must": r"load",
+     "gold": "Template loaders: from the file system, packages, dicts, functions and prefixes."},
+    {"path": f"{SYS_SITE}/jinja2/environment.py", "must": r"environment|template",
+     "gold": "Jinja's Environment and Template classes: configuration, compiling and rendering templates."},
+    {"path": f"{SYS_SITE}/jinja2/_identifier.py", "must": r"identifier|regex|pattern|unicode|name",
+     "gold": "A generated regex matching the Unicode characters allowed in identifiers."},
+    {"path": f"{SYS_SITE}/requests/sessions.py", "must": r"session",
+     "gold": "Session object that keeps cookies, auth and proxies across requests."},
+    {"path": f"{SYS_SITE}/requests/exceptions.py", "must": r"exception|error",
+     "gold": "The exceptions Requests raises: connection, timeout, HTTP and URL errors."},
+    {"path": f"{SYS_SITE}/requests/adapters.py", "must": r"adapter|transport|connection",
+     "gold": "Transport adapters: HTTPAdapter sends requests over urllib3 connection pools."},
+    {"path": f"{SYS_SITE}/requests/status_codes.py", "must": r"status|code",
+     "gold": "Maps HTTP status names like 'ok' or 'teapot' to their numeric codes."},
+    {"path": f"{DESKTOP}/debug/src/index.js", "must": r"browser|node|load|electron",
+     "gold": "Loads debug's browser build in Electron renderers and browsers, else the Node build."},
+    {"path": f"{DESKTOP}/debug/package.json", "must": r"debug",
+     "gold": "npm package manifest for debug, a lightweight debugging utility for Node.js and browsers."},
+    {"path": f"{DESKTOP}/fs-extra/lib/copy/index.js", "must": r"copy",
+     "gold": "Exports fs-extra's copy, accepting callbacks or promises."},
+    {"path": f"{DESKTOP}/fs-extra/lib/empty/index.js", "must": r"empt|director",
+     "gold": "Empties a directory, creating it if missing (async and sync)."},
+    {"path": f"{DESKTOP}/fs-extra/lib/remove/rimraf.js", "must": r"remov|delet|rimraf|rm -rf",
+     "gold": "Recursively deletes files and folders (rm -rf), retrying busy files on Windows."},
+    {"path": f"{DESKTOP}/fs-extra/lib/mkdirs/mkdirs.js", "must": r"mkdir|director|folder",
+     "gold": "Creates a directory and its missing parents (mkdir -p)."},
+    {"path": f"{DESKTOP}/semver/package.json", "must": r"semver|semantic|version",
+     "gold": "npm package manifest for semver, the semantic version parser used by npm."},
+    # proj_big (a copy of this repository; the same files are labelled here), drawn with the same seed
+    {"path": "backend/cloud_server/auth.py", "must": r"auth|token|bearer",
+     "gold": "Bearer-token auth middleware for the cloud server; public routes skip it."},
+    {"path": "backend/whiteboard/tests/test_whiteboard_refactor.py", "must": r"\btest|refactor|rename",
+     "gold": "Tests whiteboard refactors: renames, moves fixing imports, classes as blocks."},
+    {"path": "backend/whiteboard/tests/test_agent_profile.py", "must": r"\btest|agent|profile",
+     "gold": "Tests configuring, undoing and cloning an agent's profile."},
+    {"path": "ml/ranking/stage3_training.py", "must": r"stage 3|stage3|calibrat|train",
+     "gold": "Trains the Stage 3 ranker and fits and measures its calibrator."},
+    {"path": "backend/whiteboard/tests/test_autopilot.py", "must": r"\btest|autopilot",
+     "gold": "Tests Autopilot: planning a task, splitting it across agents, retries and asking."},
+    {"path": "backend/__init__.py", "must": r"backend",
+     "gold": "Plovane's backend package: the whiteboard and backend blocks."},
+    {"path": "frontend/whiteboard/agent-studio.js", "must": r"agent",
+     "gold": "Agent studio: place AI agents on the board, set them up and grant file access."},
+    {"path": "backend/whiteboard/overlay_templates.py", "must": r"overlay|template",
+     "gold": "Premade overlay templates with blanks the AI fills in per project."},
+    {"path": "backend/cloud_server/app.py", "must": r"server|flask|route|cloud",
+     "gold": "Cloud Flask server: auth, rate limits and routes forwarding to backend services."},
+    {"path": "backend/whiteboard/ops/history.py", "must": r"undo|history|snapshot|git",
+     "gold": "Whiteboard history operations: undo, redo, snapshots, change history and Git sync."},
+    {"path": "backend/whiteboard/plo.py", "must": r"\bplo\b|language|pars",
+     "gold": "Parses and writes Plo, the whiteboard's .plo text language."},
+    {"path": "backend/whiteboard/tests/test_own_model.py", "must": r"\btest|own model|model",
+     "gold": "Tests that the project's own model draws the whiteboard without outside AI."},
+    {"path": "backend/whiteboard/ops/library.py", "must": r"librar|helper",
+     "gold": "Whiteboard library operations: rank, insert, suggest, save and publish helpers."},
+    {"path": "backend/whiteboard/plc.py", "must": r"\bplc\b|context|memory",
+     "gold": "Parses and writes .plc context files: the project's agent memory on planes."},
+    {"path": "frontend/landing/unsubscribe.js", "must": r"unsubscri",
+     "gold": "Unsubscribe form: saves the email to Supabase or falls back to a mailto link."},
+    {"path": "backend/whiteboard/tests/whiteboard_helpers.py", "must": r"\btest|helper|set-?up|fixture",
+     "gold": "Shared test setup: temporary project, small library and scripted LLM."},
+    {"path": "frontend/whiteboard/whiteboard.js", "must": r"whiteboard|board|canvas",
+     "gold": "Main whiteboard page: loads and draws the board and sends user actions to the server."},
+    {"path": "frontend/whiteboard/view-setup.js", "must": r"setup|view|overlay|base",
+     "gold": "View setup: Atlas's setup questions and the panel of bases, overlays and linked .plo files."},
+    # React components and TypeScript services (examples/courier; none was labelled before)
+    {"path": "examples/courier/web/src/screens/Checkout.tsx", "must": r"checkout|order|basket|pay",
+     "gold": "Checkout screen: basket, promo code and a button that places and pays for the order."},
+    {"path": "examples/courier/web/src/screens/Tracking.tsx", "must": r"track|courier|order",
+     "gold": "Order tracking screen: polls where the courier is every 5 seconds."},
+    {"path": "examples/courier/web/src/api.ts", "must": r"api|gateway|call|client|order",
+     "gold": "The web app's API client: place, track and pay for orders through the gateway."},
+    {"path": "examples/courier/notifications/src/worker.ts", "must": r"order event|notif|kafka|customer|event",
+     "gold": "Kafka worker: tells customers about order events by push, SMS and email."},
+    {"path": "examples/courier/gateway/src/proxy.ts", "must": r"forward|proxy|service",
+     "gold": "Forwards gateway requests to backend services with a 5 second timeout."},
+]
+"""42 dev labels added 2026-12-22 because LABELS was saturated (32/32): each written by reading the file before
+free_summary was run on it. Mix: Python/JS/TS, entry points, utilities, tests, package.json configs, React screens."""
+
+LABELS = LABELS + NEW_LABELS
+
 BOILERPLATE = re.compile(
     r"licen[cs]e|copyright|\(c\)|permission is hereby|warrant|all rights reserved|^#!|eslint|use strict|@ts-|"
     r"-\*-\s*coding|\bas is\b|flake8|noqa", re.I)

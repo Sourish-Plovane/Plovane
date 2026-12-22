@@ -69,8 +69,12 @@ LICENCE = re.compile(r"^(?:copyright\b|\(c\)|©|licen[cs]e (?:for|notice|informa
                      r"required by applicable law|distributed under the licen[cs]e|"
                      r"[|(]\s*(?:MIT|BSD|ISC|Apache|GPL|LGPL|MPL)\b[\w .-]*\)?\s*$|\b(?:MIT|BSD|ISC|Apache|GPL)\s+licen[cs]e\b|\blicen[cs]e\b.*\b(?:below|above|follows)\b|"
                      r"^this (?:file|code|module) (?:is|was) (?:directly |mostly |largely )?(?:taken|copied|adapted|"
-                     r"vendored|ported|from)\b", re.I)
-"""A comment paragraph that is a copyright or licence notice, or says where copied code came from."""
+                     r"vendored|ported|from)\b|"
+                     r"^(?:this (?:module|file|code|package|implementation) (?:is|was) )?(?:(?:largely|loosely|heavily|partly|"
+                     r"originally) )?(?:based on|inspired by|derived from)\b.{0,80}?\b(?:work|code|implementation|"
+                     r"patch(?:es)?|version|library|project|by)\b", re.I)
+"""A comment paragraph that is a copyright or licence notice, or says where copied code came from or whose work it builds
+on (credits, not a description: "This module is based on the excellent work by …")."""
 
 CHANGELOG = re.compile(r"^(?:changes (?:from|since|to)\b|change ?log\b|history\s*:|release notes\b|version history\b)", re.I)
 """A comment paragraph that starts a list of changes: the header's description, if any, came before it."""
@@ -270,9 +274,9 @@ def main_python_doc(path: str, tree: ast.Module) -> str:
 
 # Input: path (str), text (str)
 # Output: str
-# Processing: The doc comment right above the file's main definition: module.exports, the default export, the only export, or the function named like the file.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: The doc comment right above the file's main definition: module.exports, the default export, the only export, or the public function named like the file.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def main_js_doc(path: str, text: str) -> str:
     lines = text.splitlines()
     key = stem_key(path)
@@ -280,7 +284,8 @@ def main_js_doc(path: str, text: str) -> str:
     for i, line in enumerate(lines):
         name = re.match(r"\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var)\s+([\w$]+)", line)
         if (re.match(r"\s*(?:module\.)?exports\s*=|\s*export\s+default\b", line) or exports == [i]
-                or name and key and re.sub(r"[^a-z0-9]", "", name.group(1).lower()) == key):
+                or name and key and re.sub(r"[^a-z0-9]", "", name.group(1).lower()) == key
+                and not re.match(r"_|.*_$", name.group(1))):  # rimraf_ is rimraf's private worker: its notes are how, not what
             start = i
             while start > 0 and not lines[start - 1].strip() and i - start < 2:
                 start -= 1  # a blank line may sit between the comment and the code
@@ -890,10 +895,51 @@ def main_js_name(path: str, text: str) -> str:
     return named[0] if named else exported[0] if len(exported) == 1 else ""
 
 
+# Input: tree (ast.Module)
+# Output: str
+# Processing: "Exceptions: A, B, C and N more" for a Python file whose public classes are all exceptions (subclasses of an *Error, *Exception, *Warning or Exception class, here or imported), else "".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def exceptions_summary(tree: ast.Module) -> str:
+    raised = set()
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    for node in classes:  # in file order, so a subclass of an earlier exception class counts too
+        bases = [b.attr if isinstance(b, ast.Attribute) else b.id if isinstance(b, ast.Name) else "" for b in node.bases]
+        if any(b in raised or re.search(r"(?:Error|Exception|Warning|Exit|Interrupt)$", b) for b in bases):
+            raised.add(node.name)
+    public = [n.name for n in classes if not n.name.startswith("_")]
+    if len(public) < 2 or not all(name in raised for name in public):
+        return ""
+    return f"Exceptions: {listing(public[:3])}" + (f" and {len(public) - 3} more" if len(public) > 3 else "")
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: "Package manifest for <name>: <description>" for a package.json, composer.json or bower.json (scripts or dependencies named when it has no description), else "".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def manifest_summary(path: str, text: str) -> str:
+    if path.rsplit("/", 1)[-1] not in ("package.json", "composer.json", "bower.json"):
+        return ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    name = data.get("name") if isinstance(data.get("name"), str) else ""
+    about = data.get("description") if isinstance(data.get("description"), str) else ""
+    head = f"Package manifest for {name}" if name else "Package manifest"
+    if about.strip():
+        return first_sentence(f"{head}: {about.strip()}")
+    parts = [key for key in ("scripts", "dependencies", "devDependencies") if isinstance(data.get(key), dict) and data[key]]
+    return f"{head}: " + listing([p.replace("devD", "dev d") for p in parts]) if parts else head
+
+
 # Input: path (str), text (str), root (str)
 # Output: str
-# Processing: A free one-line summary: header purpose, docstring or comment, main definition's doc, loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, main class, exports or definitions, package words last, never a line count.
-# Changed by: Claude
+# Processing: A free one-line summary: manifest, header purpose, docstring or comment, main definition's doc, loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, exception list, main class, exports or definitions, package words last, never a line count.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def file_summary(path: str, text: str, root: str = "") -> str:
     if purpose := header_purpose(text, path):
@@ -928,6 +974,8 @@ def file_summary(path: str, text: str, root: str = "") -> str:
                 return f"Runs the {folder} package from the command line"
             if silent := silent_summary(path, names, main_python_name(path, tree), root):
                 return first_sentence(silent)
+            if errors := exceptions_summary(tree):
+                return errors
             if main := main_class_doc(tree):
                 return main
             if names:
@@ -952,6 +1000,8 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             if names:
                 return defines(names)
     else:
+        if manifest := manifest_summary(path, text):
+            return manifest
         if comment := leading_comment(text):
             return first_sentence(f"Type declarations: {comment}" if path.endswith(".d.ts") else comment)
         package, about, is_main = js_package(path, root) if language in ("javascript", "typescript") else ("", "", False)

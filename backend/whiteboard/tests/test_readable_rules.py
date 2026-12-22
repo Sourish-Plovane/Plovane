@@ -236,8 +236,8 @@ def test_header_turns_input_into_output_when_processing_misses_the_subject():
 
 # Input: tmp_path (Path)
 # Output: None
-# Processing: Sibling files never share the package's line: each gets its main class's doc, its names or its settings instead.
-# Changed by: Claude
+# Processing: Sibling files never share the package's line: each gets its main class's doc, its exceptions, names or settings instead.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def test_sibling_files_do_not_repeat_the_package_line(tmp_path):
     pkg = tmp_path / "clicky"
@@ -251,7 +251,7 @@ def test_sibling_files_do_not_repeat_the_package_line(tmp_path):
     }
     got = {path: free_summary(path, text, str(tmp_path)) for path, text in files.items()}
     assert got["clicky/core.py"] == "Context: Holds the state of one command run."
-    assert got["clicky/exceptions.py"] == "Defines UsageError and BadParameter"
+    assert got["clicky/exceptions.py"] == "Exceptions: UsageError and BadParameter"
     assert got["clicky/_codes.py"] == "Settings: CODES"
     assert got["clicky/_table.py"] == "Defines table"
     assert len(set(got.values())) == len(got) and not any(v.startswith("Part of") for v in got.values())
@@ -308,3 +308,58 @@ def test_references_main_word_and_test_wording():
     assert free_summary("tests/test_bench.py", '"""The project benchmark: catalogue and pricing."""\n') == \
         "Tests the project benchmark: catalogue and pricing."
     assert free_summary("tests/test_shop.py", '"""Fixtures for the shop."""\n') == "Fixtures for the shop."
+
+
+# Input: none
+# Output: None
+# Processing: A file of exception classes is listed as exceptions, not by one class's docstring; one ordinary class among them stops it.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_a_file_of_exception_classes_lists_them_as_exceptions():
+    text = ("class AppError(Exception):\n    pass\n\nclass UsageError(AppError):\n    \"\"\"Raised when the command line is wrong.\"\"\"\n"
+            "\nclass Missing(UsageError):\n    \"\"\"Raised if a required option was not given and nothing else can help.\"\"\"\n"
+            "\nclass Abort(RuntimeError):\n    pass\n\nclass Quit(click.exceptions.Exit):\n    pass\n")
+    assert free_summary("pkg/errors.py", text) == "Exceptions: AppError, UsageError and Missing and 2 more"
+    mixed = text + "\nclass Helper:\n    \"\"\"Formats the messages of these errors for the terminal.\"\"\"\n"
+    assert not free_summary("pkg/errors.py", mixed).startswith("Exceptions")
+
+
+# Input: none
+# Output: None
+# Processing: A comment that credits whose work the file builds on is skipped with its whole block, like a licence; "based on" a plain idea is kept.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_credit_comments_are_not_the_summary():
+    text = ("# This module is based on the excellent work by Ada who\n# wrote the first patches.\n#\n"
+            "# There are some differences compared to the original patches.\nimport io\n\n"
+            "class ConsoleStream:\n    pass\n")
+    assert "excellent work" not in free_summary("pkg/_console.py", text)
+    assert "differences" not in free_summary("pkg/_console.py", text)
+    kept = "# Picks colours based on the terminal's background.\nimport io\n"
+    assert free_summary("pkg/colours.py", kept) == "Picks colours based on the terminal's background."
+
+
+# Input: none
+# Output: None
+# Processing: The comment above a private worker named like the file (rimraf_) is not the file's summary.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_private_worker_comment_is_not_the_summary():
+    text = ("'use strict'\nconst fs = require('fs')\n\nfunction rimraf (p, cb) {\n  rimraf_(p, cb)\n}\n\n"
+            "// Two possible strategies.\n// 1. Assume it's a file.\nfunction rimraf_ (p, cb) {\n  fs.unlink(p, cb)\n}\n"
+            "\nmodule.exports = rimraf\n")
+    assert "strategies" not in free_summary("lib/rimraf.js", text)
+
+
+# Input: none
+# Output: None
+# Processing: A package.json is summarised by its name and description, or its name and what it lists.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_package_manifest_summary():
+    with_about = '{"name": "semver", "version": "6.3.2", "description": "The semantic version parser used by npm."}'
+    assert free_summary("node_modules/semver/package.json", with_about) == \
+        "Package manifest for semver: The semantic version parser used by npm."
+    bare = '{"name": "web", "private": true, "scripts": {"dev": "vite"}, "devDependencies": {"vite": "5"}}'
+    assert free_summary("web/package.json", bare) == "Package manifest for web: scripts and dev dependencies"
+    assert free_summary("web/package.json", "{not json") == ""
