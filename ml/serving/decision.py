@@ -58,6 +58,9 @@ on the gold set this caught every wrong strong pick (and 25 right ones, which th
 P_MISSES_KEY_WORDS = 0.2
 """A result not named for the request that carries neither of its two rarest words (float_to_255 for "convert an
 integer to a Roman numeral", to_lower_ for "camelCase to snake_case"): each such pick in Experiment 6 was wrong."""
+P_OTHER_ECOSYSTEM = P_RIGHT["weak"]
+"""A template built for another ecosystem than the request names (clojure.yml or a PHP Dockerfile for a Python or
+Node.js project): its install, build and test lines are all wrong, so it is no better than a weak result."""
 COMMON_WORD_COUNT = 30
 """A word used by more entries than this (names and descriptions) is common in the library."""
 TEMPLATE_LANGUAGES = frozenset({"yaml", "dockerfile", "toml"})
@@ -93,11 +96,12 @@ def code_tokens(card: dict[str, Any]) -> int:
 
 # Input: query (str), card (dict[str, Any]), counts (dict | None)
 # Output: float
-# Processing: The chance a result does what the request asks, from its fit, shared words, name and origin.
-# Changed by: Claude Code
-# Date: 2026-12-16
+# Processing: The chance a result does what the request asks, from its fit, shared words, name, origin and (templates) ecosystem.
+# Changed by: Claude
+# Date: 2026-12-21
 def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> float:
-    from ml.ranking.name_match import common_words_only, misses_key_words, name_match, query_words, shares_words, wrong_kind
+    from ml.ranking.name_match import (common_words_only, ecosystem_fit, misses_key_words, name_match, query_words,
+                                       shares_words, wrong_kind)
 
     fit = card.get("fit") or "possible"
     p = P_RIGHT.get(fit, P_RIGHT["possible"])
@@ -114,6 +118,12 @@ def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> flo
         p = min(p, P_MISSES_KEY_WORDS)
     if wrong_kind(query, card.get("name") or ""):
         p = min(p, P_MISSES_KEY_WORDS)  # is_uuid for "generate a UUID": a check, not the thing asked for
+    if is_template(card):
+        eco = ecosystem_fit(query, card.get("name") or "", card.get("comments") or card.get("description") or "")
+        if eco < 0:
+            p = min(p, P_OTHER_ECOSYSTEM)  # clojure.yml for "CI for a Python app": built around another toolchain
+        elif eco > 0 and fit != "weak":
+            p = max(p, P_RIGHT["possible"])  # node.js.yml for "test a Node.js project": the toolchain is what matters
     if card.get("from") == "github" or card.get("new"):
         named = name_match(card.get("name") or "", query_words(query)) == 1.0
         p = min(p, P_GITHUB_NAMED if named else P_GITHUB if shared else P_GITHUB_NO_WORDS)

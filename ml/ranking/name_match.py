@@ -63,14 +63,16 @@ def query_words(query: str) -> set[str]:
 
 # Input: name (str), words (set[str])
 # Output: float
-# Processing: 1.0 when every content word of the name is in the query and one is specific; 0.5 for a specific partial match; else 0.
-# Changed by: Claude Code
-# Date: 2026-12-16
+# Processing: 1.0 when every content word of the name is in the query and one is specific (a config file's kind words never are); 0.5 for a specific partial match; else 0.
+# Changed by: Claude
+# Date: 2026-12-21
 def name_match(name: str, words: set[str]) -> float:
     parts = [stem(w) for w in name_words(name.lstrip("_")) if w not in STOPWORDS]
     if not parts:
         return 0.0
     specific = [p for p in parts if p not in GENERIC and len(p) >= 3]
+    if is_file_name(name):  # "Dockerfile" or "ci.yml" names the kind of file, which every template of it shares
+        specific = [p for p in specific if p not in FILE_KIND_WORDS]
     hits = [p for p in parts if p in words]
     if not specific or not any(p in words for p in specific):
         return 0.0
@@ -183,3 +185,69 @@ ASKS_A_CHECK = frozenset("is are has have can check checks whether valid validat
 def wrong_kind(query: str, name: str) -> bool:
     checks = bool(PREDICATE.match(name)) or bool({w.lower() for w in name_words(name)} & CHECK_NAME_WORDS)
     return checks and not (set(re.findall(r"[a-z]+", query.lower())) & ASKS_A_CHECK)
+
+
+ECOSYSTEMS = {
+    "python": "python pytest flake8 pip pipenv poetry uv pyproject conda django flask fastapi gunicorn uvicorn setuptools tox pylint mypy ruff",
+    "node": "node nodejs npm npx yarn pnpm jest webpack express javascript typescript bun vite",
+    "go": "go golang",
+    "rust": "rust cargo clippy rustc rustup",
+    "java": "java maven gradle ant jvm",
+    "kotlin": "kotlin",
+    "scala": "scala sbt",
+    "clojure": "clojure lein leiningen",
+    "ruby": "ruby rails gem bundler rake jekyll",
+    "php": "php composer laravel symfony",
+    "dotnet": "dotnet csharp fsharp nuget msbuild aspnet",
+    "powershell": "powershell pwsh",
+    "elixir": "elixir phoenix",
+    "erlang": "erlang rebar",
+    "swift": "swift xcode cocoapods",
+    "dart": "dart flutter",
+    "haskell": "haskell cabal",
+    "deno": "deno",
+    "perl": "perl cpan",
+    "cpp": "cpp cmake",
+}
+"""Language ecosystems a config template is written for, and the words (tools, runtimes, frameworks, package
+managers) that name each. A CI workflow, Dockerfile or project file is built around one ecosystem: one for Clojure
+does not run a Python project, however much else ("CI", "workflow", "on push") it shares."""
+ECOSYSTEM_OF = {word: eco for eco, words in ECOSYSTEMS.items() for word in words.split()}
+"""Each ecosystem word, mapped to its ecosystem."""
+FILE_KIND_WORDS = frozenset("dockerfile docker compose yml yaml toml json ci workflow workflows github action actions".split())
+"""Words that name the kind of config file (a Dockerfile, a compose or CI file), never what it is for: every template
+of that kind carries them, so a template named Dockerfile is not "named for" "Dockerfile for a Node.js web server"."""
+
+
+# Input: text (str)
+# Output: set[str]
+# Processing: The ecosystems (python, node, go, rust, ...) a text names, by their words.
+# Changed by: Claude
+# Date: 2026-12-21
+def ecosystems(text: str) -> set[str]:
+    words = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9]*", text or "")}
+    words |= {w for word in list(words) for w in name_words(word)}
+    return {ECOSYSTEM_OF[w] for w in words if w in ECOSYSTEM_OF}
+
+
+# Input: query (str), name (str), description (str)
+# Output: int
+# Processing: 1 when the template's ecosystems include one the request names, -1 when both name ecosystems and none is shared, else 0.
+# Changed by: Claude
+# Date: 2026-12-21
+def ecosystem_fit(query: str, name: str, description: str) -> int:
+    wanted = ecosystems(query)
+    have = ecosystems(f"{name} {description or ''}")
+    if not wanted or not have:
+        return 0  # "docker compose with postgres" names no ecosystem; a bare compose file has none to conflict
+    return 1 if wanted & have else -1
+
+
+# Input: name (str)
+# Output: bool
+# Processing: Whether a name is a config file's path (python-app.yml, backend/Dockerfile, Cargo.toml) rather than an identifier.
+# Changed by: Claude
+# Date: 2026-12-21
+def is_file_name(name: str) -> bool:
+    base = name.rsplit("/", 1)[-1].lower()
+    return "/" in name or base in {"dockerfile", "containerfile"} or base.endswith((".yml", ".yaml", ".toml", ".json"))

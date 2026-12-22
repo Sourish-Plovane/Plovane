@@ -79,6 +79,11 @@ def new_query_id() -> str:
 
 
 CONFIG_LANGUAGES = frozenset({"yaml", "toml", "dockerfile"})
+ECOSYSTEM_SHIFT = 0.15
+"""Moved off a config template's score when it is built for another ecosystem than the query names (clojure.yml
+for a Python CI). Template scores sit near 0.62 (Stage 1 alone orders them), so this drops the template below the
+0.5 cutoff: a workflow for the wrong toolchain is not shown at all. There is no bonus for the right ecosystem: it
+would lift a Django CI workflow over the compose file a "docker-compose ... for a Django app" asks for."""
 
 
 # Input: request (Request)
@@ -242,6 +247,28 @@ class RecommendationPipeline:
                 c.calibrated_score = min(1.0, (c.calibrated_score or 0.0) + bonus)
         return sorted(ordered, key=lambda c: (-(c.calibrated_score or 0.0), c.id))
 
+    # Input: query (str), ordered (list[Candidate])
+    # Output: list[Candidate]
+    # Processing: Lower config templates built for another ecosystem than the query names, and re-sort.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @staticmethod
+    def fit_ecosystems(query: str, ordered: list[Candidate]) -> list[Candidate]:
+        """"CI that runs pytest for a Python app": clojure.yml down and out."""
+        from ml.ranking.name_match import ecosystem_fit, ecosystems
+
+        if not ecosystems(query):
+            return ordered
+        moved = False
+        for c in ordered:
+            if (c.entry.language or "").lower() not in CONFIG_LANGUAGES:
+                continue
+            eco = ecosystem_fit(query, c.entry.name, c.entry.description or "")
+            if eco < 0:
+                c.calibrated_score = max(0.0, (c.calibrated_score or 0.0) - ECOSYSTEM_SHIFT)
+                moved = True
+        return sorted(ordered, key=lambda c: (-(c.calibrated_score or 0.0), c.id)) if moved else ordered
+
     # Input: ordered (list[Candidate])
     # Output: list[Candidate]
     # Processing: Put first an entry whose whole name is a rare word of the query, unless the cross-encoder rejects it.
@@ -308,7 +335,8 @@ class RecommendationPipeline:
         if self.cross_encoder is not None and shortlist and not config_only(request):
             self.cross_encoder.score_candidates(retrieved.query.cross_encoder_text, shortlist)
 
-        ordered = self.promote_rare_names(self.boost_names(self.final_ranker.rank(shortlist, ctx)))
+        ordered = self.promote_rare_names(self.fit_ecosystems(
+            request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx))))
 
         # The cutoff is only meaningful once the scores are calibrated. Before
         # then it is applied to a sigmoid whose range never reaches it, so it
@@ -378,4 +406,5 @@ class RecommendationPipeline:
             from ml.retrieval.query import build_query
 
             self.cross_encoder.score_candidates(build_query(request).cross_encoder_text, shortlist)
-        return self.promote_rare_names(self.boost_names(self.final_ranker.rank(shortlist, ctx)))
+        return self.promote_rare_names(self.fit_ecosystems(
+            request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx))))

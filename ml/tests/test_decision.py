@@ -271,3 +271,76 @@ def test_template_min_lines_is_the_break_even():
     import pathlib
     server = pathlib.Path(__file__).resolve().parents[2] / "backend" / "mcp_server" / "server.py"
     assert "template_lines=TEMPLATE_MIN_LINES" in server.read_text()
+
+
+# Input: none
+# Output: None
+# Processing: Ecosystem words are read from queries and template descriptions; a template for another ecosystem conflicts, one for the same matches, one naming none is neutral.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_template_ecosystems_are_read_from_words():
+    from ml.ranking.name_match import ecosystem_fit, ecosystems, is_file_name, name_match, query_words
+
+    assert ecosystems("CI that runs pytest and flake8 on every push for a Python app") == {"python"}
+    assert ecosystems("build and test a Node.js project on several Node versions in CI") == {"node"}
+    assert ecosystems("docker compose with postgres, adminer and a backend service") == set()
+    query = "CI that runs pytest and flake8 on every push for a Python app"
+    assert ecosystem_fit(query, "clojure.yml", "GitHub Actions workflow: Clojure CI; runs lein.") == -1
+    assert ecosystem_fit(query, "python-app.yml", "GitHub Actions workflow: Python application; runs pytest") == 1
+    assert ecosystem_fit(query, "compose.yml", "Docker Compose file; services db, backend.") == 0
+    assert ecosystem_fit("Dockerfile for a Node.js web server", "Dockerfile",
+                         "Dockerfile; built from php:${PHP_VERSION}-apache") == -1
+    # A config file's kind ("Dockerfile", "ci.yml") is not a name for the request: every template of that kind has it.
+    assert is_file_name("backend/Dockerfile") and is_file_name("ci.yml") and not is_file_name("parse_yaml")
+    assert name_match("Dockerfile", query_words("Dockerfile for a Node.js web server")) == 0.0
+    assert name_match("parse_yaml", query_words("parse yaml text")) == 1.0
+
+
+# Input: none
+# Output: None
+# Processing: A CI template for another ecosystem (clojure.yml for a Python CI) is never advised, the matching one is, and with nothing fitting the advice is write.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_template_for_another_ecosystem_is_not_advised():
+    query = "CI that runs pytest and flake8 on every push for a Python app"
+    clojure = {"block_id": "t:clojure.yml", "name": "clojure.yml", "language": "yaml",
+               "description": "GitHub Actions workflow: Clojure CI; on push, pull_request; uses checkout; runs lein.",
+               "code": "\n".join(f"line {i}" for i in range(9))}
+    python = {"block_id": "t:python-app.yml", "name": "python-app.yml", "language": "yaml",
+              "description": "GitHub Actions workflow: Python application; uses setup-python; runs python, pytest",
+              "code": TEMPLATE}
+    assert p_right(query, clojure) == 0.03
+    assert decide(query, [python, clojure], own_lines=30).get("id") != "t:clojure.yml"
+    assert decide(query, [clojure], own_lines=30)["do"] == "write"
+    assert decide(query, [clojure, python], own_lines=60)["id"] == "t:python-app.yml"
+    node = "build and test a Node.js project on several Node versions in CI"
+    node_ci = {**python, "block_id": "t:node.js.yml", "name": "node.js.yml",
+               "description": "GitHub Actions workflow: Node.js CI; uses setup-node; runs npm"}
+    assert p_right(node, node_ci, {"several": 1, "version": 2}) >= 0.45  # the toolchain matches: at least possible
+
+
+# Input: none
+# Output: None
+# Processing: The ranking drops config templates for another ecosystem below the rest and leaves functions and ecosystem-free queries alone.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_ranking_moves_other_ecosystem_templates_down():
+    from types import SimpleNamespace
+
+    from ml.ranking.pipeline import RecommendationPipeline
+
+    # Input: cid (str), name (str), description (str), language (str)
+    # Output: SimpleNamespace
+    # Processing: A stand-in ranked candidate with a calibrated score of 0.62.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def cand(cid, name, description, language="yaml"):
+        entry = SimpleNamespace(name=name, description=description, language=language)
+        return SimpleNamespace(id=cid, entry=entry, calibrated_score=0.62)
+
+    ranked = [cand("a", "clojure.yml", "Clojure CI; runs lein"), cand("b", "python-app.yml", "Python application"),
+              cand("c", "go_helper", "a python helper for go", language="python")]
+    out = RecommendationPipeline.fit_ecosystems("CI for a Python app", ranked)
+    assert [c.id for c in out] == ["b", "c", "a"] and out[2].calibrated_score < 0.5
+    same = [cand("a", "clojure.yml", "Clojure CI"), cand("b", "compose.yml", "services db")]
+    assert RecommendationPipeline.fit_ecosystems("docker compose with postgres", same) == same
