@@ -23,8 +23,6 @@ from ml.evaluation.token_savings import Cost, Tools
 TOOLS = Tools(lambda text: max(1, len(text) // 4))
 CONFIG_TEMPLATE = "name: unrelated\non: workflow_dispatch\njobs:\n  nothing:\n    runs-on: windows-latest\n"
 """A template that shares almost nothing with any generated config file."""
-TOO_FAR_OFF_BUG = ("bench.config_step: a template found 'too far off' is priced look + write, as if the agent knew "
-                   "without taking (and reading) it; the take is dropped")
 
 
 @dataclass
@@ -298,14 +296,15 @@ def test_phase_totals_equal_sum_of_steps(js_project):
 # Processing: A config template that turns out too far off must still charge taking it, not only search + write.
 # Changed by: Claude
 # Date: 2026-12-21
-@pytest.mark.xfail(strict=True, reason=TOO_FAR_OFF_BUG)
-def test_too_far_off_template_charges_the_take(py_project):
+def test_too_far_off_template_charges_the_take(py_project, monkeypatch):
+    import ml.evaluation.project_bench.bench as bench_module
+
+    monkeypatch.setattr(bench_module, "CONFIG_MIN_LINES", 0)  # generated configs are under the server's number: search anyway
     root = Path(py_project.root)
     bench = Bench(FakeEngine("use"), TOOLS)
-    long_configs = [s for s in py_project.files if s.role == "config" and (py_project.language, s.path) in CONFIG_QUERIES
-                    and len([ln for ln in (root / s.path).read_text().splitlines() if ln.strip()]) > CONFIG_MIN_LINES]
+    long_configs = [s for s in py_project.files if s.role == "config" and (py_project.language, s.path) in CONFIG_QUERIES]
     if not long_configs:
-        pytest.skip("no config over CONFIG_MIN_LINES")
+        pytest.skip("no config with a template query")
     for spec in long_configs:
         step = bench.config_step(py_project, spec)
         if "too far off" not in step.note:
@@ -314,9 +313,11 @@ def test_too_far_off_template_charges_the_take(py_project):
         lines = len([ln for ln in (root / spec.path).read_text().splitlines() if ln.strip()])
         reply = bench.search(query, kind, own_lines=lines)
         look = Cost(input=bench.n(json.dumps(reply)),
-                    output=bench.call("search_helpers", query=query, language=kind, own_lines=lines))
+                    output=bench.call("search_helpers", query=query, language=kind, path=spec.path, own_lines=lines))
         entry = bench.engine.by_id[reply["data"]["advice"]["id"]]
-        take = Cost(input=TOOLS.use_reply(entry.name, entry.signature), output=TOOLS.use_call(entry.id, spec.path))
-        assert step.plovane.priced >= (look + take + step.scratch).priced  # search + take + write
+        seen = Cost(input=bench.n(entry.code))  # what was written into the file, read before editing it
+        # With path, a "use" is written in the search call itself (data.written): its reply, no use_helper call.
+        take = Cost(input=TOOLS.use_reply(entry.name, entry.signature))
+        assert step.plovane.priced >= (look + take + seen + step.scratch).priced  # search + take + read + write
         return
     pytest.skip("no template was too far off")

@@ -10,11 +10,13 @@ from pathlib import Path
 
 import pytest
 
+import ml.evaluation.project_bench.bench as bench_module
 from ml.evaluation.project_bench.bench import CONFIG_MIN_LINES, MIN_LINES, Bench
 from ml.evaluation.project_bench.catalog import BY_KEY, HELPERS, reference, typescript
 from ml.evaluation.project_bench.generator import generate
 from ml.evaluation.project_bench.verify import check
 from ml.evaluation.token_savings import Tools
+from ml.serving.decision import TEMPLATE_MIN_LINES
 
 
 # Input: none
@@ -174,11 +176,12 @@ class RecordingEngine(FakeEngine):
 
 # Input: tmp_path (Path)
 # Output: None
-# Processing: As the server advises, helpers and configs of 15 lines or fewer are written without a search; longer ones are searched.
+# Processing: As the server advises, helpers of 15 lines or fewer and configs under its template number are written without a search; longer ones are searched.
 # Changed by: Claude
 # Date: 2026-12-21
 def test_only_long_helpers_and_configs_are_searched(tmp_path):
-    assert MIN_LINES == CONFIG_MIN_LINES == 15  # the server's "more than about 15 lines", not a tuned number
+    assert MIN_LINES == 15  # the server's "more than about 15 lines", not a tuned number
+    assert CONFIG_MIN_LINES == TEMPLATE_MIN_LINES - 1  # the server's number for configs, derived from token costs
     project = generate("python", "small", 1, tmp_path)
     engine = RecordingEngine()
     bench = Bench(engine, Tools(lambda text: max(1, len(text) // 4)))
@@ -199,3 +202,91 @@ def test_only_long_helpers_and_configs_are_searched(tmp_path):
     assert "parse_csv_line" in [h["helper"] for h in bench.helper_log]
     dockerfile = next(f for f in project.files if f.path == "Dockerfile")
     assert bench.config_step(project, dockerfile).note == "short: written by hand"
+
+
+class TemplateEngine:
+    """Answers every config search with one template and the given advice."""
+
+    # Input: template (str), do (str)
+    # Output: None
+    # Processing: Remember the template to hand out and the advice to give.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def __init__(self, template: str, do: str):
+        self.template, self.do = template, do
+        self.by_id: dict[str, FakeEntry] = {}
+
+    # Input: query (str), language (str)
+    # Output: dict
+    # Processing: One template result with the configured advice.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def search_helpers(self, query, language):
+        entry = FakeEntry("fake:template", "ci.yml", self.template, language)
+        self.by_id[entry.id] = entry
+        return {"ok": True, "data": {"recommendations": [{"id": entry.id, "use": "ci.yml"}],
+                                     "advice": {"do": self.do, "id": entry.id, "p_right": 0.5}}}
+
+
+# Input: tmp_path (Path)
+# Output: tuple
+# Processing: A small Python project, its CI workflow spec and the workflow's text.
+# Changed by: Claude
+# Date: 2026-12-21
+def ci_workflow(tmp_path):
+    project = generate("python", "small", 1, tmp_path)
+    spec = next(f for f in project.files if f.path == ".github/workflows/ci.yml")
+    return project, spec, (Path(project.root) / spec.path).read_text()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A template that is the file but for one line is read once and edited: search, read, take and one small Edit.
+# Changed by: Claude
+# Date: 2026-12-21
+@pytest.mark.parametrize("do", ["use", "check"])
+def test_close_template_is_read_once_and_edited(tmp_path, do, monkeypatch):
+    monkeypatch.setattr(bench_module, "CONFIG_MIN_LINES", 0)  # the workflow is under the server's number: search anyway
+    project, spec, text = ci_workflow(tmp_path)
+    template = text.replace('branches: [ "main" ]', "branches: [ $default-branch ]", 1)
+    tools = Tools(lambda t: max(1, len(t) // 4))
+    bench = Bench(TemplateEngine(template, do), tools)
+    step = bench.config_step(project, spec)
+    assert "edited" in step.note
+    edit = bench.adapt(template, text, spec.path)
+    assert 0 < edit.output < bench.n(text)  # one changed line, quoted and rewritten
+    assert step.plovane.input >= bench.n(template)  # the agent saw the template once (get_helper or the file)
+    assert step.plovane.input < 2 * bench.n(template) + 200  # and only once
+    assert step.plovane.priced < step.scratch.priced
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A template unlike the file still costs the search and reading it before the agent writes the file itself.
+# Changed by: Claude
+# Date: 2026-12-21
+@pytest.mark.parametrize("do", ["use", "check"])
+def test_far_template_costs_search_and_read_then_write(tmp_path, do, monkeypatch):
+    monkeypatch.setattr(bench_module, "CONFIG_MIN_LINES", 0)
+    project, spec, text = ci_workflow(tmp_path)
+    template = "name: other\non: workflow_dispatch\njobs:\n  x:\n    runs-on: windows-latest\n"
+    tools = Tools(lambda t: max(1, len(t) // 4))
+    bench = Bench(TemplateEngine(template, do), tools)
+    step = bench.config_step(project, spec)
+    assert "too far off" in step.note
+    assert step.plovane.output >= step.scratch.output  # the whole file was typed anyway
+    assert step.plovane.input >= bench.n(template)  # after reading the template
+    assert step.plovane.priced > step.scratch.priced
+
+
+# Input: none
+# Output: None
+# Processing: Each Edit quotes the lines it replaces, so replacing lines costs more than only inserting new ones.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_adapt_quotes_the_old_lines():
+    bench = Bench(TemplateEngine("", "use"), Tools(lambda t: max(1, len(t) // 4)))
+    same = bench.adapt("a\nb\nc", "a\nb\nc", "f.yml")
+    replaced = bench.adapt("a\n" + "x" * 80 + "\nc", "a\nb\nc", "f.yml")
+    added = bench.adapt("a\nc", "a\nb\nc", "f.yml")
+    assert same.output == 0 and replaced.output > added.output > 0

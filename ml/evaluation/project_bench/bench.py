@@ -11,8 +11,11 @@ full only the files whose details it needs (a model's fields). It follows the se
 general-purpose helper whose own version would be over ``MIN_LINES`` (about 15) lines does it search the library,
 passing that length as own_lines; when the advice is "use" it takes the result with use_helper, and **the taken code must pass the helper's tests as it is**, run for real
 (:mod:`verify`). If it fails, the agent paid for the search and the attempt, and writes the helper anyway.
-For a CI workflow, Dockerfile or compose file over ``CONFIG_MIN_LINES`` lines it searches for a template (also
-passing own_lines), takes the advised one, and then writes only the lines that differ from the project's file. Later changes read an outline and the lines of
+For a CI workflow, Dockerfile or compose file over ``CONFIG_MIN_LINES`` lines (the server's number for configs) it
+searches for a template (also passing own_lines). On "check" it reads the template (get_helper); on "use" the template lands in the file and it
+reads the file. Having seen it, it either edits it into the project's file (each Edit quotes the old lines and writes
+the new ones) and keeps it, or, when that costs more than typing the file, writes the file itself: either way it has
+paid for the search and the read. Later changes read an outline and the lines of
 the functions they change.
 
 Tokens are priced as in the published study: output costs OUTPUT_PRICE_RATIO times input.
@@ -36,17 +39,19 @@ from ml.evaluation.project_bench.catalog import BY_KEY, reference
 from ml.evaluation.project_bench.generator import LANGUAGES, SIZES, FileSpec, Project, generate
 from ml.evaluation.project_bench.verify import check
 from ml.evaluation.token_savings import OUTPUT_PRICE_RATIO, Cost, Tools, load_counter
+from ml.serving.decision import TEMPLATE_MIN_LINES
 
 MIN_LINES = 15
 """The server's stated rule (backend/mcp_server/server.py instructions): search only before writing a general-purpose
 function "that would take you more than about 15 lines"; write tiny functions yourself, as a search costs more
 than they do. A helper is searched for only when its hand-written version has more than this many non-blank lines.
 Taken from the server's guidance, not tuned on the benchmark's results."""
-CONFIG_MIN_LINES = MIN_LINES
-"""Config files at or under this many non-blank lines are written by hand without searching. The server gives no
-separate number for configs, so the same rule is used: a search reply plus taking and adapting a template costs
-about as much as typing a ~15-line file, so a template can only pay off for longer ones (a 7-line Dockerfile is
-written directly; a 25-line compose file or CI workflow is searched for)."""
+CONFIG_MIN_LINES = TEMPLATE_MIN_LINES - 1
+"""Config files at or under this many non-blank lines are typed without searching, as the server says
+(backend/mcp_server/server.py: "Type it yourself if it would be under about {TEMPLATE_MIN_LINES} lines"). The number
+comes from ml.serving.decision, derived from token costs: the search, use_helper, reading the template and Edits that
+quote and rewrite its project-specific lines cost more than typing a file this short, even when the template is
+right. (Before v3 the bench used the helpers' 15 lines; the server then gave no number for configs.)"""
 TEST_RUN_TOKENS = 60
 """Tokens of one extra test run and reading its failure, paid only when a taken helper fails."""
 EDIT_TASKS = 30
@@ -301,7 +306,7 @@ class Bench:
 
     # Input: project (Project), spec (FileSpec)
     # Output: Step
-    # Processing: Price one config file: write it, or search for a template, take it and write the lines that differ.
+    # Processing: Price one config file as an agent does it: write it, or search, read the template (get_helper or the file use_helper wrote), then edit it or rewrite it, whichever is cheaper.
     # Changed by: Claude
     # Date: 2026-12-21
     def config_step(self, project: Project, spec: FileSpec) -> Step:
@@ -315,22 +320,46 @@ class Bench:
             return Step("config", spec.path, write, write, note="short: written by hand")
         query, kind = ask
         reply = self.search(query, kind, own_lines=lines)
+        # search_helpers with path, as for helpers: a "use" is written into the file in the same call.
         look = Cost(input=self.n(json.dumps(reply)),
-                    output=self.call("search_helpers", query=query, language=kind, own_lines=lines))
+                    output=self.call("search_helpers", query=query, language=kind, path=spec.path, own_lines=lines))
         advice = reply.get("data", {}).get("advice") or {}
         entry = self.engine.by_id.get(advice.get("id")) if advice.get("id") else None
         if advice.get("do") not in ("use", "check") or entry is None:
             return Step("config", spec.path, write, look + write, note=f"advice {advice.get('do')}: wrote it")
-        take = Cost(input=self.tools.use_reply(entry.name, entry.signature), output=self.tools.use_call(entry.id, spec.path))
-        if advice["do"] == "check":  # read it first (get_helper), then take it
-            take = take + Cost(input=self.n(entry.code), output=self.call("get_helper", block_id=entry.id))
-        changed = [line[1:] for line in difflib.unified_diff(entry.code.splitlines(), text.splitlines(), lineterm="", n=0)
-                   if line.startswith("+") and not line.startswith("+++")]
-        adapt = Cost(input=self.n(entry.code), output=self.n("\n".join(changed)) + self.call("Edit", file_path=spec.path))
-        plovane = look + take + adapt
-        if plovane.priced > (look + write).priced:
-            return Step("config", spec.path, write, look + write, note=f"template {entry.id} too far off: wrote it")
-        return Step("config", spec.path, write, plovane, note=f"template {entry.id}, {len(changed)} lines changed")
+        taken = Cost(input=self.tools.use_reply(entry.name, entry.signature))  # data.written, or use_helper's reply
+        if advice["do"] == "use":  # written into the file unseen: the agent reads what landed there
+            seen = Cost(input=self.n(entry.code), output=self.call("Read", file_path=spec.path))
+            before = look + taken + seen
+            edit = self.adapt(entry.code, text, spec.path)
+            if edit.priced <= write.priced:
+                return Step("config", spec.path, write, before + edit, note=f"use: template {entry.id} edited")
+            return Step("config", spec.path, write, before + write, note=f"use: template {entry.id} too far off: rewrote it")
+        seen = Cost(input=self.n(entry.code), output=self.call("get_helper", block_id=entry.id))  # check: read it first
+        edit = self.adapt(entry.code, text, spec.path)
+        take = taken + Cost(output=self.tools.use_call(entry.id, spec.path))
+        if (take + edit).priced <= write.priced:
+            return Step("config", spec.path, write, look + seen + take + edit, note=f"check: template {entry.id} edited")
+        return Step("config", spec.path, write, look + seen + write, note=f"check: read {entry.id}, too far off: wrote it")
+
+    # Input: template (str), target (str), path (str)
+    # Output: Cost
+    # Processing: Output tokens of the Edit calls turning a template into the target file: per changed block (blank and comment lines kept), the old lines quoted and the new lines written.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def adapt(self, template: str, target: str, path: str) -> Cost:
+        # The template's blank and comment lines can stay as they are: only the lines that do something are edited.
+        old = [line for line in template.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        new = [line for line in target.splitlines() if line.strip()]
+        matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
+        out = 0
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "insert" and i1 > 0:  # Edit needs a line to anchor an insertion: quote the one before
+                i1, j1 = i1 - 1, j1 - 1
+            if tag != "equal":
+                out += self.n(json.dumps({"name": "Edit", "input": {"file_path": path, "old_string": "\n".join(old[i1:i2]),
+                                                                    "new_string": "\n".join(new[j1:j2])}}))
+        return Cost(output=out)
 
     # ------------------------------------------------------------ maintain
 
@@ -456,8 +485,8 @@ PHASES = {"configs": ("config",), "helpers": ("helper",), "writing code": ("code
 
 # Input: reports (list[ProjectReport]), bench (Bench), meta (dict)
 # Output: dict[str, Any]
-# Processing: Per-project and pooled results, by size and language, with the helper reuse log.
-# Changed by: Claude Code
+# Processing: Per-project results, their mean and the pooled ratio (all tokens summed), by size and language, with the helper reuse log.
+# Changed by: Claude
 # Date: 2026-12-21
 def summarise(reports: list[ProjectReport], bench: Bench, meta: dict) -> dict[str, Any]:
     projects = []
@@ -489,16 +518,22 @@ def summarise(reports: list[ProjectReport], bench: Bench, meta: dict) -> dict[st
     distinct = {}
     for h in log:
         distinct[(h["helper"], h["language"])] = h
+    pooled = {}
+    for phase in PHASES:  # all projects' tokens added up: large projects weigh more than in the per-project mean
+        scratch = sum(p[phase]["scratch_priced"] for p in projects)
+        plovane = sum(p[phase]["plovane_priced"] for p in projects)
+        pooled[phase] = round(100 * (1 - plovane / scratch), 1) if scratch else 0.0
     return {**meta, "projects": projects, **grouped,
             "overall": {phase: round(statistics.mean(p[phase]["saved_priced_pct"] for p in projects), 1) for phase in PHASES},
+            "overall_pooled": pooled,
             "helper_reuse": helpers,
             "helper_reuse_distinct": sorted(distinct.values(), key=lambda h: (h["language"], h["helper"]))}
 
 
 # Input: summary (dict)
 # Output: str
-# Processing: A short Markdown report of the results.
-# Changed by: Claude Code
+# Processing: A short Markdown report of the results, the pooled ratio under the per-project mean.
+# Changed by: Claude
 # Date: 2026-12-21
 def markdown(summary: dict) -> str:
     lines = ["# Project benchmark: building and maintaining whole projects", "",
@@ -510,6 +545,8 @@ def markdown(summary: dict) -> str:
             lines.append(f"| {value} ({row['projects']}, ~{row['mean_lines']} lines) | " +
                          " | ".join(f"{row[p]}%" for p in PHASES) + " |")
     lines.append("| **all** | " + " | ".join(f"**{summary['overall'][p]}%**" for p in PHASES) + " |")
+    if summary.get("overall_pooled"):
+        lines.append("| all, pooled tokens | " + " | ".join(f"{summary['overall_pooled'][p]}%" for p in PHASES) + " |")
     h = summary["helper_reuse"]
     lines += ["", f"Helper searches: {h['searched']}. Advice: use {h['advice_use']} (passed the helper's tests "
               f"{h['advice_use_passes']}), check {h['advice_check']} (passed {h['advice_check_passes']}), write "

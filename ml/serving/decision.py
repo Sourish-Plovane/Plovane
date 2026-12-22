@@ -13,6 +13,10 @@ This module turns what the ranking knows into that decision, for each result:
   one use_helper call.
 * **What it costs if wrong**: the use_helper call, then rework (half the code rewritten, on average).
 * **What checking costs**: reading the code (get_helper) as input, after which a wrong result is simply dropped.
+* **Templates** (a CI workflow, Dockerfile, compose or TOML file) are never right as they are: even a fitting one
+  must be read (the agent cannot edit what it has not seen) and have its project-specific lines (names, branches,
+  versions, ports, commands) rewritten with Edits that quote the old lines. Those costs come off the saving, so a
+  config shorter than ``TEMPLATE_MIN_LINES`` is typed, not searched for.
 
 The agent's own idea is the yardstick: pass how many lines it would write (``own_lines``) and the saving is
 measured against that, so a three-line idea beats a forty-line library function unless the library one is
@@ -22,6 +26,7 @@ whenever nothing beats writing it yourself.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 OUTPUT_PRICE = 5.0
@@ -55,6 +60,21 @@ P_MISSES_KEY_WORDS = 0.2
 integer to a Roman numeral", to_lower_ for "camelCase to snake_case"): each such pick in Experiment 6 was wrong."""
 COMMON_WORD_COUNT = 30
 """A word used by more entries than this (names and descriptions) is common in the library."""
+TEMPLATE_LANGUAGES = frozenset({"yaml", "dockerfile", "toml"})
+"""Languages whose library entries are starter templates (CI workflows, Dockerfiles, compose and TOML files)."""
+TEMPLATE_ADAPT_SHARE = 0.25
+"""Share of a fitting template's lines the agent still rewrites for its project. A GitHub starter workflow keeps its
+project-specific parts (branches, language version, install/test commands) in about a quarter of its lines, and
+its $placeholders must be filled in; a prior from how starter templates are built, not fitted to a benchmark."""
+EDIT_QUOTES = 2.0
+"""An Edit call writes the lines it replaces (old_string) as well as the new ones: rewriting a line costs it twice."""
+SEARCH_COST = 45 * OUTPUT_PRICE + 140
+"""A search_helpers call (about 45 output tokens) and a brief one-result reply (about 140 input tokens), priced."""
+TEMPLATE_MIN_LINES = math.ceil((SEARCH_COST + USE_COST)
+                               / (TOKENS_PER_LINE * (OUTPUT_PRICE * (1 - EDIT_QUOTES * TEMPLATE_ADAPT_SHARE) - 1)))
+"""A config file shorter than this is cheaper to type than to search for, even if the template found is certainly
+right: the search, use_helper, reading the template and the Edits of its project-specific lines together cost more
+than the file (about 43 lines with the numbers above). Derived from the token costs, not fitted to a benchmark."""
 USE_FLOOR = 0.75
 """Below this chance of being right, a result is checked before it is used, whatever the token sums say."""
 
@@ -100,19 +120,33 @@ def p_right(query: str, card: dict[str, Any], counts: dict | None = None) -> flo
     return round(p, 2)
 
 
+# Input: card (dict[str, Any])
+# Output: bool
+# Processing: Whether a result is a config template (CI workflow, Dockerfile, compose or TOML file) rather than a function.
+# Changed by: Claude
+# Date: 2026-12-21
+def is_template(card: dict[str, Any]) -> bool:
+    return (card.get("language") or "").lower() in TEMPLATE_LANGUAGES
+
+
 # Input: query (str), card (dict[str, Any]), own_lines (int | None), counts (dict | None)
 # Output: dict[str, Any]
-# Processing: Expected priced tokens saved by using, checking or skipping one result, and the best of the three.
-# Changed by: Claude Code
-# Date: 2026-12-16
+# Processing: Expected priced tokens saved by using, checking or skipping one result (a template also read and adapted), and the best of the three.
+# Changed by: Claude
+# Date: 2026-12-21
 def weigh(query: str, card: dict[str, Any], own_lines: int | None = None,
           counts: dict | None = None) -> dict[str, Any]:
     p = p_right(query, card, counts)
     theirs = code_tokens(card)
     own = TOKENS_PER_LINE * own_lines if own_lines else theirs  # what writing it yourself would cost
     save = OUTPUT_PRICE * own - USE_COST
-    use = p * save - (1 - p) * (USE_COST + REWORK_SHARE * OUTPUT_PRICE * own)
-    check = p * save - theirs  # read it first; a wrong one is dropped and you write your own
+    if is_template(card):  # a fitting template is still read and its project-specific lines rewritten
+        adapt = EDIT_QUOTES * TEMPLATE_ADAPT_SHARE * OUTPUT_PRICE * own
+        use = p * (save - theirs - adapt) - (1 - p) * (USE_COST + theirs + OUTPUT_PRICE * own)
+        check = p * (save - adapt) - theirs  # read once (get_helper), then take it and edit it
+    else:
+        use = p * save - (1 - p) * (USE_COST + REWORK_SHARE * OUTPUT_PRICE * own)
+        check = p * save - theirs  # read it first; a wrong one is dropped and you write your own
     options = {"use": use if p >= USE_FLOOR else float("-inf"), "check": check, "write": 0.0}
     action = max(options, key=options.get)
     return {"action": action, "p_right": p, "saves": round(max(options.values())), "their_lines": round(theirs / TOKENS_PER_LINE)}

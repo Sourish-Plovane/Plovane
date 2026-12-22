@@ -21,6 +21,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from ml.serving import llm
+from ml.serving.decision import TEMPLATE_MIN_LINES
 from ml.serving.engine import covered_languages, get_engine, reload_engine
 
 INSTRUCTIONS = """\
@@ -48,8 +49,10 @@ helper into your file with its attribution comment and licence, so you never typ
 Pass path (the file you are writing) to search_helpers and a "use" is written there in the same call
 (data.written): no use_helper call needed. When the advice is "write" and it names a package, installing
 that package beats writing the code.
-Writing a CI workflow, Dockerfile or config file? Search with language "yaml", "dockerfile" or
-"toml" and use_helper the template into the file (replace any fill_in placeholders it reports).
+Writing a CI workflow, Dockerfile or config file? Type it yourself if it would be under about
+{template_lines} lines: a template must still be read and edited for your project, which costs more than typing a
+short file. For a longer one, search with language "yaml", "dockerfile" or "toml" passing own_lines, and
+use_helper the template into the file (replace any fill_in placeholders it reports).
 Planning several functions? batch_search them in one call. Pass with_code=True only to read the
 code before choosing.
 
@@ -65,7 +68,8 @@ publish_to_library only when they say yes, with the licence they choose. Never p
 
 This server does not edit the whiteboard: Plovane updates it on its own as the code changes."""
 
-mcp = MCPServer("plovane", instructions=INSTRUCTIONS.format(covered=", ".join(covered_languages()) or "no language yet"))
+mcp = MCPServer("plovane", instructions=INSTRUCTIONS.format(covered=", ".join(covered_languages()) or "no language yet",
+                                                              template_lines=TEMPLATE_MIN_LINES))
 
 
 # Input: path (str | None), code (str | None), filename (str | None)

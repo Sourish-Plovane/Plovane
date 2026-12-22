@@ -225,3 +225,49 @@ def test_named_in_full_needs_two_name_words():
     assert not named_in_full(query, {"name": "escape_html", "fit": "weak"})
     assert not named_in_full("remove duplicates from a list", {"name": "remove", "fit": "strong"})
     assert not named_in_full(query, {"name": "escape_control_codes", "fit": "strong"})
+
+
+TEMPLATE = "\n".join(f"      - run: step {i:02d} --opt-abcd" for i in range(34))  # about 310 tokens
+
+
+# Input: none
+# Output: None
+# Processing: A config template must be read and adapted even when it fits, so a possible fit for a short config is written by hand, while a strong one for a long config is still taken.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_templates_pay_for_reading_and_adapting():
+    from ml.serving.decision import is_template, weigh
+
+    query = "CI workflow that runs pytest on every push"
+    card = {"block_id": "t:pytest-ci.yml", "name": "pytest-ci.yml", "language": "yaml", "fit": "possible",
+            "comments": "GitHub Actions workflow: runs pytest on push", "code": TEMPLATE}
+    assert is_template(card) and not is_template({"language": "python"})
+    assert decide(query, [card], own_lines=25)["do"] == "write"
+    as_code = weigh(query, {**card, "language": "python"}, own_lines=25)
+    assert as_code["action"] == "check"  # the same numbers for a function would be checked: the template costs more
+    strong = {**card, "fit": "strong"}
+    assert decide(query, [strong], own_lines=60)["do"] in ("use", "check")
+
+
+# Input: none
+# Output: None
+# Processing: The config size the server tells agents to type by hand is where a certain template only breaks even after search, use, read and Edits.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_template_min_lines_is_the_break_even():
+    from ml.serving import decision as d
+
+    # Input: lines (int)
+    # Output: float
+    # Processing: Priced tokens a certainly-right template of the file's length saves after search, use, read and Edits.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def margin(lines):
+        own = d.TOKENS_PER_LINE * lines
+        cost = d.SEARCH_COST + d.USE_COST + own + d.EDIT_QUOTES * d.TEMPLATE_ADAPT_SHARE * d.OUTPUT_PRICE * own
+        return d.OUTPUT_PRICE * own - cost
+
+    assert margin(d.TEMPLATE_MIN_LINES - 1) < 0 <= margin(d.TEMPLATE_MIN_LINES)
+    import pathlib
+    server = pathlib.Path(__file__).resolve().parents[2] / "backend" / "mcp_server" / "server.py"
+    assert "template_lines=TEMPLATE_MIN_LINES" in server.read_text()
