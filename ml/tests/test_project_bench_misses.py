@@ -130,3 +130,54 @@ def test_unknown_miss_model_is_refused():
         bench(miss_recovery="grep")
     with pytest.raises(ValueError):
         bench(miss_draw="per-call")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: On a generated project (bench.py), task draws are keyed per maintenance task: the same tasks miss whether or not reads are added before them, the scratch arm never changes, and baseline recovery never costs more than the whole file.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_generated_project_task_draws_and_baseline_recovery(tmp_path):
+    import random
+
+    from ml.evaluation.project_bench.generator import generate
+
+    project = generate("python", "small", 1, tmp_path, profile="realistic")
+    root = Path(project.root)
+
+    # Input: burn (int), options (dict)
+    # Output: list
+    # Processing: The maintenance steps of seed 1 after burning this many numbers of the miss stream first.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def steps(burn: int = 0, **options) -> list:
+        b = bench(miss_rate=0.3, **options)
+        for _ in range(burn):
+            b.miss_rng.random()
+        found = b.maintenance(project, random.Random(f"{project.name}:1"), f"{project.name}:1")
+        assert b.miss_task is None
+        return found
+
+    task = steps(miss_draw="task")
+    assert [s.plovane for s in task] == [s.plovane for s in steps(burn=7, miss_draw="task")]
+    assert [s.scratch for s in task] == [s.scratch for s in steps()]
+    baseline = steps(miss_draw="task", miss_recovery="baseline")
+    assert all(b.plovane.priced <= w.plovane.priced for b, w in zip(baseline, task))
+    assert sum(s.plovane.priced for s in baseline) < sum(s.plovane.priced for s in task)
+    assert root.exists()
+
+
+# Input: none
+# Output: None
+# Processing: The v8 grid runs each mode at 0% once and at 5% and 20% under both miss models; find_callers only on real repositories.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_v8_grid_settings():
+    from ml.evaluation.project_bench.grid import settings
+
+    real, synthetic = settings("real"), settings("synthetic")
+    assert len(real) == 15 and len(synthetic) == 10
+    assert not any(s["mode"] == "symbol_callers" for s in synthetic)
+    assert {s["miss_model"] for s in real if not s["miss_rate"]} == {"none"}
+    assert {(s["miss_rate"], s["miss_model"]) for s in real if s["mode"] == "outline"} == \
+        {(0.0, "none"), (0.05, "v7d"), (0.05, "old"), (0.2, "v7d"), (0.2, "old")}

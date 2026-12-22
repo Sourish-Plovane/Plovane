@@ -171,3 +171,20 @@ All runs: `--plovane-callers`, grep-first scratch, 3 turns; pooled saving, dev /
 **Miss-seed spread** (dev, read_symbol + 20% misses, task draws, seeds 0-4): whole-file recovery -73.3% to -47.4% (mean -59.9%); grep-first recovery 21.6% to 23.7% (mean 22.4%). The old figure was mostly which files a few misses landed on.
 
 **Honest reading.** With a miss priced as falling back to the baseline, read_symbol still saves 22-30% at a pessimistic 20% miss rate. Outline + read_lines is slightly negative on dev (-7.1%) and +7.2% on held-out. Misses still cost Plovane 9-12 points against no misses. The new miss model was chosen on dev; held-out was run once. Files: results/real_v4/.
+
+## v8: current standing (2026-12-22)
+
+Every mode, priced on the committed outline (56a91f6), 3 turns per task in both arms. Real code is shown as dev / held-out; the synthetic set is 18 realistic generated projects (no split). Pooled saving: **negative = Plovane cost more**. Miss columns use the v7d model (grep-first recovery, per-task draws); the old model (whole-file recovery) is in brackets. Full grid and commands: results/v8_grid/REPORT.md (driver: grid.py).
+
+| Plovane mode | vs whole-file reader, no misses | vs grep-first, no misses | vs grep-first, 5% misses | vs grep-first, 20% misses |
+|---|---|---|---|---|
+| outline + read_lines, real | 80.6 / 80.7 | -0.3 / 10.6 | -2.2 / 8.6 (-19.6 / -10.1) | -11.9 / -0.9 (-83.9 / -68.3) |
+| read_symbol, real | 86.2 / 85.7 | 28.6 / 33.7 | 26.7 / 31.7 (9.3 / 13.0) | 17.0 / 22.2 (-55.1 / -45.2) |
+| read_symbol + find_callers, real | 87.1 / 87.4 | 33.2 / 41.5 | 31.3 / 39.4 (13.9 / 20.7) | 21.6 / 30.0 (-50.4 / -37.4) |
+| outline + read_lines, synthetic | 38.8 | 0.1 | -0.2 (-2.8) | -1.6 (-9.2) |
+| read_symbol, synthetic | 42.7 | 6.5 | 6.2 (3.5) | 4.8 (-2.8) |
+
+Honest reading:
+- Against a careful grep-first agent, Plovane saves only when it knows the function's name and uses read_symbol: 29-42% on real code (find_callers adds 5-8 points) and 6.5% on synthetic projects, where writing new files dominates. Outline + read_lines is roughly break-even.
+- Misses carry most of the uncertainty. If a miss falls back to what the grep agent does, read_symbol still saves 17-30% at 20% misses; if a miss rereads the whole file (old model), every grep-first cell at 20% misses loses (-38% to -84% on real code). Which model is right is assumed, not measured.
+- The 38-87% savings against a whole-file reader depend on that weak baseline (here charged 3 turns, hence ~80% vs v7's 70%). The library (helpers, configs) still saves nothing in this bench; find_callers is only in the real-repo bench.

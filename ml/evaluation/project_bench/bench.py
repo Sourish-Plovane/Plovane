@@ -33,10 +33,10 @@ Opt-in stress options (results v5; all off by default, so v1-v4 reproduce exactl
   what the server says for a known name: read_symbol(path, name), not outline + read_lines.
 - ``--miss-rate P``: the Plovane agent's read_lines is wrong with probability P (seeded by ``--miss-seed``): it
   paid for the wrong lines, then reads the whole file.
-- ``miss_recovery="baseline"`` (Bench option, real_v4; default ``"whole"`` keeps v5-v7c): after a miss the Plovane
+- ``miss_recovery="baseline"`` (``--miss-recovery``, real_v4; default ``"whole"`` keeps v5-v7c): after a miss the Plovane
   agent recovers the way the scratch agent reads the same function (``scratch_read``: grep and windows under
   ``--scratch grep``, the whole file otherwise), not by always reading the whole file.
-- ``miss_draw="task"`` (Bench option, real_v4; default ``"stream"`` keeps v5-v7c): the k-th targeted read of a task
+- ``miss_draw="task"`` (``--miss-draw``, real_v4; default ``"stream"`` keeps v5-v7c): the k-th targeted read of a task
   misses by a draw keyed on (miss seed, task key, k), set by the caller in ``miss_task``, so the same tasks miss under
   every flag set and code version; ``"stream"`` takes the next number of one seeded stream per project, so one extra
   or one fewer targeted read anywhere reshuffles every later miss.
@@ -517,12 +517,12 @@ class Bench:
 
     # ------------------------------------------------------------ maintain
 
-    # Input: project (Project), rng (random.Random)
+    # Input: project (Project), rng (random.Random), task_key (str)
     # Output: list[Step]
-    # Processing: Price EDIT_TASKS later changes: edit a function, add a field to an entity, add an endpoint.
-    # Changed by: Claude
-    # Date: 2026-12-21
-    def maintenance(self, project: Project, rng: random.Random) -> list[Step]:
+    # Processing: Price EDIT_TASKS later changes: edit a function, add a field to an entity, add an endpoint; under miss_draw="task" each task's misses are keyed on task_key and its index.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def maintenance(self, project: Project, rng: random.Random, task_key: str = "") -> list[Step]:
         from ml.serving.outline import read_lines, symbol_name
 
         root = Path(project.root)
@@ -535,7 +535,8 @@ class Bench:
         if project.profile == "realistic":  # a change lands on a function, so files with more code get more changes
             everywhere = [(spec, item) for spec in editable + by_role["repository"]
                           for item in self.functions(root, spec.path)]
-        for _ in range(EDIT_TASKS):
+        for index in range(EDIT_TASKS):
+            self.miss_task, self.miss_index = f"{task_key}:{index}", 0  # read only under miss_draw="task"
             kind = rng.choice(kinds)
             if kind == "edit":
                 if project.profile == "realistic":
@@ -600,6 +601,7 @@ class Bench:
                                                            symbol_name(svc_example["sig"])) if svc_example
                                      else self.read_outline(root, service.path))
                 steps.append(Step("add-endpoint", route.path, scratch, plovane))
+        self.miss_task = None
         return steps
 
     # Input: root (Path), path (str)
@@ -630,9 +632,9 @@ class Bench:
 
     # Input: project (Project), seed (int)
     # Output: ProjectReport
-    # Processing: Price building the project file by file, then maintaining it.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Processing: Price building the project file by file, then maintaining it (maintenance tasks keyed on project and seed for per-task miss draws).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def run(self, project: Project, seed: int = 0) -> ProjectReport:
         root = Path(project.root)
         paths = dict.fromkeys(f.path for f in project.files)  # helpers sharing a utility module count it once
@@ -646,7 +648,7 @@ class Bench:
                 report.steps.append(self.helper_step(project, spec))
             else:
                 report.steps.append(self.code_step(project, spec))
-        report.steps.extend(self.maintenance(project, random.Random(f"{project.name}:{seed}")))
+        report.steps.extend(self.maintenance(project, random.Random(f"{project.name}:{seed}"), f"{project.name}:{seed}"))
         report.steps = [self.with_context(step) for step in report.steps]
         return report
 
@@ -730,9 +732,9 @@ def markdown(summary: dict) -> str:
 
 # Input: argv (list[str] | None)
 # Output: None
-# Processing: CLI: generate projects, price them, write JSON and Markdown results.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: CLI: generate projects, price them, write JSON and Markdown results (miss-model flags as real_repos.py).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
@@ -755,6 +757,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--miss-rate", type=float, default=0.0,
                         help=f"chance Plovane's read_lines misses and it reads the whole file (v5 uses {MISS_RATE})")
     parser.add_argument("--miss-seed", type=int, default=0)
+    parser.add_argument("--miss-recovery", choices=("whole", "baseline"), default="whole",
+                        help="after a miss: reread the whole file (v5-v7c) or read the function as the scratch agent does (v7d)")
+    parser.add_argument("--miss-draw", choices=("stream", "task"), default="stream",
+                        help="miss draws: one stream per project and seed (v5-v7c) or keyed per maintenance task and read (v7d)")
     parser.add_argument("--plovane-symbol", action="store_true",
                         help="the task names the function (as --scratch grep assumes): Plovane calls read_symbol, as the "
                              "server instructs, instead of outline + read_lines (v5)")
@@ -773,7 +779,8 @@ def main(argv: list[str] | None = None) -> None:
     report_md = []
     for small in args.small_file_lines:
         bench = Bench(engine, tools, small_file_lines=small, scratch=args.scratch, turns=args.turns,
-                      miss_rate=args.miss_rate, miss_seed=args.miss_seed, symbol=args.plovane_symbol)
+                      miss_rate=args.miss_rate, miss_seed=args.miss_seed, symbol=args.plovane_symbol,
+                      miss_recovery=args.miss_recovery, miss_draw=args.miss_draw)
         if shared:  # same searches and test verdicts: only the reading rule changes
             bench.searches, bench.verdicts = shared.searches, shared.verdicts
         shared = bench
@@ -792,7 +799,9 @@ def main(argv: list[str] | None = None) -> None:
                                              "small_file_lines": small, "seconds": round(time.time() - started),
                                              **({"scratch": args.scratch, "turns": args.turns, "miss_rate": args.miss_rate,
                                                  "miss_seed": args.miss_seed, "plovane_misses": bench.misses,
-                                                 "plovane_symbol": args.plovane_symbol}
+                                                 "plovane_symbol": args.plovane_symbol,
+                                                 **({"miss_recovery": args.miss_recovery, "miss_draw": args.miss_draw}
+                                                    if (args.miss_recovery, args.miss_draw) != ("whole", "stream") else {})}
                                                 if (args.scratch, args.turns, args.miss_rate, args.plovane_symbol)
                                                 != ("whole", 1, 0.0, False) else {})})
         tag = f"small{small}"
