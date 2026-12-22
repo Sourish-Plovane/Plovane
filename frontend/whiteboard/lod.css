@@ -22,7 +22,7 @@ Date: 2026-12-21
 #blocks .nest-tile.lod-full > b, #blocks .nest-tile.lod-full > small { opacity:1; }
 
 /* A preview tile too small for even its title is hidden; its card says how many it holds instead. */
-#blocks .nest-tile.lod-block { display:none !important; }
+#blocks .nest-tile.lod-block, #blocks .nest-tile.lod-gone { display:none !important; }
 #blocks .nest-card.lod-collapsed::after { content:attr(data-lod-count) " inside"; position:absolute; left:0; right:0; top:55%; text-align:center; font-family:var(--font-ui); font-size:calc(12px / var(--z, 1)); color:var(--muted); pointer-events:none; }
 #blocks .lod-block > * { display:none !important; }
 #blocks .nest-card.lod-block { background:color-mix(in srgb, var(--accent) 9%, #fff); }
@@ -34,3 +34,6 @@ body[data-theme="dark"] #blocks .nest-card.lod-block { background:#2c2f3a; }
 #blocks .nest-card > header > .nest-sum { display:none; }
 #blocks .nest-card.lod-title > header:has(.nest-sum) { flex-direction:column; gap:.25em; }
 #blocks .nest-card.lod-title > header > .nest-sum { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; text-align:center; color:var(--muted); font-family:var(--font-ui); font-weight:400; line-height:1.25; font-size:max(.42em, calc(11px / var(--z, 1))); }
+
+/* A short function card (whiteboard.js compactCells) keeps its title near its normal size: it has two summary lines to show. */
+#blocks .nest-card.fn-leaf.lod-title .nest-name { font-size:max(min(var(--lod-fs), 1.2em), calc(11.5px / var(--z, 1))) !important; }

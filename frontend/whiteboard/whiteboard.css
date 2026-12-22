@@ -833,6 +833,8 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     z-index:2;
     pointer-events:none;
 }
+/* A file's code drawn on the canvas runs to the bottom edge: the hint line would sit over its lines. */
+#canvas-viewport.leaf-code .canvas-hint { display:none; }
 .hint-dot {
     width:6px;
     height:6px;

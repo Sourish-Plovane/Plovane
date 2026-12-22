@@ -1,7 +1,8 @@
 /*
 Input: functions-view.js (and grouping.js) loaded through module.exports
 Output: exit code 0 and "functions-view.js ok" when every check passes (node:assert throws otherwise)
-Processing: Summaries come from the Processing comment line, else the doc's first sentence, else the name; a reply
+Processing: Summaries come from the Processing comment line, else the doc's first sentence, else the first
+  statement's verb-object phrase, else nothing (never the name echoed); a reply
   becomes function and class cards (methods inside their class) with one calls arrow per pair; arrows.js merges
   method calls into one counted arrow at the class; a file with 30 functions is gathered into at most 12 cards; the
   store fetches once, answers children and merges blocks; function cards open the reader at their first line.
@@ -31,8 +32,28 @@ const oneLine = ['  // Input: block (object)  Output: string  Processing: The pa
 assert.equal(F.summaryOf({ name: 'pathToOpen', lines: [2, 2] }, oneLine), 'The path to open.');
 const gap = ['# Processing: Belongs to something else.', 'x = 1', 'def lonely():', '    pass'];
 assert.equal(F.summaryOf({ name: 'lonely', lines: [3, 4], doc: 'Stand alone. More words.' }, gap), 'Stand alone');
-assert.equal(F.summaryOf({ name: 'lonely', lines: [3, 4], doc: 'Input: nothing' }, gap), 'Lonely');
-assert.equal(F.summaryOf({ name: 'ShoppingCart', kind: 'class', lines: [1, 2] }, null), 'Shopping cart (class)');
+// No Processing line and no doc: a phrase from the first statement, else nothing; never the name echoed back.
+assert.equal(F.summaryOf({ name: 'lonely', lines: [3, 4], doc: 'Input: nothing' }, gap), '');
+assert.equal(F.summaryOf({ name: 'ShoppingCart', kind: 'class', lines: [1, 2] }, null), '');
+assert.equal(F.summaryOf({ name: 'read', lines: [1, 2], doc: 'Read.' }, null), '');
+assert.equal(F.summaryOf({ name: 'getCachePath', lines: [1, 2], doc: 'Get cache path' }, null), '');
+const reader = ['class Reader:', '    def read(self, n):', '        ', '        # pull bytes', '        return self._stream.read(n)',
+  '    def close(self):', '        self.handle = None', '    def broken(self):', '        raise NotImplementedError("x")',
+  '    def ok(self):', '        return True', '    def branch(self, x):', '        if x:', '            return 1', '    def items(self):', '        return list(self.data)'];
+assert.equal(F.summaryOf({ name: 'read', lines: [2, 5] }, reader), 'Reads stream');
+assert.equal(F.summaryOf({ name: 'close', lines: [6, 7] }, reader), 'Sets handle');
+assert.equal(F.summaryOf({ name: 'broken', lines: [8, 9] }, reader), 'Raises NotImplementedError');
+assert.equal(F.summaryOf({ name: 'ok', lines: [10, 11] }, reader), 'Returns True');
+assert.equal(F.summaryOf({ name: 'branch', lines: [12, 14] }, reader), '');
+assert.equal(F.summaryOf({ name: 'items', lines: [15, 16] }, reader), '');   // a bare list(x) names no object
+assert.equal(F.summaryOf({ name: 'Reader', kind: 'class', lines: [1, 16] }, reader), '');
+const jsBody = ['function putFileInCache(url, file) {', '  const cachePath = this.getCachePath(url, file);', '}',
+  'const fetchIt = async (u) => { return await http.fetchJson(u) }', 'function write(data) {', '  return this.write(data)', '}'];
+assert.equal(F.summaryOf({ name: 'putFileInCache', lines: [1, 3] }, jsBody), 'Gets cache path');
+assert.equal(F.summaryOf({ name: 'fetchIt', lines: [4, 4] }, jsBody), 'Fetches json');
+assert.equal(F.summaryOf({ name: 'write', lines: [5, 7] }, jsBody), '');   // "Writes" would only echo the name
+assert.equal(F.echoesName('Get cache path', 'getCachePath'), true);
+assert.equal(F.echoesName('Gets cache path', 'putFileInCache'), false);
 
 // A reply becomes cards: top-level functions and a class holding its methods; calls are arrows with counts.
 const reply = {

@@ -559,6 +559,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }
+        from backend.whiteboard.explorer import hidden_build_output
+
+        data["hidden_build"] = hidden_build_output(target.root)  # dist/ and build/ folders left out, for a note on the board
         return {"ok": True, "data": data, "error": None}
 
     # Input: none

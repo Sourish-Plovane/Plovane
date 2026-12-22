@@ -88,24 +88,39 @@ Date: 2026-12-21
    * Input: scale (number: the camera's zoom)
    * Output: void
    * Processing: Sets lod-full / lod-title / lod-block on each card and tile (cards always keep their title; a tile
-   *   too small for its title is hidden, and its card says "N inside" instead), and lod-hide on code previews, small
+   *   too small for its title hides all its card's tiles, and its card says "N inside" instead; a card's tiles share
+   *   one title size), and lod-hide on code previews, small
    *   print and arrow labels too small to read; only classes that change are touched.
    */
   function apply(scale) {
     if (typeof document === 'undefined' || !(scale > 0)) return;
     const host = document.getElementById('blocks');
     if (host) {
-      const hidden = new Map(); // card id -> how many of its preview tiles are too small to show
-      for (const el of host.querySelectorAll(':scope > .nest-card, :scope > .nest-tile')) {
+      const hidden = new Map(), tiles = new Map(); // card id -> its preview tiles too small to show / all its tiles
+      const els = [...host.querySelectorAll(':scope > .nest-card, :scope > .nest-tile')];
+      for (const el of els) {
         let s = seen.get(el);
         if (!s) { s = measureCard(el, el.querySelector('.nest-name') || el.querySelector(':scope > b')); seen.set(el, s); }
-        const level = cardLevel({ bodyPx: s.body * scale, titlePx: s.fit * scale }, s.level, el.classList.contains('nest-card'));
-        if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
-        if (el.dataset.tile && level === 'block') { const parent = root.PlovaneWhiteboard?.items?.get(el.dataset.tile)?.parent; if (parent != null) hidden.set(parent, (hidden.get(parent) || 0) + 1); }
+        if (el.dataset.tile) { const parent = root.PlovaneWhiteboard?.items?.get(el.dataset.tile)?.parent; if (parent != null) { s.parent = parent; if (!tiles.has(parent)) tiles.set(parent, []); tiles.get(parent).push([el, s]); } }
       }
+      // The tiles of one card share one title size (the smallest that fits all), so they never swing tiny to huge.
+      for (const list of tiles.values()) {
+        const fit = Math.min(...list.map(([, s]) => s.fit));
+        for (const [el, s] of list) if (s.shared !== fit) { s.shared = fit; el.style.setProperty('--lod-fs', `${fit}px`); }
+      }
+      for (const el of els) {
+        const s = seen.get(el), fit = s.shared ?? s.fit;
+        const level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, s.level, el.classList.contains('nest-card'));
+        if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
+        if (s.parent != null && level === 'block') hidden.set(s.parent, (hidden.get(s.parent) || 0) + 1);
+      }
+      // A card with any tile too small shows none of them, just how many it holds (no tiles left over its count).
       for (const card of host.querySelectorAll(':scope > .nest-card')) {
-        const n = hidden.get(card.dataset.block) || 0;
-        if (String(n) !== (card.dataset.lodCount || '0')) { card.dataset.lodCount = String(n); card.classList.toggle('lod-collapsed', n > 0); }
+        const id = card.dataset.block, n = hidden.get(id) ? (tiles.get(id) || []).length : 0;
+        if (String(n) !== (card.dataset.lodCount || '0')) {
+          card.dataset.lodCount = String(n); card.classList.toggle('lod-collapsed', n > 0);
+          for (const [el] of tiles.get(id) || []) el.classList.toggle('lod-gone', n > 0);
+        }
       }
       for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale);
     }

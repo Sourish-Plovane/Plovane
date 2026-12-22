@@ -80,10 +80,14 @@
     // The whole top shows at most MAX_CARDS cards: each section gets its share, and bigger ones are grouped (h.fit).
     const nSections = base.bottom === 'parts' ? kids.filter(b => !ARCH.has(b.kind) && b.kind === 'folder').length + (kids.some(b => !ARCH.has(b.kind) && b.kind !== 'folder') ? 1 : 0) : folders.length + (rest.length ? 1 : 0)
     const share = Math.max(2, Math.floor((arch.length ? Math.max(MAX_CARDS - arch.length, 2 * nSections) : MAX_CARDS) / Math.max(1, nSections)))
-    const fit = (id, cards) => h.fit && cards.length > share ? h.fit(id, cards, share) : cards
+    // The File explorer mirrors the folders: each section shows its folder's own entries, grouped only past MAX_CARDS
+    // (childrenOf already groups a crowded folder), never fitted into topic groups to share the screen.
+    const fit = (id, cards) => onFiles ? (h.fit && cards.length > MAX_CARDS ? h.fit(id, cards, MAX_CARDS) : cards)
+      : h.fit && cards.length > share ? h.fit(id, cards, share) : cards
     // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its share).
     const spread = f => {
       let cards = kidsOf(f.id)
+      if (onFiles) return fit(f.id, cards) // a folder shows its own entries, its subfolders stay folders
       for (let guard = 0; cards.length < Math.min(SPREAD_TO, share) && guard < 4; guard++) {
         const big = cards.filter(c => c.kind === 'folder' && kidsOf(c.id).length).sort((a, b) => files(b) - files(a))[0]
         if (!big || cards.length - 1 + kidsOf(big.id).length > share) break

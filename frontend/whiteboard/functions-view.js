@@ -6,7 +6,8 @@ Output: The last zoom level: one card per top-level function or class (a class h
 Processing: buildLevel turns the reply into virtual blocks (meta.virtual, meta.fnview) parented to the file block, so
   whiteboard.js draws, groups and zooms them like any other level. A level with more than 12 cards is gathered with
   grouping.js (the same fit every other level uses). Each card's summary is the Processing line of the comment just
-  above it, else its docstring's first sentence, else a phrase made from its name. Calls become one arrow per
+  above it, else its docstring's first sentence, else its first statement's verb-object phrase, else none
+  (never the name echoed back). Calls become one arrow per
   caller and callee pair; arrows.js merges them ("3 calls") when they climb to the same class or group card.
   Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s) and redraws.
 Changed by: Claude
@@ -30,27 +31,110 @@ Date: 2026-12-22
   // Input: text (string)  Output: string  Processing: The first sentence of a doc line, without a trailing full stop.
   const firstSentence = text => String(text || '').trim().split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '');
 
+  // Verbs a call's name can start with: self._stream.write(x) -> "Writes stream".
+  const VERBS = new Set(('get set load save read write parse format escape render build create make convert check validate find fetch ' +
+    'compute calculate generate normalize resolve merge compare sort filter extract encode decode compile transform serialize register ' +
+    'handle send run start stop open close update delete remove add apply wrap retry hash sign verify split join strip trim clean copy ' +
+    'move list collect download upload install print show draw measure detect sanitize quote flatten clone emit dispatch schedule track ' +
+    'watch scan search query fill pad truncate tokenize highlight connect encrypt decrypt compress replace insert append wait poll pipe ' +
+    'ensure prepare process sync dump inspect walk visit lookup locate call invoke echo raise throw push pop flush reset clear init ' +
+    'setup emit attach detach bind unbind lock unlock release acquire yield return log warn notify listen serve style wrap prompt ' +
+    'confirm launch pause edit iterate enter exit request respond resume refresh restore store cache count select pick').split(' '));
+  const KEYWORDS = /^(if|elif|else|for|while|switch|try|catch|except|finally|with|do|case|default|import|from|assert|del|global|nonlocal|pass|break|continue)\b/;
+
+  // Input: name (string)  Output: string[]  Processing: A code name as lower-case words: _getCachePath -> get, cache, path.
+  const wordsOf = name => String(name || '').replace(/^[_#$]+|[_$]+$/g, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s_\-$.]+/).filter(Boolean).map(w => w.toLowerCase());
+
+  // Input: verb (string)  Output: string  Processing: The verb in the third person: get -> Gets, fetch -> Fetches, apply -> Applies.
+  const thirdPerson = verb => {
+    const v = /(s|sh|ch|x|z|o)$/.test(verb) ? verb + 'es' : /[^aeiou]y$/.test(verb) ? verb.slice(0, -1) + 'ies' : verb + 's';
+    return v[0].toUpperCase() + v.slice(1);
+  };
+
+  // Input: text (string), name (string)  Output: boolean  Processing: Whether a summary only repeats the name, re-cased or split ("Read" for read).
+  const echoesName = (text, name) => {
+    const bare = t => String(t || '').toLowerCase().replace(/\(class\)/g, '').replace(/[^a-z0-9]/g, '');
+    const n = bare(name), t = bare(text);
+    return !!n && (t === n || t === n + 's' || t === n + 'es' || t === '');
+  };
+
+  /**
+   * Input: item ({name, kind, lines}), lines (string[]: the file's text)
+   * Output: string
+   * Processing: A verb-object phrase from the first statement of the body, past the signature, docstring and comments:
+   *   a call whose name starts with a verb ("return self.stream.write(x)" -> "Writes stream"), "raise X" -> "Raises X",
+   *   "return name" -> "Returns name", "self.x = …" -> "Sets x"; "" for a class, a branch, a loop or anything else.
+   */
+  function statementPhrase(item, lines) {
+    const start = Number(item && item.lines && item.lines[0]) || 0, end = Number(item && item.lines && item.lines[1]) || start;
+    if (!Array.isArray(lines) || start < 1 || (item && item.kind === 'class')) return '';   // a class's first line is no action
+    let i = start - 1, first = '';
+    const head = lines[i] || '';
+    if (/^\s*(async\s+)?(def|class)\b/.test(head)) {
+      while (i < end && !/:\s*(#.*)?$/.test(lines[i] || '')) i++;   // a Python signature ends with ":"
+      const tail = /:\s*([^#].*)$/.exec((lines[i] || '').replace(/^.*?\)\s*(->[^:]*)?/, ''));
+      if (tail && tail[1].trim()) first = tail[1].trim();
+      i++;
+    } else {
+      while (i < end && !/\{|=>/.test(lines[i] || '')) i++;
+      const tail = /(?:\{|=>)\s*(.*)$/.exec(lines[i] || '');
+      if (tail && tail[1].replace(/[{}\s;]/g, '')) first = tail[1].replace(/^\{\s*/, '').trim();
+      i++;
+    }
+    for (let quote = null; !first && i < end && i < lines.length; i++) {
+      const text = (lines[i] || '').trim();
+      if (quote) { if (text.includes(quote)) quote = null; continue }
+      const doc = /^[rbuRBU]?("""|''')/.exec(text);
+      if (doc) { if (text.slice(doc[0].length).indexOf(doc[1]) < 0) quote = doc[1]; continue }
+      if (!text || COMMENT.test(text) || /^['"]use \w+['"];?$/.test(text) || /^(super\b|pass$|\.\.\.$|[{}()[\];,]+$)/.test(text)) continue;
+      first = text;
+    }
+    if (!first || KEYWORDS.test(first)) return '';
+    const own = w => w.filter(x => !['self', 'this', 'cls', 'super'].includes(x));
+    let m = /^(?:raise|throw)\s+(?:new\s+)?([A-Za-z_$][\w$.]*)/.exec(first);
+    if (m) return `Raises ${m[1].split('.').pop()}`;
+    m = /^(?:self|this)\.([A-Za-z_$][\w$]*)\s*=[^=]/.exec(first);
+    if (m) return `Sets ${wordsOf(m[1]).join(' ')}`;
+    const expr = first.replace(/^(?:return|await|yield|const|let|var)\s+/, '').replace(/^(?:await|new)\s+/, '')
+      .replace(/^[A-Za-z_$][\w$.]*\s*(?::[^=]+)?=(?!=)\s*(?:await\s+|new\s+)?/, '');
+    const call = /^([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)\s*\(/.exec(expr);
+    if (call) {
+      const parts = call[1].split(/\??\./), method = wordsOf(parts.pop()), receiver = own(parts.map(p => wordsOf(p).join(' ')).filter(Boolean));
+      if (method.length && VERBS.has(method[0])) {
+        const thing = method.length > 1 ? method.slice(1).join(' ') : receiver.slice(-1).join(' ');
+        return thing ? `${thirdPerson(method[0])} ${thing}` : '';   // a bare list(x) or print() names no object
+      }
+      return '';
+    }
+    m = /^return\s+((?:self\.|this\.)?[A-Za-z_$][\w$]*|True|False|None|true|false|null)\s*;?$/.exec(first);
+    if (m && /^(True|False|None|true|false|null)$/.test(m[1])) return `Returns ${m[1]}`;
+    if (m) { const words = own(wordsOf(m[1].replace(/^(self|this)\./, ''))); return words.length ? `Returns ${words.join(' ')}` : '' }
+    return '';
+  }
+
   /**
    * Input: item ({name, kind, lines, doc}), lines (string[]: the file's text)
    * Output: string
    * Processing: The Processing line of the comment block right above the definition (a "# Processing:" line, a
    *   " * Processing:" docblock line or a one-line "// Input: … Processing: …"), else the doc's first sentence
-   *   (an Input:/Output: doc line does not count), else a phrase from the name.
+   *   (an Input:/Output: doc line does not count), else a verb-object phrase from the first statement; a line that only
+   *   repeats the name ("read -> Read") is no summary, so "" rather than an echo.
    */
   function summaryOf(item, lines) {
-    const start = Number(item && item.lines && item.lines[0]) || 0;
+    const start = Number(item && item.lines && item.lines[0]) || 0, name = item && item.name;
     if (Array.isArray(lines) && start > 1) {
       for (let i = start - 2, seen = 0; i >= 0 && seen < 16; i--, seen++) {
         const text = lines[i];
         if (!COMMENT.test(text || '')) break;
         const m = /Processing:\s*(.+)$/.exec(text);
-        if (m) { const out = m[1].replace(/\s*\*\/\s*$/, '').trim(); if (out) return out.length > 160 ? out.slice(0, 157) + '…' : out }
+        if (m) { const out = m[1].replace(/\s*\*\/\s*$/, '').trim(); if (out && !echoesName(out, name)) return out.length > 160 ? out.slice(0, 157) + '…' : out }
       }
     }
     const doc = item && item.doc && !/^(Input|Output|Changed by|Date)\s*:/i.test(item.doc) ? firstSentence(item.doc) : '';
-    if (doc) return doc;
-    const phrase = phraseOf(item && item.name);
-    return item && item.kind === 'class' ? `${phrase} (class)` : phrase;
+    if (doc && !echoesName(doc, name)) return doc;
+    const phrase = statementPhrase(item, lines);
+    return phrase && !echoesName(phrase, name) ? phrase : '';
   }
 
   /**
@@ -170,7 +254,7 @@ Date: 2026-12-22
     return { pending, childrenOf, mergeInto, arrows, codeTarget, levels };
   }
 
-  const exported = { phraseOf, firstSentence, summaryOf, buildLevel, codeTarget, createStore, MAX_CARDS };
+  const exported = { phraseOf, firstSentence, summaryOf, statementPhrase, echoesName, buildLevel, codeTarget, createStore, MAX_CARDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 

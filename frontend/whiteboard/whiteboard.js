@@ -136,7 +136,7 @@ Date: 2026-11-14
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
   const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
-  const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};  // see ensureGroups
+  const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};const fitAsks=new Map();  // levelId|max -> the card ids last fitted there (ensureGroups)  // see ensureGroups
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
   const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
@@ -209,10 +209,14 @@ Date: 2026-11-14
     for(const [key,list] of byParent){const shown=outlineFilter(list);if(shown.length>G.MAX_CARDS)place(key,shown,edgesAmong(shown),0)}
     // fit(levelId, cards, max): the cards gathered into at most max groups, for a view that shows several levels at
     // once (sections.js puts each top folder's cards side by side). Its groups are extra: zooming in still shows the level.
-    const fitMemo=new Map();groupsCache.fit=(levelId,list,max)=>{const key=`${levelId}|${max}|${list.map(b=>b.id).join(',')}`;if(fitMemo.has(key))return fitMemo.get(key);
+    const fitMemo=new Map();groupsCache.fit=(levelId,list,max)=>{const key=`${levelId}|${max}|${list.map(b=>b.id).join(',')}`;if(fitMemo.has(key))return fitMemo.get(key);fitAsks.set(`${levelId}|${max}`,list.map(b=>b.id));
       const units=list.length>max?G.group(list,edgesAmong(list.filter(b=>raw[b.id])),max):null,tag=`fit${max}-`;
       const out=units?units.map(u=>u.isGroup?virtual[register(u,levelId||'',[],0,tag)]:u):list;if(units)groupsCache.merged=Object.assign(groupsCache.merged||{},raw,virtual);fitMemo.set(key,out);return out};
-    groupsCache.merged=Object.keys(virtual).length?Object.assign({},raw,virtual):null;return groupsCache}
+    groupsCache.merged=Object.keys(virtual).length?Object.assign({},raw,virtual):null;
+    // A board refresh rebuilds the groups, but the overview's fitted groups are only made while the overview draws: make
+    // the ones asked for before again, so a view zoomed into one (a click that refreshes the board) stays where it is.
+    for(const [k,ids] of fitAsks){const at=k.lastIndexOf('|'),list=ids.map(id=>raw[id]||virtual[id]).filter(Boolean);if(list.length===ids.length)groupsCache.fit(k.slice(0,at),list,Number(k.slice(at+1)))}
+    return groupsCache}
   /**
    * Input: b (object)
    * Output: string | null
@@ -314,6 +318,29 @@ Date: 2026-11-14
     const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),ids=kids.map(k=>k.id),key=ids.join('\u0001')+`|${r.x},${r.y},${r.w},${r.h}`;
     const hit=cellsCache.get(key);if(hit&&hit.arrows===arrows&&hit.raw===rawBlocks())return hit.cells;
     const edges=levelEdges(ids),cells=edges.length?L.place(ids,edges,r):grid(kids.length,r);if(cellsCache.size>200)cellsCache.clear();cellsCache.set(key,{arrows,raw:rawBlocks(),cells});return cells}
+  /**
+   * Input: b (object)
+   * Output: boolean
+   * Processing: A function or method card from functions-view.js with nothing inside it (shown as a short card).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function fnLeaf(b){return !!b?.meta?.fnview&&b.kind==='function'&&!childrenOf(b.id).length}
+  /**
+   * Input: kids (object[]: function cards), w (number: frame width)
+   * Output: {cells: object[], h: number (the frame's height)}
+   * Processing: Short cards sized to a title and two summary lines, at most 4 a row in balanced rows (5 cards: 3+2),
+   *   with wide gaps so call arrows run between cards; layout.js orders them by their calls. The frame is as tall as
+   *   its title band plus the rows.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function compactCells(kids,w){const n=kids.length,rows=Math.ceil(n/4),cols=Math.ceil(n/rows),gap=w*.06,rowGap=w*.07,pad=w*.035,ch=w*.08,cw=Math.min(w*.3,(w-2*pad-gap*(cols-1))/cols);
+    const H=2*pad+rows*ch+(rows-1)*rowGap,head=Math.min(w*.12,H*3/7),bw=cols*cw+(cols-1)*gap+2*pad,box={x:(w-bw)/2,y:head,w:bw,h:H},L=window.PlovaneLayout,ids=kids.map(k=>k.id),edges=L&&window.PlovaneArrows&&n>1?levelEdges(ids):[];
+    let cells=null;if(edges.length){try{cells=L.place(ids,edges,box,{ratio:cw/ch,pad,gap})}catch(_){cells=null}}
+    if(!cells||cells.some(c=>!(c.w>0)))cells=ids.map((_,i)=>{const r=Math.floor(i/cols),inRow=r<rows-1?cols:n-r*cols,x0=box.x+pad+(cols-inRow)*(cw+gap)/2;return {x:x0+(i%cols)*(cw+gap),y:head+pad+r*(ch+rowGap),w:cw,h:ch}});
+    else cells=cells.map(c=>{const h=Math.min(c.h,ch),cw2=Math.min(c.w,cw);return {x:c.x+(c.w-cw2)/2,y:c.y+(c.h-h)/2,w:cw2,h}});
+    return {cells,h:head+H}}
   /**
    * Input: inner (object)
    * Output: object
@@ -451,12 +478,13 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-14
    */
-  function cardHTML(b,r){const inner=innerOf(r),font=inner.head*.34,kids=childrenOf(b.id);let inside='';
-    if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
+  function cardHTML(b,r){const leafFn=fnLeaf(b),inner=leafFn?{...innerOf(r),head:r.h}:innerOf(r),font=leafFn?Math.min(r.w*.06,r.h*.16):inner.head*.34,kids=childrenOf(b.id);let inside='';
+    if(leafFn);
+    else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -479,9 +507,10 @@ Date: 2026-11-14
     let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&!fnWait&&focus&&codeSource(focus);
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
     else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
+    else if(kids.length&&kids.every(fnLeaf)){const c=compactCells(kids,top.w);top.h=frame.h=c.h;top.compact=true;inner=innerOf(frame);c.cells.forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
     else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
     else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
-    top.leaf=!!leafCode;
+    top.leaf=!!leafCode;$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
     drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();window.PlovaneViewSetup?.afterRender?.();
@@ -590,11 +619,11 @@ Date: 2026-11-14
    * Input: id (string), rect (object)
    * Output: void
    * Processing: Make a card the focus, keeping it exactly where it is on screen; a file, or a folder that
-   *   ends up partly off screen, then glides to fit the screen.
+   *   ends up partly off screen (or a function level, drawn shorter than the card was), then glides to fit the screen.
    * Changed by: Claude Code
    * Date: 2026-11-21
    */
-  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
+  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
   /**
    * Input: none
    * Output: boolean
@@ -662,11 +691,12 @@ Date: 2026-11-14
   /**
    * Input: animate (boolean)
    * Output: void
-   * Processing: Fit the focus in the canvas, clear of the tool palette on the left (code frames show from the top).
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: Fit the focus in the canvas's free area (freeRoom: clear of the bars, palette, tray and dock; code
+   *   frames show from the top).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),head=document.body.classList.contains('relax')?28:topRoom(),pal=$('.studio-palette'),vp=$('#canvas-viewport').getBoundingClientRect(),left=pal&&pal.offsetParent?Math.max(12,pal.getBoundingClientRect().right-vp.left+10):12,room={w:v.w-left-12,h:Math.max(120,v.h-head-16)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:left+(room.w-top.w*s)/2,y:head+(top.leaf?0:(room.h-top.h*s)/2)};
+  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),R=freeRoom(),room={w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:R.l+(room.w-top.w*s)/2,y:R.t+(top.leaf?0:(room.h-top.h*s)/2)};
     if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
   /**
    * Input: none
@@ -676,6 +706,20 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-21
    */
+  /**
+   * Input: none
+   * Output: {l, t, r, b} (pixels)
+   * Processing: The margins of the canvas that floating controls cover, so a fitted level is drawn in the free area
+   *   only: the bars at the top (topRoom), the tool palette on the left, the block tray, hint line and zoom buttons
+   *   at the bottom, and the chat dock where it overlaps the canvas; the sides also keep room for arrow lanes and labels
+   *   drawn just outside the cards.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function freeRoom(){const vp=$('#canvas-viewport'),relax=document.body.classList.contains('relax'),out={l:28,t:relax?28:topRoom(),r:28,b:16};if(!vp||relax)return out;const V=vp.getBoundingClientRect(),shown=e=>e&&e.offsetParent&&e.getBoundingClientRect().width>0;
+    const pal=$('.studio-palette');if(shown(pal))out.l=Math.max(out.l,pal.getBoundingClientRect().right-V.left+16);
+    for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','.prompt-dock']){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
+    return out}
   function topRoom(){return $('#canvas-viewport')?.classList.contains('ex-has-bar')?150:104}
   /**
    * Input: id (string)
@@ -693,7 +737,7 @@ Date: 2026-11-14
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=topRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,R=freeRoom(),rw=Math.max(120,v.w-R.l-R.r),rh=Math.max(120,v.h-R.t-R.b),s=clampScale(Math.min(rw/r.w,rh/r.h));nest.target={scale:s,x:R.l+rw/2-(r.x+r.w/2)*s,y:R.t+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void
@@ -881,7 +925,12 @@ Date: 2026-11-14
    * Date: 2026-12-16
    */
   function boardLoading(text){const card=$('#board-loading');if(!card)return;if(text===false){card.classList.add('done');setTimeout(()=>card.remove(),400);return}$('#board-loading-text').textContent=text}
-  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();boardLoading(false);return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
+  // Input: none  Output: none  Processing: A small note on the board naming the build-output folders (dist/, build/) left out, so a package that only ships built code is not missing without a word.
+  function showHiddenNote(){const host=$('.canvas-hint');if(!host)return;let note=$('#hidden-build-note');const list=state.data?.hidden_build||[];
+    if(!list.length){note?.remove();return}if(!note){note=document.createElement('span');note.id='hidden-build-note';note.className='hidden-build-note';host.append(note)}
+    const total=list.reduce((n,r)=>n+r.files,0),first=list[0].folder,where=list.length===1?`${first}/`:`${first}/ and ${list.length-1} more folder${list.length>2?'s':''}`;
+    note.textContent=` · ${total} file${total===1?'':'s'} in ${where} hidden (build output)`;note.title=list.map(r=>`${r.folder}/: ${r.files} code file${r.files===1?'':'s'}`).join('\n')}
+  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();boardLoading(false);return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
   /**
    * Input: on (boolean)
    * Output: void
@@ -1011,6 +1060,11 @@ Date: 2026-11-14
   $('#send-prompt').onclick=submitPrompt;$('#prompt-input').addEventListener('input',()=>{resizePrompt();autocomplete()});$('#prompt-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitPrompt()}if(e.key==='Escape')$('#autocomplete').hidden=true});$('#autocomplete').onclick=e=>{const b=e.target.closest('[data-example]');if(b){$('#prompt-input').value=b.dataset.example;$('#autocomplete').hidden=true;$('#prompt-input').focus()}};
   $('#minimap')?.addEventListener('click',miniJump);
   const viewport=$('#canvas-viewport');viewport.addEventListener('wheel',e=>{e.preventDefault();state.fitted=false;const r=viewport.getBoundingClientRect(),top=focusEntry();if(top.leaf&&!e.ctrlKey&&!e.metaKey){nest.target=null;state.x-=e.deltaX;state.y-=e.deltaY;applyCamera();return}zoomAt(state.scale*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*preferences.zoomSensitivity),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+  // A double-click zooms; it must not also select the words under it (or, after the redraw, the whole page). Text in
+  // the code reader, panels and inputs stays selectable.
+  const SELECTABLE='input,textarea,select,[contenteditable],.code-editor,.cv-root,.cv-line,.op-reader,pre,code';
+  viewport.addEventListener('mousedown',e=>{if(e.detail>1&&!e.target.closest(SELECTABLE))e.preventDefault()},true);
+  viewport.addEventListener('dblclick',e=>{if(e.target.closest(SELECTABLE))return;const s=getSelection();if(s&&!s.isCollapsed&&(viewport.contains(s.anchorNode)||viewport.contains(s.focusNode)))s.removeAllRanges()},true);
   viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.zoom-controls,.minimap,.selection-popup,.focus-bar,button,.code-editor')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
   viewport.addEventListener('pointermove',e=>{const d=state.drag;if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;if(!d.moved){d.moved=true;state.fitted=false;viewport.classList.add('panning');viewport.setPointerCapture(d.id);hidePopup()}state.x=d.sx+e.clientX-d.x;state.y=d.sy+e.clientY-d.y;applyTransform()});
   viewport.addEventListener('pointerup',()=>{if(state.drag?.moved){const stop=ev=>{ev.stopPropagation();ev.preventDefault()};window.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',stop,{capture:true}),0)}state.drag=null;viewport.classList.remove('panning')});

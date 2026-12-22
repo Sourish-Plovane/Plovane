@@ -135,3 +135,40 @@ class Watcher:
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
             self.check()
+
+
+BUILD_OUTPUT = frozenset({"dist", "build"})
+"""Skipped folders that hold a package's built code: the board leaves them out but says how many files it left out."""
+_HIDDEN_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+HIDDEN_TTL = 30.0
+"""Seconds a project's count of hidden build output is reused, so each board refresh does not walk the disk."""
+
+
+# Input: root (Path), now (float | None)
+# Output: list[dict[str, Any]]
+# Processing: List each skipped dist/ or build/ folder holding code files with its file count, biggest first, recounted at most every HIDDEN_TTL seconds.
+# Changed by: Claude Code
+# Date: 2026-12-22
+def hidden_build_output(root: Path, now: float | None = None) -> list[dict[str, Any]]:
+    import time
+
+    from backend.whiteboard import codegen
+
+    stamp = time.monotonic() if now is None else now
+    key = str(root)
+    cached = _HIDDEN_CACHE.get(key)
+    if cached and stamp - cached[0] < HIDDEN_TTL:
+        return cached[1]
+    found: list[dict[str, Any]] = []
+    for folder, dirs, _files in os.walk(root):
+        for name in sorted(d for d in dirs if d in BUILD_OUTPUT):
+            count = 0
+            for _inner, inner_dirs, inner_files in os.walk(os.path.join(folder, name)):
+                inner_dirs[:] = [d for d in inner_dirs if d not in SKIP_DIRS - BUILD_OUTPUT]
+                count += sum(1 for f in inner_files if codegen.language_of(f))
+            if count:
+                found.append({"folder": Path(folder, name).relative_to(root).as_posix(), "files": count})
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info"))
+    found.sort(key=lambda r: (-r["files"], r["folder"]))
+    _HIDDEN_CACHE[key] = (stamp, found)
+    return found
