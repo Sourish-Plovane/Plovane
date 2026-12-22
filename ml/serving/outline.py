@@ -546,46 +546,123 @@ def outline_file(path: str | Path) -> dict[str, Any]:
     return out
 
 
-# Input: outline (dict[str, Any])
+NAME_FIRST_LANGUAGES = {"python", "javascript", "typescript", "rust", "kotlin", "scala", "swift", "ruby", "lua"}
+"""Languages whose parameters are written ``name: type = default``: the text outline keeps only the names."""
+SHORT_LIMIT = 90
+"""Longest signature a text outline line shows; read_symbol or read_lines gives the rest."""
+ARG_LIMIT = 3
+"""Most parameter names a text outline line shows before "...": grep shows none of a multi-line def's."""
+OPENERS, CLOSERS = "([{<", ")]}>"
+
+
+# Input: text (str), sep (str)
+# Output: list[str]
+# Processing: The text split at each sep that is not inside brackets or quotes.
+# Changed by: Claude
+# Date: 2026-12-22
+def split_top(text: str, sep: str = ",") -> list[str]:
+    parts, depth, last, quote = [], 0, 0, ""
+    for i, ch in enumerate(text):
+        if quote:
+            quote = "" if ch == quote and text[i - 1] != "\\" else quote
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == sep and depth == 0:
+            parts.append(text[last:i])
+            last = i + 1
+        elif ch in OPENERS:
+            depth += 1
+        elif ch in CLOSERS and not (ch == ">" and i and text[i - 1] in "=-"):
+            depth = max(0, depth - 1)
+    parts.append(text[last:])
+    return parts
+
+
+# Input: arg (str)
 # Output: str
-# Processing: An outline as plain lines, "start-end signature  # doc", members indented: far fewer tokens than JSON.
-# Changed by: Claude Code
-# Date: 2026-12-15
-def outline_text(outline: dict[str, Any]) -> str:
-    head = f"{outline['file']} ({outline.get('lines', '?')} lines)"
-    if outline.get("about"):
-        head += f"  # {outline['about']}"
-    rows = [head]
+# Processing: One parameter's name without its type or default ("timeout: float = 3" -> "timeout").
+# Changed by: Claude
+# Date: 2026-12-22
+def arg_name(arg: str) -> str:
+    arg = arg.strip()
+    for sep in (":", "="):
+        arg = split_top(arg, sep)[0].strip()
+    return arg
+
+
+# Input: sig (str), language (str)
+# Output: str
+# Processing: A signature as a text outline shows it: no def keyword or return type, parameter names only, clipped.
+# Changed by: Claude
+# Date: 2026-12-22
+def short_sig(sig: str, language: str) -> str:
+    sig = re.sub(r"^(async )?def ", lambda m: m.group(1) or "", sig)
+    sig = re.sub(r"^([\w$]+) = ([\w$]+) =>$", r"\1(\2)", sig)  # nameOf = b => is shown as nameOf(b)
+    open_at = sig.find("(")
+    if open_at < 0 or sig.startswith("class ") or language not in NAME_FIRST_LANGUAGES:
+        sig = re.sub(r",\s+", ",", sig)  # class A(B,C), f(int a,char *b): no space after commas
+        return sig if len(sig) <= SHORT_LIMIT else sig[:SHORT_LIMIT - 3] + "..."
+    head, rest = sig[:open_at], sig[open_at + 1:]
+    inside = split_top(rest, ")")[0]
+    names = [arg_name(a) for a in split_top(inside)]
+    names = [a for a in names if a and a not in ("self", "cls", "/", "&self", "&mut self", "mut self")]
+    if len(names) > ARG_LIMIT:
+        names = names[:ARG_LIMIT] + ["..."]
+    head = re.sub(r"\s*=\s*$", "", head.strip())  # name = (a, b) => is shown as name(a, b)
+    short = f"{head}({','.join(names)})"
+    return short if len(short) <= SHORT_LIMIT else short[:SHORT_LIMIT - 3] + "..."  # ASCII: JSON escapes "…"
+
+
+# Input: outline (dict[str, Any]), docs (bool), header (bool), full (bool)
+# Output: str
+# Processing: An outline as plain lines "start-end name(args)" (members follow their class, inside its range): no bigger than grepping the definition lines; full keeps the older long form (path, full signatures, docs, indented members).
+# Changed by: Claude
+# Date: 2026-12-22
+def outline_text(outline: dict[str, Any], docs: bool = False, header: bool = False, full: bool = False) -> str:
+    if full:
+        docs, header = True, True
+    rows = []
+    if header:
+        head = f"{outline['file']} ({outline.get('lines', '?')} lines)"
+        if docs and outline.get("about"):
+            head += f"  # {outline['about']}"
+        rows.append(head)
+    language = outline.get("language", "")
 
     # Input: item (dict[str, Any]), indent (str)
     # Output: None
-    # Processing: Append one definition, then its members one level in.
-    # Changed by: Claude Code
-    # Date: 2026-12-15
+    # Processing: Append one definition (a one-line one as just its line), then its members, not indented: the ranges nest.
+    # Changed by: Claude
+    # Date: 2026-12-22
     def add(item: dict[str, Any], indent: str) -> None:
         start, end = item["lines"]
-        row = f"{indent}{start}-{end} {item['sig']}"
-        if item.get("doc"):
+        if full:
+            row = f"{indent}{start}-{end} {item['sig']}"
+        else:
+            row = f"{indent}{start}-{end}" if end != start else f"{indent}{start}"
+            row += " " + short_sig(item["sig"], language)
+        if docs and item.get("doc"):
             row += f"  # {item['doc']}"
         rows.append(row)
         for member in item.get("members", []):
-            add(member, indent + "  ")
+            add(member, indent + "  " if full else indent)
 
     for item in outline.get("items", []):
-        add(item, "  ")
+        add(item, "  " if full else " " if header else "")
     return "\n".join(rows)
 
 
-# Input: root (str | Path), max_files (int), text (bool)
+# Input: root (str | Path), max_files (int), text (bool), docs (bool), full (bool)
 # Output: dict[str, Any]
-# Processing: Outlines of a folder's source files, skipping builds and dependencies; as plain lines when text.
-# Changed by: Claude Code
-# Date: 2026-12-15
-def outline_tree(root: str | Path, *, max_files: int = 200, text: bool = False) -> dict[str, Any]:
+# Processing: Outlines of a folder's source files, skipping builds and dependencies; as plain lines (first doc lines too when docs, the long form when full) when text.
+# Changed by: Claude
+# Date: 2026-12-22
+def outline_tree(root: str | Path, *, max_files: int = 200, text: bool = False, docs: bool = False,
+                 full: bool = False) -> dict[str, Any]:
     base = Path(root).expanduser()
     if base.is_file():
         single = outline_file(base)
-        return {"outline": outline_text(single)} if text and "items" in single else single
+        return {"outline": outline_text(single, docs=docs, full=full)} if text and "items" in single else single
     files = []
     for path in sorted(base.rglob("*")):
         if not path.is_file() or language_for_path(str(path)) is None:
@@ -601,7 +678,7 @@ def outline_tree(root: str | Path, *, max_files: int = 200, text: bool = False) 
             break
     truncated = len(files) >= max_files
     if text:
-        body = "\n".join(outline_text(f) for f in files if "items" in f)
+        body = "\n".join(outline_text(f, docs=docs, header=True, full=full) for f in files if "items" in f)
         return {"root": str(base), "outline": body, "truncated": truncated}
     return {"root": str(base), "files": files, "truncated": truncated}
 

@@ -56,10 +56,11 @@ use_helper the template into the file (replace any fill_in placeholders it repor
 Planning several functions? batch_search them in one call. Pass with_code=True only to read the
 code before choosing.
 
-To find code in a project, call outline_code on the folder or file (signatures and line ranges,
-no bodies) and then read_lines for the part you need, instead of reading whole files. When you
-already know the function's name (a stack trace, the task), call read_symbol(path, name) instead:
-one call, just that function.
+When you know the function's or class's name (the task names it, a stack trace, an import), call
+read_symbol(path, name) directly ("name" or "Class.method"): one call, just that definition; do not
+outline first. Use outline_code only to discover names you do not know: it lists one line per
+definition, "start-end name(args)", then read_lines(path, start, end) for the part you need,
+instead of reading whole files.
 
 After you write a function that looks reusable, call suggest_reusable_code(path). For a chunk the person
 wants to keep, save_to_my_library(path, name) saves it privately (only they find it in later searches), then
@@ -237,21 +238,22 @@ def get_helper(block_id: str) -> dict[str, Any]:
     return federated.get(block_id)
 
 
-# Input: path (str), max_files (int), as_json (bool)
+# Input: path (str), max_files (int), docs (bool), as_json (bool)
 # Output: dict[str, Any]
-# Processing: MCP tool: signatures, first doc lines and line ranges of a file or folder.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: MCP tool: names, parameter names and line ranges of a file or folder's definitions, one short line each.
+# Changed by: Claude
+# Date: 2026-12-22
 @mcp.tool()
-def outline_code(path: str, max_files: int = 200, as_json: bool = False) -> dict[str, Any]:
-    """Outline a source file or folder: every class and function as one line,
-    "start-end signature  # first doc line", members indented, no bodies.
-    Read this instead of whole files to find where something is, then
-    read_lines for just that range. Python, JavaScript, TypeScript, C++, CUDA.
-    as_json=True returns the same as structured JSON."""
+def outline_code(path: str, max_files: int = 200, docs: bool = False, as_json: bool = False) -> dict[str, Any]:
+    """List the definitions in a source file or folder, one line each:
+    "start-end name(args)" (a method follows its class, inside the class's
+    range), no bodies. Use it only to discover names: if you already know
+    the name, call read_symbol instead. Then read_lines for just that range.
+    docs=True adds each first doc line; as_json=True gives full signatures
+    as structured JSON."""
     from ml.serving.outline import outline_tree
 
-    return outline_tree(path, max_files=max_files, text=not as_json)
+    return outline_tree(path, max_files=max_files, text=not as_json, docs=docs)
 
 
 # Input: path (str), start (int), end (int)
@@ -271,13 +273,13 @@ def read_lines(path: str, start: int, end: int) -> dict[str, Any]:
 # Input: path (str), name (str)
 # Output: dict[str, Any]
 # Processing: MCP tool: one definition's code by name, or the names it could have meant.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Changed by: Claude
+# Date: 2026-12-22
 @mcp.tool()
 def read_symbol(path: str, name: str) -> dict[str, Any]:
     """Read one function, method or class by name from a file: "parse",
-    "Parser.parse" or "Parser::parse". Cheaper than reading the file when
-    you know what you are looking for; an unknown name returns did_you_mean."""
+    "Parser.parse" or "Parser::parse". Call this directly whenever you know
+    the name (no outline_code first); an unknown name returns did_you_mean."""
     from ml.serving.outline import read_symbol as read
 
     return read(path, name)

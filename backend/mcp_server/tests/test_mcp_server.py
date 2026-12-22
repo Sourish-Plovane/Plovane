@@ -129,9 +129,9 @@ def test_use_helper_lifts_python_imports(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check that outline_code lists definitions with line ranges and read_lines returns just them.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: Check that outline_code lists definitions with line ranges (compact lines, docs only when asked) and read_lines returns just them.
+# Changed by: Claude
+# Date: 2026-12-22
 def test_outline_then_read_lines(tmp_path):
     from backend.mcp_server.server import outline_code, read_lines
 
@@ -143,7 +143,9 @@ def test_outline_then_read_lines(tmp_path):
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "x.js").write_text("function hidden() {}\n")
     text = outline_code(str(tmp_path))["outline"]
-    assert "  6-8 def total(self, tax: float) -> float  # Sum with tax." in text and "hidden" not in text
+    assert "\n 6-8 total(tax)\n" in text and "hidden" not in text and "Sum with tax" not in text
+    assert " 3-8 class Invoice\n" in text and "app.py (13 lines)" in text
+    assert " 6-8 total(tax)  # Sum with tax." in outline_code(str(tmp_path), docs=True)["outline"]
     tree = outline_code(str(tmp_path), as_json=True)
     files = {f["file"]: f for f in tree["files"]}
     assert set(files) == {"app.py", "ui.ts"}
@@ -162,8 +164,8 @@ def test_outline_then_read_lines(tmp_path):
 # Input: tmp_path
 # Output: None
 # Processing: Check read_symbol by name and Class.method, compact signatures, typed props and did_you_mean.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Changed by: Claude
+# Date: 2026-12-22
 def test_read_symbol_and_compact_outline(tmp_path):
     from backend.mcp_server.server import outline_code, read_symbol
 
@@ -175,8 +177,10 @@ def test_read_symbol_and_compact_outline(tmp_path):
         "function Other() {\n  return 1;\n}\n")
     (tmp_path / "net.cpp").write_text("void Net::run(int x) {\n  if (x) { x++; }\n}\n")
     text = outline_code(str(tmp_path))["outline"]
-    assert "def route(self, path: str=...)" in text and "Doc(" not in text
-    assert "1-3 Card(" in text and "4-6 Other()" in text
+    assert " 4-5 route(path)\n" in text and "Doc(" not in text
+    assert "1-3 Card({ title })" in text and "4-6 Other()" in text and "1-3 Net::run(int x)" in text
+    full = outline_code(str(tmp_path), as_json=True)["files"]
+    assert full[0]["items"][0]["members"][0]["sig"] == "def route(self, path: str=...)"
     assert read_symbol(str(tmp_path / "api.py"), "App.route")["start"] == 4
     assert read_symbol(str(tmp_path / "net.cpp"), "Net::run")["end"] == 3
     missing = read_symbol(str(tmp_path / "api.py"), "App.rout")

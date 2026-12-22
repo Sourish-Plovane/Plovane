@@ -149,9 +149,9 @@ def inside_project(ctx: Context, path: str | None):
 
 # Input: ctx (Context), path (str | None)
 # Output: dict[str, Any]
-# Processing: Every function and class in a file or folder with line ranges and no bodies, so agents read only what they need.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: Every function and class in a file or folder with line ranges and no bodies (long form: full signatures and docs), so agents read only what they need.
+# Changed by: Claude
+# Date: 2026-12-22
 @operation("code.outline", command="/outline", mutates=False)
 def outline(ctx: Context, path: str | None = None) -> dict[str, Any]:
     """Signatures and line ranges of a file or folder; then /symbol or /open for one part."""
@@ -159,7 +159,7 @@ def outline(ctx: Context, path: str | None = None) -> dict[str, Any]:
 
     ctx.require(None, "read")
     found = inside_project(ctx, path)
-    reply = outline_tree(found, text=True)
+    reply = outline_tree(found, text=True, full=True)  # the sheet shows full signatures and docs
     reply["outline"] = reply.get("outline", "").replace(str(ctx.root.resolve()) + "/", "")
     if "root" in reply:
         reply["root"] = found.relative_to(ctx.root.resolve()).as_posix() or "."

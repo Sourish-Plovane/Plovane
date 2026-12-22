@@ -124,3 +124,115 @@ def test_block_end_escaped_backslash(tmp_path):
                     "int g(void) {\n  return 2;\n}\n")
     found = {item["sig"]: tuple(item["lines"]) for item in outline_file(path)["items"]}
     assert found["f(char c)"] == (1, 6) and found["g(void)"] == (7, 9)
+
+
+PY_SOURCE = '''"""Billing."""
+from typing import Annotated
+
+
+class Invoice(Base, Mixin):
+    """An invoice."""
+
+    def total(self, tax: float = 0.2, *, rounding: str = "half-up") -> float:
+        """Sum with tax."""
+        return 1 + tax
+
+    async def send(self, to: list[str], cc: dict[str, int] | None = None, retries: int = 3, timeout: float = 9.5,
+                   verbose: bool = False) -> None:
+        return None
+
+
+def split(text: str, sep: str = ",", /) -> list[str]:
+    return text.split(sep)
+'''
+JS_SOURCE = ("// Format a price.\nexport function price(n: number, currency: string = 'USD'): string {\n"
+             "  return `${currency}${n}`;\n}\nexport const add = (a: number, b?: number) => a + (b ?? 0);\n"
+             "const twice = x => x * 2\nexport class Cart extends Base {\n  items = []\n}\n")
+
+
+# Input: path (Path)
+# Output: tuple[int, int]
+# Processing: Tokens of the compact outline and of grepping the file's definition lines (as project_bench's grep agent: "N:line").
+# Changed by: Claude
+# Date: 2026-12-22
+def outline_vs_grep(path: Path) -> tuple[int, int]:
+    from ml.evaluation.token_savings import definitions, load_counter
+    from ml.serving.outline import outline_text
+
+    count, _ = load_counter()
+    outline = outline_file(path)
+    lines = path.read_text().splitlines()
+    starts = sorted({item["lines"][0] for item in definitions(outline)})
+    grep = "\n".join(f"{n}:{lines[n - 1].strip()[:200]}" for n in starts)
+    return count(outline_text(outline)), count(grep)
+
+
+# Input: tmp_path (Path)
+# Output: list[Path]
+# Processing: Every language fixture plus a Python and a TypeScript file written for this test.
+# Changed by: Claude
+# Date: 2026-12-22
+def compact_fixtures(tmp_path: Path) -> list[Path]:
+    (tmp_path / "bill.py").write_text(PY_SOURCE)
+    (tmp_path / "ui.ts").write_text(JS_SOURCE)
+    return sorted(FIXTURES.iterdir()) + [tmp_path / "bill.py", tmp_path / "ui.ts"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: The text outline costs no more tokens than grepping the definition lines: per file for Python/JS/TS, in total for all.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_outline_no_bigger_than_grep(tmp_path):
+    from ml.serving.outline import language_for_path
+
+    totals = [0, 0]
+    for path in compact_fixtures(tmp_path):
+        outline, grep = outline_vs_grep(path)
+        totals = [totals[0] + outline, totals[1] + grep]
+        if language_for_path(str(path)) in ("python", "javascript", "typescript"):
+            assert outline <= grep, (path.name, outline, grep)
+    assert totals[0] <= totals[1], totals
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: The compact outline keeps every definition's exact line range, in order, and its name.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_outline_keeps_ranges(tmp_path):
+    from ml.evaluation.token_savings import definitions
+    from ml.serving.outline import outline_text, symbol_name
+
+    for path in compact_fixtures(tmp_path):
+        outline = outline_file(path)
+        rows = outline_text(outline).splitlines()
+        items = definitions(outline)
+        assert len(rows) == len(items), path.name
+        for row, item in zip(rows, items):
+            start, end = item["lines"]
+            assert row.split(" ", 1)[0] == (f"{start}-{end}" if end != start else str(start)), (path.name, row)
+            assert symbol_name(item["sig"]) in row, (path.name, row, item["sig"])
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Compact lines drop def, self, types, defaults and return types; docs and the long form come back when asked.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_compact_lines(tmp_path):
+    from ml.serving.outline import outline_text, outline_tree
+
+    (tmp_path / "bill.py").write_text(PY_SOURCE)
+    (tmp_path / "ui.ts").write_text(JS_SOURCE)
+    py = outline_text(outline_file(tmp_path / "bill.py")).splitlines()
+    assert py == ["5-14 class Invoice(Base,Mixin)", "8-10 total(tax,*,rounding)", "12-14 async send(to,cc,retries,...)",
+                  "17-18 split(text,sep)"]
+    ts = outline_text(outline_file(tmp_path / "ui.ts")).splitlines()
+    assert ts == ["2-4 price(n,currency)", "5 add(a,b?)", "6 twice(x)", "7-9 class Cart"]
+    assert "8-10 total(tax,*,rounding)  # Sum with tax." in outline_text(outline_file(tmp_path / "bill.py"), docs=True)
+    full = outline_tree(tmp_path, text=True, full=True)["outline"]
+    assert "bill.py (19 lines)  # Billing." in full
+    assert "    8-10 def total(self, tax: float=0.2, *, rounding: str='half-up') -> float  # Sum with tax." in full
+    tree = outline_tree(tmp_path, text=True)["outline"].splitlines()
+    assert tree[:2] == ["bill.py (19 lines)", " 5-14 class Invoice(Base,Mixin)"]

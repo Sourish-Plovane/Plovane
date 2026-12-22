@@ -127,3 +127,9 @@ What it says, honestly:
 - Imperfect Plovane: 20% misses with whole-file recovery cut the v4 result from +17.5% to +12.8% against the original baseline. Combined with the strong baseline it is -12.5% (read_symbol) or -32.4% (outline). At 5% misses the strongest Plovane variant is -3.0%.
 - The per-turn context charge alone raises the v4 saving (+30.1%), since it multiplies input, which is what Plovane saves; it is applied identically to both arms.
 - **Defensible claim from this bench:** against a whole-file reader Plovane saves 13-30%; against a careful grep-first agent it is roughly break-even at best (read_symbol, few misses) and loses with outline + read_lines. The library (helpers, configs) still saves nothing here. Next: make writing-code cheaper (an outline without docstrings or ranges for build-on files) and prefer read_symbol whenever the name is known.
+
+## v6: compact outline reply (2026-12-22)
+
+outline_code now returns one line per definition, `start-end name(args)` (no path, def, self, types, defaults or doc lines; at most 3 parameter names), 0.73x the tokens of grepping definition lines on 39 real files (was 1.92x). The server now says to call read_symbol directly when the name is known. Same v5 grep commands (unchanged bench): writing code -8.1% → +0.9%; grep+3 turns -19.3% → -0.1%; with read_symbol +0.6% → **+8.7%** (pooled +6.5%); with 20% misses -32.5% → -13.2% (outline) and -12.6% → -4.5% (read_symbol); read_symbol with 5% misses -3.1% → +5.0%.
+
+Honest claim: against a grep-first agent, Plovane now breaks even with outline + read_lines and saves about 6-9% when it uses read_symbol for a named function. Agents still lose when 20% of targeted reads miss. Files: v6/REPORT.md, v6/summary_*.json.
