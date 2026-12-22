@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from backend.whiteboard.ops.readable import first_sentence, free_summary, header_purpose, name_phrase, names_phrase, rule_line
+from backend.whiteboard.ops.readable import (echoes_name, exports_summary, first_sentence, free_summary, header_purpose,
+                                             name_phrase, names_phrase, rule_line)
 
 CASES = {
     '"use client"': "Mark this file to run in the browser",
@@ -195,9 +196,9 @@ def test_silent_files_are_named_by_their_kind():
 
 # Input: none
 # Output: None
-# Processing: A silent file takes its package's words: the package.json description for its main entry or build, an __init__ docstring for its siblings.
+# Processing: A silent file takes its package's words (package.json description for its main entry or build, __init__ docstring) only when it has no names of its own.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
 def test_silent_files_use_their_package_description(tmp_path):
     pkg = tmp_path / "node_modules" / "ms"
     pkg.mkdir(parents=True)
@@ -213,7 +214,8 @@ def test_silent_files_use_their_package_description(tmp_path):
     py.mkdir()
     (py / "__init__.py").write_text('"""The shop package: carts, orders and payments."""\n')
     assert free_summary("shop/models.py", "class Cart:\n    pass\n\nclass Order:\n    pass\n", str(tmp_path)) == \
-        "Part of shop: Carts, orders and payments."
+        "Defines Cart and Order"  # its own names, not the package line every sibling would share
+    assert free_summary("shop/empty.py", "import os\n", str(tmp_path)) == "Part of shop: Carts, orders and payments."
 
 
 # Input: none
@@ -230,3 +232,66 @@ def test_header_turns_input_into_output_when_processing_misses_the_subject():
     assert free_summary("web/markdown.js", named).startswith("Escapes the Markdown")
     typed = "# Input: text (str)\n# Output: str of markdown\n# Processing: Reads it.\nimport os\n"
     assert free_summary("web/markdown.py", typed) == "Reads it."
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Sibling files never share the package's line: each gets its main class's doc, its names or its settings instead.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_sibling_files_do_not_repeat_the_package_line(tmp_path):
+    pkg = tmp_path / "clicky"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text('"""Clicky is a simple module for writing command line tools."""\n')
+    files = {
+        "clicky/core.py": 'class Context:\n    """Holds the state of one command run."""\n    a = 1\n    b = 2\n\nclass Command:\n    """One command."""\n',
+        "clicky/exceptions.py": "class UsageError(Exception):\n    pass\n\nclass BadParameter(UsageError):\n    pass\n",
+        "clicky/_codes.py": "CODES = {'a': 1}\n",
+        "clicky/_table.py": "table = [1, 2]\n",
+    }
+    got = {path: free_summary(path, text, str(tmp_path)) for path, text in files.items()}
+    assert got["clicky/core.py"] == "Context: Holds the state of one command run."
+    assert got["clicky/exceptions.py"] == "Defines UsageError and BadParameter"
+    assert got["clicky/_codes.py"] == "Settings: CODES"
+    assert got["clicky/_table.py"] == "Defines table"
+    assert len(set(got.values())) == len(got) and not any(v.startswith("Part of") for v in got.values())
+    lib = "import click\n\nclass Group:\n    pass\n\n@click.command()\ndef main():\n    pass\n"
+    assert free_summary("clicky/group.py", lib, str(tmp_path)) == "Defines Group and main"  # not "Command-line tool for group"
+
+
+# Input: none
+# Output: None
+# Processing: A summary that only repeats a name (re-cased, split, with an s) counts as an echo; a real phrase does not.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_echoes_name_spots_a_name_repeated():
+    assert echoes_name("Read", "read") and echoes_name("Get cache path", "getCachePath") and echoes_name("Reads", "read")
+    assert echoes_name("Shopping cart (class)", "ShoppingCart")
+    assert not echoes_name("Reads bytes from the stream", "read") and not echoes_name("Gets cache path", "putFileInCache")
+
+
+# Input: none
+# Output: None
+# Processing: JavaScript files without a description say what they export, never "N lines of javascript": module.exports keys, exports.x, export names, types, an anonymous default worded from the file name, a one-line starter.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_js_files_say_what_they_export_not_their_line_count():
+    keys = "'use strict'\nconst u = require('universalify').fromCallback\nmodule.exports = {\n  copy: u(require('./copy')),\n  copySync: require('./sync'),\n  nested: { inner: 1 },\n  more,\n  last\n}\n"
+    assert free_summary("fs-extra/lib/copy/index.js", keys) == "Exports copy, copySync and nested and 2 more"
+    dotted = "exports.read = function (fd) {}\nexports.write = function (fd) {}\n"
+    assert free_summary("lib/fs/index.js", dotted) == "Exports read and write"
+    added = "const j = require('./j')\nj.outputJson = 1\nj.readJSON = 2\nmodule.exports = j\n"
+    assert free_summary("lib/json/index.js", added) == "Exports outputJson and readJSON"
+    assert free_summary("src/Logger.js", "import Roarr from 'roarr';\nconst Logger = Roarr.child({});\nexport default Logger;\n") == \
+        "Exports Logger"
+    types = "export type ProxyType = {| +a: string |};\nexport type TlsType = {||};\n"
+    assert free_summary("src/types.js", types) == "Declares types ProxyType and TlsType"
+    assert free_summary("src/utilities/parseProxyUrl.js", "export default (url: string) => {\n  return url;\n};\n") == "Parses proxy URL"
+    assert free_summary("source/utils/proxy-events.js", "module.exports = (from, to, events) => {\n  from.on(1);\n};\n") == \
+        "Exports the proxy events function"
+    assert free_summary("bootstrap.js", "require('./dist/index').bootstrap();\n") == "Runs bootstrap from ./dist/index"
+    assert free_summary("dist/types.js", '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n//# sourceMappingURL=types.js.map') == ""
+    assert free_summary("lib/x.js", "var a = 1;\n") == "" and free_summary("lib/y.js", "") == "Empty file"
+    several = "function move(a) { doRename(a) }\nfunction doRename(a) {}\nmodule.exports = move\n"
+    assert free_summary("lib/move/move.js", several) == "Defines move and doRename"
+    assert exports_summary("a.js", "const x = 1\n") == ""

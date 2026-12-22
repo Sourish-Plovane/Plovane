@@ -56,7 +56,7 @@ NOISE_LINE = re.compile(
     r"(?:eslint|jshint|jscs|jslint|prettier|istanbul|c8|exported)\b.*|eslint-\S+.*|@ts-\S+.*|"
     r"global\s+[\w$]+(?:\s*[,:]\s*[\w$]+)*\s*|SPDX-License-Identifier:.*|<reference\b.*|"
     r"@(?:license|preserve|flow|format|jsx|jest-environment|vitest-environment|since)\b.*|(?:TODO|FIXME|XXX|HACK)\b.*|"
-    r"all rights reserved\.?|[=\-~*#/]{3,})$", re.I)
+    r"[#@]\s*source(?:Mapping)?URL=.*|all rights reserved\.?|[=\-~*#/]{3,})$", re.I)
 """A comment line that says nothing about what the file does: tool pragmas, licence tags, TODOs and rules."""
 
 GENERATED = re.compile(r"^(?:.*\bdo not (?:edit|modify)\b|@generated\b|(?:this (?:file|code) (?:is|was) )?"
@@ -570,9 +570,9 @@ def cli_description(text: str) -> str:
 
 # Input: path (str), text (str), root (str)
 # Output: str
-# Processing: For a command-line tool (argparse, click, typer, commander, yargs), "Command-line tool to <what it says it does>"; "" for other files.
+# Processing: For a command-line tool (argparse, click, typer, commander, yargs), "Command-line tool to <what it says it does>"; "" for other files and for undescribed files that define classes.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
 def cli_summary(path: str, text: str, root: str) -> str:
     if not re.search(r"\bArgumentParser\(|@click\.(?:command|group)|\btyper\.Typer\(|require\(['\"](?:commander|yargs|meow|cac)['\"]\)|"
                      r"from ['\"](?:commander|yargs|meow|cac)(?:/[\w/]+)?['\"]", text):
@@ -585,6 +585,8 @@ def cli_summary(path: str, text: str, root: str) -> str:
         if first.endswith("s") and (is_verb(first[:-1]) or is_verb(first[:-2]) or is_verb(first[:-3] + "y")):
             return f"Command-line tool that {about[0].lower()}{about[1:]}"
         return f"Command-line tool: {about}"
+    if re.search(r"^class [A-Z]\w*", text, re.M):
+        return ""  # a library defining classes, not a tool: its classes say more than "Command-line tool for <file>"
     subject = stem_key(path)
     subject = owner_name(path, root) if subject in GENERIC_STEMS or subject == "main" else path.rsplit("/", 1)[-1].split(".")[0]
     return f"Command-line tool for {subject}" if subject else ""
@@ -608,7 +610,7 @@ def kind_summary(path: str, root: str) -> str:
             module = "" if module in ("tests", "test", "__tests__", "spec") else module
         return f"Tests for {module.strip('_').replace('_', ' ')}" if module.strip("_") else "Tests"
     if name.endswith(".d.ts"):
-        subject = owner_name(path, root) if stem_key(path) in GENERIC_STEMS else name[:-5]
+        subject = owner_name(path, root) if stem_key(path) in ("index", "main") else name[:-5]
         return f"Type declarations for {subject}" if subject else "Type declarations"
     if m := re.match(r"(.+?)\.(development|production|prod|dev|min|umd|esm|cjs)(?:\.min)?\.[cm]?js$", name):
         kind = {"prod": "production", "dev": "development", "min": "minified", "umd": "UMD", "esm": "ES module",
@@ -743,12 +745,75 @@ def defines(names: list[str]) -> str:
 
 # Input: path (str), names (list[str]), main (str), root (str), package (tuple[str, str])
 # Output: str
-# Processing: The summary of a file that says nothing about itself: its kind, a helpers list, its main name as a verb phrase, its names' verbs, else its package's description.
+# Processing: The summary of a file that says nothing about itself: its kind, a helpers list, its main name as a verb phrase or its names' verbs (never its package's words, which every sibling shares).
 # Changed by: Claude
-# Date: 2026-12-21
-def silent_summary(path: str, names: list[str], main: str, root: str, package: tuple[str, str]) -> str:
+# Date: 2026-12-22
+def silent_summary(path: str, names: list[str], main: str, root: str) -> str:
     return (kind_summary(path, root) or helpers_summary(path, names, root) or (name_phrase(main) if main else "")
-            or names_phrase(names) or part_of(*package))
+            or names_phrase(names))
+
+
+# Input: tree (ast.Module)
+# Output: str
+# Processing: "<Class>: <its docstring's first sentence>" for the file's largest public class that has a docstring, else "".
+# Changed by: Claude
+# Date: 2026-12-22
+def main_class_doc(tree: ast.Module) -> str:
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and not n.name.startswith("_") and ast.get_docstring(n)]
+    for node in sorted(classes, key=lambda n: -((n.end_lineno or n.lineno) - n.lineno)):
+        doc = first_sentence(clean_doc(ast.get_docstring(node) or ""))
+        if doc and not echoes_name(doc, node.name):
+            return first_sentence(f"{node.name}: {doc[0].upper()}{doc[1:]}")
+    return ""
+
+
+# Input: text (str), name (str)
+# Output: bool
+# Processing: Whether a summary only repeats a name, re-cased or split into words ("read" for read, "Get cache path" for getCachePath).
+# Changed by: Claude
+# Date: 2026-12-22
+def echoes_name(text: str, name: str) -> bool:
+    bare = lambda s: re.sub(r"[^a-z0-9]", "", re.sub(r"\(class\)", "", s.lower()))
+    return bool(bare(name)) and bare(text) in (bare(name), bare(name) + "s", bare(name) + "es")
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: What a JavaScript or TypeScript file hands out: "Exports a, b and N more" (module.exports keys, exports.x, export names), "Declares types …" when it exports only types, its anonymous default function worded from the file name, or "Runs f from m" for a one-line starter; else "".
+# Changed by: Claude
+# Date: 2026-12-22
+def exports_summary(path: str, text: str) -> str:
+    code = [line for line in text.splitlines() if line.strip() and not re.match(r"\s*(?://|/\*|\*)", line)]
+    if len(code) <= 3 and (m := re.search(r"""require\(\s*['"]([^'"]+)['"]\s*\)\.([A-Za-z_$][\w$]*)\s*\(""", text)):
+        return f"Runs {m.group(2)} from {m.group(1)}"
+    names: list[str] = []
+    types: list[str] = []
+    if m := re.search(r"^\s*module\.exports\s*=\s*\{(.*?)^\s*\}", text, re.M | re.S):
+        depth, keys = 0, []
+        for line in m.group(1).splitlines():  # keys at the object's own level only
+            if depth == 0 and (k := re.match(r"\s*(?:\.\.\.)?([A-Za-z_$][\w$]*)\s*(?:[:,(]|$)", line)):
+                keys.append(k.group(1))
+            depth += line.count("{") + line.count("(") + line.count("[") - line.count("}") - line.count(")") - line.count("]")
+        names += keys
+    names += re.findall(r"^\s*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", text, re.M)
+    names += re.findall(r"^\s*export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|enum)\s+([A-Za-z_$][\w$]*)", text, re.M)
+    types += re.findall(r"^\s*export\s+(?:declare\s+)?(?:type|interface)\s+([A-Za-z_$][\w$]*)", text, re.M)
+    for group in re.findall(r"^\s*export\s*\{([^}]*)\}\s*;?\s*$", text, re.M):
+        names += [re.split(r"\s+as\s+", n.strip())[-1] for n in group.split(",") if n.strip()]
+    if d := re.search(r"^\s*(?:export\s+default|module\.exports\s*=)\s*([A-Za-z_$][\w$]*)\s*;?\s*$", text, re.M):
+        added = re.findall(rf"^\s*{re.escape(d.group(1))}\.([A-Za-z_$][\w$]*)\s*=", text, re.M)
+        names += added if added else [d.group(1)]  # `obj.x = …; module.exports = obj` hands out obj's new parts
+    names = [n for n in dict.fromkeys(names) if n != "default"]
+    if names:
+        return f"Exports {listing(names[:3])}" + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    if types:
+        types = list(dict.fromkeys(types))
+        return f"Declares types {listing(types[:3])}" + (f" and {len(types) - 3} more" if len(types) > 3 else "")
+    if re.search(r"^\s*(?:module\.exports\s*=|export\s+default)\s*(?:async\s+)?(?:function\*?\s*\(|\(|[A-Za-z_$][\w$]*\s*=>)", text, re.M):
+        stem = path.rsplit("/", 1)[-1].split(".")[0]
+        stem = path.rsplit("/", 2)[-2] if stem_key(path) in GENERIC_STEMS and "/" in path else stem
+        return name_phrase(stem) or f"Exports the {object_words(name_words(stem))} function"
+    return ""
 
 
 # Input: path (str), tree (ast.Module)
@@ -782,9 +847,9 @@ def main_js_name(path: str, text: str) -> str:
 
 # Input: path (str), text (str), root (str)
 # Output: str
-# Processing: A free one-line summary of a file: its header's purpose, docstring or leading comment, its main definition's doc, what it loads or its usage line, its package's description if it is the main entry; for a silent file its kind, main name or names as a verb phrase, else its definitions.
+# Processing: A free one-line summary: header purpose, docstring or comment, main definition's doc, loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, main class, exports or definitions, package words last, never a line count.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
 def file_summary(path: str, text: str, root: str = "") -> str:
     if purpose := header_purpose(text, path):
         return first_sentence(purpose)
@@ -816,27 +881,34 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             if path.endswith("__main__.py"):
                 folder = path.rsplit("/", 2)[-2] if "/" in path else "this"
                 return f"Runs the {folder} package from the command line"
-            if silent := silent_summary(path, names, main_python_name(path, tree), root, python_package(path, root)):
+            if silent := silent_summary(path, names, main_python_name(path, tree), root):
                 return first_sentence(silent)
+            if main := main_class_doc(tree):
+                return main
             if names:
                 return defines(names)
-            settings = [t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
+            assigned = [t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
                         for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
-                        if isinstance(t, ast.Name) and t.id.isupper()]
+                        if isinstance(t, ast.Name) and not t.id.startswith("_")]
+            settings = [name for name in assigned if name.isupper()]
             if settings:
                 return f"Settings: {listing(settings[:4])}" + (f" and {len(settings) - 4} more" if len(settings) > 4 else "")
+            if assigned:
+                return defines(list(dict.fromkeys(assigned)))
+            if part := part_of(*python_package(path, root)):
+                return part  # only a file with no names of its own takes its package's words
         else:  # newer syntax than this Python reads: fall back to the docstring and top-level names by pattern
             doc = re.match(r'\s*(?:#[^\n]*\n\s*)*[rRuU]?("""|\'\'\')([\s\S]*?)\1', text)
             if doc and clean_doc(doc.group(2)):
                 return first_sentence(clean_doc(doc.group(2)))
             names = list(dict.fromkeys(re.findall(r"^(?:async\s+)?(?:def|class)\s+([A-Za-z]\w*)", text, re.M)))
-            if silent := silent_summary(path, [n for n in names if not n.startswith("_")], "", root, ("", "")):
+            if silent := silent_summary(path, [n for n in names if not n.startswith("_")], "", root):
                 return first_sentence(silent)
             if names:
                 return defines(names)
     else:
         if comment := leading_comment(text):
-            return first_sentence(comment)
+            return first_sentence(f"Type declarations: {comment}" if path.endswith(".d.ts") else comment)
         package, about, is_main = js_package(path, root) if language in ("javascript", "typescript") else ("", "", False)
         if is_main and about and not loader_summary(text):
             return first_sentence(about)  # the package's main entry: its description says what the file is for
@@ -853,15 +925,18 @@ def file_summary(path: str, text: str, root: str = "") -> str:
         names += re.findall(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\(|function\b)",
                             text, re.M)
         unique = list(dict.fromkeys(names))
-        if silent := silent_summary(path, unique, main_js_name(path, text), root,
-                                    (package, about) if package and about and "node_modules/" in path else ("", "")):
+        if silent := silent_summary(path, unique, main_js_name(path, text), root):
             return first_sentence(silent)
+        exported = exports_summary(path, text) if language in ("javascript", "typescript") else ""
+        if exported and not (len(unique) > 1 and re.fullmatch(r"Exports [\w$]+", exported)):
+            return first_sentence(exported)  # one export of a file with several functions: its definitions say more
         if unique:
             return defines(unique)
+        if package and about and "node_modules/" in path:
+            return part_of(package, about)  # only a file with no names of its own takes its package's words
         if path.endswith((".html", ".htm")) and (m := re.search(r"<title>([^<]+)</title>", text, re.I)):
             return f"Web page: {m.group(1).strip()}"
-    lines = len(text.splitlines())
-    return f"{lines} lines of {language}" if lines else "Empty file"
+    return "" if text.strip() else "Empty file"  # a line count says nothing: better no summary than "27 lines of javascript"
 
 
 # Input: text (str)
