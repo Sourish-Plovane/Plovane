@@ -9,7 +9,8 @@ Processing: The top of a project under the Files base (no diagram, folders below
   short wide window gets cards drawn bigger rather than a thin strip over a blank bottom; a top too tall for a short
   wide window reflows into wider rows (a smaller density) and fills it, instead of a narrow column with blank sides.
   A run of one-folder folders is folded into one named by the run; a section header's small print is worded to fit;
-  a title that would be cut takes width from neighbours with room to spare.
+  a title that would be cut takes width from neighbours with room to spare. A long word in a card summary gets
+  break chances at its camel-case humps and underscores.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -213,6 +214,25 @@ assert.match(rule('.part-card > small'), /margin:\s*0 [\d.]+em [\d.]+em/);
   assert.equal(S.tailPath(['a', 'b']), 'a/b');
   assert.equal(S.tailPath(['src', 'main', 'java', 'com', 'facebook', 'react', 'viewmanagers']), 'facebook/react/viewmanagers', 'a long run keeps the folders nearest the card');
   assert.equal(S.slashBreaks('a/b'), 'a/\u200bb');
+}
+
+// A long word in a card summary gets break chances at its camel-case humps and underscores (expo's Exceptions.kt
+// card: "Defines ModuleNotFoundException and NotificationWasAlreadyHandledException" ran past the card); short
+// words and plain prose are left as they are, and removing the breaks gives the summary back unchanged.
+{
+  const S = load(FILES), Z = '\u200b';
+  const sum = 'Defines ModuleNotFoundException and NotificationWasAlreadyHandledException';
+  const out = S.wordBreaks(sum);
+  assert.equal(out.replace(/\u200b/g, ''), sum, 'only break chances are added');
+  assert.ok(out.includes(`Module${Z}Not${Z}Found${Z}Exception`), out);
+  assert.ok(out.includes(`Notification${Z}Was${Z}Already${Z}Handled${Z}Exception`));
+  assert.ok(Math.max(...out.split(/[\s\u200b]/).map(w => w.length)) <= 12, 'no unbreakable piece longer than a short word');
+  assert.equal(S.wordBreaks('Reads the config and returns it'), 'Reads the config and returns it', 'prose unchanged');
+  assert.equal(S.wordBreaks('getUser and HTTPServer'), 'getUser and HTTPServer', 'words under 12 letters stay whole');
+  assert.equal(S.wordBreaks('load_all_plugin_settings'), `load_${Z}all_${Z}plugin_${Z}settings`);
+  assert.equal(S.wordBreaks('ReactNativeHTTPServerModule'), `React${Z}Native${Z}HTTP${Z}Server${Z}Module`, 'an acronym run stays whole');
+  assert.equal(S.wordBreaks(''), '');
+  assert.equal(S.wordBreaks(null), '');
 }
 
 // A section header's small print is worded to fit instead of cut: "1 part · 94 more" when the rest does not fit.

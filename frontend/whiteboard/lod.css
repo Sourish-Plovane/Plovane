@@ -30,10 +30,11 @@ Date: 2026-12-22
 body[data-theme="dark"] #blocks .nest-card.lod-block { background:#2c2f3a; }
 
 /* A card never shows only its name: in title-only mode its one-line summary stays under the name, at a readable size
-   (whiteboard.js adds .nest-sum to cards that have a summary; in full mode the header's small print shows it instead). */
+   (whiteboard.js adds .nest-sum to cards that have a summary; in full mode the header's small print shows it instead).
+   A long word wraps at its camel-case/underscore breaks (sections.js wordBreaks), else anywhere: never past the card. */
 #blocks .nest-card > header > .nest-sum { display:none; }
 #blocks .nest-card.lod-title > header:has(.nest-sum) { flex-direction:column; gap:.25em; }
-#blocks .nest-card.lod-title > header > .nest-sum { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; white-space:normal; text-align:center; color:var(--muted); font-family:var(--font-ui); font-weight:400; line-height:1.25; font-size:max(.42em, calc(11px / var(--z, 1))); }
+#blocks .nest-card.lod-title > header > .nest-sum { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:center; color:var(--muted); font-family:var(--font-ui); font-weight:400; line-height:1.25; font-size:max(.42em, calc(11px / var(--z, 1))); }
 
 /* A short function card (whiteboard.js compactCells) keeps its title near its normal size: it has two summary lines to show. */
 #blocks .nest-card.fn-leaf.lod-title .nest-name { font-size:max(min(var(--lod-fs), 1.2em), calc(11.5px / var(--z, 1))) !important; }

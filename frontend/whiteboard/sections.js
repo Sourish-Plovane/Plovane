@@ -239,6 +239,22 @@
   }
 
   /**
+   * Input: text (string: a card's summary)
+   * Output: string
+   * Processing: Each long word (12+ letters, e.g. "ModuleNotFoundException", "load_all_plugin_settings") gets a
+   *   line-break chance (a zero-width space) at its camel-case humps and after its underscores and hyphens, so a
+   *   summary wraps inside the card between word parts instead of running past its edge; short words are left whole.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function wordBreaks(text) {
+    return String(text || '').replace(/[A-Za-z0-9_\-]{12,}/g, w => w
+      .replace(/([a-z0-9])(?=[A-Z])/g, '$1\u200b')
+      .replace(/([A-Z])(?=[A-Z][a-z])/g, '$1\u200b')
+      .replace(/([A-Za-z0-9][_\-]+)(?=[A-Za-z0-9])/g, '$1\u200b'))
+  }
+
+  /**
    * Input: s ({title, sub, count, hint}: a section header's parts), width (number: the header's width), fs (number: its
    *   font size, same units)
    * Output: string (the small print after the title)
@@ -1025,5 +1041,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, headerSub }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, wordBreaks, headerSub }
 })()

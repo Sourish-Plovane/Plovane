@@ -13,7 +13,8 @@ Processing: What a piece of text measures on screen is its font size times the z
   tests load through module.exports;
   apply() measures each element once (font sizes do not change with zoom) and only flips classes that change.
   After a zoom step (or a redraw of the arrows) the arrow labels are re-checked against the titles and chips as now
-  drawn (refit, arrows.js refitLabels): one on a title or chip moves along its own arrow, else waits for a hover.
+  drawn (refit, arrows.js refitLabels): one on a title, chip or "N inside" line moves along its own arrow, else waits
+  for a hover.
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -408,6 +409,57 @@ Date: 2026-12-22
     return out;
   }
 
+  /**
+   * Input: r ({left, top, width, height}: a collapsed card as drawn, screen px), textW (number: "N inside" measured
+   *   at fs), fs (number: its font size on screen, px)
+   * Output: {left, top, width, height} (screen px)
+   * Processing: Where lod.css draws a collapsed card's "N inside" line (::after: centred, its top at 55% of the card,
+   *   one line): the words' own width plus a little air, never wider than the card. A pseudo-element cannot be
+   *   measured with getBoundingClientRect, so refit works it out here and keeps arrow labels off it like a chip.
+   */
+  function countBox(r, textW, fs) {
+    const pad = fs * 0.25, w = Math.min(r.width, textW + 2 * pad), h = fs * 1.3;
+    return { left: r.left + (r.width - w) / 2, top: r.top + r.height * 0.55 - fs * 0.05, width: w, height: h };
+  }
+
+  let measureCtx = null;
+  // Input: text (string), fs (number: px), family (string: CSS font family)  Output: number (px; ~0.6em a letter without a canvas)
+  function textWidth(text, fs, family) {
+    if (measureCtx === null) { try { measureCtx = document.createElement('canvas').getContext('2d') || false; } catch (e) { measureCtx = false; } }
+    if (!measureCtx) return text.length * fs * 0.6;
+    measureCtx.font = `${fs}px ${family || 'sans-serif'}`;
+    return measureCtx.measureText(text).width;
+  }
+
+  /**
+   * Input: none (reads #blocks)
+   * Output: {left, top, width, height}[] (screen px)
+   * Processing: The "N inside" lines as drawn: a section card's count line under its title (sections.js: "7 inside ·
+   *   its summary", the words' own extent, cut to the line it is clamped to) and each collapsed card's (countBox, at
+   *   the size and font lod.css draws it).
+   */
+  function countLines() {
+    const out = [];
+    for (const el of document.querySelectorAll('#blocks .nest-card > small')) {
+      if (!/^\s*\d+ inside/.test(el.textContent)) continue;
+      const b = el.getBoundingClientRect();
+      if (!(b.width > 0.5 && b.height > 0.5)) continue;
+      const rg = document.createRange(); rg.selectNodeContents(el);
+      const t = rg.getBoundingClientRect(), left = Math.max(b.left, t.left), top = Math.max(b.top, t.top);
+      const width = Math.min(b.right, t.right) - left, height = Math.min(b.bottom, t.bottom) - top;
+      if (width > 0.5 && height > 0.5) out.push({ left, top, width, height });
+    }
+    for (const card of document.querySelectorAll('#blocks > .nest-card.lod-collapsed')) {
+      const r = card.getBoundingClientRect();
+      if (!(r.width > 0.5 && r.height > 0.5)) continue;
+      const a = getComputedStyle(card, '::after');
+      if (!a || a.content === 'none' || a.display === 'none') continue;
+      const fs = (parseFloat(a.fontSize) || 12) * (r.width / (card.offsetWidth || r.width));
+      out.push(countBox(r, textWidth(`${card.dataset.lodCount || ''} inside`, fs, a.fontFamily), fs));
+    }
+    return out;
+  }
+
   // Arrow labels as drawn (sections.js), read once per drawing: rebuilt when #connections is redrawn.
   const tags = { first: null, n: -1, list: [], scale: 0, dirty: true, queued: false, observed: null };
   const HARD = '#blocks .nest-card .nest-name, #blocks .wb-section > header > b, #blocks .nest-frame > header > b, #blocks .sc-kids > span, #blocks .wc-kids li';
@@ -459,8 +511,8 @@ Date: 2026-12-22
   /**
    * Input: svg (Element), scale (number)
    * Output: void
-   * Processing: Each shown label's box as drawn at this zoom (labelScale) against the titles and chips as drawn
-   *   (measured once, in board units); a label now on one moves along its own arrow (arrows.js refitLabels, the
+   * Processing: Each shown label's box as drawn at this zoom (labelScale) against the titles, chips and collapsed
+   *   cards' "N inside" lines as drawn (measured once, in board units); a label now on one moves along its own arrow (arrows.js refitLabels, the
    *   arrow sampled once) or, with no free spot, waits for a hover (wb-crowded) until the zoom frees its own spot.
    */
   function refit(svg, scale) {
@@ -473,7 +525,7 @@ Date: 2026-12-22
     if (!M || !M.a || !M.d) return;
     const toBoard = r => ({ x: (r.left - M.e) / M.a, y: (r.top - M.f) / M.d, w: r.width / M.a, h: r.height / M.d });
     const measure = sel => { const out = []; for (const e of document.querySelectorAll(sel)) { const r = e.getBoundingClientRect(); if (r.width > 0.5 && r.height > 0.5) out.push(toBoard(r)); } return out; };
-    const hard = measure(HARD), soft = () => measure(SOFT), cards = () => measure('#blocks > .nest-card');
+    const hard = measure(HARD).concat(countLines().map(toBoard)), soft = () => measure(SOFT), cards = () => measure('#blocks > .nest-card');
     // Labels shown always, then those shown while pointing at a card (quiet), then those placed hover-only (crowded).
     const order = [...live.filter(l => !l.quiet && !l.crowded), ...live.filter(l => l.quiet && !l.crowded), ...live.filter(l => l.crowded)];
     const res = A.refitLabels(order.map(l => {
@@ -511,7 +563,7 @@ Date: 2026-12-22
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, apply, HIDE_BELOW, SHOW_AT, GROW };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, countBox, countLines, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);

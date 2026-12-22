@@ -423,7 +423,7 @@ Date: 2026-11-14
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-22
    */
-  function cardSum(b){const c=b.meta?.chain;if(c&&!b.meta.summary&&!b.meta.description)return `in ${window.PlovaneSections.slashBreaks(c.prefix)}`;const s=summaryOf(b);return window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s}
+  function cardSum(b){const c=b.meta?.chain;if(c&&!b.meta.summary&&!b.meta.description)return `in ${window.PlovaneSections.slashBreaks(c.prefix)}`;const s=summaryOf(b),t=window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s;return window.PlovaneSections?.wordBreaks?window.PlovaneSections.wordBreaks(t):t}
   /**
    * Input: text (string)
    * Output: string

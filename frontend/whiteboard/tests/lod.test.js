@@ -5,13 +5,13 @@ Processing: Text shows from 11px on screen and, once hidden, comes back only at 
   block as it shrinks (a card stops at title) and does not flip back inside the 11-12px band; the fitted title grows for short names;
   a long one-word title breaks between its pieces, else is cut in its middle keeping its extension;
   arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden;
-  the cards of one row share the smallest title size in it.
+  the cards of one row share the smallest title size in it; a collapsed card's "N inside" line is kept clear of labels.
 Run: node frontend/whiteboard/tests/lod.test.js
 Changed by: Claude
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, countBox, countLines } = require('../lod.js');
 
 // A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
 // before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
@@ -72,7 +72,7 @@ assert.equal(cardLevel({ bodyPx: 2, titlePx: 3 }, undefined, titleLegible(30, 3,
 // cutting it ("library_..."); a word that fits keeps at least the normal size.
 assert.ok(Math.abs(titleFit(80, 40, 14, 12, 14) - 80 * 0.86 / (14 * 0.62)) < 1e-9);
 assert.equal(titleFit(200, 30, 4, 12, 4), 12);
-const { placeLabels } = require('../arrows.js');
+const { placeLabels, refitLabels } = require('../arrows.js');
 
 // Text: the 11px line, with a 12px way back.
 assert.equal(textVisible(10.9), false);
@@ -160,6 +160,49 @@ assert.deepEqual(carryOn([[5, 5]], 6, 3), []);
   const out = rowFits([{ el: 'a', key: '10|50', fit: 40 }, { el: 'b', key: '10|50', fit: 23 }, { el: 'c', key: '90|50', fit: 30 }, { el: 'd', key: null, fit: 12 }]);
   assert.deepEqual(out, [['a', 23], ['b', 23], ['c', null], ['d', null]]);
   assert.deepEqual(rowFits([]), []);
+}
+
+// A collapsed card's "N inside" line (lod.css ::after: centred, top at 55%) is kept clear like a chip: proj_big at
+// ~350% had its "2 imports" label sitting on a card's "7 inside". The line's box is the words' width plus a little air
+// (never wider than the card); a label on it moves along its own arrow, one clear of it stays put.
+{
+  const card = { left: 100, top: 200, width: 300, height: 200 };
+  const b = countBox(card, 48, 12);
+  assert.equal(b.width, 48 + 6);
+  assert.equal(b.left + b.width / 2, 250, 'centred on the card');
+  assert.ok(b.top <= 310 && b.top + b.height >= 310 + 12, 'covers the line drawn from 55% down');
+  assert.ok(countBox(card, 900, 12).width <= 300, 'never wider than the card');
+  // In board units, as refit passes it: the count line is a hard box, so the label leaves it for a spot on its arrow.
+  const hard = [{ x: b.left, y: b.top, w: b.width, h: b.height }];
+  const onIt = { x: 250, y: b.top + b.height / 2, w: 60, h: 16, gap: 2, cands: [[250, b.top + b.height / 2], [250, 460], [250, 480]] };
+  const [moved] = refitLabels([onIt], hard, { soft: [], cards: [] });
+  assert.equal(moved.shown, true); assert.equal(moved.moved, true);
+  assert.ok(moved.y - 8 >= b.top + b.height || moved.y + 8 <= b.top, 'off the "N inside" line');
+  const [kept] = refitLabels([{ ...onIt, y: 470, cands: [[250, 470]] }], hard, { soft: [], cards: [] });
+  assert.deepEqual(kept, { x: 250, y: 470, shown: true, moved: false }, 'a label clear of it stays where it was');
+}
+
+// countLines reads both kinds of "N inside" line from the page: a section card's small print ("7 inside · Stores
+// keys"), as far as its words reach and cut to its clamped line, and a collapsed card's ::after; other small print
+// ("python · Reads config") and a hidden line give nothing.
+{
+  const R = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const small = (text, box, words) => ({ textContent: text, getBoundingClientRect: () => box, words });
+  const smalls = [small('7 inside · Stores keys', R(100, 300, 280, 20), R(110, 302, 400, 16)), small('python · Reads config', R(100, 400, 280, 20), R(110, 402, 120, 16)), small('3 inside', R(0, 0, 0, 0), R(0, 0, 0, 0))];
+  const collapsed = [{ dataset: { lodCount: '7' }, offsetWidth: 150, getBoundingClientRect: () => R(500, 100, 300, 200) }];
+  let rangeOf = null;
+  global.document = {
+    querySelectorAll: sel => (sel.includes('lod-collapsed') ? collapsed : smalls),
+    createRange: () => ({ selectNodeContents(el) { rangeOf = el; }, getBoundingClientRect: () => rangeOf.words }),
+    createElement: () => ({ getContext: () => null }),
+  };
+  global.getComputedStyle = () => ({ content: '" inside"', display: 'block', fontSize: '6px', fontFamily: 'sans-serif' });
+  const lines = countLines();
+  delete global.document; delete global.getComputedStyle;
+  assert.equal(lines.length, 2, 'the section count line and the collapsed card\'s');
+  assert.deepEqual(lines[0], { left: 110, top: 302, width: 270, height: 16 }, 'words cut to the clamped line');
+  const fs = 12; // 6px font on a card drawn at 2x
+  assert.deepEqual(lines[1], countBox(R(500, 100, 300, 200), '7 inside'.length * fs * 0.6, fs));
 }
 
 console.log('lod.js ok');

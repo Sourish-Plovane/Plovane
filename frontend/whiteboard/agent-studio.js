@@ -3,6 +3,38 @@
 // approve access). Drag an agent's arrow onto any card to give it access to that folder or file.
 // Drop a bubble on the prompt panel to write your prompts to that agent (agent-chat.js).
 (() => {
+  /**
+   * Input: get ((signal) => Promise<object>: one presence request), onData ((object) => void), every (number: ms
+   *   between polls), hidden (() => boolean: skip while the tab is hidden), timers ({setTimeout, clearTimeout})
+   * Output: {start(), stop(), running()}
+   * Processing: Polls presence every `every` ms, one request at a time. stop() (on pagehide: a reload or leaving the
+   *   page) clears the next poll and aborts the one in flight, so a page on its way out starts no new request and
+   *   its last one ends as a deliberate cancel, not a failed call; start() (pageshow from the back/forward cache)
+   *   polls again. A failed or cancelled poll keeps the last answer.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function presencePoller({ get, onData, every = 4000, hidden = () => false, timers = window }) {
+    let timer = null, ctl = null, on = false
+    async function tick() {
+      timer = null
+      if (!on) return
+      if (!hidden()) {
+        const mine = ctl = typeof AbortController === 'function' ? new AbortController() : null
+        try { const d = await get(mine && mine.signal); if (on && ctl === mine) onData(d) } catch (_) { /* offline, demo board or cancelled: keep the last answer */ }
+        if (ctl !== mine) return // stopped (and maybe started again) while this one was out: that run carries on
+        ctl = null
+      }
+      if (on) timer = timers.setTimeout(tick, every)
+    }
+    return {
+      start() { if (on) return; on = true; tick() },
+      stop() { on = false; if (timer !== null) timers.clearTimeout(timer); timer = null; if (ctl) { ctl.abort(); ctl = null } },
+      running: () => on,
+    }
+  }
+  window.PlovaneStudioPoller = presencePoller
+
   const wb = window.PlovaneWhiteboard
   if (!wb) return
   const $ = (s, root = document) => root.querySelector(s)
@@ -46,16 +78,14 @@
     if (p) return { text: `Seen ${ago(p.since)}`, dot: 'seen', tip: p.doing ? `Last: ${p.doing}` : '' }
     return { text: long ? 'Not connected yet' : 'Not connected', dot: '', tip: '' }
   }
-  async function pollPresence() {
-    if (!document.hidden && wb.request) {
-      try {
-        const d = await wb.request('agents/presence')
-        presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }
-        renderBubbles()
-      } catch (_) { /* offline or demo board: keep the last answer */ }
-    }
-    setTimeout(pollPresence, 4000)
-  }
+  const presencePoll = presencePoller({
+    get: signal => wb.request ? wb.request('agents/presence', { signal }) : Promise.reject(new Error('no server')),
+    onData: d => { presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }; renderBubbles() },
+    hidden: () => document.hidden,
+  })
+  // Leaving or reloading the page cancels the poll in flight instead of the browser cutting it off mid-request.
+  window.addEventListener('pagehide', () => presencePoll.stop())
+  window.addEventListener('pageshow', e => { if (e.persisted) presencePoll.start() })
 
   // -- Where a path is reachable for an agent: the most specific grant wins ------------------
   function accessOf(agent, path) {
@@ -557,6 +587,6 @@
 
   // ======================================================================== Wiring =====
   renderBubbles()
-  pollPresence()
+  presencePoll.start()
   window.PlovaneStudio = { newAgent, permissions, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()
