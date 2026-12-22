@@ -825,6 +825,7 @@ command answers `needs_confirmation` first.
 | `/overlay suggest` | `overlay.suggest` |  | Asks Plovane's AI to design overlays that fit this project (optionally around a focus) and adds them. | `/overlay suggest payments and money handling` |
 | `/overlay arrows` | `overlay.arrows` |  | Lists the numbered arrows drawn by the arrow overlays that are on (API requests and custom ones). | `/overlay arrows` |
 | `/diagram` | `diagram.draw` |  | Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step). | `/diagram  or  /diagram the payment flow` |
+| `/nested` | `diagram.nested` |  | One level of the nested diagram: groups of files and imports between them (AI when nested_ai_drawing is on, else folders). | `/nested  or  /nested api/routes --apply` |
 | `/context` | `code.context` |  | The code as background context: each file's summary, imports, routes served and called, outside services. | `/context` |
 | `/outline` | `code.outline` |  | Signatures and line ranges of a file or folder; then /symbol or /open for one part. | `/outline src/payments` |
 | `/symbol` | `code.symbol` |  | One definition's code by name (Class.method works); unknown names return did_you_mean. | `/symbol src/payments/charge.py Charger.refund` |

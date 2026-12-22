@@ -85,6 +85,7 @@ COMMANDS: tuple[Command, ...] = (
             example="/overlay suggest payments and money handling"),
     Command("overlay arrows", "overlay.arrows", example="/overlay arrows"),
     Command("diagram", "diagram.draw", ("focus",), rest=True, example="/diagram  or  /diagram the payment flow"),
+    Command("nested", "diagram.nested", ("where",), example="/nested  or  /nested api/routes --apply"),
     Command("context", "code.context", example="/context"),
     Command("outline", "code.outline", ("path",), example="/outline src/payments"),
     Command("symbol", "code.symbol", ("path", "name"), example="/symbol src/payments/charge.py Charger.refund"),

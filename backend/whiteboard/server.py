@@ -14,6 +14,9 @@ response is the ``{"ok", "data", "error"}`` envelope.
     POST /api/v1/whiteboard/traffic     requests the app handled ({"method","path","status",...} or
                                         {"requests": [...]}): arrows go green/red, attacks are flagged
     GET  /api/v1/whiteboard/log         ?actor=NAME&last=N
+    GET  /api/v1/whiteboard/diagram/nested             the nested diagram's top level (see ops/nested_draw.py)
+    GET  /api/v1/whiteboard/diagram/nested/zoom        ?where=api/routes, one group opened (drawn once, cached)
+    POST /api/v1/whiteboard/diagram/nested/apply       {"where": ""}: draw that level as blocks and arrows
 
 board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: the
 .plo file named by an X-Plovane-Board header or ?board= (default whiteboard.plo).
@@ -829,6 +832,56 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             reply = target.execute(raw["op"], raw.get("args") or {}, actor=actor(),
                                    confirm=bool(raw.get("confirm")), dry_run=bool(raw.get("dry_run")))
         return send(reply)
+
+    # Input: where (str), apply (bool)
+    # Output: tuple
+    # Processing: One level of the nested diagram: drawn (AI or folders) outside the board lock, then answered or applied by diagram.nested.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def nested_reply(where: str, apply: bool = False):
+        from backend.whiteboard.engine import Context
+        from backend.whiteboard.ops import nested_draw
+        from backend.whiteboard.store import FileJournal
+
+        target = current()
+        reading = Context(target, FileJournal(target.root), actor(), True, False)
+        try:
+            reading.require(None, "read")
+            nested_draw.nested_level(reading, where)  # a slow model call holds no board lock; the op reuses it
+        except OpError:
+            pass  # the operation below reports the same problem
+        with lock:
+            return send(target.execute("diagram.nested", {"where": where, "apply": apply}, actor=actor()))
+
+    # Input: none
+    # Output: tuple
+    # Processing: The nested diagram's top level (groups, import counts, /sketch lines); AI only when nested_ai_drawing is on.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.get("/api/v1/whiteboard/diagram/nested")
+    def nested_top():
+        return nested_reply("")
+
+    # Input: none
+    # Output: tuple
+    # Processing: Open one group of the nested diagram (?where=api/routes); drawn on first open, then cached.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.get("/api/v1/whiteboard/diagram/nested/zoom")
+    def nested_zoom():
+        where = str(request.args.get("where") or "").strip()
+        if not where:
+            return fail("INVALID_ARGS", "where (a group path such as api or api/routes) is required")
+        return nested_reply(where)
+
+    # Input: none
+    # Output: tuple
+    # Processing: Draw one level ({"where": ""} for the top) on this whiteboard as blocks and arrows, one undo step.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.post("/api/v1/whiteboard/diagram/nested/apply")
+    def nested_apply():
+        return nested_reply(str(body().get("where") or "").strip(), True)
 
     # Input: none
     # Output: tuple

@@ -330,23 +330,23 @@ def slugify(text: str) -> str:
     return out[:30] or "group"
 
 
-# Input: llm (callable prompt -> text), files (paths or dicts), edges (iterable of (src, dst)), parent (Group | None), siblings (dict | None)
+# Input: llm (callable prompt -> text, or None for no model), files (paths or dicts), edges (iterable of (src, dst)), parent (Group | None), siblings (dict | None)
 # Output: Level
-# Processing: Ask the LLM for one level, retry up to twice with the errors, else fall back to folders; counts edges and stubs.
+# Processing: Ask the LLM for one level, retry up to twice with the errors, else (or with no LLM, without any call) fall back to folders; counts edges and stubs.
 # Changed by: Claude
 # Date: 2026-12-21
-def draw_level(llm: LLM, files: Iterable[Any], edges: Iterable[tuple[str, str]], parent: Group | None = None,
+def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]], parent: Group | None = None,
                siblings: dict[str, list[str]] | None = None) -> Level:
     fmap = file_map(files)
     if parent is not None:
         keep = set(parent.files)
         fmap = {p: s for p, s in fmap.items() if p in keep}
     paths, edge_list = list(fmap), list(edges)
-    prompt = build_prompt(fmap, edge_list, parent, siblings)
+    prompt = build_prompt(fmap, edge_list, parent, siblings) if llm is not None else ""
     errors: list[str] = []
     groups: list[Group] = []
     tries = 0
-    for tries in range(1, MAX_RETRIES + 2):
+    for tries in range(1, MAX_RETRIES + 2) if llm is not None else ():
         ask = prompt if tries == 1 else (prompt + "\n\nYour last answer had these problems; answer again:\n- "
                                          + "\n- ".join(errors[:10]))
         try:
@@ -370,12 +370,12 @@ def draw_level(llm: LLM, files: Iterable[Any], edges: Iterable[tuple[str, str]],
 class Diagram:
     """A nested diagram drawn lazily: the top level on first use, a group's inside only when it is opened."""
 
-    # Input: llm (callable), files (paths or dicts), edges (iterable of (src, dst))
+    # Input: llm (callable, or None to group by folder with no model), files (paths or dicts), edges (iterable of (src, dst))
     # Output: None
     # Processing: Keep the static analysis results; no LLM call until a level is asked for.
     # Changed by: Claude
     # Date: 2026-12-21
-    def __init__(self, llm: LLM, files: Iterable[Any], edges: Iterable[tuple[str, str]]) -> None:
+    def __init__(self, llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]]) -> None:
         self.llm, self.files, self.edges = llm, list(files), list(edges)
         self.levels: dict[str, Level] = {}
 

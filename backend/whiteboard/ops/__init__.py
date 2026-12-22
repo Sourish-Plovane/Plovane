@@ -23,6 +23,7 @@ from backend.whiteboard.ops import (  # noqa: F401
     legibility,
     library,
     live,
+    nested_draw,
     logs,
     notes,
     outline,
