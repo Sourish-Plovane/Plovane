@@ -133,3 +133,11 @@ What it says, honestly:
 outline_code now returns one line per definition, `start-end name(args)` (no path, def, self, types, defaults or doc lines; at most 3 parameter names), 0.73x the tokens of grepping definition lines on 39 real files (was 1.92x). The server now says to call read_symbol directly when the name is known. Same v5 grep commands (unchanged bench): writing code -8.1% → +0.9%; grep+3 turns -19.3% → -0.1%; with read_symbol +0.6% → **+8.7%** (pooled +6.5%); with 20% misses -32.5% → -13.2% (outline) and -12.6% → -4.5% (read_symbol); read_symbol with 5% misses -3.1% → +5.0%.
 
 Honest claim: against a grep-first agent, Plovane now breaks even with outline + read_lines and saves about 6-9% when it uses read_symbol for a named function. Agents still lose when 20% of targeted reads miss. Files: v6/REPORT.md, v6/summary_*.json.
+
+## v7: the same pricing on real code (2026-12-22)
+
+`ml/evaluation/project_bench/real_repos.py` prices maintenance on 12 real repositories copied from this machine. Dev: requests, click, jinja2 (Python); debug, fs-extra, semver (JavaScript). Held-out: flask, rich, urllib3; graceful-fs, http-cache-semantics, http2-wrapper. A fixed seed made the split before any result. No TypeScript: no local package has real .ts source. Functions (≥4 lines) are found without Plovane and drawn uniformly; 30 tasks per repository per seed (seeds 1, 2): edit (rewrite a quarter of the lines), add a parameter (repo-wide grep in both arms, 10 lines around each call), add a function next to a related one. Reading uses the v5/v6 rules and flags unchanged; when Plovane's outline misses the target it pays the failed call, then greps. Command: `python -m ml.evaluation.project_bench.real_repos`.
+
+Pooled, against a grep-first agent with 3 turns: outline + read_lines +2.5% (dev -0.6%, held-out +5.8%); read_symbol **+24.9%** (dev +26.9%, held-out +22.7%); read_symbol with 5% misses +6.9%; with 20% misses Plovane loses (-47.8% read_symbol, -70.2% outline). Against a whole-file reader +70.4%.
+
+Caveats: tasks write small diffs (no new-file phase), so reads weigh more than in v4-v6; a miss rereads a whole real file, so misses hurt more; the outline misses JS class methods, nested functions and `X.prototype.f = function` (137 of 720 tasks fall back to grep), which is why the JS repos gain little.
