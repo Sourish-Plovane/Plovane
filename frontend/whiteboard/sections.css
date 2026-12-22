@@ -79,8 +79,10 @@ body[data-theme="dark"] .connections rect.wb-pill { fill:#1d2027; stroke:#3a3f4b
 
 /* "What each part does": a file with the sentence that says what it is for. */
 .part-card { display:flex; flex-direction:column; gap:.3em; }
-.part-card .part-does { margin:0; flex:1; font-size:1em; line-height:1.3; color:var(--ink); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.part-card small { font-size:.78em; color:var(--muted); }
+/* The card itself has no padding (only its header does): the sentence and the language line keep the header's side
+   inset, or they would touch the card's edges. */
+.part-card .part-does { margin:0 .8em; flex:1; font-size:1em; line-height:1.3; color:var(--ink); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.part-card > small { font-size:.78em; color:var(--muted); margin:0 1.03em .7em; } /* .8em and .55em of the card's size */
 /* The diagram's cards list what each part does, from its labelled arrows. */
 .arch-does { margin:.25em 0 0; padding:0; list-style:none; font-size:.72em; line-height:1.3; color:var(--muted); }
 .arch-does li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

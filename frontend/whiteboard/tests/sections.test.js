@@ -165,4 +165,11 @@ assert.deepEqual(Array.from(R([5, 5], 100)), [100, 100]);
 ws = R([3, 13], 100, 150);
 assert.ok(Math.abs(sum(ws) - 300) < 1e-9 && ws[1] > ws[0], 'a short row shares its grown width the same way');
 
+// A "what each part does" card has no padding of its own (only its header has): its sentence and language line keep a
+// side inset, or the text touches the card's edges.
+const CSS = fs.readFileSync(path.join(__dirname, '..', 'sections.css'), 'utf8');
+const rule = sel => (CSS.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
+assert.match(rule('.part-card .part-does'), /margin:\s*0 \.8em/);
+assert.match(rule('.part-card > small'), /margin:\s*0 [\d.]+em [\d.]+em/);
+
 console.log('sections.js ok');

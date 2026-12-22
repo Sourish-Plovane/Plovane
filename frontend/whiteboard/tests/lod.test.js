@@ -10,7 +10,7 @@ Changed by: Claude Code
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut } = require('../lod.js');
 
 // A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
 // before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
@@ -36,6 +36,15 @@ assert.equal(middleCut('credentials.py', under(10)), 'cred…ls.py');
 assert.ok(/^libr.*….*ess$/.test(middleCut('library_access', under(10))), middleCut('library_access', under(10)));
 assert.ok(middleCut('library_access', under(10)).length <= 10);
 assert.equal(middleCut('pyproject.toml', under(1)), 'p….toml'); // nothing fits: the shortest cut
+// A cut the canvas says fits but the page draws a pixel wider is cut further, never left for the name's own end
+// ellipsis to cut again ("RNCSafe…e…"); it stays as long as the page allows and keeps its extension.
+const canvasCut = middleCut('RNCSafeAreaViewManager.h', under(12));
+const drawn = shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(11));
+assert.equal(canvasCut.length, 12);
+assert.equal(drawn.length, 11);
+assert.ok(drawn.endsWith('.h') && drawn.includes('…'), drawn);
+assert.equal(shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(12)), canvasCut); // fits as drawn: unchanged
+assert.ok(shorterCut('library_access', middleCut('library_access', under(10)), under(30)).length <= 10); // never longer
 
 
 // Section and frame titles: readable as drawn, grown up to 1.6x in their band, else hidden (never drawn under 11px).

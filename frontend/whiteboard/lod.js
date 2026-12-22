@@ -139,6 +139,16 @@ Date: 2026-12-22
     return last;
   }
 
+  /**
+   * Input: name (string), cut (string: middleCut's answer by the canvas), drawnFits (function(string): boolean, whether
+   *   a text fits as the page draws it)
+   * Output: string
+   * Processing: The longest middle cut no longer than cut that fits as drawn; the shortest cut when none does.
+   */
+  function shorterCut(name, cut, drawnFits) {
+    return middleCut(name, t => t.length <= cut.length && drawnFits(t))
+  }
+
   const GROW = 1.6; // a section or frame title may grow to 1.6x inside its header band before it is hidden
 
   /**
@@ -261,7 +271,16 @@ Date: 2026-12-22
     n.short = want;
     n.span.textContent = '';
     n.span.classList.toggle('nn-short', !!want);
-    if (want) { n.span.textContent = want; name.title = n.full; }
+    if (want) {
+      // The canvas can measure a cut a pixel narrower than the page draws it (the "…" may come from a fallback font):
+      // then the name's own end ellipsis cut it a second time ("RNCSafe…e…"). Cut further until it fits as drawn.
+      n.span.textContent = want;
+      if (name.scrollWidth > name.clientWidth) {
+        want = shorterCut(n.full, want, t => { n.span.textContent = t; return name.scrollWidth <= name.clientWidth });
+        n.span.textContent = want; // n.short keeps the canvas cut, so the next look with nothing changed stops early
+      }
+      name.title = n.full;
+    }
     else { n.pieces.forEach((p, i) => { if (i) n.span.appendChild(document.createElement('wbr')); n.span.appendChild(document.createTextNode(p)); }); name.removeAttribute('title'); }
   }
 
@@ -329,7 +348,7 @@ Date: 2026-12-22
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, apply, HIDE_BELOW, SHOW_AT, GROW };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);
