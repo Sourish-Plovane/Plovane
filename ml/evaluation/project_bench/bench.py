@@ -33,6 +33,13 @@ Opt-in stress options (results v5; all off by default, so v1-v4 reproduce exactl
   what the server says for a known name: read_symbol(path, name), not outline + read_lines.
 - ``--miss-rate P``: the Plovane agent's read_lines is wrong with probability P (seeded by ``--miss-seed``): it
   paid for the wrong lines, then reads the whole file.
+- ``miss_recovery="baseline"`` (Bench option, real_v4; default ``"whole"`` keeps v5-v7c): after a miss the Plovane
+  agent recovers the way the scratch agent reads the same function (``scratch_read``: grep and windows under
+  ``--scratch grep``, the whole file otherwise), not by always reading the whole file.
+- ``miss_draw="task"`` (Bench option, real_v4; default ``"stream"`` keeps v5-v7c): the k-th targeted read of a task
+  misses by a draw keyed on (miss seed, task key, k), set by the caller in ``miss_task``, so the same tasks miss under
+  every flag set and code version; ``"stream"`` takes the next number of one seeded stream per project, so one extra
+  or one fewer targeted read anywhere reshuffles every later miss.
 
     python -m ml.evaluation.project_bench.bench --sizes small medium large --seeds 1 2 --out results/
 """
@@ -135,13 +142,20 @@ class ProjectReport:
 class Bench:
     """Prices projects against one library engine, caching searches and test runs across projects."""
 
-    # Input: engine, tools (Tools), small_file_lines (int), scratch (str), turns (int), miss_rate (float), miss_seed (int), symbol (bool)
+    # Input: engine, tools (Tools), small_file_lines (int), scratch (str), turns (int), miss_rate (float), miss_seed (int), symbol (bool), miss_recovery (str), miss_draw (str)
     # Output: None
-    # Processing: Keep the engine, the token counter, the small-file rule, the v5 stress options and empty caches.
-    # Changed by: Claude Code
-    # Date: 2026-12-21
+    # Processing: Keep the engine, the token counter, the small-file rule, the v5 stress options, the real_v4 miss model options and empty caches.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def __init__(self, engine, tools: Tools, small_file_lines: int = 0, scratch: str = "whole", turns: int = 1,
-                 miss_rate: float = 0.0, miss_seed: int = 0, symbol: bool = False):
+                 miss_rate: float = 0.0, miss_seed: int = 0, symbol: bool = False, miss_recovery: str = "whole",
+                 miss_draw: str = "stream"):
+        if miss_recovery not in ("whole", "baseline") or miss_draw not in ("stream", "task"):
+            raise ValueError(f"unknown miss model: {miss_recovery}, {miss_draw}")
+        self.miss_recovery = miss_recovery  # "whole" (v5-v7c): a miss reads the whole file; "baseline": as scratch reads it
+        self.miss_draw = miss_draw  # "stream" (v5-v7c): one seeded stream per project; "task": keyed on miss_task
+        self.miss_task: str | None = None  # the task being priced, set by the caller under miss_draw="task"
+        self.miss_index = 0  # targeted reads drawn so far in that task
         self.engine = engine
         self.scratch_mode = scratch  # "whole" (v1-v4) or "grep" (grep, then windows; remembers files within a task)
         self.turns = turns  # turns per task: what is read is re-sent turns - 1 more times (1 = not charged, v1-v4)
@@ -232,51 +246,62 @@ class Bench:
     # Input: root (Path), path (str), lines (list[int]), name (str)
     # Output: Cost
     # Processing: Reading what a change needs: the outline and the changed lines (read_symbol when the task names the function and --plovane-symbol is on), or the whole file if small.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def read_for_change(self, root: Path, path: str, lines: list[int], name: str = "") -> Cost:
         if self.is_small((root / path).read_text(errors="replace")):
             return self.read_whole(root, path)
         if self.symbol and name:
             return self.read_named(root, path, lines, name)
-        return self.read_outline(root, path) + self.read_part(root, path, lines)
+        return self.read_outline(root, path) + self.read_part(root, path, lines, name)
 
     # Input: root (Path), path (str), lines (list[int]), name (str)
     # Output: Cost
     # Processing: read_symbol(path, name); if it returns another definition of that name, read_lines of the right one after it.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def read_named(self, root: Path, path: str, lines: list[int], name: str) -> Cost:
         from ml.serving.outline import read_symbol
 
         reply = read_symbol(root / path, name)
         cost = Cost(input=self.n(json.dumps(reply)), output=self.n(json.dumps({"name": "read_symbol", "input": {"path": path, "name": name}})))
         if [reply.get("start"), reply.get("end")] != list(lines):
-            return cost + self.read_part(root, path, lines)  # the name was ambiguous: read the right lines too
-        return cost + self.missed(root, path)
+            return cost + self.read_part(root, path, lines, name)  # the name was ambiguous: read the right lines too
+        return cost + self.missed(root, path, lines, name)
 
-    # Input: root (Path), path (str)
+    # Input: root (Path), path (str), lines (list[int] | None), name (str)
     # Output: Cost
-    # Processing: Under --miss-rate, whether this targeted read missed (seeded): if so, the cost of then reading the whole file.
-    # Changed by: Claude
-    # Date: 2026-12-21
-    def missed(self, root: Path, path: str) -> Cost:
-        if self.miss_rate and self.miss_rng.random() < self.miss_rate:
-            self.misses += 1
-            return self.read_whole(root, path)
-        return Cost()
+    # Processing: Under --miss-rate, whether this targeted read missed (miss_draw): if so, the recovery's cost (miss_recovery: the whole file, or the scratch agent's read of the same lines).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def missed(self, root: Path, path: str, lines: list[int] | None = None, name: str = "") -> Cost:
+        if not self.miss_rate:
+            return Cost()
+        if self.miss_draw == "task" and self.miss_task is not None:
+            draw = random.Random(f"miss:{self.miss_seed}:{self.miss_task}:{self.miss_index}").random()
+            self.miss_index += 1
+        else:
+            draw = self.miss_rng.random()
+        if draw >= self.miss_rate:
+            return Cost()
+        self.misses += 1
+        if self.miss_recovery == "baseline" and lines:
+            # The agent falls back to what the grep-first (or whole-file) baseline does for the same function: it
+            # already knows the name, so it greps it and reads windows from the definition, as scratch_read prices.
+            return self.scratch_read(root, path, None, list(lines), name.split(".")[-1])
+        return self.read_whole(root, path)
 
-    # Input: root (Path), path (str), lines (list[int])
+    # Input: root (Path), path (str), lines (list[int]), name (str)
     # Output: Cost
-    # Processing: Reading some lines of a file with read_lines.
-    # Changed by: Claude Code
-    # Date: 2026-12-21
-    def read_part(self, root: Path, path: str, lines: list[int]) -> Cost:
+    # Processing: Reading some lines of a file with read_lines, plus a miss's recovery (name: the function, for a grep-first recovery).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def read_part(self, root: Path, path: str, lines: list[int], name: str = "") -> Cost:
         from ml.serving.outline import read_lines
 
         part = read_lines(root / path, *lines)
         cost = Cost(input=self.n(json.dumps(part)), output=self.call("read_lines", path=path, start=lines[0], end=lines[1]))
-        return cost + self.missed(root, path)  # a miss: these were the wrong lines (same size), then the whole file
+        return cost + self.missed(root, path, lines, name)  # a miss: these were the wrong lines (same size), then the recovery
 
     # Input: root (Path), path (str), seen (set[str] | None), lines (list[int] | None), name (str)
     # Output: Cost

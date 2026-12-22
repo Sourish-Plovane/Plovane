@@ -36,6 +36,18 @@ uniformly over all the repository's functions, weighted by nothing, so files wit
   (scratch: grep of definition lines, ``Bench.grep_definitions``; Plovane: outline_code) and read the related
   function, then write a new function of the same size with one Edit anchored on its last line.
 
+Misses (``--miss-rate``, flag sets ``*_miss*``): by default as v5-v7c, each targeted Plovane read misses by the next
+number of one seeded stream per repository and seed, and a miss then reads the whole file. Two opt-in options
+(results real_v4) change that model; with both off v7c reproduces exactly:
+
+- ``--miss-recovery baseline``: after a miss the agent recovers as the scratch agent reads the same function (grep
+  the name, then windows from the definition; ``Bench.scratch_read``), on top of the read that missed. Under the
+  default ``whole`` a miss rereads the whole file, which on real files (semver.js 1,600+ lines, click's core.py
+  3,000+) costs several times a whole grep-first task, and is something neither arm otherwise does.
+- ``--miss-draw task``: the k-th targeted read of task i misses by a draw keyed on (seed, repository, i, k), so the
+  same tasks miss under every flag set and every outline version (common random numbers). Under ``stream`` one
+  extra or one fewer targeted read (e.g. a JS method the outline newly lists) reshuffles every later miss.
+
 Split: within each language the repositories are shuffled with a fixed seed (``SPLIT_SEED``) and the first half is
 dev, the rest held-out. The rules above were fixed on dev before held-out was run.
 
@@ -513,14 +525,14 @@ class RealBench:
         elif b.symbol:
             read = b.read_named(root, target.path, found, target.qualified)
         else:
-            read = b.read_part(root, target.path, found)
+            read = b.read_part(root, target.path, found, target.name)
         return TaskPrice("add-function", repo, f"{target.path}:{target.qualified}", scratch,
                          {"look": look, "target": read}, write, unlocated=found is None)
 
     # Input: repo (str), root (Path), seed (int)
     # Output: list[TaskPrice]
-    # Processing: Draw EDIT_TASKS tasks for one repository and seed (kind uniform, function uniform) and price each; each becomes a Step with the turns charge applied.
-    # Changed by: Claude
+    # Processing: Draw EDIT_TASKS tasks for one repository and seed (kind uniform, function uniform) and price each, telling the Bench which task it prices (per-task miss draws); each becomes a Step with the turns charge applied.
+    # Changed by: Claude Opus 5.5
     # Date: 2026-12-22
     def run(self, repo: str, root: Path, seed: int) -> list[TaskPrice]:
         b = self.bench
@@ -529,7 +541,8 @@ class RealBench:
         param_pool = [t for t in pool if can_take_param(t)]
         rng = random.Random(f"real:{repo}:{seed}")
         tasks = []
-        for _ in range(EDIT_TASKS):
+        for index in range(EDIT_TASKS):
+            b.miss_task, b.miss_index = f"{repo}:{seed}:{index}", 0  # used only under miss_draw="task"
             kind = rng.choice(KINDS)
             chosen = param_pool if kind == "add-param" else pool
             if not chosen:
@@ -542,6 +555,7 @@ class RealBench:
             plovane = sum(price.plovane.values(), Cost()) + price.write
             price.step = b.with_context(Step(kind, target.path, scratch, plovane, note=target.qualified))
             tasks.append(price)
+        b.miss_task = None
         return tasks
 
 
@@ -619,8 +633,8 @@ def markdown(results: dict[str, dict], meta: dict) -> str:
 
 # Input: argv (list[str] | None)
 # Output: None
-# Processing: CLI: copy the repositories into scratch, price every flag set on the chosen split, write summary.json and REPORT.md.
-# Changed by: Claude
+# Processing: CLI: copy the repositories into scratch, price every flag set on the chosen split (with the chosen miss model), write summary.json and REPORT.md.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def main(argv: list[str] | None = None) -> None:
     import argparse
@@ -633,6 +647,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--flags", nargs="+", default=list(FLAG_SETS), choices=list(FLAG_SETS))
     parser.add_argument("--plovane-callers", action="store_true",
                         help="Plovane finds callers with find_callers and reads each call's exact span (scratch unchanged)")
+    parser.add_argument("--miss-recovery", choices=("whole", "baseline"), default="whole",
+                        help="after a miss: reread the whole file (v5-v7c) or read the function as the scratch agent does")
+    parser.add_argument("--miss-draw", choices=("stream", "task"), default="stream",
+                        help="miss draws: one stream per repository and seed (v5-v7c) or keyed per task and read")
     args = parser.parse_args(argv)
     groups = split()
     names = groups["dev"] + groups["held-out"] if args.split == "all" else groups[args.split]
@@ -646,7 +664,8 @@ def main(argv: list[str] | None = None) -> None:
     results: dict[str, dict] = {}
     with working_dir(scratch_dir):  # tool calls and replies carry repository-relative paths, as an agent in the repo sends
         for flags in args.flags:
-            bench = Bench(None, tools, small_file_lines=SMALL_FILE_LINES, **FLAG_SETS[flags])
+            bench = Bench(None, tools, small_file_lines=SMALL_FILE_LINES, miss_recovery=args.miss_recovery,
+                          miss_draw=args.miss_draw, **FLAG_SETS[flags])
             real = RealBench(bench, callers=args.plovane_callers)
             by_repo = {name: [t for seed in args.seeds for t in real.run(name, Path(name), seed)] for name in names}
             results[flags] = {**summarise(by_repo, {**groups, "all": names}), "plovane_misses": bench.misses}
@@ -654,6 +673,7 @@ def main(argv: list[str] | None = None) -> None:
     meta = {"repos": names, "split": groups, "split_seed": SPLIT_SEED, "seeds": args.seeds, "tasks_per_repo": EDIT_TASKS,
             "tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO, "small_file_lines": SMALL_FILE_LINES,
             "caller_context": CALLER_CONTEXT, "flag_sets": FLAG_SETS, "plovane_callers": args.plovane_callers,
+            "miss_recovery": args.miss_recovery, "miss_draw": args.miss_draw,
             "sources": {n: str(REPOS[n][1]) for n in names},
             "files": {n: len(source_files(scratch_dir / n)) for n in names},
             "lines": {n: sum(len((scratch_dir / n / f).read_text(errors="replace").splitlines())

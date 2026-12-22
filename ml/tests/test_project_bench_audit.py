@@ -89,12 +89,12 @@ class FreeReading(Bench):
     def read_outline(self, root, path):
         return Cost()
 
-    # Input: root (Path), path (str), lines (list[int])
+    # Input: root (Path), path (str), lines (list[int]), name (str)
     # Output: Cost
     # Processing: No cost for reading some lines.
-    # Changed by: Claude
-    # Date: 2026-12-21
-    def read_part(self, root, path, lines):
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def read_part(self, root, path, lines, name=""):
         return Cost()
 
 

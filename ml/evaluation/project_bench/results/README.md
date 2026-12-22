@@ -149,3 +149,25 @@ The JS outline and read_symbol now list class methods (static, get/set, async, #
 ## v7c: find_callers (2026-12-22)
 
 New MCP tool find_callers(path, name), backed by ml/serving/references.py: each call site as one line `path:line[-end]  call line  @enclosing start-end`. Python is parsed; JS uses the blanked-code scanner, so strings, comments and the definition are skipped. On real repos the reply is 0.61x (dev) / 0.50x (held-out) the tokens of `grep -n`. Priced with opt-in `--plovane-callers`: Plovane pays the call and reply, then read_lines each call's exact span; scratch keeps one grep and 10-line windows; writes are the same in both arms. Rules were fixed on dev before held-out. Add-param saving with read_symbol, dev / held-out: 21.4 → 36.1 / 24.9 → **46.2**. All tasks: 28.6 → 33.3 / 33.7 → **41.5**; outline 1 -0.1 → 4.5 / 10.9 → 18.7; read_symbol with 5% misses 9.3 → 13.9 / 13.0 → 20.7; with 20% misses -55.2 → -50.5 / -45.2 → -37.5 (Plovane still loses). With the flag off, v7b reproduces exactly. find_callers lists 450 call sites where grep found 482 (in fs-extra it lists more, 42 vs 24); Plovane reads every site it lists. Results: results/real_v3.
+
+## v7d: how a miss is priced on real code (2026-12-22)
+
+**Why.** With 20% misses read_symbol lost on real repos (v7c: dev -50.5%, held-out -37.5%), and v7b's better JS outline made held-out worse. Two causes, both in the miss model:
+1. **Whole-file recovery.** A miss charged the wasted read and then the whole file, three times over with `--turns 3`. On real files that is several times a whole grep-first task (semver.js 1,600+ lines, click's core.py 3,000+). On dev, 66 misses added 1.29M input tokens against a scratch arm of 1.54M. Neither arm otherwise reads a long file whole: the grep-first agent reads 80-line windows, and the Plovane agent, when it misses, already knows the function's name and line range.
+2. **Stream draws.** Misses took the next number from one seeded stream per repository and seed, so one extra or one fewer targeted read reshuffled every later miss. v7b's outline found 110 held-out JS targets that had been grep fallbacks (which never drew a miss); they became exposed (http-cache-semantics, one 951-line file: -16.6% in v7, -43.3% in v7c; http2-wrapper -13.8% to -41.8%).
+
+**Change (opt-in; defaults reproduce v7c exactly).** `--miss-recovery baseline`: after a miss Plovane pays the wasted read plus exactly what the grep-first agent pays for the same function. `--miss-draw task`: the k-th targeted read of task i misses by a draw keyed on (miss seed, repository, seed, i, k), so the same tasks miss under every flag set and code version. Miss rates, the turns charge and the scratch arm are unchanged; scratch never misses.
+
+All runs: `--plovane-callers`, grep-first scratch, 3 turns; pooled saving, dev / held-out.
+
+| model | read_symbol + 20% misses | outline + 20% misses | read_symbol + 5% misses |
+|---|---|---|---|
+| v7c (whole file, stream draws) | -50.5 / -37.5 | -79.2 / -60.3 | 13.9 / 20.7 |
+| whole file, task draws (dev only) | -65.7 | -94.4 | 14.5 |
+| grep-first recovery, stream draws (dev only) | 22.7 | -6.0 | 30.1 |
+| **grep-first recovery, task draws** | **21.6 / 30.0** | **-7.1 / 7.2** | **31.3 / 39.5** |
+| no misses (unchanged) | 33.3 / 41.5 | 4.5 / 18.7 | — |
+
+**Miss-seed spread** (dev, read_symbol + 20% misses, task draws, seeds 0-4): whole-file recovery -73.3% to -47.4% (mean -59.9%); grep-first recovery 21.6% to 23.7% (mean 22.4%). The old figure was mostly which files a few misses landed on.
+
+**Honest reading.** With a miss priced as falling back to the baseline, read_symbol still saves 22-30% at a pessimistic 20% miss rate. Outline + read_lines is slightly negative on dev (-7.1%) and +7.2% on held-out. Misses still cost Plovane 9-12 points against no misses. The new miss model was chosen on dev; held-out was run once. Files: results/real_v4/.
