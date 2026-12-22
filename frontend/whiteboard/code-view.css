@@ -1,9 +1,10 @@
 /*
 Input: File details, code blocks, and whiteboard theme styles
 Output: Styled semantic code view and file detail panel
-Processing: Defines the layout and colors for code shown on the canvas
-Changed by: Aarav
-Date: 2026-11-14
+Processing: Defines the layout and colors for code shown on the canvas and for the code reader (folds, sticky
+  function header, jump list); syntax colours keep at least 4.5:1 contrast
+Changed by: Claude Code
+Date: 2026-12-21
 */
 
 /* Code view (issue #64): a file's plain-English blocks and code on the canvas, and the code panel. */
@@ -239,10 +240,10 @@ Date: 2026-11-14
     font-style:normal;
     font-weight:700;
 }
-.tk-kw { color:#7357e8; font-weight:500; }
-.tk-str { color:#1d8a5f; }
-.tk-num { color:#c2620a; }
-.tk-cm { color:#9aa1ad; font-style:italic; }
+.tk-kw { color:#6145d6; font-weight:500; }
+.tk-str { color:#17754f; }
+.tk-num { color:#a5520a; }
+.tk-cm { color:#646b78; font-style:italic; }
 .tk-fn { color:#2563c9; }
 
 /* Code panel */
@@ -337,7 +338,7 @@ body[data-theme="dark"] .cp-tabs { background:#1b1d23; }
 body[data-theme="dark"] .tk-kw { color:#a996ff; }
 body[data-theme="dark"] .tk-str { color:#5fcf9a; }
 body[data-theme="dark"] .tk-num { color:#f0a35a; }
-body[data-theme="dark"] .tk-cm { color:#6b7280; }
+body[data-theme="dark"] .tk-cm { color:#9ca3af; }
 body[data-theme="dark"] .tk-fn { color:#7fb0ff; }
 
 /* An open folder: its children are drawn inside it, so it keeps only its title bar and outline. */
@@ -483,3 +484,109 @@ body[data-theme="dark"] .qo-input, body[data-theme="dark"] .qo-foot { border-col
 body[data-theme="dark"] .qo-row.active, body[data-theme="dark"] .qo-row:hover { background:#2b2840; }
 body[data-theme="dark"] .cp-gutter { color:#5c6270; }
 body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; color:#f0cf8a; }
+
+/* Reader (code panel, Code tab): fills the canvas area so nothing on the board floats over the code.
+   Calm on purpose: system fonts, 13px code, muted labels, no colour beyond the syntax tokens. */
+.code-panel.reading {
+    --cv-mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --cv-ui:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --cv-line:1.62;
+    --cv-gutter:52px;
+    --cv-soft:#f6f7f9;
+    --cv-label:#4b5260;
+    inset:0;
+    width:auto;
+    z-index:75; /* above the board's floating chips and the Atlas invite (z 70) */
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    font-family:var(--cv-ui);
+    animation:none;
+}
+.code-panel.reading .cp-head { padding:10px 18px; }
+.code-panel.reading .cp-tools { padding:8px 18px; }
+.cp-body.code:has(.cv-reader) { padding:0; overflow:hidden; display:flex; }
+.cv-reader { flex:1; display:grid; grid-template-columns:220px minmax(0, 1fr); min-height:0; }
+.cv-reader.no-outline { grid-template-columns:minmax(0, 1fr); }
+
+/* Jump list */
+.cv-outline { overflow:auto; padding:10px 8px 24px; border-right:1px solid var(--fd-line); background:var(--cv-soft); }
+.cv-outline-title { padding:4px 8px 8px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--cv-label); }
+.cv-outline-title span { font-weight:500; color:var(--fd-muted); }
+.cv-jump {
+    display:flex; align-items:center; gap:7px; width:100%;
+    padding:4px 8px 4px calc(8px + var(--d, 0) * 14px);
+    border:0; border-radius:6px; background:transparent; color:var(--fd-ink);
+    font:13px/1.35 var(--cv-ui); text-align:left; cursor:pointer;
+}
+.cv-jump:hover { background:#eceef2; }
+.cv-jump.current { background:#e6e8ee; font-weight:600; }
+.cv-jump .cv-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cv-jump small { color:var(--fd-muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.cv-kind {
+    flex:none; width:16px; height:16px; display:inline-grid; place-items:center; border-radius:4px;
+    font:600 10px/1 var(--cv-mono); font-style:normal; color:var(--cv-label); background:#e3e6ec;
+}
+.cv-kind.class { background:#e4e1f3; color:#4b3fa6; }
+
+/* Code */
+.cv-scroll { position:relative; overflow:auto; min-height:0; padding-bottom:40vh; scroll-padding-top:44px; }
+.cv-scroll:focus { outline:none; }
+.cv-sticky {
+    position:sticky; top:0; z-index:2;
+    display:flex; align-items:center; gap:7px; min-height:34px;
+    padding:6px 18px 6px calc(var(--cv-gutter) + 6px);
+    background:var(--fd-bg);
+    border-bottom:1px solid transparent;
+    font-size:13px; color:var(--fd-ink); white-space:nowrap; overflow:hidden;
+}
+.cv-sticky.scrolled { border-bottom-color:var(--fd-line); }
+.cv-sticky b { font-family:var(--cv-mono); font-weight:600; font-size:13px; }
+.cv-sticky .cv-sep { color:var(--fd-muted); }
+.cv-sticky .cv-where { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.cv-sticky .cv-block-name { color:var(--cv-label); }
+.cv-sticky .cv-range, .cv-sticky .cv-file + .cv-range { margin-left:auto; padding-left:12px; color:var(--fd-muted); font-size:12px; }
+.cv-sticky .cv-file { font-weight:600; }
+.cv-code { font:13px/var(--cv-line) var(--cv-mono); color:var(--fd-ink); padding-top:4px; }
+.cv-line { display:grid; grid-template-columns:var(--cv-gutter) minmax(0, 1fr); }
+.cv-line .cv-ln { padding-right:14px; text-align:right; color:#7a818d; font-size:12px; user-select:none; font-variant-numeric:tabular-nums; }
+.cv-line code {
+    font:inherit; white-space:pre-wrap; overflow-wrap:anywhere;
+    /* a wrapped line hangs four columns past its own indent instead of falling back to column 0 */
+    padding-left:calc((var(--i, 0) + 4) * 1ch); text-indent:-4ch; padding-right:18px;
+}
+.cv-line:hover { background:#f7f8fa; }
+.cv-line.cv-def.depth-0 { margin-top:10px; }
+.cv-line.cv-def.depth-0 .cv-ln { color:var(--fd-ink); }
+.cv-flash { animation:cv-flash 1.2s ease-out; }
+@keyframes cv-flash { from { background:#eef0ff; } to { background:transparent; } }
+
+/* Folds: the import block and the labelled blocks of long functions */
+.cv-fold-head {
+    display:flex; align-items:baseline; gap:6px; width:100%;
+    margin:6px 0 2px; padding:3px 18px 3px calc(var(--cv-gutter) + var(--i, 0) * 1ch);
+    border:0; background:transparent; color:var(--cv-label); text-align:left; cursor:pointer;
+    font:12.5px/1.5 var(--cv-ui);
+}
+.cv-fold-head b { font-weight:600; color:var(--fd-ink); }
+.cv-fold-head .cv-sub, .cv-fold-head .cv-range { color:var(--fd-muted); }
+.cv-fold-head .cv-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--cv-mono); font-size:12px; color:var(--fd-muted); }
+.cv-fold-head .cv-range { margin-left:auto; font-size:11.5px; font-variant-numeric:tabular-nums; }
+.cv-fold-head:hover b { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
+.cv-fold-head:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:4px; }
+.cv-chev { display:inline-block; width:10px; color:var(--fd-muted); transition:transform .12s; transform:rotate(0deg); }
+.cv-fold.open > .cv-fold-head .cv-chev { transform:rotate(90deg); }
+.cv-fold:not(.open) > .cv-fold-body { display:none; }
+.cv-fold.block > .cv-fold-head { border-top:1px dashed var(--fd-line); padding-top:6px; }
+.cv-fold.imports > .cv-fold-head, .cv-fold.about > .cv-fold-head { margin:4px 0 6px; padding-top:6px; padding-bottom:6px; background:var(--cv-soft); border-block:1px solid var(--fd-line); }
+.cv-fold.imports.open > .cv-fold-head { margin-bottom:2px; }
+
+@media (max-width:900px) { .cv-reader { grid-template-columns:minmax(0, 1fr); } .cv-outline { display:none; } }
+@media (prefers-reduced-motion:reduce) { .cv-chev { transition:none; } .cv-flash { animation:none; } }
+
+body[data-theme="dark"] .code-panel.reading { --cv-soft:#1d2027; --cv-label:#b5bac6; }
+body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover { background:#2a2e37; }
+body[data-theme="dark"] .cv-jump.current { background:#323743; }
+body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
+body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }
+body[data-theme="dark"] .cv-line .cv-ln { color:#7d8494; }

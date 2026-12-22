@@ -1,9 +1,11 @@
 /*
 Input: Current whiteboard view and selected file
-Output: Plain-English file blocks and code panel
-Processing: Draws file details at the right zoom level and opens the code view
-Changed by: Aarav
-Date: 2026-11-14
+Output: Plain-English file blocks and the code reader panel
+Processing: Draws file details at the right zoom level and opens the code reader: imports folded into one
+  "Setup" row, long functions in labelled foldable blocks, a sticky current-function header and a jump list
+  (analysis in code-blocks.js); Edit hands the file to the editor tabs
+Changed by: Claude Code
+Date: 2026-12-21
 */
 
 // Code view (issue #64): zoom into a file card and it fades into plain-English blocks; zoom
@@ -12,6 +14,14 @@ Date: 2026-11-14
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
+  // code-blocks.js (the pure text analysis the reader uses) sits beside this file; load it if the page didn't.
+  const here = document.currentScript?.src
+  if (!window.PlovaneCodeBlocks && here) {
+    const script = document.createElement('script')
+    script.src = here.replace(/code-view\.js(\?.*)?$/, 'code-blocks.js$1')
+    script.onload = () => { if (panel.path && panel.tab === 'code' && !panel.editing) showPanel() }
+    document.head.append(script)
+  }
   const $ = s => document.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -85,8 +95,19 @@ Date: 2026-11-14
         if (end >= 0) state.block = false
         continue
       }
+      if (state.triple) { // inside a Python triple-quoted string (docstrings)
+        const end = line.indexOf(state.triple, i), stop = end < 0 ? line.length : end + 3
+        out += tok('str', line.slice(i, stop)); i = stop
+        if (end >= 0) state.triple = null
+        continue
+      }
       const rest = line.slice(i)
       let m
+      if (hashComment && (m = rest.match(/^[rbuf]{0,2}("{3}|'{3})/i)) && !/\w$/.test(line.slice(0, i))) {
+        const close = line.indexOf(m[1], i + m[0].length)
+        if (close < 0) { state.triple = m[1]; out += tok('str', rest); break }
+        out += tok('str', line.slice(i, close + 3)); i = close + 3; continue
+      }
       if (cLike && rest.startsWith('/*')) { state.block = true; continue }
       if ((hashComment && rest[0] === '#') || (cLike && rest.startsWith('//'))) { out += tok('cm', rest); break }
       if (language === 'cpp' && rest[0] === '#' && !line.slice(0, i).trim() && (m = rest.match(/^#\s*\w+/))) { out += tok('kw', m[0]); i += m[0].length; continue }
@@ -205,19 +226,170 @@ Date: 2026-11-14
     code.style.pointerEvents = f.code >= 0.5 ? 'auto' : 'none'
   }
 
+  // -- Reader: the code view people read (#64) -------------------------------------------------
+  // Imports at the top fold into one "Setup · N imports" row; functions over 25 lines are split into
+  // labelled blocks you can fold; a sticky header names the function you are in; a jump list on the
+  // left lists every function and class. The text analysis is in code-blocks.js (pure, node-tested).
+  const KIND_MARK = { class: 'C', function: 'ƒ', method: 'm' }
+  const reader = { folds: new Map(), info: null, frame: 0 }   // folds: path -> Map(start line -> open?)
+
+  function analysis(path, lines) {
+    const CB = window.PlovaneCodeBlocks
+    if (!CB) return { imports: null, items: [], blocks: [] }
+    try { return CB.analyse(lines, CB.languageOf(path)) } catch (err) { console.warn('code-blocks:', err); return { imports: null, items: [], blocks: [] } }
+  }
+
+  // Module names in the import block, for the folded row ("os, json, .db +3").
+  function moduleNames(lines, range) {
+    const names = []
+    for (let i = range.start - 1; i < range.end; i++) {
+      const t = lines[i].trim()
+      const m = /^from\s+([\w.]+)\s+import/.exec(t) || /^import\s+([\w.]+)/.exec(t) || /from\s*['"]([^'"]+)['"]/.exec(t)
+        || /require\s*\(\s*['"]([^'"]+)['"]/.exec(t) || /^import\s*['"]([^'"]+)['"]/.exec(t) || /^#\s*include\s*[<"]([^>"]+)/.exec(t)
+      if (m && !names.includes(m[1])) names.push(m[1].replace(/^node:/, ''))
+    }
+    return names.length > 4 ? `${names.slice(0, 4).join(', ')} +${names.length - 4}` : names.join(', ')
+  }
+
+  function foldOpen(path, fold) {
+    const saved = reader.folds.get(path)?.get(fold.start)
+    return saved ?? fold.kind === 'block' // Setup and About start folded; blocks start open
+  }
+
+  // One code line: the leading spaces become padding so a wrapped line hangs under its own indent.
+  function readerLine(text, number, language, state, classes = '') {
+    const lead = /^[ \t]*/.exec(text)[0], indent = lead.replace(/\t/g, '    ').length
+    const code = text.length > 2000 ? esc(text.slice(lead.length)) : highlight(text.slice(lead.length), language, state)
+    return `<div class="cv-line${classes}" data-ln="${number}" style="--i:${indent}"><span class="cv-ln">${number}</span><code>${code || ' '}</code></div>`
+  }
+
+  function readerHTML(path) {
+    const entry = textOf(path)
+    if (entry.text == null) return `<div class="fd-loading">${entry.error ? esc(entry.error) : 'Loading code…'}</div>`
+    const lines = entry.text.replace(/\n$/, '').split('\n'), language = languageOf(path)
+    const info = analysis(path, lines)
+    const folds = []
+    if (info.imports && (info.imports.count >= 2 || info.imports.end > info.imports.start)) {
+      folds.push({ kind: 'imports', start: info.imports.start, end: info.imports.end, title: 'Setup',
+        sub: `${info.imports.count} import${info.imports.count === 1 ? '' : 's'}`, detail: moduleNames(lines, info.imports), indent: 0 })
+    }
+    const head = info.header
+    if (head && head.end - head.start + 1 >= 8 && !(info.imports && info.imports.start <= head.end)) { // a long opening docstring or comment
+      folds.push({ kind: 'about', start: head.start, end: head.end, title: 'About this file', sub: `${head.end - head.start + 1} lines`, detail: head.text, indent: 0 })
+    }
+    info.blocks.forEach(b => folds.push({ kind: 'block', start: b.start, end: b.end, title: b.title, from: b.from, indent: b.indent,
+      sub: `${b.end - b.start + 1} lines` }))
+    folds.sort((a, b) => a.start - b.start || b.end - a.end) // outer folds first, so nested ones open inside them
+    reader.info = { path, lines: lines.length, items: info.items, folds }
+    const heads = new Map(info.items.filter(item => item.end - item.start >= 2).map(item => [item.start, item]))
+    const plain = entry.text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES
+    const state = { block: false }, lang = plain ? 'text' : language
+    let html = '', next = 0
+    const openFolds = []
+    for (let n = 1; n <= lines.length; n++) {
+      for (let fold = folds[next]; fold && fold.start === n; fold = folds[++next]) {
+        openFolds.push(fold)
+        const open = foldOpen(path, fold)
+        html += `<div class="cv-fold ${fold.kind}${open ? ' open' : ''}" data-fold="${fold.start}">
+          <button class="cv-fold-head" data-fd="fold" data-start="${fold.start}" aria-expanded="${open}" style="--i:${fold.indent}"
+            title="${open ? 'Fold' : 'Unfold'} lines ${fold.start}–${fold.end}"><span class="cv-chev" aria-hidden="true">›</span><b>${esc(fold.title)}</b><span class="cv-sub">· ${esc(fold.sub)}</span>${fold.detail ? `<span class="cv-detail">${esc(fold.detail)}</span>` : ''}<span class="cv-range">${fold.start}–${fold.end}</span></button><div class="cv-fold-body">`
+      }
+      const item = heads.get(n)
+      html += readerLine(lines[n - 1], n, lang, state, item ? ` cv-def depth-${Math.min(item.depth, 2)}` : '')
+      while (openFolds.length && openFolds[openFolds.length - 1].end <= n) { openFolds.pop(); html += '</div></div>' }
+    }
+    html += '</div></div>'.repeat(openFolds.length)
+    const outline = info.items.filter(item => item.depth <= 2 && item.end > item.start) // one-line helpers ($, esc) are noise here
+    const nav = outline.length ? `<nav class="cv-outline" aria-label="Functions in this file"><div class="cv-outline-title">In this file <span>${outline.length}</span></div>
+      ${outline.map(item => `<button class="cv-jump" data-fd="jump" data-line="${item.start}" style="--d:${item.depth}" title="${esc(item.name)} · lines ${item.start}–${item.end}">
+        <i class="cv-kind ${item.kind}">${KIND_MARK[item.kind] || 'ƒ'}</i><span class="cv-name">${esc(item.name)}</span><small>${item.start}</small></button>`).join('')}</nav>` : ''
+    return `<div class="cv-reader${nav ? '' : ' no-outline'}">${nav}<div class="cv-scroll" tabindex="0">
+      <div class="cv-sticky" aria-live="off"></div><div class="cv-code">${html}</div></div></div>`
+  }
+
+  // The function or class around a line, outermost first.
+  function around(line) {
+    return (reader.info?.items || []).filter(item => item.start <= line && line <= item.end).sort((a, b) => a.depth - b.depth)
+  }
+
+  // Sticky header: name what the top line of the view belongs to, and mark it in the jump list.
+  function updateSticky() {
+    const root = panel.el, scroller = root?.querySelector('.cv-scroll'), sticky = root?.querySelector('.cv-sticky')
+    if (!scroller || !sticky || !reader.info) return
+    const box = scroller.getBoundingClientRect(), y = box.top + sticky.offsetHeight + 3
+    let line = 0
+    probe: for (const dy of [0, 12, 24, 40]) { // a gap above a definition is not a row: look a little lower
+      for (const x of [box.left + 24, box.left + 90]) {
+        const row = document.elementFromPoint(x, y + dy)?.closest('[data-ln],.cv-fold-head')
+        if (row && scroller.contains(row)) { line = +(row.dataset.ln || row.dataset.start); break probe }
+      }
+    }
+    const chain = line ? around(line) : [], inner = chain[chain.length - 1]
+    const fold = reader.info.folds.filter(f => f.start <= line && line <= f.end).pop() // innermost
+    let text
+    if (inner) {
+      text = `<i class="cv-kind ${inner.kind}">${KIND_MARK[inner.kind] || 'ƒ'}</i> <span class="cv-where"><b>${chain.map(item => esc(item.name)).join(' <span class="cv-sep">›</span> ')}</b>${fold && fold.kind === 'block' ? ` <span class="cv-sep">›</span> <span class="cv-block-name">${esc(fold.title)}</span>` : ''}</span> <span class="cv-range">lines ${inner.start}–${inner.end}</span>`
+    } else text = `<span class="cv-file">${esc(panel.path.split('/').pop())}</span> <span class="cv-range">${line && fold?.kind === 'imports' ? 'Setup' : line && fold?.kind === 'about' ? 'About this file' : `${reader.info.lines} lines`}</span>`
+    if (sticky.innerHTML !== text) sticky.innerHTML = text
+    sticky.classList.toggle('scrolled', scroller.scrollTop > 4)
+    const current = inner ? chain.filter(item => item.depth <= 2).pop() : null
+    root.querySelectorAll('.cv-jump').forEach(b => {
+      const on = !!current && +b.dataset.line === current.start
+      if (b.classList.contains('current') !== on) { b.classList.toggle('current', on); if (on) b.scrollIntoView({ block: 'nearest' }) }
+    })
+  }
+
+  function bindReader() {
+    const scroller = panel.el.querySelector('.cv-scroll')
+    if (!scroller) return
+    scroller.addEventListener('scroll', () => { cancelAnimationFrame(reader.frame); reader.frame = requestAnimationFrame(updateSticky) }, { passive: true })
+    requestAnimationFrame(() => {
+      if (panel.jump) { const line = panel.jump; panel.jump = 0; jump(line, false) }
+      updateSticky()
+    })
+  }
+
+  function toggleFold(start, open) {
+    const el = panel.el?.querySelector(`.cv-fold[data-fold="${start}"]`)
+    if (!el) return
+    open = open ?? !el.classList.contains('open')
+    el.classList.toggle('open', open)
+    const head = el.querySelector('.cv-fold-head')
+    head.setAttribute('aria-expanded', open)
+    head.title = `${open ? 'Fold' : 'Unfold'} lines ${head.dataset.start}–${reader.info?.folds.find(f => f.start === +start)?.end ?? ''}`
+    if (!reader.folds.has(panel.path)) reader.folds.set(panel.path, new Map())
+    reader.folds.get(panel.path).set(+start, open)
+    updateSticky()
+  }
+
+  // Scroll a line to just under the sticky header, unfolding whatever hides it.
+  function jump(line, flash = true) {
+    const scroller = panel.el?.querySelector('.cv-scroll')
+    if (!scroller) return
+    ;(reader.info?.folds || []).forEach(f => { if (f.start < line && line <= f.end) toggleFold(f.start, true) })
+    const row = scroller.querySelector(`[data-ln="${line}"]`)
+    if (!row) return
+    const target = row.closest('.cv-fold') && +row.closest('.cv-fold').dataset.fold === line ? row.closest('.cv-fold') : row
+    const sticky = scroller.querySelector('.cv-sticky')
+    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (sticky?.offsetHeight || 0) - 6
+    if (flash) { row.classList.remove('cv-flash'); void row.offsetWidth; row.classList.add('cv-flash') }
+    updateSticky()
+  }
+
   // -- Code panel (#64 view, #65 edit) -----------------------------------------------------
-  const panel = { path: null, tab: 'code', el: null, editing: false, draft: null, base: null, notice: '' }
+  const panel = { path: null, tab: 'code', el: null, editing: false, draft: null, base: null, notice: '', jump: 0 }
   const dirty = () => panel.editing && panel.draft != null && panel.draft !== texts.get(panel.path)?.text
 
   // Ask before throwing away unsaved edits.
   const canLeave = () => !dirty() || window.confirm(`Discard your unsaved changes to ${panel.path}?`)
 
-  function open(path, tab) {
-    if (window.PlovaneWorkbench) return window.PlovaneWorkbench.open(path) // files open in the editor tabs
+  // Opens a file to read (the reader above); "Edit" hands it to the editor tabs. opts.line jumps to a line.
+  function open(path, tab, opts = {}) {
     if (panel.path !== path && !canLeave()) return
     if (panel.path !== path) Object.assign(panel, { editing: false, draft: null, notice: '' })
     panel.path = path
     if (tab) panel.tab = tab
+    panel.jump = Number(opts.line) || 0
     if (!panel.el) {
       panel.el = document.createElement('aside')
       panel.el.className = 'code-panel'
@@ -226,7 +398,7 @@ Date: 2026-11-14
       panel.el.addEventListener('click', onClick)
       panel.el.addEventListener('wheel', e => e.stopPropagation())
     }
-    if (!panel.editing) texts.delete(path) // show the file as it is now
+    if (!panel.editing && !(texts.get(path)?.loading)) texts.delete(path) // show the file as it is now
     showPanel()
   }
 
@@ -234,7 +406,7 @@ Date: 2026-11-14
     if (!panel.el || !panel.path) return
     const path = panel.path, block = blocks().find(b => b.kind === 'file' && b.path === path), has = functionsOf(path).length
     const entry = texts.get(path), loaded = entry?.text != null
-    const scroll = panel.el.querySelector('.cp-body')?.scrollTop || 0
+    const scroller = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body'), scroll = scroller?.scrollTop || 0
     const status = panel.editing ? (dirty() ? '<span class="cp-dirty" title="Unsaved changes">●</span> Unsaved changes' : 'Editing') : LABELS[languageOf(path)]
     const tools = panel.editing
       ? `<button class="fd-btn" data-fd="revert">Revert</button><button class="fd-btn primary" data-fd="save" ${dirty() ? '' : 'disabled'}>Save <kbd>⌘S</kbd></button>`
@@ -243,6 +415,7 @@ Date: 2026-11-14
          ${block ? `<button class="fd-btn" data-fd="show" data-path="${esc(path)}">Show on board</button>` : ''}`
     panel.el.hidden = false
     panel.el.classList.toggle('editing', panel.editing)
+    panel.el.classList.toggle('reading', !panel.editing && panel.tab === 'code')
     panel.el.innerHTML = `<header class="cp-head"><span class="fd-file-icon">▧</span><div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
         <span class="fd-muted">${esc(path)} · ${status}</span></div><button class="cp-close" data-fd="close" aria-label="Close code panel">×</button></header>
       <nav class="cp-tools">${panel.editing ? '<span class="cp-hint">Saving updates the file on disk. Undo reverts it.</span>' : `<div class="cp-tabs" role="tablist">
@@ -250,9 +423,11 @@ Date: 2026-11-14
         <button role="tab" class="${panel.tab === 'steps' ? 'active' : ''}" data-fd="tab" data-tab="steps">Plain English</button></div>`}
         <span class="cp-spacer"></span>${tools}</nav>
       ${panel.notice ? `<div class="cp-notice" role="alert"><span>${esc(panel.notice)}</span><button class="fd-btn" data-fd="reload">Reload from disk</button></div>` : ''}
-      <div class="cp-body ${panel.editing ? 'edit' : panel.tab}">${panel.editing ? editorHTML() : panel.tab === 'code' ? codeHTML(path) : stepsHTML(path)}</div>`
-    panel.el.querySelector('.cp-body').scrollTop = scroll
+      <div class="cp-body ${panel.editing ? 'edit' : panel.tab}">${panel.editing ? editorHTML() : panel.tab === 'code' ? readerHTML(path) : stepsHTML(path)}</div>`
+    const again = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body')
+    if (again && !panel.jump) again.scrollTop = scroll
     if (panel.editing) bindEditor()
+    else if (panel.tab === 'code') bindReader()
   }
 
   // -- Editor: a transparent textarea over the coloured code, both sized to the text ----------
@@ -365,7 +540,14 @@ Date: 2026-11-14
     else if (action === 'tab') { panel.tab = button.dataset.tab; showPanel() }
     else if (action === 'panel') open(path)
     else if (action === 'show') show(path)
-    else if (action === 'edit') startEdit()
+    else if (action === 'edit') {
+      if (window.PlovaneWorkbench) { // edit in the editor tabs, at the line you were reading
+        const at = +(panel.el.querySelector('.cv-sticky .cv-range')?.textContent.match(/\d+/)?.[0] || 0)
+        const p = panel.path; close(); window.PlovaneWorkbench.open(p, at || undefined)
+      } else startEdit()
+    }
+    else if (action === 'fold') toggleFold(button.dataset.start)
+    else if (action === 'jump') jump(+button.dataset.line)
     else if (action === 'save') save()
     else if (action === 'revert') { if (canLeave()) { Object.assign(panel, { editing: false, draft: null, notice: '' }); showPanel() } }
     else if (action === 'reload') reload()
@@ -378,6 +560,40 @@ Date: 2026-11-14
     }
   }
   document.addEventListener('click', e => { if (e.target.closest('#file-detail')) onClick(e) })
+
+  // "Read code" on the panel a clicked file or function card opens (open-view.js), and on anything marked
+  // data-code-read="path" (data-code-line="12" to jump). The button is added beside "Zoom in" after each render.
+  const where = b => ({ path: b?.path || b?.meta?.file || '', line: b?.kind === 'file' ? 0 : (b?.meta?.lines?.[0] || b?.meta?.line || b?.line || 0) })
+  function addReadButton(host) {
+    const actions = host.querySelector('.op-actions'), zoom = actions?.querySelector('[data-op-zoom]')
+    if (!zoom || actions.querySelector('[data-code-read]')) return
+    const { path, line } = where(board().blocks?.[zoom.dataset.opZoom])
+    if (!path) return
+    const button = document.createElement('button')
+    button.dataset.codeRead = path
+    if (line) button.dataset.codeLine = line
+    button.title = 'Read the code, with imports folded and long functions in labelled blocks'
+    button.textContent = '</> Read code'
+    actions.prepend(button)
+  }
+  function watchOpenPanel() {
+    const host = document.querySelector('.op-panel')
+    if (!host || host.dataset.codeReadWatch) return !!host
+    host.dataset.codeReadWatch = '1'
+    new MutationObserver(() => addReadButton(host)).observe(host, { childList: true })
+    addReadButton(host)
+    return true
+  }
+  if (!watchOpenPanel()) {
+    const area = $('.canvas-area')
+    if (area) { const mo = new MutationObserver(() => { if (watchOpenPanel()) mo.disconnect() }); mo.observe(area, { childList: true }) }
+  }
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-code-read]')
+    if (!el) return
+    e.preventDefault(); e.stopPropagation()
+    open(el.dataset.codeRead, 'code', { line: el.dataset.codeLine })
+  }, true)
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && panel.editing) { e.preventDefault(); save() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) { e.preventDefault(); quickOpen() }
@@ -459,6 +675,6 @@ Date: 2026-11-14
     return `<div class="side-section-title">PROJECT FILES <button data-action="open-file" title="Open any file (⌘P)">⌕</button></div>${rows}`
   }
 
-  window.PlovaneCodeView = { focus, draw, maxScale, open, close, show, filesTree, highlight, quickOpen }
+  window.PlovaneCodeView = { focus, draw, maxScale, open, read: open, close, show, filesTree, highlight, quickOpen, jump }
   if (wb.board) wb.render()
 })()
