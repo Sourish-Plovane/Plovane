@@ -140,7 +140,9 @@ Date: 2026-11-14
   //   folder no longer on disk (the project sync marks it status "missing"; a board file committed with a folder the
   //   checkout lacks drew it as if it were there).
   const unseen=b=>HIDDEN.has(b.kind)||(b.status==='missing'&&(b.kind==='file'||b.kind==='folder'));
+  const chainCache={src:null,out:null,absorbed:new Map()};  // rawBlocks: the board's blocks with runs of one-folder folders folded
   const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};const fitAsks=new Map();  // levelId|max -> the card ids last fitted there (ensureGroups)  // see ensureGroups
+  const CODE_PX=14.5;  // the most a file's own code level is drawn on screen when fitted (codeHTML)
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
   const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
@@ -180,11 +182,13 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: object
-   * Processing: The board's own blocks by id, without the groups drawn for crowded levels.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Processing: The board's own blocks by id, without the groups drawn for crowded levels; a run of folders that each
+   *   hold only the next one is folded into one ("src/main/java/expo › notifications", sections.js collapseChains), so no
+   *   click shows a level of one folder. Cached per board version.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function rawBlocks(){return (state.data?.board||state.data||{}).blocks||{}}
+  function rawBlocks(){const src=(state.data?.board||state.data||{}).blocks||{};const C=window.PlovaneSections?.collapseChains;if(!C)return src;if(chainCache.src!==src){const r=C(src,unseen);chainCache.src=src;chainCache.out=r.blocks;chainCache.absorbed=r.absorbed}return chainCache.out}
   /* ---- Groups for crowded levels (grouping.js) ----
    * A level with more than PlovaneGrouping.MAX_CARDS blocks shows them gathered into named groups (tests, settings,
    * files that share a name or import each other, ...), nested where needed. Groups are drawn only: they are
@@ -360,11 +364,13 @@ Date: 2026-11-14
   /**
    * Input: inner (object)
    * Output: object
-   * Processing: Font, line height and padding for code shown in a box, proportional to its width.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: Font, line height and padding for code shown in a box, proportional to its width; a few lines grow to
+   *   fill the box, but never past most (board units) when given: a file's own code level passes about 14.5px on screen at
+   *   the zoom it is fitted at, so a short file is not drawn at 30px.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function codeMetrics(inner,n=0){const pad=inner.w*.03,fill=n?(inner.h-2*pad)/(n*1.55):0,font=Math.max(inner.w/95,Math.min(inner.w/42,fill||inner.w/95)),line=font*1.55;return {font,line,pad}}
+  function codeMetrics(inner,n=0,most=Infinity){const pad=inner.w*.03,fill=n?(inner.h-2*pad)/(n*1.55):0,font=Math.max(inner.w/95,Math.min(inner.w/42,most,fill||inner.w/95)),line=font*1.55;return {font,line,pad}}
   /**
    * Input: source (object)
    * Output: string[] | null
@@ -387,11 +393,12 @@ Date: 2026-11-14
   /**
    * Input: source (object), inner (object), all (boolean)
    * Output: object
-   * Processing: The code panel for a box (every line, or only the ones that fit) and the height it needs.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The code panel for a box (every line, or only the ones that fit) and the height it needs; every line
+   *   (a file's own code level, fitted to the window's width) is drawn at most CODE_PX on screen at that fit.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function codeHTML(source,inner,all,sizing=inner){const lines=codeLines(source),{font,line,pad}=codeMetrics(sizing,lines?lines.length:0);
+  function codeHTML(source,inner,all,sizing=inner){const lines=codeLines(source),{font,line,pad}=codeMetrics(sizing,lines?lines.length:0,all?CODE_PX*sizing.w/roomOf().w:Infinity);
     if(!lines)return {html:`<div class="nest-code loading" style="left:${inner.x+pad}px;top:${inner.y+pad}px;width:${inner.w-2*pad}px;font-size:${font}px">Loading code…</div>`,height:0};
     const fit=all?Math.min(lines.length,4000):Math.max(1,Math.floor((inner.h-2*pad)/line)),shown=lines.slice(0,fit),first=source.from||1;
     const rows=shown.map((l,i)=>`<div><i>${first+i}</i>${highlight(l)||' '}</div>`).join('');
@@ -411,11 +418,12 @@ Date: 2026-11-14
    * Input: b (object)
    * Output: string
    * Processing: The summary line on a card: summaryOf, except that a bare path (no summary known) shows only its last
-   *   two parts (naming.js pathTail), so a deep folder's path is not cut at the card's edge.
+   *   two parts (naming.js pathTail), so a deep folder's path is not cut at the card's edge; a folded run of folders
+   *   with no summary says where it is ("in src/main/java/expo"), its title being only its last folder.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-22
    */
-  function cardSum(b){const s=summaryOf(b);return window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s}
+  function cardSum(b){const c=b.meta?.chain;if(c&&!b.meta.summary&&!b.meta.description)return `in ${window.PlovaneSections.slashBreaks(c.prefix)}`;const s=summaryOf(b);return window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s}
   /**
    * Input: text (string)
    * Output: string
@@ -479,7 +487,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function tileHTML(b,r){const font=Math.min(r.w*.075,r.h*.24),n=childrenOf(b.id).length,hint=n?`${n} inside`:codeSource(b)?'{ } code':'',o=overlayOf(b);
-    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(b.name||b.id)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
+    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(b):b.name||b.id)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
   /**
    * Input: b (object)
    * Output: object
@@ -500,9 +508,10 @@ Date: 2026-11-14
    * Input: b (object), r (object)
    * Output: string
    * Processing: A card for a block inside the focus, with its own children (or code) previewed inside it, and its
-   *             widgets (widgets.js) on it.
-   * Changed by: Claude Code
-   * Date: 2026-12-14
+   *             widgets (widgets.js) on it; a folded run of folders is titled by its last folder, the run said under it
+   *             (cardSum).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   function cardHTML(b,r){const leafFn=fnLeaf(b),inner=leafFn?{...innerOf(r),head:r.h}:innerOf(r),font=leafFn?Math.min(r.w*.06,r.h*.16):inner.head*.34,kids=childrenOf(b.id);let inside='';
     if(leafFn);
@@ -510,7 +519,7 @@ Date: 2026-11-14
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(cardSum(b)||b.kind)}</small>${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.meta?.chain?b.meta.chain.name:b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(cardSum(b)||b.kind)}</small>${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -794,11 +803,12 @@ Date: 2026-11-14
   /**
    * Input: id (string)
    * Output: void
-   * Processing: Jump straight to any block: rebuild the zoom path from the project down to it and fit it.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: Jump straight to any block: rebuild the zoom path from the project down to it and fit it (a folder
+   *   folded into a run of folders goes to the folder standing for the run).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function flyTo(id){const all=boardBlocks();if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[drawnParent(b)]}
+  function flyTo(id){const all=boardBlocks();if(!all[id])id=chainCache.absorbed.get(id)||id;if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[drawnParent(b)]}
     nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=cellsOf(kids,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
     if(nest.stack[nest.stack.length-1].id!==id)state.selected=id;render();fit();fadeIn()}
   /**

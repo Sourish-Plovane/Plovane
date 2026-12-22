@@ -4,13 +4,14 @@ Output: exit code 0 and "lod.js ok" when every check passes (node:assert throws 
 Processing: Text shows from 11px on screen and, once hidden, comes back only at 12px; a tile steps full -> title ->
   block as it shrinks (a card stops at title) and does not flip back inside the 11-12px band; the fitted title grows for short names;
   a long one-word title breaks between its pieces, else is cut in its middle keeping its extension;
-  arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden.
+  arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden;
+  the cards of one row share the smallest title size in it.
 Run: node frontend/whiteboard/tests/lod.test.js
-Changed by: Claude Code
+Changed by: Claude
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn } = require('../lod.js');
 
 // A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
 // before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
@@ -152,5 +153,13 @@ assert.deepEqual(nearestFirst([[0, 0], [9, 0], [4, 0]], 5, 0), [[4, 0], [9, 0], 
 // A line too short for its label is carried on past both ends (into the cards it joins), every step up to reach.
 assert.deepEqual(carryOn([[0, 0], [0, 10], [0, 20]], 6, 3), [[0, -3], [0, -6], [0, 23], [0, 26]]);
 assert.deepEqual(carryOn([[5, 5]], 6, 3), []);
+
+// The cards of one row share one title size, the smallest in it ("safeareacontext" and "Fabric" side by side); a card
+// alone in its row, or with no row, keeps its own.
+{
+  const out = rowFits([{ el: 'a', key: '10|50', fit: 40 }, { el: 'b', key: '10|50', fit: 23 }, { el: 'c', key: '90|50', fit: 30 }, { el: 'd', key: null, fit: 12 }]);
+  assert.deepEqual(out, [['a', 23], ['b', 23], ['c', null], ['d', null]]);
+  assert.deepEqual(rowFits([]), []);
+}
 
 console.log('lod.js ok');

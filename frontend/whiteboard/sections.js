@@ -105,6 +105,156 @@
     return ws.map(w => w + left)
   }
 
+  /**
+   * Input: name (string: a card's title), fs (number: the smallest size its title is drawn at, same units as the result)
+   * Output: number (the card width its title needs to show whole on at most two lines)
+   * Processing: A name with spaces breaks between words: its longest word, or half of it, whichever is longer; a
+   *   one-word name breaks once between its pieces (lod.js breakPieces, when loaded: "cancelAll" + "Scheduled" ...), at
+   *   the piece that leaves the shorter longest line, and a name with no pieces ("notifications") needs all of it.
+   *   About 0.62em a bold letter, on 86% of the card (its padding).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function titleNeed(name, fs) {
+    const text = String(name || '').trim()
+    const words = text.split(/\s+/), longest = Math.max(0, ...words.map(w => w.length))
+    let chars = Math.max(longest, Math.ceil(text.length / 2))
+    if (words.length === 1) {
+      const pieces = window.PlovaneLod?.breakPieces?.(text) || [text], lens = pieces.map(p => p.length)
+      chars = text.length
+      for (let k = 1, left = 0; k < lens.length; k++) { left += lens[k - 1]; chars = Math.min(chars, Math.max(left, text.length - left) + 1) }
+    }
+    return (chars * 0.62 * fs) / 0.86
+  }
+
+  /**
+   * Input: names (string[]: a row's titles), ws (number[]: their widths), least (number: the narrowest a card may be),
+   *   fs (number: the smallest size titles are drawn at, in the same units)
+   * Output: number[] (the widths, same total)
+   * Processing: A card whose title would be cut at its width (titleNeed) takes width from its neighbours whose titles
+   *   fit with room to spare, never leaving one under least or under what its own title needs; nothing changes when
+   *   every title fits, or when no neighbour has room.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function giveRoom(names, ws, least, fs) {
+    const need = names.map(n => titleNeed(n, fs))
+    return moveRoom(need, ws, need.map(v => Math.max(least, v)))
+  }
+
+  /**
+   * Input: need (number[]: the width each item needs), ws (number[]: their widths), floor (number[]: the narrowest each
+   *   may become when it gives width)
+   * Output: number[] (the widths, same total)
+   * Processing: Items under their need take what they lack from the items over their floor, in proportion to what each
+   *   lacks and what each can spare; as much as there is to spare, no more.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function moveRoom(need, ws, floor) {
+    const out = ws.slice()
+    const short = need.map((v, i) => Math.max(0, v - ws[i])), spare = ws.map((w, i) => Math.max(0, w - Math.max(floor[i], need[i])))
+    const want = short.reduce((a, v) => a + v, 0), have = spare.reduce((a, v) => a + v, 0)
+    if (!(want > 1e-9) || !(have > 1e-9)) return out
+    const moved = Math.min(want, have)
+    return out.map((w, i) => w + (short[i] / want) * moved - (spare[i] / have) * moved)
+  }
+
+  /**
+   * Input: segs (string[]: folder names from the outermost down), most (number: characters, default 28)
+   * Output: string
+   * Processing: The folders joined with "/"; past most characters the outer ones go, so the folders nearest the card
+   *   are always named (the whole path is the card's tooltip and its level's subtitle).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function tailPath(segs, most = 28) {
+    let parts = segs.slice()
+    while (parts.length > 1 && parts.join('/').length > most) parts = parts.slice(1)
+    return parts.join('/')
+  }
+
+  /**
+   * Input: blocks (object: id -> block), unseen (function(block): boolean, blocks left off the drawing; default none)
+   * Output: {blocks (object: the blocks with chains folded; the input itself when there is none), absorbed (Map: folded
+   *   folder id -> the id of the folder that stands for it)}
+   * Processing: A run of folders that each hold only the next one (android/src/main/java/expo/modules/notifications)
+   *   becomes one folder: the last of the run, moved up to where the run starts and named by the run joined
+   *   ("src/main/java/expo/modules › notifications", tailPath), with meta.chain {prefix, name, ids}; the folders in
+   *   between leave the drawing. A top-level folder (it heads a section) never starts a run, so its section keeps its
+   *   name. Nothing in the input is changed.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function collapseChains(blocks, unseen = () => false) {
+    const kids = new Map(), all = blocks || {}
+    for (const b of Object.values(all)) {
+      if (!b || unseen(b) || !b.parent || !all[b.parent]) continue
+      if (!kids.has(b.parent)) kids.set(b.parent, [])
+      kids.get(b.parent).push(b)
+    }
+    // The one folder a folder holds, when it holds nothing else.
+    const only = b => { const k = b && b.kind === 'folder' ? kids.get(b.id) : null; return k && k.length === 1 && k[0].kind === 'folder' ? k[0] : null }
+    const absorbed = new Map(), inner = b => !!(b && b.parent && all[b.parent])
+    let out = null
+    for (const f of Object.values(all)) {
+      if (!f || f.kind !== 'folder' || unseen(f) || !inner(f)) continue
+      const up = all[f.parent]
+      if (inner(up) && only(up) === f) continue // f is part of a run that starts higher up
+      const chain = [f]
+      for (let n = only(f), guard = 0; n && guard < 64; n = only(n), guard++) chain.push(n)
+      if (chain.length < 2) continue
+      const z = chain[chain.length - 1], names = chain.map(c => String(c.name || c.id)), prefix = tailPath(names.slice(0, -1)), last = names[names.length - 1]
+      out ||= Object.assign({}, all)
+      out[z.id] = { ...z, parent: f.parent, name: `${prefix} › ${last}`, meta: { ...(z.meta || {}), chain: { prefix, name: last, ids: chain.map(c => c.id) } } }
+      for (const c of chain.slice(0, -1)) { delete out[c.id]; absorbed.set(c.id, z.id) }
+    }
+    return { blocks: out || all, absorbed }
+  }
+
+  /**
+   * Input: b (object: a block)
+   * Output: string
+   * Processing: A short name for a chip or list line: a folded run of folders shows its last two folders
+   *   ("modules › notifications"), any other block its name.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function shortName(b) {
+    const c = b && b.meta && b.meta.chain
+    if (!c) return String((b && (b.name || b.id)) || '')
+    return `${c.prefix.split('/').pop()} › ${c.name}`
+  }
+
+  /**
+   * Input: text (string: a path)
+   * Output: string
+   * Processing: The path with a line-break chance after each "/" (a zero-width space), so a long path wraps between
+   *   folders instead of being cut inside one.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function slashBreaks(text) {
+    return String(text || '').replace(/\//g, '/\u200b')
+  }
+
+  /**
+   * Input: s ({title, sub, count, hint}: a section header's parts), width (number: the header's width), fs (number: its
+   *   font size, same units)
+   * Output: string (the small print after the title)
+   * Processing: The longest wording that fits beside the title instead of one cut at the edge: "sub · count · hint",
+   *   then "sub · count", "count · hint", "count" ("1 part · 94 more"), else nothing; the title takes about 0.62em a
+   *   letter plus its icon, the small print (0.55em) about 0.3em a letter, inside the header's padding.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function headerSub(s, width, fs) {
+    const room = width - fs * 1.8 - fs * 0.6 - (String(s.title || '').length + 2) * 0.62 * fs
+    const join = parts => parts.filter(Boolean).join(' · ')
+    const options = [join([s.sub, s.count, s.hint]), join([s.sub, s.count]), join([s.count, s.hint]), join([s.count])]
+    return options.find(t => t.length * 0.3 * fs <= room) ?? ''
+  }
+
 
   /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
@@ -217,6 +367,11 @@
     }
     // Input: s (object)  Output: number  Processing: The columns a section of cards would like (a little wider than tall).
     const colsOf = s => Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2))))
+    // A card's title as drawn from afar (a folded run of folders shows its last folder; its path is the small print).
+    const titleOf = b => String(b.meta?.chain?.name || b.name || b.id)
+    // The smallest a card title is drawn on screen (lod.css: 11.5px, a little more for safety), in board units at about
+    // the zoom the top is fitted at: the size a title must fit at not to be cut.
+    const minTitle = 12 / fitScaleOf({ w: frame.w, h: frame.h > 0 ? frame.h : frame.w * 0.6 })
     // Input: s (object), width (number)
     // Output: object (where each card goes inside the section, relative to its top-left, and the height)
     // Processing: Lay a section's cards out at a width: architecture in tiers, folders in a grid.
@@ -251,7 +406,9 @@
       for (let r = 0; r < rows; r++) {
         const len = short + (r < long ? 1 : 0), row = s.cards.slice(j, j + len)
         // Each card in a row as wide as its name asks (rowWidths); a short row's cards may grow into some of its spare room.
-        const ws = rowWidths(row.map(b => String(b.name || b.id).length), cw, len < cols ? Math.min(cw * 1.5, (body - cg * (len - 1)) / len) : cw, Math.min(cw, Math.max(cw * 0.9, cw0 * (s.parts ? 1.12 : 0.77))))
+        // A title that would still be cut at its share takes width from neighbours whose titles fit with room to spare (giveRoom).
+        const least = Math.min(cw, Math.max(cw * 0.9, cw0 * (s.parts ? 1.12 : 0.77))), names = row.map(titleOf)
+        const ws = giveRoom(names, rowWidths(names.map(t => t.length), cw, len < cols ? Math.min(cw * 1.5, (body - cg * (len - 1)) / len) : cw, least), least, minTitle)
         let x = pad + (body - (ws.reduce((a, v) => a + v, 0) + cg * (len - 1))) / 2
         for (let c = 0; c < len; c++, j++) { spots.push({ b: s.cards[j], x, y: top + r * (ch0 + cg), w: ws[c], h: ch0, even: cw }); x += ws[c] + cg }
       }
@@ -280,8 +437,9 @@
     }
     let plan = null
     const n = sections.length
-    // Input: o (object: a laid-out section)  Output: boolean  Processing: Whether any of its cards is squeezed too narrow to read.
-    const squeezed = o => whole(o.s) ? o.width < cardW * 1.15 : o.spots.some(sp => (sp.even ?? sp.w) < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75)) // the even width: sharing a row by name length (rowWidths) does not change which plan wins
+    // Input: o (object: a laid-out section)  Output: boolean  Processing: Whether any of its cards is squeezed too narrow to
+    //   read, or, in a section of one column, too narrow for its title (share: need).
+    const squeezed = o => whole(o.s) ? o.width < cardW * 1.15 : o.need && o.width < o.need * 0.97 ? true : o.spots.some(sp => (sp.even ?? sp.w) < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75)) // the even width: sharing a row by name length (rowWidths) does not change which plan wins
     // Every way to cut the sections (in order) into rows; each row shares the width by what its sections would like.
     const search = () => {
       plan = null
@@ -296,9 +454,16 @@
           // gives one up, one at a time, until none is squeezed: a row of 3 + 2 + 1 cards becomes 2 + 2 + 1 (two rows
           // in the first section), not one column each.
           const cols = row.map(sec => sec.arch ? 0 : colsOf(sec))
+          // A section of one column whose card title would be cut at its share (a lone "EXNotifications" beside a section
+          // of eight) takes width from the others, each keeping at least 85% of its share and what its own widest-asking
+          // row of titles needs (moveRoom), so no title is cut to save another.
           const share = () => {
             const want = row.map((sec, i) => natural(sec, cols[i])), room = W - between * (row.length - 1), k = room / want.reduce((a, v) => a + v, 0)
-            return row.map((sec, i) => ({ s: sec, width: want[i] * k, ...arrange(sec, want[i] * k) }))
+            const asks = sec => sec.cards.map(b => Math.min(cardW * 1.6, titleNeed(titleOf(b), minTitle))).sort((a, b) => b - a)
+            const ws = want.map(v => v * k), need = row.map((sec, i) => !sec.arch && !whole(sec) && cols[i] === 1 ? asks(sec)[0] + 2 * pad : 0)
+            const keep = row.map((sec, i) => need[i] || (sec.arch || whole(sec) ? ws[i] * 0.85 : Math.max(ws[i] * 0.85, asks(sec).slice(0, cols[i]).reduce((a, v) => a + v, 0) + (cols[i] - 1) * cg + 2 * pad)))
+            const fair = row.length > 1 ? moveRoom(need, ws, keep) : ws
+            return row.map((sec, i) => ({ s: sec, width: fair[i], need: need[i], ...arrange(sec, fair[i]) }))
           }
           let out = share()
           for (let guard = 0; row.length > 1 && out.some(squeezed) && guard < MAX_CARDS; guard++) {
@@ -401,10 +566,16 @@
       }
       y += row[0].height + between
     }
+    // A section's small print: what it is, how many cards it shows, and what a click does (headerSub drops what does not fit).
+    const subOf = s => ({
+      title: s.title, sub: s.sub,
+      count: s.arch ? '' : s.parts ? `${s.cards.length} part${s.cards.length === 1 ? '' : 's'}${s.more ? ` · ${s.more} more` : ''}` : `${s.cards.length} shown`,
+      hint: s.arch ? 'click an arrow to see the steps it goes through' : s.parts ? 'click one to read its code' : 'point at a card to see what it uses',
+    })
     const framesHTML = frames.map(({ s, x, top, width, height }) => {
       const go = s.folder ? ` data-section-go="${h.esc(s.folder.id)}" title="Zoom into ${h.esc(s.title)}"` : ''
       return `<section class="wb-section ${s.arch ? 'arch' : ''}" data-section="${h.esc(s.id)}" style="left:${x}px;top:${top}px;width:${width}px;height:${height}px">
-        <header style="height:${headH}px;font-size:${headH * 0.5}px"${go}><b>${s.arch ? '◇' : s.folder ? '▰' : '▤'} ${h.esc(s.title)}</b><small>${h.esc(s.sub)}${s.arch ? ' · click an arrow to see the steps it goes through' : s.parts ? ` · ${s.cards.length} part${s.cards.length === 1 ? '' : 's'}${s.more ? `, ${s.more} more inside` : ''} · click one to read its code` : ` · ${s.cards.length} shown · point at a card to see what it uses`}</small></header></section>`
+        <header style="height:${headH}px;font-size:${headH * 0.5}px"${go}><b>${s.arch ? '◇' : s.folder ? '▰' : '▤'} ${h.esc(s.title)}</b><small>${h.esc(headerSub(subOf(s), width, headH * 0.5))}</small></header></section>`
     }).join('')
     return { html: framesHTML + html, cards, headers, height: y - (frames.length ? between : 0) + pad * 0.6 } // no gap after the last row
   }
@@ -478,15 +649,18 @@
   function sectionCard(b, r, h, folder) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
     const path = folder && b.path && folder.path && b.path.startsWith(folder.path + '/') ? b.path.slice(folder.path.length + 1) : ''
-    const where = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
-    const fs = Math.min(r.h * 0.2, r.w * 0.085), name = `${where}${b.name || b.id}`
+    // A folded run of folders (collapseChains) is titled by its last folder; the run before it is its small print
+    // ("in src/main/java/expo"), shown under the title from afar too.
+    const chain = b.meta?.chain, own = chain ? chain.name : (b.name || b.id)
+    const where = chain ? '' : path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
+    const fs = Math.min(r.h * 0.2, r.w * 0.085), name = `${where}${own}`
     // A name too wide for one line takes two: then the summary line goes (the chips below list what is inside), so the
     // second title line is never drawn over it.
     const twoLines = kids.length > 0 && wrapsName(name, r.w, fs)
-    const inside = kids.length ? `<div class="sc-kids">${kids.slice(0, 6).map(k => `<span>${h.iconOf(k)} ${h.esc(k.name)}</span>`).join('')}${kids.length > 6 ? `<span class="more">+${kids.length - 6}</span>` : ''}</div>` : ''
+    const inside = kids.length ? `<div class="sc-kids">${kids.slice(0, 6).map(k => `<span>${h.iconOf(k)} ${h.esc(shortName(k))}</span>`).join('')}${kids.length > 6 ? `<span class="more">+${kids.length - 6}</span>` : ''}</div>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
-      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
-      <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(slashBreaks(where))}</i>` : ''}${h.esc(own)}</span>${h.badgeOf(b)}${o.html}${w.html}${chain ? `<span class="nest-sum">in ${h.esc(slashBreaks(chain.prefix))}</span>` : ''}</header>
+      <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${chain ? ` · in ${h.esc(slashBreaks(chain.prefix))}` : sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
   }
 
   /**
@@ -502,7 +676,7 @@
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
     // Every entry is listed; the list wraps the ones that do not fit into a column outside the card (sections.css), so
     // no line is ever drawn half cut, and the count beside the name says how many there are.
-    const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(k => `<li>${h.esc(k.name || k.id)}${k.kind === 'folder' ? '/' : ''}</li>`).join('')}</ul>` : ''
+    const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(k => `<li>${h.esc(shortName(k))}${k.kind === 'folder' ? '/' : ''}</li>`).join('')}</ul>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
   }
@@ -851,5 +1025,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, headerSub }
 })()

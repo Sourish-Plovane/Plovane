@@ -8,6 +8,8 @@ Processing: The top of a project under the Files base (no diagram, folders below
   than two a section (proj_big: 5 + 4 x 2 = 13 before), even when grouping cannot come down to a section's quota; and a
   short wide window gets cards drawn bigger rather than a thin strip over a blank bottom; a top too tall for a short
   wide window reflows into wider rows (a smaller density) and fills it, instead of a narrow column with blank sides.
+  A run of one-folder folders is folded into one named by the run; a section header's small print is worded to fit;
+  a title that would be cut takes width from neighbours with room to spare.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -171,5 +173,72 @@ const CSS = fs.readFileSync(path.join(__dirname, '..', 'sections.css'), 'utf8');
 const rule = sel => (CSS.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
 assert.match(rule('.part-card .part-does'), /margin:\s*0 \.8em/);
 assert.match(rule('.part-card > small'), /margin:\s*0 [\d.]+em [\d.]+em/);
+
+// A run of folders that each hold only the next one is one folder, named by the run, in both views; a top-level folder
+// keeps heading its section; nothing in the board changes.
+{
+  const S = load(FILES);
+  const f = (id, parent, kind = 'folder') => ({ id, name: id.split('/').pop(), kind, parent, path: id });
+  const B = {};
+  for (const b of [f('android', null), f('android/src', 'android'), f('android/src/main', 'android/src'), f('android/src/main/java', 'android/src/main'),
+    f('android/src/main/java/expo', 'android/src/main/java'), f('android/src/main/java/expo/modules', 'android/src/main/java/expo'),
+    f('android/src/main/java/expo/modules/notifications', 'android/src/main/java/expo/modules'),
+    f('android/src/main/java/expo/modules/notifications/Utils.kt', 'android/src/main/java/expo/modules/notifications', 'file'),
+    f('android/src/main/java/expo/modules/notifications/service', 'android/src/main/java/expo/modules/notifications'),
+    f('android/src/main/java/expo/modules/notifications/service/Svc.kt', 'android/src/main/java/expo/modules/notifications/service', 'file'),
+    f('ios', null), f('ios/A.m', 'ios', 'file'), f('ios/B.m', 'ios', 'file')]) B[b.id] = b;
+  const before = JSON.stringify(B);
+  const { blocks, absorbed } = S.collapseChains(B);
+  assert.equal(JSON.stringify(B), before, 'the board itself is not changed');
+  const z = blocks['android/src/main/java/expo/modules/notifications'];
+  assert.equal(z.parent, 'android', 'the run hangs where it starts');
+  assert.equal(z.name, 'src/main/java/expo/modules › notifications');
+  assert.deepEqual({ ...z.meta.chain, ids: z.meta.chain.ids.length }, { prefix: 'src/main/java/expo/modules', name: 'notifications', ids: 6 });
+  for (const gone of ['android/src', 'android/src/main', 'android/src/main/java', 'android/src/main/java/expo', 'android/src/main/java/expo/modules']) {
+    assert.equal(blocks[gone], undefined, `${gone} leaves the drawing`);
+    assert.equal(absorbed.get(gone), z.id, `${gone} leads to the run`);
+  }
+  assert.ok(blocks.android && blocks.android.name === 'android', 'a top-level folder keeps its section name');
+  assert.equal(blocks['android/src/main/java/expo/modules/notifications/service'].name, 'service', 'a folder holding a file is no run');
+  const kids = id => Object.values(blocks).filter(b => b.parent === id).map(b => b.id);
+  assert.deepEqual(kids('android'), [z.id], 'android shows the run, not "src · 1 inside"');
+  assert.equal(S.collapseChains({ a: f('a', null), b: f('a/b', 'a'), c: f('a/b/c.py', 'a/b', 'file') }).absorbed.size, 0, 'no run of two folders: unchanged');
+  // A folder left off the drawing does not count as what a folder holds.
+  const hid = { a: f('a', null), b: f('a/b', 'a'), c: f('a/b/c', 'a/b'), d: f('a/b/d', 'a/b'), e: f('a/b/c/e.py', 'a/b/c', 'file'), g: f('a/b/d/g.py', 'a/b/d', 'file') };
+  hid.d.status = 'missing';
+  const r = S.collapseChains(Object.fromEntries(Object.values(hid).map(b => [b.id, b])), b => b.status === 'missing');
+  assert.equal(r.blocks['a/b/c'].name, 'b › c');
+  assert.equal(S.shortName(z), 'modules › notifications', 'a chip names the run by its last two folders');
+  assert.equal(S.shortName({ name: 'x.py' }), 'x.py');
+  assert.equal(S.tailPath(['a', 'b']), 'a/b');
+  assert.equal(S.tailPath(['src', 'main', 'java', 'com', 'facebook', 'react', 'viewmanagers']), 'facebook/react/viewmanagers', 'a long run keeps the folders nearest the card');
+  assert.equal(S.slashBreaks('a/b'), 'a/\u200bb');
+}
+
+// A section header's small print is worded to fit instead of cut: "1 part · 94 more" when the rest does not fit.
+{
+  const S = load(FILES);
+  const parts = { title: 'android', sub: 'android', count: '1 part · 94 more', hint: 'click one to read its code' };
+  assert.equal(S.headerSub(parts, 2000, 20), 'android · 1 part · 94 more · click one to read its code', 'room for all');
+  assert.equal(S.headerSub(parts, 300, 20), '1 part · 94 more', 'a narrow section keeps the count');
+  assert.ok(!/…|more ins/.test(S.headerSub(parts, 120, 20)), 'never a cut wording');
+  assert.equal(S.headerSub(parts, 230, 20), '', 'no room even for the count: no small print');
+  const narrow = S.headerSub({ ...parts, sub: 'What each part does' }, 380, 20);
+  assert.ok(narrow.length * 0.3 * 20 <= 380 - 20 * 2.4 - 9 * 0.62 * 20, `fits: ${narrow}`);
+}
+
+// A title that would be cut takes width from neighbours whose titles fit with room to spare (the narrow
+// "cancelAllSch…nc.ts" beside a wide group card); nothing moves when every title fits.
+{
+  const S = load(FILES);
+  const need = S.titleNeed('cancelAllScheduledNotificationsAsync.ts', 10), spaced = S.titleNeed('Channel & badge', 10);
+  assert.ok(need > spaced, 'a long one-word name needs more than a short name that wraps');
+  assert.ok(S.titleNeed('notifications', 10) > S.titleNeed('Registration & token', 10), 'a name with no pieces needs all of itself');
+  const ws = S.giveRoom(['Registration & token', 'Channel & badge', 'cancelAllScheduledNotificationsAsync.ts'], [200, 200, 200], 150, 10);
+  assert.ok(Math.abs(sum(ws) - 600) < 1e-9, 'the row keeps its width');
+  assert.ok(ws[2] > 200 && ws[0] >= 150 && ws[1] >= 150, `the long name gets width: ${Array.from(ws)}`);
+  assert.deepEqual(Array.from(S.giveRoom(['a', 'b'], [200, 200], 150, 10)), [200, 200], 'all fit: unchanged');
+  assert.deepEqual(Array.from(S.moveRoom([300, 0], [200, 200], [300, 190])), [210, 190], 'only what there is to spare moves');
+}
 
 console.log('sections.js ok');

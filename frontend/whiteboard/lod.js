@@ -5,6 +5,7 @@ Output: Classes on them that hide text too small to read: a card shows all its t
 Processing: What a piece of text measures on screen is its font size times the zoom. Text under 11px is hidden.
   To stop text flickering when the zoom sits near the line, hidden text comes back only at 12px (hysteresis).
   A card keeps its title (at least 11.5px) unless that cuts it to a stub ("cl..."): then it is a plain block. A section's or frame's title grows up to 1.6x in its band, else hides.
+  The cards of one row share one title size (the smallest any of them fits at), so neighbours never swing tiny to huge.
   A one-word title too long for its card breaks between its pieces ("library_" + "access") and, still too long at the
   smallest size, is cut in its middle keeping a file's extension ("creden…ls.py"), never at its end.
   The decisions are pure functions (textVisible, cardLevel, titleFit, titleLegible, headerLevel, breakPieces, piecesFit,
@@ -151,6 +152,23 @@ Date: 2026-12-22
     return middleCut(name, t => t.length <= cut.length && drawnFits(t))
   }
 
+  /**
+   * Input: items ({el, key, fit}[]: cards with their row (same top and height; null for none) and own title size)
+   * Output: Array<[el, number | null]> (each card with the size its row shares: the smallest fit in it; null for a card
+   *   alone in its row or with no row, which keeps its own)
+   * Processing: Group by key, take each group's smallest fit.
+   */
+  function rowFits(items) {
+    const groups = new Map();
+    for (const it of items) { if (it.key == null) continue; if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); }
+    const out = [];
+    for (const it of items) {
+      const g = it.key == null ? null : groups.get(it.key);
+      out.push([it.el, g && g.length > 1 ? Math.min(...g.map(x => x.fit)) : null]);
+    }
+    return out;
+  }
+
   const GROW = 1.6; // a section or frame title may grow to 1.6x inside its header band before it is hidden
 
   /**
@@ -187,10 +205,13 @@ Date: 2026-12-22
     if (body === Infinity) body = title;
     const head = el.querySelector(':scope > header[style*="height"]');
     const w = el.offsetWidth, h = head ? head.offsetHeight : el.offsetHeight;
-    const text = (name?.textContent || '').trim(), word = Math.max(0, ...text.split(/\s+/).map(t => t.length));
+    // The title as drawn from afar: a folder prefix (<i>, hidden in title mode) does not count.
+    const own = name ? [...name.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : '';
+    const text = own || (name?.textContent || '').trim(), word = Math.max(0, ...text.split(/\s+/).map(t => t.length));
     const fit = titleFit(w, h, text.length, title, word);
     el.style.setProperty('--lod-fs', `${fit}px`);
-    return { kind: 'card', body: Math.min(body, title), fit, w, chars: text.length, name: name && el.classList.contains('nest-card') ? splitName(name) : null };
+    const row = el.classList.contains('nest-card') && !el.classList.contains('whole-card') && el.style.top ? `${parseFloat(el.style.top).toFixed(1)}|${parseFloat(el.style.height || el.offsetHeight).toFixed(1)}` : null;
+    return { kind: 'card', body: Math.min(body, title), fit, w, row, chars: text.length, name: name && el.classList.contains('nest-card') ? splitName(name) : null };
   }
 
   /**
@@ -260,7 +281,7 @@ Date: 2026-12-22
         if (!ok(s.fit)) {
           let lo = 0, hi = s.fit;
           for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid; }
-          if (lo > 0) { s.fit = lo; el.style.setProperty('--lod-fs', `${lo}px`); }
+          if (lo > 0) { s.fit = lo; s.rowFit = undefined; el.style.setProperty('--lod-fs', `${lo}px`); }
           fs = parseFloat(getComputedStyle(name).fontSize) || fs;
         }
       }
@@ -321,6 +342,15 @@ Date: 2026-12-22
       // Titles too long for their card at the smallest size are cut in the middle (after every class above is set,
       // so the sizes read here are the ones drawn).
       for (const el of els) { const s = seen.get(el); if (s.name && (s.level === 'title' || s.name.short)) shortenName(el, s, scale); }
+      // The cards of one row (same top and height) share one title size, the smallest any of them fits at (rowFits), so
+      // a short name is never drawn huge beside a long one drawn small; a title cut before is looked at again.
+      const rows = rowFits(els.filter(el => !el.dataset.tile).map(el => { const s = seen.get(el); return { el, s, key: s.row, fit: s.fit }; }));
+      for (const [el, fit] of rows) {
+        const s = seen.get(el);
+        if (s.rowFit === fit) continue;
+        s.rowFit = fit; el.style.setProperty('--lod-fs', `${fit ?? s.fit}px`);
+        if (s.name && s.name.short) { s.name.at = null; shortenName(el, s, scale); }
+      }
       // A card with any tile too small shows none of them, just how many it holds (no tiles left over its count).
       for (const card of host.querySelectorAll(':scope > .nest-card')) {
         const id = card.dataset.block, n = hidden.get(id) ? (tiles.get(id) || []).length : 0;
@@ -481,7 +511,7 @@ Date: 2026-12-22
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, apply, HIDE_BELOW, SHOW_AT, GROW };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);
