@@ -45,6 +45,8 @@ GRAMMAR = ('Answer with one line per group and nothing else:\n'
 STUB_RULE = '- You may add ^ID lines naming sibling groups (listed above) that these files talk to.'
 
 LLM = Callable[[str], str]
+Summarize = Callable[[str], str]
+"""Path -> one-line summary, asked only for the files a prompt shows (see fill_summaries)."""
 
 
 @dataclass
@@ -330,17 +332,45 @@ def slugify(text: str) -> str:
     return out[:30] or "group"
 
 
-# Input: llm (callable prompt -> text, or None for no model), files (paths or dicts), edges (iterable of (src, dst)), parent (Group | None), siblings (dict | None)
-# Output: Level
-# Processing: Ask the LLM for one level, retry up to twice with the errors, else (or with no LLM, without any call) fall back to folders; counts edges and stubs.
+# Input: fmap (dict[str, str] path -> summary, filled in place), summarize (Summarize | None)
+# Output: None
+# Processing: Summarise only what build_prompt shows: every file when they are listed, else files until each folder has one sample.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
+def fill_summaries(fmap: dict[str, str], summarize: Summarize | None) -> None:
+    if summarize is None:
+        return
+    paths = list(fmap)
+    if len(paths) <= MAX_FILE_LINES:
+        wanted = [p for p in paths if not fmap[p]]
+    else:
+        depth, sampled, wanted = fitting_depth(paths), set(), []
+        for p in paths:
+            if fmap[p]:
+                sampled.add(folder(p, depth))
+        for p in paths:
+            if folder(p, depth) in sampled:
+                continue
+            fmap[p] = " ".join(str(summarize(p) or "").split())
+            if fmap[p]:
+                sampled.add(folder(p, depth))
+    for p in wanted:
+        fmap[p] = " ".join(str(summarize(p) or "").split())
+
+
+# Input: llm (callable prompt -> text, or None for no model), files (paths or dicts), edges (iterable of (src, dst)), parent (Group | None), siblings (dict | None), summarize (Summarize | None)
+# Output: Level
+# Processing: Ask the LLM for one level (summarising only this level's shown files), retry twice with the errors, else fall back to folders; counts edges and stubs.
+# Changed by: Claude
+# Date: 2026-12-22
 def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]], parent: Group | None = None,
-               siblings: dict[str, list[str]] | None = None) -> Level:
+               siblings: dict[str, list[str]] | None = None, summarize: Summarize | None = None) -> Level:
     fmap = file_map(files)
     if parent is not None:
         keep = set(parent.files)
         fmap = {p: s for p, s in fmap.items() if p in keep}
+    if llm is not None:
+        fill_summaries(fmap, summarize)
     paths, edge_list = list(fmap), list(edges)
     prompt = build_prompt(fmap, edge_list, parent, siblings) if llm is not None else ""
     errors: list[str] = []
@@ -370,13 +400,14 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
 class Diagram:
     """A nested diagram drawn lazily: the top level on first use, a group's inside only when it is opened."""
 
-    # Input: llm (callable, or None to group by folder with no model), files (paths or dicts), edges (iterable of (src, dst))
+    # Input: llm (callable, or None to group by folder with no model), files (paths or dicts), edges (iterable of (src, dst)), summarize (Summarize | None)
     # Output: None
-    # Processing: Keep the static analysis results; no LLM call until a level is asked for.
+    # Processing: Keep the static analysis results; no LLM call, and no summary, until a level is asked for.
     # Changed by: Claude
-    # Date: 2026-12-21
-    def __init__(self, llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]]) -> None:
-        self.llm, self.files, self.edges = llm, list(files), list(edges)
+    # Date: 2026-12-22
+    def __init__(self, llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]],
+                 summarize: Summarize | None = None) -> None:
+        self.llm, self.files, self.edges, self.summarize = llm, list(files), list(edges), summarize
         self.levels: dict[str, Level] = {}
 
     # Input: none
@@ -386,7 +417,7 @@ class Diagram:
     # Date: 2026-12-21
     def top(self) -> Level:
         if "" not in self.levels:
-            self.levels[""] = draw_level(self.llm, self.files, self.edges)
+            self.levels[""] = draw_level(self.llm, self.files, self.edges, summarize=self.summarize)
         return self.levels[""]
 
     # Input: where (str, group ids joined by "/", e.g. "api/routes")
@@ -405,5 +436,6 @@ class Diagram:
         if not group.more:
             raise ValueError(f"group {gid!r} has nothing more inside; show its files")
         siblings = {g.id: g.files for g in level.groups if g.id != gid}
-        self.levels[where] = draw_level(self.llm, self.files, self.edges, parent=group, siblings=siblings)
+        self.levels[where] = draw_level(self.llm, self.files, self.edges, parent=group, siblings=siblings,
+                                         summarize=self.summarize)
         return self.levels[where]

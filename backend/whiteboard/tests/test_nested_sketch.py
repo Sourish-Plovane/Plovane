@@ -159,3 +159,37 @@ def test_prompt_size_bounded_for_300_files() -> None:
     fallback = draw_level(FakeLLM("bad"), files, edges)
     assert fallback.source == "fallback" and len(fallback.groups) <= MAX_GROUPS
     assert sum(len(g.files) for g in fallback.groups) == 300
+
+
+# Input: none
+# Output: None
+# Processing: Summaries are asked only for the files a level's prompt shows, never with no model, and at most one sample per folder when many.
+# Changed by: Claude
+# Date: 2026-12-22
+def test_summaries_are_lazy_per_level() -> None:
+    asked: list[str] = []
+
+    # Input: path (str)
+    # Output: str
+    # Processing: A fake summariser that records which files it was asked about.
+    # Changed by: Claude
+    # Date: 2026-12-22
+    def summarize(path: str) -> str:
+        asked.append(path)
+        return f"about {path.rsplit('/', 1)[-1]}"
+
+    paths = [f["path"] for f in FILES]
+    Diagram(None, paths, EDGES, summarize=summarize).top()
+    assert asked == []  # folders need no summaries
+    inner = 'group routes "Route handlers" @app/routes\ngroup boot "App setup" @app/main.py'
+    llm = FakeLLM(GOOD, inner)
+    diagram = Diagram(llm, paths, EDGES, summarize=summarize)
+    diagram.top()
+    assert sorted(asked) == sorted(paths) and "about orders.py" in llm.prompts[0]
+    asked.clear()
+    diagram.zoom("api")
+    assert sorted(asked) == ["app/main.py", "app/routes/auth.py", "app/routes/orders.py", "app/routes/users.py"]
+    many = [f"pkg{i % 15}/sub{i % 4}/module_{i}.py" for i in range(300)]
+    asked.clear()
+    Diagram(FakeLLM("bad"), many, [], summarize=summarize).top()
+    assert len(asked) <= 60 and len(set(asked)) == len(asked)

@@ -15,8 +15,12 @@ trained DRAW_SYSTEM prompt is not used here.
 
 from __future__ import annotations
 
+import ast
+import math
 import os
 import threading
+from collections import Counter
+from pathlib import Path
 from typing import Any, Callable
 
 from backend.whiteboard.engine import Context
@@ -39,7 +43,15 @@ NESTED_SYSTEM = ("You group the files of a software project into named parts for
 
 CACHE: dict[str, dict[str, Any]] = {}
 """Project root -> {"key": (code signature, mode), "diagram": Diagram}; one Diagram per project."""
+INPUTS: dict[str, dict[str, Any]] = {}
+"""Project root -> {"sig": code signature, "paths", "edges"}: one code version's static analysis, shared by both modes."""
+FILES: dict[str, dict[str, dict[str, Any]]] = {}
+"""Project root -> path -> {"stamp": (size, mtime), "parsed": (text, import nodes), "summary"}: an edit re-reads only that file."""
+STATS: Counter = Counter()
+"""How often inputs were built ("inputs"), files read ("reads") and summaries made ("summaries"); tests read it."""
 CACHE_LOCK = threading.Lock()
+INNER_PAD, INNER_HEAD, INNER_GAP = 20, 50, 30
+"""Inside an opened group's block: side padding, room for its title, and the gap between child blocks."""
 
 
 # Input: none
@@ -73,59 +85,151 @@ def model_for(ws: Any) -> Callable[[str], str] | None:
     return lambda prompt: llm_agent.complete(name, model, NESTED_SYSTEM, prompt, max_tokens=800)[0]
 
 
-# Input: ctx (Context)
-# Output: tuple[list[dict[str, str]], list[tuple[str, str]]]
-# Processing: Every code file's path and free one-line summary, and the imports between the project's own files; no AI.
+# Input: tree (ast.AST)
+# Output: list[ast.AST]
+# Processing: The import statements of a parsed file, walking statement bodies only (imports are statements), not every expression.
 # Changed by: Claude
-# Date: 2026-12-21
-def nested_inputs(ctx: Context) -> tuple[list[dict[str, str]], list[tuple[str, str]]]:
-    from backend.whiteboard import codegen
-    from backend.whiteboard.ops.diagram import CODE, MAX_BYTES
-    from backend.whiteboard.ops.project import imports_of, python_modules
-    from backend.whiteboard.ops.readable import free_summary
+# Date: 2026-12-22
+def import_nodes(tree: ast.AST) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    stack: list[Any] = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.append(node)
+            continue
+        for name in ("body", "orelse", "finalbody", "handlers", "cases"):
+            value = getattr(node, name, None)
+            if isinstance(value, list):
+                stack.extend(value)
+    return found
 
-    paths = [p for p in ctx.fs.files_under("") if p.endswith(CODE) and not p.endswith((".min.js", ".d.ts"))]
-    paths = sorted(sorted(paths, key=lambda p: (p.count("/"), p))[:MAX_INPUT_FILES])
-    modules = python_modules(ctx)
-    cache: dict[Any, Any] = {}
-    files: list[dict[str, str]] = []
-    edges: list[tuple[str, str]] = []
-    for path in paths:
+
+# Input: path (str), text (str)
+# Output: tuple[str | None, list[ast.AST] | None]
+# Processing: What project.imports_of needs from a file (its read_imports cache entry): Python import nodes, JS text, (None, None) if it does not parse.
+# Changed by: Claude
+# Date: 2026-12-22
+def parsed_imports(path: str, text: str) -> tuple[str | None, list[ast.AST] | None]:
+    from backend.whiteboard import codegen
+
+    language = codegen.language_of(path)
+    if language == "python":
+        try:
+            return "", import_nodes(ast.parse(text))
+        except (SyntaxError, ValueError):
+            return None, None
+    return (text, None) if language in ("javascript", "typescript") else ("", None)
+
+
+# Input: ctx (Context), root (Path), entries (dict[str, dict]), path (str)
+# Output: dict[str, Any] | None
+# Processing: A file's cached entry, read and parsed again only when its size or mtime changed; None when missing, too big or unreadable.
+# Changed by: Claude
+# Date: 2026-12-22
+def file_entry(ctx: Context, root: Path, entries: dict[str, dict[str, Any]], path: str) -> dict[str, Any] | None:
+    from backend.whiteboard.ops.diagram import MAX_BYTES
+
+    try:
+        info = os.stat(root / path)
+    except OSError:
+        return None
+    if info.st_size > MAX_BYTES:
+        return None
+    stamp = (info.st_size, info.st_mtime_ns)
+    entry = entries.get(path)
+    if entry is None or entry["stamp"] != stamp:
         try:
             text = ctx.fs.read(path)
         except Exception:  # noqa: BLE001  (binary or unreadable files are left out)
-            continue
-        if len(text) > MAX_BYTES:
-            continue
-        files.append({"path": path, "summary": free_summary(path, text)})
+            return None
+        STATS["reads"] += 1
+        entry = entries[path] = {"stamp": stamp, "parsed": parsed_imports(path, text), "summary": None}
+    return entry
+
+
+# Input: root (Path), entries (dict[str, dict]), path (str)
+# Output: str
+# Processing: A file's free one-line summary (readable.free_summary), made the first time a prompt shows the file and kept with its entry.
+# Changed by: Claude
+# Date: 2026-12-22
+def summary_of(root: Path, entries: dict[str, dict[str, Any]], path: str) -> str:
+    from backend.whiteboard.ops.readable import free_summary
+
+    entry = entries.get(path)
+    if entry is not None and entry["summary"] is not None:
+        return entry["summary"]
+    try:
+        text = (root / path).read_text(encoding="utf-8", errors="replace")
+        summary = free_summary(path, text)
+    except Exception:  # noqa: BLE001  (a file gone since the scan simply has no summary)
+        summary = ""
+    STATS["summaries"] += 1
+    if entry is not None:
+        entry["summary"] = summary
+    return summary
+
+
+# Input: ctx (Context)
+# Output: tuple[list[str], list[tuple[str, str]]]
+# Processing: Every code file's path and the imports between the project's own files; no AI, no summaries, unchanged files not re-read.
+# Changed by: Claude
+# Date: 2026-12-22
+def nested_inputs(ctx: Context) -> tuple[list[str], list[tuple[str, str]]]:
+    from backend.whiteboard import codegen
+    from backend.whiteboard.ops.diagram import CODE
+    from backend.whiteboard.ops.project import imports_of, python_modules
+
+    paths = [p for p in ctx.fs.files_under("") if p.endswith(CODE) and not p.endswith((".min.js", ".d.ts"))]
+    paths = sorted(sorted(paths, key=lambda p: (p.count("/"), p))[:MAX_INPUT_FILES])
+    root = ctx.ws.root.resolve()
+    entries = FILES.setdefault(str(root), {})
+    parsed: dict[Any, Any] = {}
+    for path in paths:
+        entry = file_entry(ctx, root, entries, path)
+        if entry is not None:
+            parsed[path] = entry["parsed"]
+    for gone in set(entries) - set(parsed):
+        del entries[gone]
+    modules = python_modules(ctx)
+    edges: list[tuple[str, str]] = []
+    for path in parsed:
         if codegen.language_of(path):
             try:
-                found = imports_of(ctx, path, modules, cache)
+                found = imports_of(ctx, path, modules, parsed)
             except Exception:  # noqa: BLE001  (a file that does not parse simply has no arrows)
                 found = []
             edges += [(path, other) for other in dict.fromkeys(found) if other != path]
-    kept = {f["path"] for f in files}
-    return files, [(a, b) for a, b in edges if b in kept]
+    kept = [p for p in paths if p in parsed]
+    return kept, [(a, b) for a, b in edges if b in parsed]
 
 
 # Input: ctx (Context)
 # Output: Diagram
-# Processing: This project's Diagram, made again only when the code or the mode (AI or folders) changed.
+# Processing: This project's Diagram: inputs built once per code version, the Diagram again only when the code or the mode (AI or folders) changed.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
 def diagram_for(ctx: Context) -> Diagram:
     from backend.whiteboard.ops.diagram import code_signature
 
     llm = model_for(ctx.ws)
-    root = str(ctx.ws.root.resolve())
-    key = (code_signature(ctx.ws.root), "ai" if llm else "folders")
+    root_path = ctx.ws.root.resolve()
+    root = str(root_path)
+    sig = code_signature(ctx.ws.root)
+    key = (sig, "ai" if llm else "folders")
     with CACHE_LOCK:
         held = CACHE.get(root)
         if held is None or held["key"] != key:
-            files, edges = nested_inputs(ctx)
-            if not files:
+            inputs = INPUTS.get(root)
+            if inputs is None or inputs["sig"] != sig:
+                paths, edges = nested_inputs(ctx)
+                STATS["inputs"] += 1
+                inputs = INPUTS[root] = {"sig": sig, "paths": paths, "edges": edges}
+            if not inputs["paths"]:
                 raise OpError("NOT_FOUND", "this project has no code yet to draw from")
-            diagram = Diagram(llm, files, edges)
+            entries = FILES.setdefault(root, {})
+            diagram = Diagram(llm, inputs["paths"], inputs["edges"],
+                              summarize=lambda path: summary_of(root_path, entries, path))
             diagram.lock = threading.Lock()  # type: ignore[attr-defined]  (one model call per level at a time)
             held = CACHE[root] = {"key": key, "diagram": diagram}
     return held["diagram"]
@@ -222,22 +326,139 @@ def nested_level(ctx: Context, where: str = "") -> dict[str, Any]:
 
 # Input: ctx (Context), reply (dict[str, Any])
 # Output: list[str]
-# Processing: Draw a level's /sketch lines on the board and mark each group's block with its path, so the frontend can open it.
+# Processing: Draw a level on the board: the top level as top-level blocks, an opened group's inside as children of that group's block.
 # Changed by: Claude
-# Date: 2026-12-21
+# Date: 2026-12-22
 def apply_level(ctx: Context, reply: dict[str, Any]) -> list[str]:
     from backend.whiteboard.ops.sketch import find
 
+    if reply["where"]:
+        return apply_inside(ctx, reply)
     if not reply["sketch"]:
         return []
     drawn = ctx.execute("sketch", {"script": reply["sketch"]})
     for group in reply["groups"]:
-        block = find(ctx, group["block"])
+        block = nested_block(ctx, group["path"], top=True) or find(ctx, group["block"])
         if block is not None:
             ctx.require(block)
-            block.meta["nested"] = {"path": group["path"], "more": group["more"], "files": group["file_count"],
-                                    "by": reply["mode"]}
+            block.meta["nested"] = nested_meta(group, reply)
     return list(drawn.get("changes", []))
+
+
+# Input: group (dict[str, Any]), reply (dict[str, Any])
+# Output: dict[str, Any]
+# Processing: The meta.nested mark a group's block carries, so the frontend can open it.
+# Changed by: Claude
+# Date: 2026-12-22
+def nested_meta(group: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any]:
+    return {"path": group["path"], "more": group["more"], "files": group["file_count"], "by": reply["mode"]}
+
+
+# Input: ctx (Context), path (str), top (bool)
+# Output: Block | None
+# Processing: The block marked as the nested group at this path (with top, only a top-level one), or None.
+# Changed by: Claude
+# Date: 2026-12-22
+def nested_block(ctx: Context, path: str, top: bool = False) -> Any:
+    for block in ctx.board.blocks.values():
+        if (block.meta.get("nested") or {}).get("path") == path and not (top and block.parent):
+            return block
+    return None
+
+
+# Input: ctx (Context), name (str), holder (Block)
+# Output: str
+# Processing: A child block name no other services-layer block uses (sketch finds blocks by name), qualified by the holder's name if needed.
+# Changed by: Claude
+# Date: 2026-12-22
+def free_name(ctx: Context, name: str, holder: Any) -> str:
+    from backend.whiteboard.ops.sketch import find
+
+    for candidate in [name, clean_name(f"{name} ({holder.name})")] + [f"{name[:30]} {n}" for n in range(2, 99)]:
+        if find(ctx, candidate) is None:
+            return candidate
+    return f"{name[:30]} {len(ctx.board.blocks)}"
+
+
+# Input: ctx (Context), reply (dict[str, Any])
+# Output: list[str]
+# Processing: Draw an opened group's inner groups as children of its block (drawing the levels above first if needed), with labelled import arrows.
+# Changed by: Claude
+# Date: 2026-12-22
+def apply_inside(ctx: Context, reply: dict[str, Any]) -> list[str]:
+    from backend.whiteboard.ops.arrows import new_arrow
+    from backend.whiteboard.ops.sketch import arrow_type, find
+
+    where = reply["where"]
+    up = where.rsplit("/", 1)[0] if "/" in where else ""
+    changes: list[str] = []
+    holder = nested_block(ctx, where)
+    if holder is None:  # open a group not drawn yet: draw the level it sits in first
+        changes += apply_level(ctx, nested_level(ctx, up))
+        holder = nested_block(ctx, where)
+    if holder is None:
+        raise OpError("NOT_FOUND", f"the group {where!r} is not on this whiteboard; apply the level above first")
+    ctx.require(holder)
+    blocks: dict[str, Any] = {}
+    children = []
+    for group in reply["groups"]:
+        block = nested_block(ctx, group["path"])
+        if block is not None and block.parent != holder.id and block.meta.get("sketch"):
+            ctx.require(block)  # drawn loose by an older apply: move it inside its group
+            block.parent = holder.id
+            changes.append(f"moved {block.id} into {holder.id}")
+        if block is None or block.parent != holder.id:
+            block = ctx.new_block("service", free_name(ctx, group["block"], holder), layer=holder.layer,
+                                  parent=holder.id, id_hint=group["path"].replace("/", "-"))
+            block.meta.update({"sketch": True, "by": ctx.actor})
+            changes.append(f"added service {block.id} in {holder.id}")
+        else:
+            ctx.require(block)
+        block.meta["nested"] = nested_meta(group, reply)
+        blocks[group["id"]] = block
+        children.append(block)
+    for stub in reply["stubs"]:
+        block = nested_block(ctx, f"{up}/{stub['id']}" if up else stub["id"]) or find(ctx, stub["block"])
+        if block is not None:
+            blocks[stub["id"]] = block
+    for edge in reply["edges"]:
+        a, b = blocks.get(edge["from"]), blocks.get(edge["to"])
+        if a is None or b is None or a.id == b.id:
+            continue
+        label = imports_label(edge["count"])
+        ctx.require(a)
+        arrow = next((x for x in ctx.board.arrows.values() if x.source == a.id and x.target == b.id), None)
+        if arrow is None:
+            arrow = new_arrow(ctx, a, b, arrow_type(a, b))
+            arrow.meta["sketch"] = True
+            changes.append(f"linked {a.id} -> {b.id}")
+        arrow.style["label"] = label
+    changes += lay_out_inside(holder, children)
+    return changes
+
+
+# Input: holder (Block), children (list[Block])
+# Output: list[str]
+# Processing: Place child blocks in a grid inside their holder (positions are relative to it) and grow the holder to fit; pinned blocks stay.
+# Changed by: Claude
+# Date: 2026-12-22
+def lay_out_inside(holder: Any, children: list[Any]) -> list[str]:
+    from backend.whiteboard.model import pinned
+
+    if not children:
+        return []
+    columns = max(1, math.ceil(math.sqrt(len(children))))
+    cell_w = max(b.w for b in children) + INNER_GAP
+    cell_h = max(b.h for b in children) + INNER_GAP
+    for index, block in enumerate(children):
+        if not pinned(block, "x", "y"):
+            block.x = INNER_PAD + (index % columns) * cell_w
+            block.y = INNER_HEAD + (index // columns) * cell_h
+    rows = math.ceil(len(children) / columns)
+    if not pinned(holder, "w", "h"):
+        holder.w = max(holder.w, INNER_PAD * 2 + columns * cell_w - INNER_GAP)
+        holder.h = max(holder.h, INNER_HEAD + rows * cell_h - INNER_GAP + INNER_PAD)
+    return [f"laid out {len(children)} blocks in {holder.id}"]
 
 
 # Input: ctx (Context), where (str), apply (bool)
