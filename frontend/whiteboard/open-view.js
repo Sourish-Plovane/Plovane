@@ -23,7 +23,7 @@ Date: 2026-12-22
   const op = (name, args = {}) => wb.request('op', { method: 'POST', body: JSON.stringify({ op: name, args }) }).then(d => d.result || {})
 
   const KIND_ICON = { agent: '🤖', service: '⚙️', server: '🖥️', external: '🌐', database: '🗄️', queue: '📬', endpoint: '🔌', folder: '📁', group: '🗂️', file: '📄', function: '🔧', class: '🧩', step: '👣', code: '💻', note: '📝' }
-  const LANG_ICON = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], css: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], markdown: ['¶', '#E4E4EA'], json: ['{}', '#B8F2C8'], cpp: ['C+', '#A9C7FF'], shell: ['$', '#C8F5A0'] }
+  const LANG_ICON = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], css: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], markdown: ['¶', '#E4E4EA'], json: ['{}', '#B8F2C8'], cpp: ['C+', '#A9C7FF'], shell: ['$', '#C8F5A0'], java: ['Jv', '#FFC79A'], kotlin: ['Kt', '#D9C2FF'], swift: ['Sw', '#FFB3A3'], objc: ['M', '#B5D3FF'] }
   const OUTSIDE = new Set(['external'])
   const MIDDLE = new Set(['service', 'database', 'queue', 'server'])
   const KIND_NAME = { agent: 'AI agent', external: 'Outside API', service: 'Service', database: 'Database', queue: 'Queue', server: 'Server', folder: 'Folder' }

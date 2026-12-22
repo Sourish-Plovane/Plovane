@@ -31,7 +31,7 @@ Date: 2026-11-14
   // Live activity feed, AI runs by id, blocks to highlight after the next redraw, providers with keys.
   const activity=[];const runs={};let flashIds=new Set(),refreshTimer=null,providerList=[];
   const kinds = {agent:'🤖',service:'⚙️',server:'🖥️',external:'🌐',database:'🗄️',queue:'📬',endpoint:'🔌',folder:'📁',group:'🗂️',file:'📄',function:'🔧',class:'🧩',step:'👣',code:'💻',scan:'🔍',note:'📝',slot:'⬜'};
-  const LANG_ICONS = {python:['Py','#9CC8FF'],javascript:['JS','#FFF07A'],typescript:['TS','#8EC5FF'],css:['#','#D3BCFF'],html:['<>','#FFB899'],markdown:['¶','#E4E4EA'],json:['{}','#B8F2C8'],cpp:['C+','#A9C7FF'],shell:['$','#C8F5A0']};
+  const LANG_ICONS = {python:['Py','#9CC8FF'],javascript:['JS','#FFF07A'],typescript:['TS','#8EC5FF'],css:['#','#D3BCFF'],html:['<>','#FFB899'],markdown:['¶','#E4E4EA'],json:['{}','#B8F2C8'],cpp:['C+','#A9C7FF'],shell:['$','#C8F5A0'],java:['Jv','#FFC79A'],kotlin:['Kt','#D9C2FF'],swift:['Sw','#FFB3A3'],objc:['M','#B5D3FF']};
   /**
    * Input: b (object)
    * Output: string
@@ -375,7 +375,7 @@ Date: 2026-11-14
   function codeLines(source){if(!source)return null;if(source.inline!=null)return String(source.inline).split('\n');const entry=nest.code[source.path];
     if(!entry){nest.code[source.path]={loading:true};request('command',{method:'POST',body:JSON.stringify({command:`/open ${quoteArg(source.path)}`})}).then(d=>{nest.code[source.path]={text:d.result?.content??''};render()}).catch(e=>{nest.code[source.path]={error:e.message};render()});return null}
     if(entry.error)return ['// '+entry.error];if(entry.text==null)return null;const all=entry.text.split('\n');return all.slice(source.from-1,Math.min(all.length,source.to))}
-  const KW=new Set('def class return if elif else for while try except finally with as import from raise yield lambda pass break continue and or not in is None True False async await function const let var new this export default switch case throw catch typeof interface type extends implements public private static void null undefined true false self'.split(' '));
+  const KW=new Set('def class return if elif else for while try except finally with as import from raise yield lambda pass break continue and or not in is None True False async await function const let var new this export default switch case throw catch typeof interface type extends implements public private static void null undefined true false self package fun val override final abstract protected internal companion func guard nil struct enum protocol extension super'.split(' '));
   /**
    * Input: line (string)
    * Output: string

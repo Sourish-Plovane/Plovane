@@ -34,7 +34,8 @@ Date: 2026-12-22
   // header shows "Py" or "JS" rather than a glyph too small to read.
   const BADGES = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], cpp: ['C+', '#A9C7FF'] };
   const OTHER_BADGES = { css: ['#', '#D3BCFF'], scss: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], htm: ['<>', '#FFB899'], md: ['¶', '#E4E4EA'],
-    json: ['{}', '#B8F2C8'], sh: ['$', '#C8F5A0'], bash: ['$', '#C8F5A0'], yml: ['Y', '#E4E4EA'], yaml: ['Y', '#E4E4EA'], toml: ['T', '#E4E4EA'] };
+    json: ['{}', '#B8F2C8'], sh: ['$', '#C8F5A0'], bash: ['$', '#C8F5A0'], yml: ['Y', '#E4E4EA'], yaml: ['Y', '#E4E4EA'], toml: ['T', '#E4E4EA'],
+    java: ['Jv', '#FFC79A'], kt: ['Kt', '#D9C2FF'], kts: ['Kt', '#D9C2FF'], swift: ['Sw', '#FFB3A3'], m: ['M', '#B5D3FF'], mm: ['M', '#B5D3FF'] };
 
   /**
    * Input: path (string)

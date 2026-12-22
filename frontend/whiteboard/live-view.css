@@ -28,7 +28,7 @@
 .orch-count { margin-left:auto; padding-left:.8em; font-weight:700; opacity:.8; }
 
 /* One-line summaries on tiles (one layer up from the code). */
-.nest-tile .tile-sum { display:block; margin-top:.25em; font-size:.62em; line-height:1.3; color:var(--muted,#6b7280); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; opacity:clamp(0, calc((var(--w) * var(--z) - 110) / 60), 1); }
+.nest-tile .tile-sum { display:block; margin-top:.25em; font-size:max(.62em, calc(11.5px / var(--z, 1))); /* never under 11.5px on screen */ line-height:1.3; color:var(--muted,#6b7280); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; opacity:clamp(0, calc((var(--w) * var(--z) - 110) / 60), 1); }
 
 /* API arrows coloured by live requests; red labels can be clicked for the AI's explanation. */
 .connections path.live-pass { stroke:#1e8e3e !important; stroke-width:2.4; }

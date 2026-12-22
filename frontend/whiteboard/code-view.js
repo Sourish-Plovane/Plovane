@@ -57,8 +57,9 @@ Date: 2026-12-22
     }))
   }
 
-  const LANGUAGES = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp', cu: 'cpp' }
-  const LABELS = { python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', cpp: 'C / C++', text: 'Text' }
+  const LANGUAGES = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp', cu: 'cpp',
+    java: 'java', kt: 'kotlin', kts: 'kotlin', swift: 'swift', m: 'objc', mm: 'objc' }
+  const LABELS = { python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', cpp: 'C / C++', java: 'Java', kotlin: 'Kotlin', swift: 'Swift', objc: 'Objective-C', text: 'Text' }
   const languageOf = path => LANGUAGES[(path.split('.').pop() || '').toLowerCase()] || 'text'
 
   // File text, fetched once per focus and kept briefly so zooming doesn't refetch.
@@ -89,6 +90,10 @@ Date: 2026-12-22
     javascript: words(JS),
     typescript: words(JS + ' interface type enum implements private public protected readonly declare namespace'),
     cpp: words('auto bool break case char class const continue default define delete do double else endif enum extern false float for if ifdef ifndef include inline int long namespace new nullptr private protected public return short signed sizeof static struct switch template this true typedef unsigned using virtual void volatile while byte uint8_t uint16_t uint32_t int8_t int16_t int32_t size_t String'),
+    java: words('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long native new null package private protected public return short static super switch synchronized this throw throws transient true false try var void volatile while record sealed permits yield'),
+    kotlin: words('abstract as break by catch class companion const constructor continue data do else enum false final finally for fun get if import in init inline interface internal is lateinit null object open operator out override package private protected public return sealed set super suspend this throw true try typealias val var vararg when where while'),
+    swift: words('as associatedtype async await break case catch class continue default defer deinit do else enum extension fallthrough false fileprivate final for func guard if import in init inout internal is lazy let mutating nil open operator override private protocol public repeat rethrows return self Self static struct subscript super switch throw throws true try typealias var weak where while'),
+    objc: words('auto BOOL break case char class const continue default do double else enum extern float for id if implementation import include instancetype int interface long nil NO nonatomic nullable nonnull property protocol readonly return self short signed sizeof static strong struct super switch typedef unsigned void weak while YES end synthesize selector'),
     text: new Set(),
   }
   const tok = (cls, text) => `<span class="tk-${cls}">${esc(text)}</span>`
@@ -118,7 +123,7 @@ Date: 2026-12-22
       }
       if (cLike && rest.startsWith('/*')) { state.block = true; continue }
       if ((hashComment && rest[0] === '#') || (cLike && rest.startsWith('//'))) { out += tok('cm', rest); break }
-      if (language === 'cpp' && rest[0] === '#' && !line.slice(0, i).trim() && (m = rest.match(/^#\s*\w+/))) { out += tok('kw', m[0]); i += m[0].length; continue }
+      if ((language === 'cpp' || language === 'objc') && rest[0] === '#' && !line.slice(0, i).trim() && (m = rest.match(/^#\s*\w+/))) { out += tok('kw', m[0]); i += m[0].length; continue }
       if ((m = rest.match(/^("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?)/))) { out += tok('str', m[0]); i += m[0].length; continue }
       if ((m = rest.match(/^\d[\w.]*/))) { out += tok('num', m[0]); i += m[0].length; continue }
       if ((m = rest.match(/^[A-Za-z_]\w*/))) {
