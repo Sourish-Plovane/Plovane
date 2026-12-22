@@ -397,3 +397,118 @@ def test_js_not_functions(tmp_path):
                     "if (ready) {\n  go()\n}\nconst real = (x) => x\n")
     sigs = [item["sig"] for item in outline_file(path)["items"]]
     assert sigs == ["real = (x) =>"], sigs
+
+
+TS_GAPS = (
+    "export enum Status {\n  On = 'on',\n  Off = 'off',\n}\n"                                  # 1-4
+    "export namespace util {\n  export function id<T>(x: T): T {\n    return x\n  }\n}\n"      # 5-9
+    "declare global {\n  interface Disposable {\n    dispose(): void;\n  }\n}\n"                # 10-14
+    "export abstract class Page<T = () => void> {\n"                                             # 15
+    "  abstract goto(url: string): Promise<void>;\n"                                             # 16
+    "  abstract get mouse(): Mouse;\n"                                                           # 17
+    "  async evaluate<\n    Params extends unknown[],\n    Func extends (...a: Params) => unknown = () => void,\n"  # 18-20
+    "  >(fn: Func): Promise<Map<string, Params>> {\n    return run(fn)\n  }\n"                      # 21-23
+    "  [Symbol.iterator](): Iterator<T> {\n    return this.items()\n  }\n"                          # 24-26
+    "  \"~validate\"(data: unknown): boolean {\n    return true\n  }\n"                              # 27-29
+    "  catch(onRejected: unknown) {\n    return this\n  }\n"                                       # 30-32
+    "  static Guard = class Guard {\n    release() {}\n  };\n"                                     # 33-35
+    "  kind(type: string): 'a' | 'b' {\n    return type as 'a'\n  }\n"                             # 36-38
+    "}\n"                                                                                         # 39
+    "export type Merge<U, V> =\n  // fast path\n  keyof U & keyof V extends never\n    ? U & V\n    : V;\n"  # 40-44
+    "export type Option = Map<\n  string,\n  number\n>;\n"                                        # 45-48
+    "export interface Req\n  extends Base,\n    Omit<Opts, 'a'> {\n  secure: false;\n}\n"            # 49-53
+    "import {\n  type Locator,\n} from './x';\n"                                                  # 54-56
+    "export function on(\n  handler: (event: string) => void,\n  done: () => void = () => {},\n): void {\n  handler('x')\n}\n"  # 57-62
+)
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: TypeScript the outline used to miss or cut: enums, namespaces, declare global, abstract members, multi-line generics with arrow defaults, computed and quoted names, Promise.catch-style methods, class-valued fields, string-literal return types, type aliases past comments and <>, multi-line interface heritage; an import's `type X` and parameter types are not definitions.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_ts_declarations(tmp_path):
+    path = tmp_path / "a.ts"
+    path.write_text(TS_GAPS)
+    from ml.evaluation.whiteboard_accuracy.outline_ranges import flatten
+
+    found = {item["sig"]: tuple(item["lines"]) for item in flatten(outline_file(path)["items"])}
+    assert found == {
+        "enum Status": (1, 4), "namespace util": (5, 9), "id(x: T)": (6, 8), "namespace global": (10, 14),
+        "type Disposable": (11, 13), "class Page": (15, 39), "abstract goto(url: string)": (16, 16),
+        "abstract get mouse()": (17, 17), "async evaluate(fn: Func)": (18, 23), "[Symbol.iterator]()": (24, 26),
+        '"~validate"(data: unknown)': (27, 29), "catch(onRejected: unknown)": (30, 32), "class Guard": (33, 35),
+        "release()": (34, 34), "kind(type: string)": (36, 38), "type Merge": (40, 44), "type Option": (45, 48),
+        "type Req": (49, 53), "on( handler: (event: string) => void, done: () => void = () => {}, )": (57, 62),
+    }, found
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Modern JS: #private and bracketed dotted assignments, generator and computed-name methods after a body, a delete() method next to a statement, and an arrow whose condition runs past a comment line.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_modern_js(tmp_path):
+    path = tmp_path / "a.mjs"
+    path.write_text(
+        "export default class Cache {\n  static {\n    init()\n  }\n  constructor() {\n"            # 1-5
+        "    this.#isStale = index => {\n      return false\n    }\n"                              # 6-8
+        "    Proxy[name].add = (...args) => go(args)\n  }\n"                                       # 9-10
+        "  *#indexes() {\n    yield 1\n  }\n  async *[Symbol.asyncIterator]() {\n    yield 2\n  }\n"  # 11-16
+        "  get ['async']() {\n    return true\n  }\n  delete(k) {\n    return this.#delete(k)\n  }\n"  # 17-22
+        "  #delete(k) {\n    delete this.map[k]\n  }\n}\n"                                         # 23-26
+        "export const isReadable = (s) => !!s &&\n  typeof s === 'object' &&\n  // a comment line\n"  # 27-29
+        "  s.pipe !== undefined;\n")                                                               # 30
+    from ml.evaluation.whiteboard_accuracy.outline_ranges import flatten
+
+    found = {item["sig"]: tuple(item["lines"]) for item in flatten(outline_file(path)["items"])}
+    assert found == {
+        "class Cache": (1, 26), "constructor()": (5, 10), "this.#isStale(index)": (6, 8),
+        "Proxy[name].add(...args)": (9, 9), "#indexes()": (11, 13), "async [Symbol.asyncIterator]()": (14, 16),
+        "get ['async']()": (17, 19), "delete(k)": (20, 22), "#delete(k)": (23, 25),
+        "isReadable = (s) =>": (27, 30),
+    }, found
+    assert read_symbol(path, "Cache.delete")["code"].startswith("  delete(k)")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Python definitions under if TYPE_CHECKING / try / else at module and class level are listed, and a nested class's methods follow it marked "of".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_python_guarded_and_nested(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_text(
+        "import typing as t\nif t.TYPE_CHECKING:\n    class Client(t.Protocol):\n        def get(self, key: str) -> bytes: ...\n"
+        "try:\n    import fast\nexcept ImportError:\n    def fast(x):\n        return x\n"
+        "class Outer:\n    class Meta:\n        @property\n        def name(\n            self,\n        ) -> str:\n"
+        "            return 'n'\n    if True:\n        async def run(self):\n            pass\n")
+    items = outline_file(path)["items"]
+    assert [(i["sig"], i["lines"]) for i in items] == [
+        ("class Client(t.Protocol)", [3, 4]), ("def fast(x)", [8, 9]), ("class Outer", [10, 19])]
+    assert items[0]["members"] == [{"sig": "def get(self, key: str) -> bytes", "lines": [4, 4]}]
+    assert items[2]["members"] == [
+        {"sig": "class Meta", "lines": [11, 16]},
+        {"sig": "def name(self) -> str", "lines": [13, 16], "of": "Meta"},
+        {"sig": "async def run(self)", "lines": [18, 19]}]
+    assert read_symbol(path, "Meta.name")["code"].lstrip().startswith("def name(")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: catch(e){ after a try block is a statement but catch()/finally() methods after other methods are listed; a regex inside a template's ${ } does not unbalance the function around it; a line ending in a string literal ends its arrow.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_js_catch_and_literals(tmp_path):
+    path = tmp_path / "a.js"
+    path.write_text(
+        "function load() {\n  try {\n    go()\n  }catch(e){\n    stop(e)\n  }finally(){\n  }\n}\n"          # 1-8
+        "class Lazy {\n  then(a) {\n    return a\n  }\n  catch(b) {\n    return b\n  }\n  finally(c) {\n    return c\n  }\n}\n"  # 9-19
+        "function label(v) {\n  return `${/[-+*/%]|\\?/.test(v) ? 'a' : 'b'} ${v}`;\n}\n"                  # 20-22
+        "const isNull = c => c.value === '<0.0.0-0'\nconst isAny = c => c.value === ''\n\nconst next = 1\n")  # 23-26
+    from ml.evaluation.whiteboard_accuracy.outline_ranges import flatten
+
+    found = {item["sig"]: tuple(item["lines"]) for item in flatten(outline_file(path)["items"])}
+    assert found == {"load()": (1, 8), "class Lazy": (9, 19), "then(a)": (10, 12), "catch(b)": (13, 15),
+                     "finally(c)": (16, 18), "label(v)": (20, 22), "isNull = c =>": (23, 23),
+                     "isAny = c =>": (24, 24)}, found

@@ -13,6 +13,7 @@ def are counted separately ("misses_decorators"): the def itself is covered.
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 from typing import Any
 
@@ -85,9 +86,9 @@ REGEX_BEFORE = set("(,=:[!&|?{};+-*%<>~^\n")
 
 # Input: source (str)
 # Output: list[str]
-# Processing: Each line of JS/TS source with strings, templates, comments and regexes blanked to spaces, brackets kept.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Each line of JS/TS source with strings, templates, comments and regexes blanked to spaces, brackets kept; a string or regex keeps a " at each end and a template a ` where it opens and a \\ where it closes, so a line ending in a literal does not look like one ending in an operator.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def code_only(source: str) -> list[str]:
     out = []
     i, n = 0, len(source)
@@ -99,20 +100,20 @@ def code_only(source: str) -> list[str]:
         if templates and ch == "}" and depth == templates[-1]:
             templates.pop()
             i = scan_template(source, i + 1, out, templates, depth)
-            last = "`"
+            last = "{" if source[i - 1:i] == "{" else "`"  # after ${ an expression starts: a / there opens a regex
             continue
         if ch in "\"'":
             j = i + 1
             while j < n and source[j] != ch and source[j] != "\n":
                 j += 2 if source[j] == "\\" else 1
-            out.append(" " * (min(j, n - 1) - i + 1) if j < n and source[j] == ch else " " * (j - i))
+            out.append('"' + " " * (j - i - 1) + '"' if j < n and source[j] == ch else " " * (j - i))
             i = j + 1 if j < n and source[j] == ch else j
             last = ch
             continue
         if ch == "`":
-            out.append(" ")
+            out.append("`")
             i = scan_template(source, i + 1, out, templates, depth)
-            last = "`"
+            last = "{" if source[i - 1:i] == "{" else "`"  # after ${ an expression starts: a / there opens a regex
             continue
         if source.startswith("//", i):
             j = source.find("\n", i)
@@ -141,7 +142,7 @@ def code_only(source: str) -> list[str]:
                     break
                 j += 1
             if j < n and source[j] == "/":
-                out.append(" " * (j - i + 1))
+                out.append('"' + " " * (j - i - 1) + '"')
                 i = j + 1
                 last = "/"
                 continue
@@ -160,9 +161,9 @@ def code_only(source: str) -> list[str]:
 
 # Input: source (str), i (int), out (list[str]), templates (list[int]), depth (int)
 # Output: int
-# Processing: Blank a template literal's text from i up to its closing backtick or a ${, returning where scanning resumes.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Blank a template literal's text from i up to its closing backtick (marked \\) or a ${, returning where scanning resumes.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def scan_template(source: str, i: int, out: list[str], templates: list[int], depth: int) -> int:
     n = len(source)
     while i < n:
@@ -172,7 +173,7 @@ def scan_template(source: str, i: int, out: list[str], templates: list[int], dep
             i += 2
             continue
         if c == "`":
-            out.append(" ")
+            out.append("\\")
             return i + 1
         if source.startswith("${", i):
             out.append("  ")
@@ -183,25 +184,33 @@ def scan_template(source: str, i: int, out: list[str], templates: list[int], dep
     return i
 
 
-# Input: lines (list[str]), start (int)
+# Input: lines (list[str]), start (int), angles (bool), raw (list[str] | None)
 # Output: int
-# Processing: The last line (1-based) of the JS/TS statement that begins on line `start` of blanked code lines.
-# Changed by: Claude
-# Date: 2026-12-21
-def js_statement_end(lines: list[str], start: int) -> int:
+# Processing: The last line (1-based) of the JS/TS statement that begins on line `start` of blanked code lines (TypeScript, angles: a comma inside <> type parameters does not end it; raw: a next line that is a quoted key starts a new member).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_statement_end(lines: list[str], start: int, angles: bool = False, raw: list[str] | None = None) -> int:
     stack: list[str] = []
-    pairs = {")": "(", "]": "[", "}": "{"}
+    pairs = {")": "(", "]": "[", "}": "{", "\\": "`"}
     seen = False
+    angle = 0  # open TypeScript <> outside other brackets
     # A member of an object or class ends at a comma or at a bracket it never opened;
     # a var/let/const declaration may list several names after commas.
     declaration = lines[start - 1].lstrip().startswith(("var ", "let ", "const "))
+    # a TypeScript class or interface lists its heritage with commas (extends A, B / implements C, D)
+    declaration = declaration or (angles and bool(re.match(r"(?:(?:export|default|declare|abstract)\s+)*(?:class|interface)\s",
+                                                           lines[start - 1].lstrip())))
     for number in range(start - 1, len(lines)):
         text = lines[number]
-        for ch in text:
-            if ch in "([{":
+        for col, ch in enumerate(text):
+            if angles and not stack and ch == "<":
+                angle += 1
+            elif angles and not stack and ch == ">" and angle and text[col - 1:col] != "=":
+                angle -= 1
+            if ch in "([{`":
                 stack.append(ch)
                 seen = True
-            elif ch in ")]}":
+            elif ch in ")]}\\":
                 if not stack:
                     leading = text.lstrip().startswith(ch)
                     return max(start, number) if leading else number + 1
@@ -211,18 +220,24 @@ def js_statement_end(lines: list[str], start: int) -> int:
                     seen = True
             elif ch == ";" and not stack:
                 return number + 1
-            elif ch == "," and not stack and seen and not declaration:
+            elif ch == "," and not stack and seen and not declaration and not angle:
                 return number + 1
             elif not ch.isspace():
                 seen = True
-        if stack or not seen:
+        if stack or not seen or angle:
             continue
         bare = text.rstrip()
-        if bare and bare[-1] in CONTINUES_AFTER:
-            continue
-        upcoming = next((l.strip() for l in lines[number + 1:] if l.strip()), "")
+        if not bare or bare[-1] in CONTINUES_AFTER:
+            continue  # a blank or comment-only line ends nothing: the line before it went on
+        ahead = next((k for k in range(number + 1, len(lines)) if lines[k].strip()), None)
+        upcoming = lines[ahead].strip() if ahead is not None else ""
+        if bare.endswith("}") and (upcoming.startswith("*") or (
+                raw is not None and upcoming.startswith(":") and raw[ahead].lstrip()[:1] in "'\"")):
+            return number + 1  # a body closed and a *generator() or "quoted": member follows
         if upcoming.startswith(CONTINUES_BEFORE) and not upcoming.startswith(("++", "--", "+=")):
             continue
+        if (angles and upcoming.startswith(("extends ", "implements "))) or (declaration and upcoming.startswith("{")):
+            continue  # class X / interface X with its heritage, or its body's brace, on the next lines
         return number + 1
     return len(lines)
 
@@ -254,15 +269,17 @@ def check_python(path: Path, outline: dict[str, Any]) -> list[dict[str, Any]]:
 
 # Input: path (Path), outline (dict[str, Any])
 # Output: list[dict[str, Any]]
-# Processing: Each outline item of a JS/TS file judged against the independent statement-end scanner.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Each outline item of a JS/TS file judged against the independent statement-end scanner (TypeScript's <> counted for commas).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def check_braced(path: Path, outline: dict[str, Any]) -> list[dict[str, Any]]:
-    lines = code_only(path.read_text(errors="replace"))
+    source = path.read_text(errors="replace")
+    lines, raw = code_only(source), source.split("\n")
+    angles = outline.get("language") == "typescript"
     results = []
     for item in flatten(outline["items"]):
         start, end = item["lines"]
-        want = js_statement_end(lines, start)
+        want = js_statement_end(lines, start, angles, raw)
         kind = "ok" if end == want else ("short" if end < want else "long")
         results.append({"file": str(path.relative_to(ROOT)), "line": start, "sig": item["sig"][:70],
                         "got": [start, end], "want": [start, want], "ok": kind == "ok", "kind": kind})

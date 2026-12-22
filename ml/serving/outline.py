@@ -158,36 +158,70 @@ def first_doc_line(node: ast.AST) -> str:
 
 # Input: source (str)
 # Output: list[dict[str, Any]]
-# Processing: Every class, function and method in a Python file, nested by class.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: Every class, function and method in a Python file (also under if/try/with at module or class level, e.g. if TYPE_CHECKING); a top-level class lists its members, a nested class's members follow it marked "of".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def outline_python(source: str) -> list[dict[str, Any]]:
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return []
 
-    # Input: body (list[ast.stmt]), depth (int)
-    # Output: list[dict[str, Any]]
-    # Processing: Definitions in one body; a top-level class lists its members.
-    # Changed by: Claude Code
-    # Date: 2026-12-15
-    def walk(body, depth):
-        items = []
+    # Input: body (list[ast.stmt])
+    # Output: list[ast.AST]
+    # Processing: The definitions in one body, looking inside if/try/with/for/while blocks but not into functions.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def defs(body):
+        out = []
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                item = {"sig": py_signature(node, source), "lines": [node.lineno, node.end_lineno]}
-                doc = first_doc_line(node)
-                if doc:
-                    item["doc"] = doc
-                if isinstance(node, ast.ClassDef) and depth == 0:
-                    members = walk(node.body, depth + 1)
-                    if members:
-                        item["members"] = members
-                items.append(item)
-        return items
+                out.append(node)
+            elif isinstance(node, (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)) \
+                    or type(node).__name__ == "TryStar":
+                for field in ("body", "orelse", "finalbody"):
+                    out += defs(getattr(node, field, None) or [])
+                for handler in getattr(node, "handlers", []):
+                    out += defs(handler.body)
+        return out
 
-    return walk(tree.body, 0)
+    # Input: node (ast.AST)
+    # Output: dict[str, Any]
+    # Processing: One definition's outline item: signature, lines from the def line to its end, first doc line.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def entry(node):
+        item = {"sig": py_signature(node, source), "lines": [node.lineno, node.end_lineno]}
+        doc = first_doc_line(node)
+        if doc:
+            item["doc"] = doc
+        return item
+
+    # Input: cls (ast.ClassDef), of (str | None)
+    # Output: list[dict[str, Any]]
+    # Processing: A class's members in line order, each nested class followed by its own members marked "of".
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def members(cls, of):
+        out = []
+        for node in defs(cls.body):
+            item = entry(node)
+            if of:
+                item["of"] = of
+            out.append(item)
+            if isinstance(node, ast.ClassDef):
+                out += members(node, node.name)
+        return out
+
+    items = []
+    for node in defs(tree.body):
+        item = entry(node)
+        if isinstance(node, ast.ClassDef):
+            found = members(node, None)
+            if found:
+                item["members"] = found
+        items.append(item)
+    return items
 
 
 # Input: source (str), i (int), quote (str)
@@ -273,12 +307,12 @@ JS_CONTINUES_BEFORE = (".", "?", ":", "&&", "||", "|", "&", "+", "-", "*", "=>",
 """A JS line starting with one of these continues the statement above it."""
 
 
-# Input: source (str)
+# Input: source (str), quotes (bool)
 # Output: str
-# Processing: JS/TS source of the same length with strings, templates, comments and regexes blanked, brackets kept.
-# Changed by: Claude
-# Date: 2026-12-21
-def js_code(source: str) -> str:
+# Processing: JS/TS source of the same length with strings, templates, comments and regexes blanked, brackets kept; with quotes a string or regex keeps a " at each end and a template a ` where it opens and a \\ where it closes, so a line ending in a literal does not look like one ending in an operator and a multi-line template stays open.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_code(source: str, quotes: bool = False) -> str:
     out = list(source)
     n = len(source)
     holes: list[int] = []  # for each open template ${, the brace depth where it returns to the template
@@ -298,9 +332,9 @@ def js_code(source: str) -> str:
 
     # Input: i (int)
     # Output: int
-    # Processing: Blank template text from i to its closing backtick or a ${ (pushing a hole), returning where to go on.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Processing: Blank template text from i to its closing backtick (noted for quotes) or a ${ (pushing a hole), returning where to go on.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def template(i: int) -> int:
         while i < n:
             c = source[i]
@@ -308,6 +342,8 @@ def js_code(source: str) -> str:
                 blank(i, i + 2)
                 i += 2
             elif c == "`":
+                if quotes:
+                    holes_closed.append(i)
                 blank(i, i + 1)
                 return i + 1
             elif source.startswith("${", i):
@@ -319,22 +355,28 @@ def js_code(source: str) -> str:
                 i += 1
         return n
 
+    holes_closed: list[int] = []  # (quotes) where each template closes
+    marks: list[tuple[int, str]] = []  # (quotes) characters put back after blanking
     i = 0
     while i < n:
         ch = source[i]
         if ch == "}" and holes and depth == holes[-1]:
             holes.pop()
             blank(i, i + 1)
-            i, last, word = template(i + 1), "`", ""
+            i, word = template(i + 1), ""
+            last = "{" if source[i - 1:i] == "{" else "`"  # after ${ an expression starts: a / there opens a regex
             continue
         if ch == "`":
             blank(i, i + 1)
-            i, last, word = template(i + 1), "`", ""
+            marks.append((i, "`"))
+            i, word = template(i + 1), ""
+            last = "{" if source[i - 1:i] == "{" else "`"  # after ${ an expression starts: a / there opens a regex
             continue
         if ch in "\"'":
             close = string_end(source, i, ch)
             if close > 0:
                 blank(i, close)
+                marks.extend([(i, '"'), (close - 1, '"')])
                 i, last, word = close, ch, ""
                 continue
             i += 1  # a lone apostrophe in JSX text, not a string
@@ -370,6 +412,7 @@ def js_code(source: str) -> str:
                 while j < n and (source[j].isalnum() or source[j] == "_"):
                     j += 1  # flags
                 blank(i, j)
+                marks.extend([(i, '"'), (j - 1, '"')])
                 i, last, word = j, "/", ""
                 continue
         if ch == "{":
@@ -382,16 +425,19 @@ def js_code(source: str) -> str:
         elif not ch.isspace():
             last, word = ch, ""
         i += 1
+    if quotes:
+        for k, mark in marks + [(k, "\\") for k in holes_closed]:
+            out[k] = mark
     return "".join(out)
 
 
 # Input: code (str), start (int), declaration (bool), nested (bool)
 # Output: int
-# Processing: The last line of the JS/TS definition at offset start of blanked code (a body's brace, or the statement's end; when nested, a closer it never opened ends the block it sits in, so it ends there too).
-# Changed by: Claude
+# Processing: The last line of the JS/TS definition at offset start of blanked code (a body's brace, or the statement's end, past blank and comment lines; when nested, an unopened closer ends it).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def js_end(code: str, start: int, declaration: bool, nested: bool = False) -> int:
-    pairs = {")": "(", "]": "[", "}": "{"}
+    pairs = {")": "(", "]": "[", "}": "{", "\\": "`"}
     stack: list[str] = []
     seen = False
     first = code.count("\n", 0, start)
@@ -399,10 +445,10 @@ def js_end(code: str, start: int, declaration: bool, nested: bool = False) -> in
     last = first + 1  # the line of the last code character seen
     for offset, text in enumerate(lines):
         for col, ch in enumerate(text):
-            if ch in "([{":
+            if ch in "([{`":
                 stack.append(ch)
                 seen = True
-            elif ch in ")]}":
+            elif ch in ")]}\\":
                 if not stack and nested:
                     return last  # the enclosing block closes here: the definition ended before it
                 if stack and stack[-1] == pairs[ch]:
@@ -421,8 +467,8 @@ def js_end(code: str, start: int, declaration: bool, nested: bool = False) -> in
         if declaration or stack or not seen:
             continue
         bare = text.rstrip()
-        if bare and bare[-1] in JS_CONTINUES_AFTER:
-            continue
+        if not bare or bare[-1] in JS_CONTINUES_AFTER:
+            continue  # a blank or comment-only line ends nothing: the line before it went on
         upcoming = next((l.strip() for l in lines[offset + 1:] if l.strip()), "")
         if upcoming.startswith(JS_CONTINUES_BEFORE) and not upcoming.startswith(("++", "--", "+=", "-=")):
             continue
@@ -430,27 +476,102 @@ def js_end(code: str, start: int, declaration: bool, nested: bool = False) -> in
     return first + len(lines)
 
 
+JS_TYPE_CONTINUES_BEFORE = ("|", "&", "?", ":", ".", "[", "<", "=>", "extends ", "keyof ", "as ")
+"""A line of a type alias starting with one of these continues the type above it."""
+
+
+# Input: code (str), start (int)
+# Output: int
+# Processing: The last line of a TypeScript type alias at offset start of blanked code: <> count as brackets (=> does not close one), and it ends at a semicolon, at a closer it never opened, or at a line the next one does not continue.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_type_end(code: str, start: int) -> int:
+    depth, line, last, i, n = 0, code.count("\n", 0, start) + 1, code.count("\n", 0, start) + 1, start, len(code)
+    while i < n:
+        ch = code[i]
+        if code.startswith("=>", i):
+            i, last = i + 2, line
+            continue
+        if ch in "([{<`":
+            depth += 1
+        elif ch in ")]}>\\":
+            if depth == 0:
+                return last
+            depth -= 1
+        elif ch == ";" and depth == 0:
+            return line
+        elif ch == "\n":
+            bare = code[code.rfind("\n", 0, i) + 1:i].rstrip()
+            if depth == 0 and bare and bare[-1] not in "=|&?:,<(" and not code[i + 1:].lstrip().startswith(
+                    JS_TYPE_CONTINUES_BEFORE):
+                return line
+            line += 1
+        if not ch.isspace():
+            last = line
+        i += 1
+    return last
+
+
+# Input: code (str), i (int)
+# Output: int
+# Processing: The last line of a block-bodied declaration (interface, enum, namespace) whose head starts at offset i: its first { outside <> and [], matched; the head's line when none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_block_end(code: str, i: int) -> int:
+    angle, n = 0, len(code)
+    while i < n:
+        ch = code[i]
+        if code.startswith("=>", i):
+            i += 2
+            continue
+        if ch == "<":
+            angle += 1
+        elif ch == ">":
+            angle = max(0, angle - 1)
+        elif ch in "([" or (ch == "{" and angle):
+            end = js_match(code, i)
+            if end < 0:
+                break
+            i = end + 1
+            continue
+        elif ch == "{":
+            end = js_match(code, i)
+            return code.count("\n", 0, end if end >= 0 else i) + 1
+        elif ch in ";)]}":
+            break
+        i += 1
+    return code.count("\n", 0, min(i, n)) + 1
+
+
 JS_NAME = r"[A-Za-z_$][\w$]*"
-JS_GENERIC = r"(?:<[^<>()\n]*(?:<[^<>()\n]*>[^<>()\n]*)*>\s*)?"
-"""A TypeScript type parameter list (one level of nested <> allowed)."""
+JS_GENERIC = r"(?P<gen><[^;]{0,600}?>\s*)?"
+"""A TypeScript type parameter list, on one line or several (``js_generic_ok`` checks its brackets balance)."""
+JS_MEMBER_NAME = rf"(?P<name>#?{JS_NAME}|\[[^\]\n]+\]|\"[^\"\n]+\"|'[^'\n]+')"
+"""A class or object member's name: plain, #private, computed ([Symbol.iterator]) or quoted ("~validate")."""
 JS_MODIFIERS = r"(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*"
 JS_VALUE = (rf"(?P<async>async\s+)?(?:function\b\s*\*?\s*(?:{JS_NAME})?\s*{JS_GENERIC}(?P<fopen>\()"
-            rf"|{JS_GENERIC}(?P<aopen>\()|(?P<bare>{JS_NAME})\s*=>)")
+            rf"|{JS_GENERIC.replace('gen>', 'agen>')}(?P<aopen>\()|(?P<bare>{JS_NAME})\s*=>)")
 """A function value: function (args), (args) => or x =>; the named group marks where its parameters start."""
 JS_DEFS = [
     ("function", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*"
                             rf"(?P<name>{JS_NAME})\s*{JS_GENERIC}(?P<fopen>\()", re.M)),
     ("class", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:(?:const|let|var)\s+{JS_NAME}\s*=\s*"
-                         rf"|(?:{JS_NAME}\.)*{JS_NAME}\s*=\s*)?(?:abstract\s+)?class\s+"
-                         rf"(?P<name>{JS_NAME})", re.M)),
+                         rf"|(?:{JS_NAME}\.)*{JS_NAME}\s*=\s*|{JS_MODIFIERS}#?{JS_NAME}\s*(?::[^=;\n]+)?=\s*)?"
+                         rf"(?:abstract\s+)?class\s+(?P<name>{JS_NAME})", re.M)),
     ("const", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:const|let|var)\s+(?P<name>{JS_NAME})\s*(?::[^=;\n]+)?=\s*"
                          + JS_VALUE, re.M)),
-    ("type", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:declare\s+)?(?:interface|type)\s+(?P<name>{JS_NAME})", re.M)),
-    ("assign", re.compile(rf"^(?P<indent>[ \t]*)(?P<owner>(?:{JS_NAME}\.)+)(?P<name>{JS_NAME})\s*=\s*" + JS_VALUE, re.M)),
-    ("method", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS})(?:\*\s*)?(?P<name>#?{JS_NAME})\s*{JS_GENERIC}"
+    ("type", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?P<word>interface|type)\s+"
+                        rf"(?P<name>{JS_NAME})(?=\s*(?:[<={{]|extends\b|$))", re.M)),
+    ("enum", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:declare\s+)?(?:const\s+)?enum\s+(?P<name>{JS_NAME})\s*\{{",
+                        re.M)),
+    ("namespace", re.compile(rf"^(?P<indent>[ \t]*)(?:export\s+)?(?:declare\s+)?(?:(?:namespace|module)\s+"
+                             rf"(?P<name>{JS_NAME}(?:\.{JS_NAME})*|\"[^\"\n]+\"|'[^'\n]+')|(?P<global>global))\s*\{{", re.M)),
+    ("assign", re.compile(rf"^(?P<indent>[ \t]*)(?P<owner>(?:#?{JS_NAME}(?:\[[^\]\n]+\])?\.)+)(?P<name>#?{JS_NAME})\s*=\s*"
+                          + JS_VALUE, re.M)),
+    ("method", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS})(?:\*\s*)?{JS_MEMBER_NAME}\s*[?!]?\s*{JS_GENERIC}"
                           rf"(?P<fopen>\()", re.M)),
-    ("prop", re.compile(rf"^(?P<indent>[ \t]*)(?P<name>{JS_NAME})\s*:\s*" + JS_VALUE, re.M)),
-    ("field", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS})(?P<name>#?{JS_NAME})\s*[?!]?\s*(?::[^=;\n]+)?=\s*"
+    ("prop", re.compile(rf"^(?P<indent>[ \t]*){JS_MEMBER_NAME}\s*:\s*" + JS_VALUE, re.M)),
+    ("field", re.compile(rf"^(?P<indent>[ \t]*)(?P<mods>{JS_MODIFIERS}){JS_MEMBER_NAME}\s*[?!]?\s*(?::[^=;\n]+)?=\s*"
                          + JS_VALUE, re.M)),
 ]
 """JS/TS definitions at any depth: declarations, classes, function values bound by const, by a dotted assignment
@@ -460,7 +581,9 @@ JS_NOT_NAMES = {"if", "for", "while", "switch", "catch", "function", "return", "
                 "await", "new", "yield", "import", "super", "this", "delete", "void", "throw", "case", "in", "of",
                 "instanceof", "export", "const", "let", "var", "class"}
 """Words that start a statement or expression, never a method or property name here."""
-JS_MODIFIERS_SHOWN = {"static", "get", "set", "async"}
+JS_MEMBER_KEYWORDS = {"catch", "delete", "new", "import", "export", "default", "in", "of", "finally", "throw"}
+"""Words that are statements elsewhere but name a method when ( follows at once (Promise.catch, Map.delete)."""
+JS_MODIFIERS_SHOWN = {"static", "get", "set", "async", "abstract"}
 """Modifiers an outline line keeps: the rest (public, readonly...) do not change how the method is called."""
 
 
@@ -487,18 +610,83 @@ def js_match(code: str, at: int) -> int:
 
 # Input: code (str), open_at (int)
 # Output: bool
-# Processing: Whether the parenthesis at open_at in blanked code is an arrow's parameter list (=> after it, past a return type).
-# Changed by: Claude
+# Processing: Whether the parenthesis at open_at in blanked code is an arrow's parameter list (=> after it, past a return type on one line or several).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def js_is_arrow(code: str, open_at: int) -> bool:
     close = js_match(code, open_at)
-    return close > 0 and bool(re.match(r"\s*(?::[^;\n]*?)?=>", code[close + 1:close + 400]))
+    if close < 0:
+        return False
+    i = js_after_params(code, close, arrow=True)
+    return i >= 0 and code.startswith("=>", i)
+
+
+# Input: code (str), i (int)
+# Output: int
+# Processing: The offset of the last non-space character of blanked code before offset i, or -1.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_before(code: str, i: int) -> int:
+    i -= 1
+    while i >= 0 and code[i].isspace():
+        i -= 1
+    return i
+
+
+# Input: code (str), close (int), arrow (bool), source (str)
+# Output: int
+# Processing: Where a function's body starts after its parameters close at `close`: the offset of its { or (arrow) its =>, past a TypeScript return type with <>, type literals, function types and conditional types; -1 when there is no body (an overload, an interface member, a call).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_after_params(code: str, close: int, arrow: bool, source: str = "") -> int:
+    i, n = close + 1, len(code)
+    while i < n and code[i].isspace():
+        i += 1
+    if i >= n:
+        return -1
+    if code[i] == "{" or code.startswith("=>", i):
+        return i if (code[i] == "{" or arrow) else -1
+    if code[i] != ":":
+        return -1
+    i, angle, limit = i + 1, 0, min(n, i + 3000)
+    while i < limit:
+        ch = code[i]
+        if code.startswith("=>", i):
+            if arrow and angle == 0:
+                return i  # the arrow itself (a function type in the return type sits in brackets)
+            i += 2
+            continue
+        if ch == "<":
+            angle += 1
+        elif ch == ">":
+            angle = max(0, angle - 1)
+        elif ch in "([":
+            end = js_match(code, i)
+            if end < 0:
+                return -1
+            i = end + 1
+            continue
+        elif ch == "{":
+            j = js_before(code, i)
+            before = code[j] if j >= 0 else ""
+            literal = bool(source) and source[j + 1:i].strip()[:1] in ("'", '"', "`")  # ...| 'b' {: a blanked string type
+            if angle == 0 and (literal or (before and before not in ":|&<,(?=" and not (before == ">" and code[j - 1] == "="))):
+                return i  # the body: after a type (T, Promise<T>, T[], 'a'), not where a type literal may start
+            end = js_match(code, i)
+            if end < 0:
+                return -1
+            i = end + 1
+            continue
+        elif ch in ";)}]" or (angle == 0 and ch in ",="):
+            return -1
+        i += 1
+    return -1
 
 
 # Input: code (str), i (int), newline_ends (bool)
 # Output: int
-# Processing: The last line of a brace-less arrow body starting at i: it ends at a comma or semicolon outside brackets, before the closer of the object or class it sits in, or (class fields, newline_ends) at a line the next one does not continue.
-# Changed by: Claude
+# Processing: The last line of a brace-less arrow body starting at i: it ends at a comma or semicolon outside brackets (templates count as brackets), before the closer of the object or class it sits in, or (class fields, newline_ends) at a line the next one does not continue.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def js_expression_end(code: str, i: int, newline_ends: bool) -> int:
     depth, last = 0, code.count("\n", 0, i) + 1
@@ -506,9 +694,9 @@ def js_expression_end(code: str, i: int, newline_ends: bool) -> int:
     n = len(code)
     while i < n:
         ch = code[i]
-        if ch in "([{":
+        if ch in "([{`":
             depth += 1
-        elif ch in ")]}":
+        elif ch in ")]}\\":
             if depth == 0:
                 return last
             depth -= 1
@@ -528,43 +716,21 @@ def js_expression_end(code: str, i: int, newline_ends: bool) -> int:
     return last
 
 
-# Input: code (str), open_at (int), newline_ends (bool), start (int)
+# Input: code (str), open_at (int), newline_ends (bool), start (int), arrow (bool), source (str)
 # Output: int | None
 # Processing: The last line of a function whose parameters open at open_at: its body's closing brace (js_end from start when the brackets do not balance), the end of a brace-less arrow body, or None when there is no body (a TypeScript overload or an interface method).
-# Changed by: Claude
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def js_body_end(code: str, open_at: int, newline_ends: bool = False, start: int = -1) -> int | None:
+def js_body_end(code: str, open_at: int, newline_ends: bool = False, start: int = -1, arrow: bool = True,
+                source: str = "") -> int | None:
     close = js_match(code, open_at)
     if close < 0:
         return js_end(code, start, declaration=True, nested=True) if start >= 0 else None
-    i, n = close + 1, len(code)
-    while i < n and code[i].isspace():
-        i += 1
-    if i < n and code[i] == ":":  # a TypeScript return type: skip it to the body's brace or the arrow
-        i += 1
-        while i < n:
-            ch = code[i]
-            if code.startswith("=>", i):
-                break
-            if ch == "{":
-                before = code[:i].rstrip()[-1:]
-                if before and before not in ":|&<,(?" and not code[:i].rstrip().endswith("=>"):
-                    break  # the body
-                end = js_match(code, i)
-                if end < 0:
-                    return None
-                i = end + 1
-                continue
-            if ch in "([":
-                end = js_match(code, i)
-                if end < 0:
-                    return None
-                i = end + 1
-                continue
-            if ch in ";,)}]=":
-                return None
-            i += 1
-    if code.startswith("=>", i):
+    i, n = js_after_params(code, close, arrow, source), len(code)
+    if i < 0:
+        return None
+    is_arrow = code.startswith("=>", i)
+    if is_arrow:
         i += 2
         while i < n and code[i].isspace():
             i += 1
@@ -573,9 +739,65 @@ def js_body_end(code: str, open_at: int, newline_ends: bool = False, start: int 
         if end < 0:
             return js_end(code, start, declaration=True, nested=True) if start >= 0 else None
         return code.count("\n", 0, end) + 1
-    if code.startswith("=>", close + 1) or code[close + 1:i].strip().endswith("=>") or "=>" in code[close + 1:i]:
-        return js_expression_end(code, i, newline_ends)
-    return None
+    return js_expression_end(code, i, newline_ends) if is_arrow else None
+
+
+# Input: code (str)
+# Output: list[str]
+# Processing: For each line of blanked code, the innermost bracket still open where it starts ("" at the top level).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_line_openers(code: str) -> list[str]:
+    stack: list[str] = []
+    out = [""]
+    for ch in code:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if stack:
+                stack.pop()
+        elif ch == "\n":
+            out.append(stack[-1] if stack else "")
+    return out
+
+
+# Input: code (str), at (int)
+# Output: bool
+# Processing: Whether offset `at` in blanked code directly follows the block of a try (or of a catch clause), so a catch or finally there is a statement.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_after_try(code: str, at: int) -> bool:
+    j = js_before(code, at)
+    if j < 0 or code[j] != "}":
+        return False
+    depth = 0
+    for k in range(j, -1, -1):  # back to the { that this } closes
+        depth += (code[k] == "}") - (code[k] == "{")
+        if depth == 0:
+            head = code[:k].rstrip()
+            clause = re.search(r"\bcatch\s*(\([^()]*\))?$", head[-200:])
+            return head.endswith("try") or (clause is not None and js_after_try(code, len(head) - len(clause.group(0))))
+    return False
+
+
+# Input: code (str), m (re.Match)
+# Output: bool
+# Processing: Whether a match's TypeScript type parameters (if any) balance their <> and brackets in blanked code.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def js_generic_ok(code: str, m: re.Match) -> bool:
+    for group in ("gen", "agen"):
+        if m.groupdict().get(group):
+            text = code[m.start(group):m.end(group)].replace("=>", "  ").rstrip()
+            angle, brackets = 0, 0
+            for k, ch in enumerate(text):
+                angle += (ch == "<") - (ch == ">")
+                brackets += (ch in "([{") - (ch in ")]}")
+                if angle < 0 or brackets < 0 or (angle == 0 and k < len(text) - 1):
+                    return False  # the <> closed before the end: a comparison, not type parameters
+            if angle != 0 or brackets != 0:
+                return False
+    return True
 
 
 # Input: source (str), code (str), m (re.Match)
@@ -595,20 +817,30 @@ def js_args(source: str, code: str, m: re.Match) -> str:
 
 # Input: source (str), language (str)
 # Output: list[dict[str, Any]]
-# Processing: Every JS/TS definition with its exact lines; one inside another's lines is a member of the top-level definition around it ("of" names its direct parent when that is not the top one).
-# Changed by: Claude
+# Processing: Every JS/TS definition with its exact lines (enums, namespaces and abstract methods too); one inside another's lines is a member of the top-level definition around it ("of" names its direct parent when that is not the top one).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def outline_js(source: str, language: str) -> list[dict[str, Any]]:
-    code = js_code(source)
+    code = js_code(source, quotes=True)
+    openers = js_line_openers(code)
     found: dict[int, dict[str, Any]] = {}
     for kind, pattern in JS_DEFS:
         for m in pattern.finditer(source):
             line = source.count("\n", 0, m.start()) + 1
-            name = m.group("name")
+            name = m.group("name") or "global"
             at = m.start() + len(m.group("indent"))
-            if line in found or (code[at] == " " and not source[at].isspace()):
+            if line in found or any(code[k] == " " and not source[k].isspace() for k in (at, m.end() - 1)
+                                    if source[k] not in "\"'"):
                 continue  # this line already has a definition, or the match is inside a string or comment
-            if kind in ("method", "prop", "field") and name.lstrip("#") in JS_NOT_NAMES:
+            if kind in ("method", "prop", "field"):
+                if name in JS_NOT_NAMES and not (
+                        name in JS_MEMBER_KEYWORDS and (kind != "method" or source[m.end("name")] == "(")):
+                    continue  # if (x) {, catch (e) {: a statement; catch(onRejected) { is a method
+                if name in ("catch", "finally") and js_after_try(code, at):
+                    continue  # }catch(e){ after a try block: a statement
+                if openers[line - 1] == "(":
+                    continue  # `cb: (x: T) => void` in a parameter list is a type, not a function
+            if not js_generic_ok(code, m):
                 continue
             if m.groupdict().get("aopen") and not js_is_arrow(code, m.start("aopen")):
                 continue  # (a + b) and no => after it: not a function
@@ -616,22 +848,29 @@ def outline_js(source: str, language: str) -> list[dict[str, Any]]:
             if kind == "class":
                 sig, end = f"class {name}", js_end(code, m.start(), declaration=True)
             elif kind == "type":
-                sig, end = f"type {name}", js_end(code, m.start(), declaration=False)
+                sig = f"type {name}"
+                end = js_block_end(code, m.end()) if m.group("word") == "interface" else js_type_end(code, m.start())
+            elif kind in ("enum", "namespace"):
+                sig, end = f"{kind} {name}", js_block_end(code, m.start() + len(m.group("indent")))
             elif kind in ("function", "const", "assign"):
                 args = js_args(source, code, m)
                 owner = m.group("owner") if kind == "assign" else ""
-                sig = f"{name} = {args} =>" if kind == "const" and arrow else f"{owner}{name}{args}"
+                call = args if args.startswith("(") else f"({args})"  # X.f = v => ...: X.f(v)
+                sig = f"{name} = {args} =>" if kind == "const" and arrow else f"{owner}{name}{call}"
                 if kind == "function":
-                    if js_body_end(code, m.start("fopen"), start=m.start()) is None:
+                    end = js_body_end(code, m.start("fopen"), start=m.start(), arrow=False, source=source)
+                    if end is None:
                         continue  # a TypeScript overload or declare function: no body
-                    end = js_end(code, m.start(), declaration=True)
-                else:
-                    end = js_end(code, m.start(), declaration=False)
+                else:  # nested: a closer it never opened (the block it sits in) ends it
+                    end = js_end(code, m.start(), declaration=False, nested=True)
             else:
                 open_at = m.start("fopen") if m.groupdict().get("fopen") else (
                     m.start("aopen") if m.groupdict().get("aopen") else -1)
                 if open_at >= 0:
-                    end = js_body_end(code, open_at, newline_ends=kind == "field", start=m.start())
+                    end = js_body_end(code, open_at, newline_ends=kind == "field", start=m.start(),
+                                      arrow=bool(m.groupdict().get("aopen")), source=source)
+                    if end is None and kind == "method" and "abstract" in (m.group("mods") or "").split():
+                        end = js_end(code, m.start(), declaration=False)  # abstract f(): T; has no body
                 else:  # x => body
                     after = m.end()
                     while after < len(code) and code[after].isspace():
@@ -945,21 +1184,22 @@ def read_lines(path: str | Path, start: int, end: int) -> dict[str, Any]:
 
 # Input: sig (str)
 # Output: str
-# Processing: The bare name a signature declares (def foo(...) -> foo, Class::run(...) -> run, static get size() -> size, X.prototype.f(a) -> f).
-# Changed by: Claude
+# Processing: The bare name a signature declares (def foo(...) -> foo, Class::run(...) -> run, static get size() -> size, X.prototype.f(a) -> f, [Symbol.iterator]() -> iterator).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def symbol_name(sig: str) -> str:
     head = re.sub(r"^(async def|def|class|type|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|"
-                  r"actor|record|mixin)\s+", "", sig.strip())
-    head = re.sub(r"^(?:(?:static|async|get|set)\s+)+(?=[#\w$])", "", head)  # JS method modifiers
+                  r"actor|record|mixin|namespace)\s+", "", sig.strip())
+    head = re.sub(r"^(?:(?:static|async|get|set|abstract)\s+)+(?=[#\w$\[\"'])", "", head)  # JS method modifiers
+    head = re.sub(r"^\[([^\]]+)\]|^[\"']([^\"']+)[\"']", lambda m: m.group(1) or m.group(2), head)  # [Symbol.iterator], "~validate"
     head = re.split(r"[\s(<:=]", head.split("(")[0].split("::")[-1], maxsplit=1)[0]  # Class::run, not an argument's Self::Item
     return head.split(".")[-1] if "." in head else head  # X.prototype.f, exports.f: the name is after the last dot
 
 
 # Input: path (str | Path), name (str)
 # Output: dict[str, Any]
-# Processing: One definition's code by name (Class.method or Class::method for members, X.f for X.prototype.f), or the names it could have meant.
-# Changed by: Claude
+# Processing: One definition's code by name (Class.method or Class::method for members, X.f for X.prototype.f; #f before f when asked for #f), or the names it could have meant.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def read_symbol(path: str | Path, name: str) -> dict[str, Any]:
     outline = outline_file(Path(path).expanduser())
@@ -983,6 +1223,7 @@ def read_symbol(path: str | Path, name: str) -> dict[str, Any]:
     if not found:
         close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
         return {"error": f"no definition named {name!r} in {outline.get('file', path)}", "did_you_mean": close}
+    found.sort(key=lambda f: symbol_name(f["sig"]) != wanted[-1])  # an exact name (#delete, not delete) first
     item = found[0]
     reply = read_lines(path, *item["lines"])
     if len(found) > 1:
