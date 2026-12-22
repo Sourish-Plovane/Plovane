@@ -295,3 +295,16 @@ def test_js_files_say_what_they_export_not_their_line_count():
     several = "function move(a) { doRename(a) }\nfunction doRename(a) {}\nmodule.exports = move\n"
     assert free_summary("lib/move/move.js", several) == "Defines move and doRename"
     assert exports_summary("a.js", "const x = 1\n") == ""
+
+
+# Input: none
+# Output: None
+# Processing: Summaries drop tracking references, take the def holding the file's name as main, and word a test file's subject as a test.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_references_main_word_and_test_wording():
+    assert free_summary("credits/__init__.py", '"""B16, credits backend (handbook §15)."""\n') == "Credits backend."
+    assert free_summary("md/_parse.py", "class MutableURL:\n    pass\n\ndef url_parse(u):\n    return u\n") == "Parses URL"
+    assert free_summary("tests/test_bench.py", '"""The project benchmark: catalogue and pricing."""\n') == \
+        "Tests the project benchmark: catalogue and pricing."
+    assert free_summary("tests/test_shop.py", '"""Fixtures for the shop."""\n') == "Fixtures for the shop."

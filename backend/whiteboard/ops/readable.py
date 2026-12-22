@@ -109,9 +109,9 @@ def first_sentence(text: str) -> str:
 
 # Input: doc (str)
 # Output: str
-# Processing: A docstring without the parts that say nothing (module name, underlines, copyright, licence, TODO paragraphs, code ticks), starting with its verb.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: A docstring without the parts that say nothing (module name, underlines, copyright, licence, TODO paragraphs, code ticks, tracking references), starting with its verb.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def clean_doc(doc: str) -> str:
     kept = []
     for line in doc.strip().splitlines():
@@ -127,9 +127,20 @@ def clean_doc(doc: str) -> str:
             break
         if useful_paragraph(para):
             paragraphs.append(para)
-    text = code_marks("\n\n".join(paragraphs)).strip()
+    text = drop_references(code_marks("\n\n".join(paragraphs)).strip())
     # "This module handles X" / "It provides X" -> "Handles X" / "Provides X"
     return re.sub(r"^(?:This (?:module|file|package|script)|It)\s+(?!is\b|are\b|was\b)(\w)", lambda m: m.group(1).upper(), text)
+
+
+# Input: text (str)
+# Output: str
+# Processing: A description without its tracking references: a leading spec or ticket code ("B16, ") and bracketed pointers ("(handbook §15)", "(see X)").
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def drop_references(text: str) -> str:
+    text = re.sub(r"^[A-Z]{1,3}-?\d{1,4}[a-z]?,\s+(?=[a-z])", "", text)
+    text = re.sub(r"\s*\((?:[^()]*§[^()]*|(?:see|cf\.?)\s[^()]*)\)", "", text)
+    return text[:1].upper() + text[1:]
 
 
 # Input: text (str)
@@ -158,9 +169,9 @@ def useful_paragraph(para: str) -> bool:
 
 # Input: text (str)
 # Output: str
-# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences and TODOs.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def leading_comment(text: str) -> str:
     paragraphs: list[list[str]] = [[]]
     blocks = [0]  # which comment block each paragraph is in: a licence anywhere in a block drops all of it
@@ -211,8 +222,9 @@ def leading_comment(text: str) -> str:
         if para and CHANGELOG.match(para[0]):
             break
         if para and block not in licensed and useful_paragraph("\n".join(para)):
-            words = code_marks(" ".join(para))
-            return words[0].upper() + words[1:]
+            words = drop_references(code_marks(" ".join(para)))
+            if words:
+                return words
     return ""
 
 
@@ -225,16 +237,32 @@ def stem_key(path: str) -> str:
     return re.sub(r"[^a-z0-9]", "", path.rsplit("/", 1)[-1].split(".")[0].lower())
 
 
+# Input: path (str), names (list[str])
+# Output: list[str]
+# Processing: The names called like the file (appdirs in _app_dirs.py), else the one name holding the file's name as a word (url_parse in _parse.py).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def named_like_file(path: str, names: list[str]) -> list[str]:
+    key = stem_key(path)
+    if not key:
+        return []
+    named = [n for n in names if re.sub(r"[^a-z0-9]", "", n.lower()) == key]
+    if named or len(key) < 4 or key in GENERIC_STEMS:
+        return named
+    holding = [n for n in names if key in name_words(n)]
+    return holding if len(holding) == 1 else []
+
+
 # Input: path (str), tree (ast.Module)
 # Output: str
 # Processing: The docstring of the file's main definition: the one named like the file, else its only public class or function.
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def main_python_doc(path: str, tree: ast.Module) -> str:
     defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and not n.name.startswith("_")]
-    key = stem_key(path)
-    named = [n for n in defs if key and re.sub(r"[^a-z0-9]", "", n.name.lower()) == key]
+    called = named_like_file(path, [n.name for n in defs])
+    named = [n for n in defs if n.name in called]
     classes = [n for n in defs if isinstance(n, ast.ClassDef)]
     main = named[0] if named else classes[0] if len(classes) == 1 else defs[0] if len(defs) == 1 else None
     return clean_doc(ast.get_docstring(main) or "") if main is not None else ""
@@ -728,10 +756,28 @@ def header_turns(path: str, given: str, output: str, process: str) -> str:
 # Input: path (str), text (str), root (str)
 # Output: str
 # Processing: A free one-line summary of a file, with the abbreviations of prose spelled out; root is the folder the path is relative to (for package.json and __init__.py).
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def free_summary(path: str, text: str, root: str = "") -> str:
-    return plain_words(file_summary(path, text, root))
+    return plain_words(test_wording(path, file_summary(path, text, root)))
+
+
+# Input: path (str), summary (str)
+# Output: str
+# Processing: A test file's summary that names only its subject ("The project benchmark: …") said as a test: "Tests the project benchmark: …"; verbs, fixtures and helpers unchanged.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_wording(path: str, summary: str) -> str:
+    if not summary or not TEST_PATH.search(path) or re.search(r"\b(?:tests?|testing|spec|checks?|verif\w*|assert\w*|fixtures?|helpers?|utilit\w*|mocks?|fakes?|stubs?|sample\w*)\b", summary, re.I):
+        return summary
+    first = summary.split()[0]
+    lower = first.lower()
+    if lower.endswith("s") and (is_verb(lower[:-1]) or is_verb(lower[:-2]) or is_verb(lower[:-3] + "y")) or is_verb(lower):
+        return summary  # already says what the tests do ("Runs the suite against …")
+    if lower in ("the", "a", "an"):
+        return first_sentence(f"Tests {lower} {summary[len(first):].strip()}")
+    kept = summary if re.match(r"\S*[A-Z]\S*[A-Z]|[A-Z]{2}", first) else summary[0].lower() + summary[1:]
+    return first_sentence(f"Tests for {kept}")
 
 
 # Input: names (list[str])
@@ -819,13 +865,12 @@ def exports_summary(path: str, text: str) -> str:
 # Input: path (str), tree (ast.Module)
 # Output: str
 # Processing: The name of a Python file's main definition: the one named like the file, else its only public class or function.
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def main_python_name(path: str, tree: ast.Module) -> str:
     defs = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and not n.name.startswith("_")]
-    key = stem_key(path)
-    named = [n for n in defs if key and re.sub(r"[^a-z0-9]", "", n.lower()) == key]
+    named = named_like_file(path, defs)
     return named[0] if named else defs[0] if len(defs) == 1 else ""
 
 
