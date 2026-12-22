@@ -4,9 +4,10 @@ Output: exit code 0 and "naming.js ok" when every check passes (node:assert thro
 Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plural folding, and group names
   chosen by tf-idf against sibling groups: the words that set a group apart, acronyms in capitals, the common
   folder when nothing stands out, and repeated names widened so siblings differ; no redundant words, path words
-  before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats.
+  before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats,
+  numbers kept in ipv4/base64 but not http2, valid/invalid never a name word.
 Run: node frontend/whiteboard/tests/naming.test.js
-Changed by: Claude
+Changed by: Claude Opus 5.5
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
@@ -120,5 +121,13 @@ for (const [paths, hub] of [[['parts_of_speech.py', 'kind_of.py', 'out_of_range.
 }
 assert.ok(!FN.test(groupName(['kind_of.py', 'sort_of.py', 'instance_of.py'], [['zeta.py']])));
 assert.equal(nameGroups([{ paths: ['to_the.py', 'of_a.py', 'parts_of.py'] }, { paths: ['zeta.py'] }])[0], 'Parts');
+
+// Rule: a number that is part of a word's name stays (ipv4, utf8, base64, sha256, int32); a version number goes (http2).
+assert.deepEqual(words('isIpv4 http2 base64 sha256 utf8 int32 alpha12'), ['is', 'ipv4', 'http', 'base64', 'sha256', 'utf8', 'int32', 'alpha']);
+assert.deepEqual(pathWords('src/utils/isIpv6.ts').file, ['ipv6']);
+assert.equal(groupName(['src/net/isIpv4.js', 'src/net/ipv4Range.js'], [['src/net/hexToRgb.js']]), 'IPv4');
+// Rule: "valid"/"invalid" only qualify the noun after them: isValidEmail and isInvalidUrl are about email and URLs.
+assert.deepEqual(pathWords('src/utils/isValidEmail.js').file, ['email']);
+assert.ok(!/valid/i.test(nameGroups([{ paths: ['isValidEmail.js', 'isValidUrl.js', 'isInvalidPhone.js'] }, { paths: ['hexToRgb.js', 'humanSize.js'] }])[0]));
 
 console.log('naming.js ok');

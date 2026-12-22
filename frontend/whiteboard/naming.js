@@ -8,11 +8,12 @@ Processing: Every path is cut into words (folders, then the file name without it
   become the name, with words added until more than half the files carry one; when none do, the group's common
   folder, the file it gathers round, or (two or three files) the files themselves name it. Each added word must speak
   for a file the earlier ones miss; path words outrank summary-only words and whole file names outrank parts of them;
-  run-together names split (boardfile -> Board file), versions are no words, and a name used above is widened.
+  run-together names split (boardfile -> Board file), versions are no words (http2 -> http) while numbers that are
+  part of a name stay (ipv4, base64), qualifiers name nothing (isValidEmail -> email), and a name used above is widened.
   Function words (of, the, to, ...) never become name words, whatever the name was built from (a hub like functionsOf).
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
-Changed by: Claude
+Changed by: Claude Opus 5.5
 Date: 2026-12-22
 */
 (function (root) {
@@ -29,7 +30,9 @@ Date: 2026-12-22
     'temp js jsx ts tsx mjs cjs py pyi css scss html htm json md txt yml yaml toml d min dist build out frontend ' +
     'backend server client code impl default v1 v2 handles handle uses use makes make gets get sets set does ' +
     'none what them they their which when where each every also than then only more less some other have were will ' +
-    'your about after before over under just like used using shows show does done'
+    'your about after before over under just like used using shows show does done ' +
+    // Adjectives that only qualify the noun after them (isValidEmail is about email, not "valid") name nothing alone.
+    'valid invalid'
   ).split(' '));
   // Function words (articles, prepositions, conjunctions, pronouns, helper verbs) never name anything, wherever the name's
   // words come from: a hub file or function (functionsOf -> "Functions", never "Functions & of"), a folder, a file name.
@@ -42,10 +45,13 @@ Date: 2026-12-22
   const UPPER = new Set(['api', 'ui', 'ux', 'css', 'html', 'js', 'mcp', 'llm', 'ai', 'db', 'sql', 'cli', 'http',
     'https', 'url', 'json', 'id', 'io', 'sdk', 'jwt', 'oauth', 'smtp', 'ci', 'gpu', 'ml', 'pdf', 'csv', 'svg', 'sse']);
 
-  // Input: text (string)  Output: string[]  Processing: Lower-case words of a name: fooBar_baz-qux.v2 -> foo, bar, baz, qux, v2 (a number after three letters or more is dropped: http2 -> http).
+  // Words whose number is part of the name, never a version: address families, encodings, hashes, number widths
+  // (ipv4, utf8, base64, sha256, int32, float64). "ipv" or "base" alone would name something else or nothing.
+  const NUMBERED = /^(ipv|utf|ucs|base|sha|int|uint|float|bigint|biguint|latin)\d+$/;
+  // Input: text (string)  Output: string[]  Processing: Lower-case words of a name: fooBar_baz-qux.v2 -> foo, bar, baz, qux, v2 (a number after three letters or more is dropped: http2 -> http, unless it is part of the name: ipv4, base64).
   const words = text => String(text || '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .split(/[^A-Za-z0-9]+/).map(w => w.toLowerCase().replace(/^([a-z]{3,})\d+$/, '$1')).filter(Boolean);   // alpha12 -> alpha, http2 -> http
+    .split(/[^A-Za-z0-9]+/).map(w => w.toLowerCase()).map(w => NUMBERED.test(w) ? w : w.replace(/^([a-z]{3,})\d+$/, '$1')).filter(Boolean);   // alpha12 -> alpha, http2 -> http, ipv4 stays
 
   // Input: word (string)  Output: string  Processing: The word with a plural ending folded: sessions -> session, queries -> query.
   const stem = word => word.length > 4 && word.endsWith('ies') ? word.slice(0, -3) + 'y'
@@ -84,6 +90,7 @@ Date: 2026-12-22
   // Input: word (string)  Output: string  Processing: How a word is shown: acronyms in capitals (api -> API, apis -> APIs), run-together names split (boardfile -> board file), the rest as is.
   const display = word => {
     if (UPPER.has(word)) return word.toUpperCase();
+    if (NUMBERED.test(word) && /^(ipv|utf|ucs|sha)/.test(word)) return word.replace(/^[a-z]+/, p => p === 'ipv' ? 'IPv' : p.toUpperCase());   // IPv4, UTF8, SHA256
     if (/s$/.test(word) && UPPER.has(word.slice(0, -1))) return word.slice(0, -1).toUpperCase() + 's';
     const m = !WHOLE.has(word) && COMPOUND_TAIL.exec(word);
     return m ? `${m[1]} ${m[2]}` : word;

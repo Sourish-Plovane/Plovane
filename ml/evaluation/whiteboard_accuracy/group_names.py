@@ -19,7 +19,10 @@ reading each group's files, keyed by the level and the group's grouping key
 (role:tests, near:<file>, range:<first file>, ...) and by the files the group
 held, so a renamed or regrouped group keeps its label while it holds most of
 the same files (Jaccard >= 0.6); any other group shows up as unlabelled and is
-only checked against the rules.
+only checked against the rules. ``--match files`` (find_label) matches by files
+only, at Jaccard >= 0.8, so a stale key or a parent group sharing most of a
+labelled child's files takes no label; it applies to dev and held-out alike.
+A second batch of 40 dev labels (DEV2_LABELS) was added on 2026-12-22.
 
 Free and offline: node runs grouping.js; summaries come from readable.free_summary.
 """
@@ -36,6 +39,13 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 SITE = Path("/opt/miniconda3/lib/python3.11/site-packages")
 NPM = ROOT / "frontend/desktop/node_modules"
+SCRATCH = Path(os.environ.get("PLOVANE_BENCH_SCRATCH", "/private/tmp/claude-502/s/590046611490/scratchpad"))
+PROJ_BIG = SCRATCH / "proj_big"
+GEN_LARGE = SCRATCH / "genL"
+GEN_NAMES = ["bookstore-clinic-events-large-ty2", "bookstore-clinic-events-large-ty3",
+             "bookstore-fleet-clinic-large-ja3", "clinic-fleet-events-large-py2", "events-bookstore-clinic-large-py3",
+             "events-bookstore-fleet-large-ja1", "events-clinic-bookstore-large-ja2",
+             "fleet-bookstore-events-large-py1", "fleet-clinic-bookstore-large-ty1"]
 MAX_CARDS = 12
 SKIP = {"__pycache__", "node_modules", ".git", ".venv", "venv", "dist", "build", ".pytest_cache"}
 
@@ -47,6 +57,14 @@ PROJECTS: list[tuple[str, Path, str, str]] = [
     ("flask", SITE, "flask", "dev"),
     ("jinja2", SITE, "jinja2", "dev"),
     ("types-node", NPM, "@types/node", "dev"),
+    # dev batch 2 (2026-12-22): project_bench dev repositories (real_repos.split), proj_big (a copy of this repository;
+    # its ml folder is held-out here, so left out) and the large generated project_bench projects. Folders missing
+    # on this machine are skipped.
+    ("debug", NPM, "debug", "dev"),
+    ("fs-extra", NPM, "fs-extra", "dev"),
+    ("semver", NPM, "semver", "dev"),
+    *((f"proj_big-{sub}", PROJ_BIG, sub, "dev") for sub in ("backend", "cli", "frontend")),
+    *((f"gen-{name}", GEN_LARGE, name, "dev") for name in GEN_NAMES),
     ("ml", ROOT, "ml", "heldout"),
     ("click", SITE, "click", "heldout"),
     ("requests", SITE, "requests", "heldout"),
@@ -640,6 +658,251 @@ MEMBERS: dict[str, dict[str, str]] = {
     },
 }
 
+# ---- dev, batch 2 (written 2026-12-22) ----
+# The dev set was near-saturated and grouping changes had left many groups unlabelled, so 40 more dev groups were
+# labelled. Pool: every unlabelled group of the dev projects above plus every group of the new dev projects below
+# (fs-extra, debug, semver: project_bench dev repositories per real_repos.split; proj_big backend/frontend/cli, a copy
+# of this repository whose ml folder is left out as held-out; the large generated project_bench projects). The pool
+# was shuffled with random.Random("group-names-dev2-2026-12-22") and the first 40 taken (at most 2 per generated
+# project, as they share a layout). Each label was written from the group's file list (and the files) with the
+# group's name hidden, before running naming.js on them. click and requests are project_bench dev repositories but
+# held-out here, so none of their groups were labelled.
+_IMG = ['images', 'photos', 'pictures']
+_DICTS = ['objects', 'object helpers', 'dict helpers', 'dicts', 'deep', 'merge', 'format', 'formatting',
+    'escape', 'count', 'group']
+_PARSE = ['parsing', 'parse', 'parsers', 'pick', 'omit', 'objects', 'strings', 'slugify', 'case']
+_MIXED = ['group', 'color', 'colors', 'size', 'dict', 'ipv4', 'conversion', 'converters', 'format', 'email',
+    'validation']
+_VALID = ['validation', 'validators', 'checks', 'email', 'levenshtein', 'luhn', 'median']
+DEV2_LABELS: dict[str, dict[str, list[str]]] = {
+    'backend:whiteboard': {
+        'near:backend/whiteboard/store.py': ['store', 'explorer', 'file explorer', 'board state', 'storage'],
+    },
+    'backend:whiteboard/tests': {
+        'range:Agent': ['agent', 'board', 'code', 'functions', 'nested', 'views'],
+        'range:test_reuse_first.py': ['reuse', 'routes', 'route scan', 'tasks', 'trace', 'zoom'],
+        'range:test_bases.py': ['bases', 'diagram', 'draw', 'prompt', 'explorer', 'grouping'],
+        'range:test_plc.py': ['plc', 'plo', 'language', 'presence', 'project', 'shapes', 'readable', 'rules'],
+        'range:test_layout_js.py': ['layout', 'legibility', 'readable', 'views', 'lod', 'logs', 'live'],
+    },
+    'fs-extra:lib': {
+        'range:copy': ['copy', 'ensure', 'fs', 'empty', 'file system'],
+        'range:index.js': ['json', 'mkdirs', 'move', 'dirs', 'directories', 'file system'],
+    },
+    'gen-bookstore-clinic-events-large-ty2:src/utils': {
+        'range:Deep': _DICTS,
+    },
+    'gen-bookstore-clinic-events-large-ty3:src/utils': {
+        'range:Deep': _DICTS,
+        'range:buildQuery.ts': ['query', 'case', 'chunk', 'clamp', 'count', 'helpers'],
+    },
+    'gen-bookstore-fleet-clinic-large-ja3:src/utils': {
+        'range:countBy.js': _DICTS,
+        'range:omit.js': _PARSE,
+    },
+    'gen-clinic-fleet-events-large-py2:app/utils': {
+        'range:__init__.py': ['helpers', 'query', 'case', 'case conversion', 'chunk', 'clamp', 'package'],
+        'range:count_by.py': _DICTS,
+    },
+    'gen-events-bookstore-clinic-large-py3:app/utils': {
+        'range:omit.py': _PARSE + ['percent', 'roman'],
+        'range:group_by.py': _MIXED,
+    },
+    'gen-events-bookstore-fleet-large-ja1:src/utils': {
+        'range:omit.js': _PARSE,
+        'range:stripTags.js': (
+            ['strings', 'string helpers', 'text', 'truncate', 'roman', 'unique', 'tags', 'title case']
+        ),
+    },
+    'gen-events-clinic-bookstore-large-ja2:src/utils': {
+        'range:Parse': _PARSE,
+        'range:hexToRgb.js': _MIXED,
+    },
+    'gen-fleet-bookstore-events-large-py1:app/utils': {
+        'range:semver_compare.py': ['strings', 'string helpers', 'text', 'slugify', 'case', 'semver', 'tags'],
+        'range:is_valid_email.py': _VALID,
+    },
+    'gen-fleet-clinic-bookstore-large-ty1:src/utils': {
+        'range:isValidEmail.ts': _VALID,
+        'range:groupBy.ts': _MIXED,
+    },
+    'proj_big-backend:whiteboard': {
+        'word:overlay': ['overlay', 'overlays'],
+        'near:backend/whiteboard/engine.py': ['engine', 'agent', 'board engine'],
+        'near:backend/whiteboard/board_ai.py': ['AI', 'board AI', 'commands', 'code generation'],
+    },
+    'proj_big-backend:whiteboard/ops': {
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/boardfile.py': (
+            ['views', 'view', 'board file', 'board views', 'overlays', 'live', 'flows']
+        ),
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/diagram.py': (
+            ['diagram', 'routes', 'outside APIs', 'readable']
+        ),
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/project.py': (
+            ['project', 'blocks', 'outline', 'project outline', 'sketch', 'arrows']
+        ),
+        'range:history.py': ['history', 'logs', 'notes', 'layers'],
+        'family:backend/whiteboard/ops/project.py': (
+            ['project', 'board', 'views', 'blocks', 'diagram', 'placement', 'sketch', 'operations']
+        ),
+    },
+    'proj_big-backend:whiteboard/tests': {
+        'range:test_plo_language.py': (
+            ['plo', 'language', 'presence', 'project', 'shapes', 'readable', 'rules', 'reuse']
+        ),
+        'range:test_route_scan.py > word:whiteboard': ['whiteboard'],
+    },
+    'proj_big-frontend:landing': {
+        'range:index.html': ['landing', 'pages', 'home', 'legal', 'privacy', 'refunds', 'research'],
+        'range:supabase-config.js': ['unsubscribe', 'terms', 'supabase', 'legal'],
+    },
+    'proj_big-frontend:landing/img': {
+        'range:agents.jpg': _IMG,
+        'range:security.jpg': _IMG,
+    },
+    'proj_big-frontend:whiteboard': {
+        'range:View': ['whiteboard', 'widgets', 'workbench', 'view', 'view setup', 'board'],
+    },
+}
+DEV2_MEMBERS: dict[str, dict[str, str]] = {
+    'backend:whiteboard': {
+        'near:backend/whiteboard/store.py':
+            'explorer.py store.py',
+    },
+    'backend:whiteboard/tests': {
+        'range:Agent':
+            (
+                'test_agent_access_map.py test_agent_chat.py test_agent_profile.py test_board_ai.py '
+                'test_board_file.py test_board_sync.py test_code_blocks_js.py test_code_view.py '
+                'test_functions_route.py test_functions_view_js.py test_nested_property.py test_nested_sketch.py '
+                'test_nested_view_js.py test_nested_wiring.py'
+            ),
+        'range:test_reuse_first.py':
+            'test_reuse_first.py test_route_scan.py test_tasks.py test_trace.py test_zoom_detail.py',
+        'range:test_bases.py':
+            'test_bases.py test_diagram.py test_draw_prompt.py test_explorer.py test_grouping_js.py',
+        'range:test_plc.py':
+            'test_plc.py test_plo_language.py test_presence.py test_project_shapes.py test_readable_rules.py',
+        'range:test_layout_js.py':
+            'test_layout_js.py test_legibility.py test_live_readable_views.py test_lod_js.py test_logs.py',
+    },
+    'fs-extra:lib': {
+        'range:copy':
+            'copy copy-sync empty ensure fs',
+        'range:index.js':
+            'index.js json mkdirs move move-sync',
+    },
+    'gen-bookstore-clinic-events-large-ty2:src/utils': {
+        'range:Deep':
+            'deepGet.ts deepMerge.ts escapeHtml.ts flattenDict.ts formatDuration.ts formatPercent.ts groupBy.ts',
+    },
+    'gen-bookstore-clinic-events-large-ty3:src/utils': {
+        'range:Deep':
+            'deepGet.ts deepMerge.ts escapeHtml.ts flattenDict.ts formatDuration.ts formatPercent.ts groupBy.ts',
+        'range:buildQuery.ts':
+            'buildQuery.ts camelToSnake.ts chunk.ts clamp.ts countBy.ts',
+    },
+    'gen-bookstore-fleet-clinic-large-ja3:src/utils': {
+        'range:countBy.js':
+            'countBy.js deepGet.js deepMerge.js escapeHtml.js flattenDict.js formatDuration.js formatPercent.js',
+        'range:omit.js':
+            'omit.js parseCsvLine.js parseDuration.js parseQuery.js pick.js slugify.js snakeToCamel.js',
+    },
+    'gen-clinic-fleet-events-large-py2:app/utils': {
+        'range:__init__.py':
+            '__init__.py build_query.py camel_to_snake.py chunk.py clamp.py',
+        'range:count_by.py':
+            'count_by.py deep_get.py deep_merge.py escape_html.py flatten_dict.py format_duration.py',
+    },
+    'gen-events-bookstore-clinic-large-py3:app/utils': {
+        'range:omit.py':
+            'omit.py parse_duration.py parse_query.py percent.py pick.py roman.py',
+        'range:group_by.py':
+            'group_by.py hex_to_rgb.py human_size.py invert_dict.py is_ipv4.py',
+    },
+    'gen-events-bookstore-fleet-large-ja1:src/utils': {
+        'range:omit.js':
+            'omit.js parseCsvLine.js parseDuration.js parseQuery.js pick.js slugify.js snakeToCamel.js',
+        'range:stripTags.js':
+            'stripTags.js titleCase.js toRoman.js truncate.js unique.js',
+    },
+    'gen-events-clinic-bookstore-large-ja2:src/utils': {
+        'range:Parse':
+            'parseDuration.js parseQuery.js pick.js slugify.js snakeToCamel.js stripTags.js',
+        'range:hexToRgb.js':
+            'hexToRgb.js humanSize.js invertDict.js isIpv4.js isValidEmail.js',
+    },
+    'gen-fleet-bookstore-events-large-py1:app/utils': {
+        'range:semver_compare.py':
+            'semver_compare.py slugify.py snake_to_camel.py strip_tags.py title_case.py',
+        'range:is_valid_email.py':
+            'is_valid_email.py levenshtein.py luhn.py mask_email.py median.py',
+    },
+    'gen-fleet-clinic-bookstore-large-ty1:src/utils': {
+        'range:isValidEmail.ts':
+            'isValidEmail.ts levenshtein.ts luhnValid.ts maskEmail.ts median.ts',
+        'range:groupBy.ts':
+            'groupBy.ts hexToRgb.ts humanSize.ts invertDict.ts isIpv4.ts',
+    },
+    'proj_big-backend:whiteboard': {
+        'word:overlay':
+            'overlay_match.py overlay_rules.py overlay_templates.py',
+        'near:backend/whiteboard/engine.py':
+            'agent_chat.py auth.py autopilot.py engine.py explorer.py llm_agent.py plc.py store.py',
+        'near:backend/whiteboard/board_ai.py':
+            'ai_queue.py board_ai.py codegen.py commands.py refactor.py registry.py sandbox.py sketch_tidy.py',
+    },
+    'proj_big-backend:whiteboard/ops': {
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/boardfile.py':
+            'bases.py boardfile.py endpoints.py flows.py legibility.py live.py overlays.py plo.py view.py views.py',
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/diagram.py':
+            'diagram.py outside_apis.py readable.py routes.py',
+        'family:backend/whiteboard/ops/project.py > near:backend/whiteboard/ops/project.py':
+            'arrows.py blocks.py code.py english.py library.py outline.py project.py sketch.py',
+        'range:history.py':
+            'history.py layers.py logs.py notes.py',
+        'family:backend/whiteboard/ops/project.py':
+            (
+                'agents.py placement.py templates.py arrows.py blocks.py code.py english.py library.py outline.py '
+                'project.py sketch.py bases.py boardfile.py endpoints.py flows.py legibility.py live.py overlays.py '
+                'plo.py view.py views.py diagram.py outside_apis.py readable.py routes.py'
+            ),
+    },
+    'proj_big-backend:whiteboard/tests': {
+        'range:test_plo_language.py':
+            'test_plo_language.py test_presence.py test_project_shapes.py test_readable_rules.py test_reuse_first.py',
+        'range:test_route_scan.py > word:whiteboard':
+            (
+                'test_whiteboard_engine.py test_whiteboard_interfaces.py test_whiteboard_live.py '
+                'test_whiteboard_ops.py test_whiteboard_outline.py test_whiteboard_refactor.py whiteboard_helpers.py'
+            ),
+    },
+    'proj_big-frontend:landing': {
+        'range:index.html':
+            'index.html landing.css landing.js privacy.html refunds.html research.html',
+        'range:supabase-config.js':
+            'supabase-config.js terms.html unsubscribe.html unsubscribe.js',
+    },
+    'proj_big-frontend:landing/img': {
+        'range:agents.jpg':
+            'agents.jpg board.jpg dark.jpg desk.jpg laptop.jpg',
+        'range:security.jpg':
+            'security.jpg steps.jpg tokens.jpg tree.jpg world.jpg',
+    },
+    'proj_big-frontend:whiteboard': {
+        'range:View':
+            (
+                'view-setup.css view-setup.js whiteboard.css whiteboard.js widgets.css widgets.js workbench.css '
+                'workbench.js'
+            ),
+    },
+}
+for _level, _labels in DEV2_LABELS.items():
+    LABELS.setdefault(_level, {}).update(_labels)
+for _level, _members in DEV2_MEMBERS.items():
+    MEMBERS.setdefault(_level, {}).update(_members)
+
+
 # Input: path (Path)
 # Output: str
 # Processing: The file's text, or "" when it cannot be read.
@@ -768,18 +1031,33 @@ def matches(name: str, ok: list[str]) -> bool:
     return any(name_words(o) <= have for o in ok) and len(have - allowed) <= 1
 
 
-# Input: g (dict[str, Any])
+FILES_MATCH = 0.8
+"""Under match="files", a group takes the label whose recorded files it shares at this Jaccard or more."""
+
+
+# Input: g (dict[str, Any]), match (str)
 # Output: list[str] | None
-# Processing: A group's acceptable names: by its key, else by the labelled group at its level sharing most files.
-# Changed by: Claude
-# Date: 2026-12-21
-def find_label(g: dict[str, Any]) -> list[str] | None:
+# Processing: A group's acceptable names: "key" (old) by grouping key, else files Jaccard >= 0.6; "files" by files only.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def find_label(g: dict[str, Any], match: str = "key") -> list[str] | None:
+    """Two ways to find a group's label, applied the same to dev and held-out.
+
+    key (the old way, used by default): the label under the group's grouping key, else the labelled group at the
+    level sharing most files at Jaccard >= 0.6. A key can outlive its files (range:<file> now starts a different run
+    of files), and 0.6 lets a parent group take its larger child's label (7 of 11 files is 0.64).
+    files: only the files decide: the labelled group at the level whose recorded files the group shares at Jaccard
+    >= FILES_MATCH (0.8), best first; a label with no recorded files still matches by key.
+    """
     labels = LABELS.get(g["level"], {})
-    if g["key"] in labels:
+    members = MEMBERS.get(g["level"], {})
+    if match == "key" and g["key"] in labels:
+        return labels[g["key"]]
+    if match == "files" and g["key"] in labels and g["key"] not in members:
         return labels[g["key"]]
     have = {Path(m).name for m in g["members"]}
-    best, score = None, 0.6
-    for key, files in MEMBERS.get(g["level"], {}).items():
+    best, score = None, 0.6 if match == "key" else FILES_MATCH
+    for key, files in members.items():
         want = set(files.split())
         jaccard = len(have & want) / len(have | want)
         if jaccard >= score and key in labels:
@@ -787,23 +1065,23 @@ def find_label(g: dict[str, Any]) -> list[str] | None:
     return labels[best] if best else None
 
 
-# Input: which (str)
+# Input: which (str), match (str)
 # Output: dict[str, Any]
-# Processing: Groups every crowded level of a set, judges each name, and totals the scores.
-# Changed by: Claude
-# Date: 2026-12-21
-def evaluate(which: str = "dev") -> dict[str, Any]:
+# Processing: Groups every crowded level of a set, finds labels by match ("key" or "files"), judges and totals.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def evaluate(which: str = "dev", match: str = "key") -> dict[str, Any]:
     levels = crowded_levels(which)
     rows = []
     for g in run_grouping(levels):
-        ok = find_label(g)
+        ok = find_label(g, match)
         fails = rule_fails(g["name"], g["siblings"])
         accepted = None if ok is None else (not fails and matches(g["name"], ok))
         rows.append({**g, "ok": ok, "fails": fails, "accepted": accepted})
     labelled = [r for r in rows if r["accepted"] is not None]
     count = lambda reason: sum(reason in r["fails"] for r in rows)
     share = lambda n, d: n / d if d else 0.0
-    return {"set": which, "levels": len(levels), "groups": len(rows), "labelled": len(labelled),
+    return {"set": which, "match": match, "levels": len(levels), "groups": len(rows), "labelled": len(labelled),
             "accepted": sum(r["accepted"] for r in labelled),
             "accept_rate": share(sum(r["accepted"] for r in labelled), len(labelled)),
             "fragment_rate": share(count("fragment"), len(rows)), "more_rate": share(count("more"), len(rows)),
@@ -818,7 +1096,8 @@ def evaluate(which: str = "dev") -> dict[str, Any]:
 # Date: 2026-12-21
 def report(scores: dict[str, Any], every: bool = False) -> None:
     s = scores
-    print(f"\nGroup names ({s['set']} set): {s['accepted']}/{s['labelled']} acceptable ({s['accept_rate']:.1%}) "
+    print(f"\nGroup names ({s['set']} set, {s.get('match', 'key')} matching): {s['accepted']}/{s['labelled']} "
+          f"acceptable ({s['accept_rate']:.1%}) "
           f"over {s['levels']} levels, {s['groups']} groups ({s['groups'] - s['labelled']} unlabelled); "
           f"fragments {s['fragment_rate']:.1%}, '& more' {s['more_rate']:.1%}, "
           f"over 3 words {s['length_rate']:.1%}, duplicate siblings {s['duplicate_rate']:.1%}")

@@ -55,14 +55,14 @@ def print_summaries(scores: dict, every: bool, name: str = "dev") -> None:
         print(f"  skipped (missing here): {', '.join(scores['skipped'])}")
 
 
-# Input: which (str), every (bool), as_json (bool)
+# Input: which (str), every (bool), as_json (bool), match (str)
 # Output: int
-# Processing: Score the group names of the dev, held-out or both sets and print them (or JSON).
-# Changed by: Claude
-# Date: 2026-12-21
-def run_groups(which: str, every: bool, as_json: bool) -> int:
+# Processing: Score the group names of the dev, held-out or both sets (labels found by match) and print them.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def run_groups(which: str, every: bool, as_json: bool, match: str = "key") -> int:
     sets = [which] if which != "all" else ["dev", "heldout"]
-    results = [group_names.evaluate(name) for name in sets]
+    results = [group_names.evaluate(name, match) for name in sets]
     if as_json:
         print(json.dumps(results, indent=1, default=str))
         return 0
@@ -86,11 +86,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--set", choices=("dev", "heldout", "all"), default="dev",
                         help="summary labels to score: dev (the 32 tuned on), heldout (40 new) or all (both)")
     parser.add_argument("--groups", action="store_true", help="score the whiteboard's group names instead")
+    parser.add_argument("--match", choices=("key", "files"), default="key",
+                        help="group labels found by grouping key then Jaccard >= 0.6 (key) or by files, Jaccard >= 0.8")
     args = parser.parse_args(argv)
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"):
         os.environ.pop(key, None)  # never pay: the evaluation only uses the free parsers
     if args.groups:
-        return run_groups(args.set, args.all, args.json)
+        return run_groups(args.set, args.all, args.json, args.match)
     ranges = outline_ranges.evaluate()
     sets = {}
     if args.set in ("dev", "all"):
