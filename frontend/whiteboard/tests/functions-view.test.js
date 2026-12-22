@@ -3,8 +3,9 @@ Input: functions-view.js (and grouping.js) loaded through module.exports
 Output: exit code 0 and "functions-view.js ok" when every check passes (node:assert throws otherwise)
 Processing: Summaries (doc markup such as ``x`` and :func:`x` taken out) come from the Processing comment line, else the doc's first sentence, else the first
   statement's verb-object phrase, else nothing (never the name echoed); a reply
-  becomes function and class cards (methods inside their class) with one calls arrow per pair; arrows.js merges
-  method calls into one counted arrow at the class; a file with 30 functions is gathered into at most 12 cards; the
+  becomes function and class cards (methods inside their class), callers before callees, entry points marked, with one
+  calls arrow per pair; arrows.js merges method calls into one counted arrow at the class; a file with 30 functions is
+  gathered into at most 12 cards (entry points loose, the rest as Helpers of X / Shared / Private helpers); the
   store fetches once, answers children and merges blocks; function cards open the reader at their first line.
 Run: node frontend/whiteboard/tests/functions-view.test.js
 Changed by: Claude
@@ -12,7 +13,6 @@ Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
 const F = require('../functions-view.js');
-const { group } = require('../grouping.js');
 const { merge, label } = require('../arrows.js');
 
 // Doc markup never reaches a card: reST ``code`` and roles, Markdown `code`, **bold** and links; dunder names stay.
@@ -50,6 +50,7 @@ const gap = ['# Processing: Belongs to something else.', 'x = 1', 'def lonely():
 assert.equal(F.summaryOf({ name: 'lonely', lines: [3, 4], doc: 'Stand alone. More words.' }, gap), 'Stand alone');
 // No Processing line and no doc: a phrase from the first statement, else nothing; never the name echoed back.
 assert.equal(F.summaryOf({ name: 'lonely', lines: [3, 4], doc: 'Input: nothing' }, gap), '');
+assert.equal(F.summaryOf({ name: 'Orbit', kind: 'class', lines: [3, 4], doc: '// required if damping is on' }, null), 'required if damping is on', 'comment markers are dropped');
 assert.equal(F.summaryOf({ name: 'ShoppingCart', kind: 'class', lines: [1, 2] }, null), '');
 assert.equal(F.summaryOf({ name: 'read', lines: [1, 2], doc: 'Read.' }, null), '');
 assert.equal(F.summaryOf({ name: 'getCachePath', lines: [1, 2], doc: 'Get cache path' }, null), '');
@@ -86,9 +87,9 @@ const reply = {
     { from: 'Cart.check', to: 'total', count: 3 }, { from: 'Cart.add', to: 'Cart.check', count: 1 }, { from: 'ghost', to: 'total', count: 1 }],
 };
 const file = { id: 'file:shop/orders.py', kind: 'file', path: 'shop/orders.py' };
-const level = F.buildLevel(reply, file, { group });
+const level = F.buildLevel(reply, file);
 const id = q => `fn:${file.id}:${q}`;
-assert.deepEqual(level.kids.get(file.id), [id('double'), id('total'), id('Cart')]);
+assert.deepEqual(level.kids.get(file.id), [id('Cart'), id('total'), id('double')], 'callers come before the functions they call');
 assert.deepEqual(level.kids.get(id('Cart')), [id('Cart.add'), id('Cart.check')]);
 const dbl = level.blocks[id('double')];
 assert.equal(dbl.kind, 'function'); assert.equal(dbl.parent, file.id); assert.equal(dbl.meta.summary, 'Double a number.');
@@ -107,15 +108,99 @@ assert.ok(!merged.some(g => g.s === g.t), 'calls inside the class are not drawn 
 
 // Thirty functions are gathered into at most 12 cards, every function still reachable.
 const many = { file: 'big.py', text: '', calls: [], items: Array.from({ length: 30 }, (_, i) => ({ name: `${['load', 'save', 'draw', 'test'][i % 4]}_${String.fromCharCode(97 + i % 26)}${i}`, kind: 'function', sig: '', lines: [i * 3 + 1, i * 3 + 2] })) };
-const big = F.buildLevel(many, { id: 'f', path: 'big.py' }, { group });
+const big = F.buildLevel(many, { id: 'f', path: 'big.py' });
 const shown = big.kids.get('f');
 assert.ok(shown.length <= 12, `${shown.length} cards at the file level`);
 const leaves = new Set(), walk = ids => ids.forEach(x => (big.kids.has(x) ? walk(big.kids.get(x)) : leaves.add(x)));
 walk(shown);
 assert.equal(leaves.size, 30);
 shown.filter(x => big.blocks[x].kind === 'group').forEach(g => big.kids.get(g).forEach(m => assert.equal(big.blocks[m].parent, g)));
-// Without a group function the level stays flat.
-assert.equal(F.buildLevel(many, { id: 'f', path: 'big.py' }).kids.get('f').length, 30);
+// With no limit the level stays flat.
+assert.equal(F.buildLevel(many, { id: 'f', path: 'big.py' }, { max: Infinity }).kids.get('f').length, 30);
+
+// Callers first: layout.js layers when loaded, reading order among equals, cycles do not hang.
+{
+  const o = F.callerOrder(['a', 'b', 'c', 'd'], [['c', 'b'], ['b', 'a']]);
+  assert.ok(o.indexOf('c') < o.indexOf('b') && o.indexOf('b') < o.indexOf('a'), o.join());
+  const cyc = F.callerOrder(['x', 'y', 'z'], [['x', 'y'], ['y', 'x'], ['z', 'x']]);
+  assert.equal(cyc.length, 3); assert.ok(cyc.indexOf('z') < cyc.indexOf('x'));
+  assert.deepEqual(F.callerOrder(['p', 'q'], []), ['p', 'q']);
+}
+
+// levelOrder: callers first, no arrow pointing back and fewer crossings in rows of 4-6 than a file written bottom-up.
+{
+  const ids = ['clean', 'readNode', 'readGroup', 'parse', 'toBoard', 'ranks'];
+  const edges = [['readNode', 'clean'], ['readGroup', 'readNode'], ['parse', 'readGroup'], ['toBoard', 'parse'], ['toBoard', 'ranks']];
+  const o = F.levelOrder(ids, edges);
+  for (const [a, b] of edges) assert.ok(o.indexOf(a) < o.indexOf(b), o.join());
+  const total = order => [4, 5, 6].reduce((n, c) => n + F.gridCost(order, edges, c), 0);
+  assert.ok(total(o) <= 3 && total(o) < total(ids), `${o.join()} costs ${total(o)}, reading order ${total(ids)}`);
+  assert.equal(F.gridCost(['a', 'b', 'c'], [['a', 'b'], ['b', 'c']], 4), 0); assert.equal(F.gridCost(['c', 'b', 'a'], [['a', 'b'], ['b', 'c']], 4), 4, 'two arrows pointing back');
+}
+
+// Many entry points registered by one decorator become one "@x handlers" group; main stays loose.
+{
+  const items = [{ name: 'main', entry: 'run as a script', public: true }];
+  for (let i = 0; i < 14; i++) items.push({ name: `_cmd${i}`, entry: 'registered by @command', public: false });
+  items.push({ name: '_fmt', public: false });
+  const calls = [0, 1, 2].map(i => ({ from: `_cmd${i}`, to: '_fmt', count: 1 }));
+  const lv = F.buildLevel({ file: 'c.py', text: '', calls, items: items.map((it, i) => ({ kind: 'function', lines: [i + 1, i + 1], ...it })) }, { id: 'c', path: 'c.py' });
+  const names = lv.kids.get('c').map(k => lv.blocks[k].name);
+  assert.ok(names.includes('@command handlers') && names.includes('▶ main'), names.join());
+  assert.ok(names.length <= 12);
+}
+
+// 300 exported names with no calls between them: every level still shows at most 12 cards, split into name ranges.
+{
+  const items = Array.from({ length: 300 }, (_, i) => ({ name: `Thing${String(i).padStart(3, '0')}`, kind: 'class', lines: [i + 1, i + 1], entry: 'exported', public: true }));
+  const lv = F.buildLevel({ file: 'lib.js', text: '', calls: [], items }, { id: 'lib', path: 'lib.js' });
+  assert.ok([...lv.kids.values()].every(k => k.length <= 12), 'no level over 12');
+  const leaves = new Set(), walk = ids => ids.forEach(k => (lv.kids.has(k) && lv.blocks[k]?.kind === 'group' ? walk(lv.kids.get(k)) : leaves.add(k)));
+  walk(lv.kids.get('lib')); assert.equal(leaves.size, 300);
+  assert.ok(Object.values(lv.blocks).some(b => b.kind === 'group' && /^Thing\d+ – Thing\d+$/.test(b.name)), 'name ranges');
+}
+
+// Entry points: a ▶ before the name and the reason before the summary; entryLabel shortens the reason.
+assert.equal(F.entryLabel('used by 2 other files'), 'Used by 2 files');
+assert.equal(F.entryLabel('used by 1 other file'), 'Used by 1 file');
+assert.equal(F.entryLabel('registered by @_command'), 'Registered by @_command');
+{
+  const lv = F.buildLevel({ file: 'm.py', text: py.join('\n'), calls: [], items: [
+    { name: 'double', kind: 'function', lines: [6, 7], entry: 'used by 2 other files', used_by: 2, public: true },
+    { name: '_helper', kind: 'function', lines: [8, 9], public: false },
+    { name: 'main', kind: 'function', lines: [10, 11], entry: 'run as a script', public: true }] }, { id: 'm', path: 'm.py' });
+  const b = lv.blocks['fn:m:double'];
+  assert.equal(b.name, '▶ double'); assert.equal(b.meta.summary, 'Used by 2 files · Double a number.'); assert.equal(b.meta.usedBy, 2);
+  assert.equal(lv.blocks['fn:m:main'].meta.summary, 'Entry point: run as a script');
+  assert.equal(lv.blocks['fn:m:_helper'].name, '_helper'); assert.equal(lv.blocks['fn:m:_helper'].meta.public, false);
+}
+
+// A crowded level keeps its entry points loose and gathers the rest by who calls them.
+{
+  const items = [{ name: 'main', entry: 'run as a script', public: true }, { name: 'serve', entry: 'exported', public: true }];
+  const calls = [];
+  for (let i = 0; i < 8; i++) { items.push({ name: `_m${i}`, public: false }); calls.push({ from: 'main', to: `_m${i}`, count: 1 }) }
+  for (let i = 0; i < 6; i++) { items.push({ name: `_s${i}`, public: false }); calls.push({ from: 'serve', to: `_s${i}`, count: 1 }) }
+  for (let i = 0; i < 3; i++) { items.push({ name: `_both${i}`, public: false }); calls.push({ from: `_m${i}`, to: `_both${i}`, count: 1 }, { from: `_s${i}`, to: `_both${i}`, count: 1 }) }
+  for (let i = 0; i < 5; i++) items.push({ name: `_lonely${i}`, public: false });
+  const lv = F.buildLevel({ file: 'x.py', text: '', calls, items: items.map((it, i) => ({ kind: 'function', lines: [i * 2 + 1, i * 2 + 2], ...it })) }, { id: 'x', path: 'x.py' });
+  const shown = lv.kids.get('x'), names = shown.map(k => lv.blocks[k].name);
+  assert.ok(shown.length <= 12, names.join());
+  assert.ok(names.includes('▶ main') && names.includes('▶ serve'), 'entry points stay loose');
+  const all = new Set(), walk = ids => ids.forEach(k => (lv.kids.has(k) ? walk(lv.kids.get(k)) : all.add(k)));
+  walk(shown); assert.equal(all.size, items.length, 'every function is still reachable');
+  const groups = shown.filter(k => lv.blocks[k].kind === 'group').map(k => lv.blocks[k]);
+  assert.ok(groups.some(g => g.name === 'Private helpers' && g.meta.count === 5), names.join());
+  assert.ok(shown.indexOf('fn:x:main') < Math.min(...shown.filter(k => lv.blocks[k].kind === 'group').map(k => shown.indexOf(k))), 'callers before the groups they call');
+  const helpers = groups.find(g => /^Helpers of (main|serve)$/.test(g.name));
+  assert.ok(helpers && /only (main|serve) calls these/.test(helpers.meta.summary), names.join());
+  // A class with many methods is gathered too, its public methods kept first.
+  const methods = Array.from({ length: 20 }, (_, i) => ({ name: i < 4 ? `api${i}` : `_in${i}`, kind: 'function', lines: [i + 2, i + 2], public: i < 4 }));
+  const cl = F.buildLevel({ file: 'c.js', text: '', calls: [], items: [{ name: 'Big', kind: 'class', lines: [1, 30], entry: 'exported', members: methods }] }, { id: 'c', path: 'c.js' });
+  const inside = cl.kids.get('fn:c:Big'), inNames = inside.map(k => cl.blocks[k].name);
+  assert.ok(inside.length <= 12, inNames.join()); assert.ok(['api0', 'api1', 'api2', 'api3'].every(n => inNames.includes(n)), inNames.join());
+  assert.ok(inNames.includes('Private methods'), inNames.join());
+}
 
 // The reader opens a function at its first line; groups open nothing.
 assert.deepEqual(F.codeTarget(level.blocks[id('Cart.check')]), { path: 'shop/orders.py', line: 22 });
@@ -125,7 +210,7 @@ assert.equal(F.codeTarget(file), null);
 (async () => {
   let calls = 0, ready = 0;
   let readyArgs = null;
-  const store = F.createStore({ fetch: async path => { calls++; assert.equal(path, 'shop/orders.py'); return reply }, group, onReady: (p, b) => { ready++; readyArgs = [p, b && b.id] } });
+  const store = F.createStore({ fetch: async path => { calls++; assert.equal(path, 'shop/orders.py'); return reply }, onReady: (p, b) => { ready++; readyArgs = [p, b && b.id] } });
   assert.equal(store.pending({ id: 'n', kind: 'function' }), false, 'only files load');
   assert.equal(store.pending(file), true);
   assert.equal(store.pending(file), true);
@@ -135,8 +220,8 @@ assert.equal(F.codeTarget(file), null);
   assert.deepEqual(readyArgs, ['shop/orders.py', file.id], 'onReady names the file block, so the board can refit its level');
   assert.equal(store.pending(file), false);
   assert.equal(calls, 1, 'fresh results are not fetched again');
-  assert.deepEqual(store.childrenOf(file).map(b => b.name), ['double', 'total', 'Cart']);
-  const cartBlock = store.childrenOf(file)[2];
+  assert.deepEqual(store.childrenOf(file).map(b => b.name), ['Cart', 'total', 'double']);
+  const cartBlock = store.childrenOf(file)[0];
   assert.deepEqual(store.childrenOf(cartBlock).map(b => b.name), ['add', 'check']);
   assert.equal(store.childrenOf(store.childrenOf(cartBlock)[0]), null);
   assert.equal(store.childrenOf({ id: 'other', kind: 'file' }), null);
