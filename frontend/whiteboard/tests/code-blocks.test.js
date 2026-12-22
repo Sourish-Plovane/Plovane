@@ -4,10 +4,10 @@ Output: exit code 0 and "code-blocks.js ok" when every check passes (node:assert
 Processing: Checks the import block at the top of Python, JavaScript and TypeScript files (multi-line imports,
   require, docstrings and comments before them), the outline's line ranges, how a long function is cut into
   blocks at blank lines and comments, the block titles (from the comment above, else a verb-object phrase) and the
-  reader header's language badge.
+  reader header's language badge, TypeScript declaration kinds and the clipping of very long lines.
 Run: node frontend/whiteboard/tests/code-blocks.test.js
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
 const CB = require('../code-blocks.js');
@@ -345,5 +345,75 @@ assert.equal(CB.fileBadge('frontend/landing/landing.css').text, '#');
 assert.equal(CB.fileBadge('README.md').text, '¶');
 assert.equal(CB.fileBadge('Makefile').text, '≡');
 assert.equal(CB.fileBadge('').text, '≡');
+
+// -- TypeScript declarations: interfaces, enums, namespaces and object types get their own kind ----------------
+const tsDecl = L(`
+declare module "node:quic" {
+    import { Writer } from "node:stream/iter";
+    function listen(onsession: OnSession, options?: SessionOptions): Promise<QuicEndpoint>;
+    interface ListEndpointsOptions {
+        all?: boolean;
+    }
+    class QuicEndpoint {
+        close(): Promise<void>;
+    }
+    namespace QuicEndpoint {
+        interface Stats {
+            bytes: bigint;
+        }
+    }
+    namespace constants {
+        const enum cc {
+            RENO = "reno",
+            CUBIC = "cubic",
+        }
+    }
+    export type Pair = {
+        a: number;
+    };
+    namespace a.b {
+        function inner() {
+            return 1;
+        }
+    }
+}
+`);
+assert.deepEqual(CB.outline(tsDecl, 'typescript').map(i => [i.name, i.kind, i.start, i.end, i.depth]), [
+  ['ListEndpointsOptions', 'interface', 4, 6, 0], // the bodiless declaration above does not swallow this brace
+  ['QuicEndpoint', 'class', 7, 9, 0],
+  ['QuicEndpoint', 'namespace', 10, 14, 0],
+  ['Stats', 'interface', 11, 13, 1],
+  ['constants', 'namespace', 15, 20, 0],
+  ['cc', 'enum', 16, 19, 1],
+  ['Pair', 'type', 21, 23, 0],
+  ['a.b', 'namespace', 24, 28, 0],
+  ['inner', 'function', 25, 27, 1], // a function in a namespace stays a function, not a method
+]);
+// A quoted `declare module "x"` wrapper is not an item (it would push every definition a level down the jump list),
+// and the declaration kinds are never cut into blocks.
+assert.ok(!CB.outline(tsDecl, 'typescript').some(i => /node:quic/.test(i.name)));
+const longIface = ['interface Big {', ...Array.from({ length: 40 }, (_, i) => `    f${i}: number;${i % 5 === 4 ? '\n' : ''}`).join('\n').split('\n'), '}'];
+assert.deepEqual(CB.analyse(longIface, 'typescript').blocks, []);
+// JavaScript has no enum or namespace keywords; C++ namespaces and enum classes get their kinds.
+assert.deepEqual(CB.outline(L(`
+namespace geo {
+enum class Shape { Circle, Square };
+int area(int w) {
+  return w * w;
+}
+}
+`), 'cpp').map(i => [i.name, i.kind, i.depth]), [['geo', 'namespace', 0], ['Shape', 'enum', 1], ['area', 'function', 1]]);
+assert.deepEqual(CB.outline(['const enumValue = (x) => {', '  return x', '}'], 'javascript').map(i => [i.name, i.kind]), [['enumValue', 'function']]);
+
+// -- Very long lines: a minified bundle shows its start and how much is left out -----------------------------------
+assert.deepEqual(CB.clipLine('short line'), { head: 'short line', hidden: 0 });
+assert.equal(CB.clipLine('x'.repeat(1250)).hidden, 0); // a little over the limit is drawn whole
+const bundle = ('var a=1,b=function(){return a};').repeat(400); // 12,800 characters
+const clipped = CB.clipLine(bundle);
+assert.ok(clipped.head.length <= CB.LONG_LINE && clipped.head.length > CB.LONG_LINE * 7 / 8);
+assert.ok(/[ ,;)}\]]$/.test(clipped.head)); // cut after a separator, not mid-word
+assert.equal(clipped.head.length + clipped.hidden, bundle.length);
+assert.deepEqual(CB.clipLine('y'.repeat(5000), 1000), { head: 'y'.repeat(1000), hidden: 4000 }); // no separator: cut at the limit
+assert.deepEqual(CB.clipLine(undefined), { head: '', hidden: 0 });
 
 console.log('code-blocks.js ok');

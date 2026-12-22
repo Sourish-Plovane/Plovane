@@ -5,7 +5,9 @@ Processing: Draws file details at the right zoom level and opens the code reader
   "Setup" row, long functions in labelled foldable blocks, a sticky current-function header and a jump list
   (analysis in code-blocks.js); the labelled comment above each def (Input / Output / Processing / Changed by /
   Date) folds into one muted line with its Processing text. Files clicked in the Explorer open here first; Edit
-  hands the file to the editor tabs at the current function. The header shows the file's language badge ("Py", "JS")
+  hands the file to the editor tabs at the current function. The header shows the file's language badge ("Py", "JS").
+  The jump list marks TypeScript interfaces (I), enums (E), namespaces (N) and types (T); a minified line shows its
+  first ~1,000 characters and a "show all" button
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -70,7 +72,11 @@ Date: 2026-12-22
       wb.request('op', { method: 'POST', body: JSON.stringify({ op: 'code.open', args: { target: path } }) })
         .then(data => { const r = data.result || data; entry.text = r.content ?? ''; entry.version = r.version; entry.error = null })
         .catch(err => { entry.error = err.message })
-        .finally(() => { entry.loading = false; entry.at = Date.now(); wb.render(); if (panel.path === path && !panel.editing) showPanel() })
+        .finally(() => {
+          entry.loading = false; entry.at = Date.now()
+          // The reader first; the board redraw (about 100 ms on a big board, only for a zoomed-in file card) after it paints.
+          if (panel.path === path && !panel.editing) { showPanel(); requestAnimationFrame(() => setTimeout(wb.render)) } else wb.render()
+        })
     }
     return entry
   }
@@ -238,7 +244,11 @@ Date: 2026-12-22
   // Imports at the top fold into one "Setup · N imports" row; functions over 25 lines are split into
   // labelled blocks you can fold; a sticky header names the function you are in; a jump list on the
   // left lists every function and class. The text analysis is in code-blocks.js (pure, node-tested).
-  const KIND_MARK = { class: 'C', function: 'ƒ', method: 'm' }
+  // One letter per kind in the jump list and sticky header; TypeScript interfaces, enums, namespaces and object types
+  // get their own letter (and word in the tooltip) instead of all reading as classes.
+  const KIND_MARK = { class: 'C', function: 'ƒ', method: 'm', interface: 'I', enum: 'E', namespace: 'N', type: 'T' }
+  const KIND_WORD = { class: 'class', function: 'function', method: 'method', interface: 'interface', enum: 'enum', namespace: 'namespace', type: 'type' }
+  const kindIcon = item => `<i class="cv-kind ${esc(item.kind)}" title="${KIND_WORD[item.kind] || 'function'}">${KIND_MARK[item.kind] || 'ƒ'}</i>`
   const reader = { folds: new Map(), info: null, frame: 0 }   // folds: path -> Map(start line -> open?)
 
   function analysis(path, lines) {
@@ -265,10 +275,18 @@ Date: 2026-12-22
   }
 
   // One code line: the leading spaces become padding so a wrapped line hangs under its own indent.
+  // A very long line (a minified bundle) shows its start and a "show all" button (code-blocks.js clipLine).
   function readerLine(text, number, language, state, classes = '') {
     const lead = /^[ \t]*/.exec(text)[0], indent = lead.replace(/\t/g, '    ').length
-    const code = text.length > 2000 ? esc(text.slice(lead.length)) : highlight(text.slice(lead.length), language, state)
-    return `<div class="cv-line${classes}" data-ln="${number}" style="--i:${indent}"><span class="cv-ln">${number}</span><code>${code || ' '}</code></div>`
+    const clip = window.PlovaneCodeBlocks?.clipLine?.(text.slice(lead.length)) || { head: text.slice(lead.length), hidden: 0 }
+    const code = clip.hidden ? `${esc(clip.head)}<button class="cv-more" data-fd="more" data-ln="${number}" title="Show the whole line">… ${clip.hidden.toLocaleString()} more characters · show all</button>`
+      : text.length > 2000 ? esc(clip.head) : highlight(clip.head, language, state)
+    return `<div class="cv-line${classes}${clip.hidden ? ' cv-long' : ''}" data-ln="${number}" style="--i:${indent}"><span class="cv-ln">${number}</span><code>${code || ' '}</code></div>`
+  }
+  function showWholeLine(number) {
+    const text = texts.get(panel.path)?.text?.replace(/\n$/, '').split('\n')[number - 1]
+    const code = panel.el?.querySelector(`.cv-line[data-ln="${number}"] code`)
+    if (text != null && code) { code.textContent = text.replace(/^[ \t]*/, ''); code.parentElement.classList.remove('cv-long'); updateSticky() }
   }
 
   function readerHTML(path) {
@@ -320,8 +338,8 @@ Date: 2026-12-22
     html += '</div></div>'.repeat(openFolds.length)
     const outline = info.items.filter(item => item.depth <= 2 && item.end > item.start) // one-line helpers ($, esc) are noise here
     const nav = outline.length ? `<nav class="cv-outline" aria-label="Functions in this file"><div class="cv-outline-title">In this file <span>${outline.length}</span></div>
-      ${outline.map(item => `<button class="cv-jump" data-fd="jump" data-line="${item.start}" style="--d:${item.depth}" title="${esc(item.name)} · lines ${item.start}–${item.end}">
-        <i class="cv-kind ${item.kind}">${KIND_MARK[item.kind] || 'ƒ'}</i><span class="cv-name">${esc(item.name)}</span><small>${item.start}</small></button>`).join('')}</nav>` : ''
+      ${outline.map(item => `<button class="cv-jump" data-fd="jump" data-line="${item.start}" style="--d:${item.depth}" title="${KIND_WORD[item.kind] || 'function'} ${esc(item.parent ? `${item.parent}.${item.name}` : item.name)} · lines ${item.start}–${item.end}">
+        ${kindIcon(item)}<span class="cv-name">${esc(item.name)}</span><small>${item.start}</small></button>`).join('')}</nav>` : ''
     return `<div class="cv-reader${nav ? '' : ' no-outline'}">${nav}<div class="cv-scroll" tabindex="0">
       <div class="cv-sticky" aria-live="off"></div><div class="cv-code">${html}</div></div></div>`
   }
@@ -335,7 +353,8 @@ Date: 2026-12-22
   function updateSticky() {
     const root = panel.el, scroller = root?.querySelector('.cv-scroll'), sticky = root?.querySelector('.cv-sticky')
     if (!scroller || !sticky || !reader.info) return
-    const box = scroller.getBoundingClientRect(), y = box.top + sticky.offsetHeight + 3
+    // 8 px under the header: jump() puts its line's top 4 px under it, so the probe lands on that line, not the one above
+    const box = scroller.getBoundingClientRect(), y = box.top + sticky.offsetHeight + 8
     let line = 0
     probe: for (const dy of [0, 12, 24, 40]) { // a gap above a definition is not a row: look a little lower
       for (const x of [box.left + 24, box.left + 90]) {
@@ -351,7 +370,7 @@ Date: 2026-12-22
     const fold = reader.info.folds.filter(f => f.start <= line && line <= f.end).pop() // innermost
     let text
     if (inner) {
-      text = `<i class="cv-kind ${inner.kind}">${KIND_MARK[inner.kind] || 'ƒ'}</i> <span class="cv-where"><b>${chain.map(item => esc(item.name)).join(' <span class="cv-sep">›</span> ')}</b>${fold && fold.kind === 'block' ? ` <span class="cv-sep">›</span> <span class="cv-block-name">${esc(fold.title)}</span>` : ''}</span> <span class="cv-range">lines ${inner.start}–${inner.end}</span>`
+      text = `${kindIcon(inner)} <span class="cv-where"><b>${chain.map(item => esc(item.name)).join(' <span class="cv-sep">›</span> ')}</b>${fold && fold.kind === 'block' ? ` <span class="cv-sep">›</span> <span class="cv-block-name">${esc(fold.title)}</span>` : ''}</span> <span class="cv-range">lines ${inner.start}–${inner.end}</span>`
     } else text = `<span class="cv-file">${esc(panel.path.split('/').pop())}</span> <span class="cv-range">${line && fold?.kind === 'imports' ? 'Setup' : line && fold?.kind === 'about' ? 'About this file' : `${reader.info.lines} lines`}</span>`
     if (sticky.innerHTML !== text) sticky.innerHTML = text
     sticky.classList.toggle('scrolled', scroller.scrollTop > 4)
@@ -396,7 +415,7 @@ Date: 2026-12-22
     const doc = reader.info?.folds.find(f => f.kind === 'doc' && f.def === line) // keep a def's one-line summary in view above it
     const target = (doc && scroller.querySelector(`.cv-fold[data-fold="${doc.start}"]`)) || (row.closest('.cv-fold') && +row.closest('.cv-fold').dataset.fold === line ? row.closest('.cv-fold') : row)
     const sticky = scroller.querySelector('.cv-sticky')
-    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (sticky?.offsetHeight || 0) - 6
+    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (sticky?.offsetHeight || 0) - 4
     if (flash) { row.classList.remove('cv-flash'); void row.offsetWidth; row.classList.add('cv-flash') }
     updateSticky()
   }
@@ -573,6 +592,7 @@ Date: 2026-12-22
     }
     else if (action === 'fold') toggleFold(button.dataset.start)
     else if (action === 'jump') jump(+button.dataset.line)
+    else if (action === 'more') showWholeLine(+button.dataset.ln)
     else if (action === 'save') save()
     else if (action === 'revert') { if (canLeave()) { Object.assign(panel, { editing: false, draft: null, notice: '' }); showPanel() } }
     else if (action === 'reload') reload()

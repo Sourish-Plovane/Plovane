@@ -6,11 +6,12 @@ Processing: Pure text scanning, no parser: Python by indentation (skipping tripl
   TypeScript and C/C++ by matching braces with a scanner that skips strings, template literals, comments and
   regex literals. A long function is cut where a top-level statement of its body follows a blank line or starts
   a comment; each block is titled by the comment above it, or else by a short verb-object phrase made from its
-  first statement ("Fetch rows", "Loop over items"). code-view.js draws the reader from these, and node tests
-  load the module through module.exports.
+  first statement ("Fetch rows", "Loop over items"). TypeScript interfaces, enums, namespaces and object types get
+  their own kinds; a line over ~1,000 characters is clipped for the reader (clipLine). code-view.js draws the reader
+  from these, and node tests load the module through module.exports.
 Run: node frontend/whiteboard/tests/code-blocks.test.js
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 (function (root) {
   'use strict';
@@ -220,11 +221,14 @@ Date: 2026-12-21
   }
 
   // -- Outline -----------------------------------------------------------------------------------
+  // Only functions and methods hold statements to cut into blocks; classes, interfaces, enums, namespaces and types don't.
+  const CODE_KINDS = new Set(['function', 'method']);
   const NOT_METHOD = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'with', 'else', 'do', 'try', 'new', 'typeof', 'await', 'super', 'constructor_']);
 
   /**
    * Input: lines (string[]), language
-   * Output: [{ name, kind: 'function'|'method'|'class', start, head, bodyStart, end, depth, parent }] (1-based lines,
+   * Output: [{ name, kind: 'function'|'method'|'class'|'interface'|'enum'|'namespace'|'type', start, head, bodyStart, end,
+   *   depth, parent }] (1-based lines; interface, enum, namespace and type come from TypeScript, enum and namespace from C++;
    *   start includes decorators; bodyStart is the first line after the signature)
    */
   function outline(lines, language) {
@@ -273,8 +277,12 @@ Date: 2026-12-21
       if (!t || isComment(t, language)) continue;
       let m, name = null, kind = 'function', arrow = false, callback = false;
       const inClassBody = classAt.length && depth[i] === classAt[classAt.length - 1].depth;
-      if ((m = /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:class|interface|struct)\s+([A-Za-z_$][\w$]*)/.exec(t))) { name = m[1]; kind = 'class'; }
-      else if (language === 'cpp' && (m = /^(?:template\s*<[^>]*>\s*)?(?:class|struct|namespace)\s+([A-Za-z_]\w*)/.exec(t))) { name = m[1]; kind = 'class'; }
+      if ((m = /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(class|interface|struct)\s+([A-Za-z_$][\w$]*)/.exec(t))) { name = m[2]; kind = m[1] === 'interface' ? 'interface' : 'class'; }
+      // TypeScript namespaces (a dotted name, not a quoted `declare module "x"` wrapper), enums and object type aliases.
+      else if (language === 'typescript' && (m = /^(?:export\s+)?(?:declare\s+)?(?:namespace|module)\s+([A-Za-z_$][\w$.]*)\s*\{?\s*$/.exec(t))) { name = m[1]; kind = 'namespace'; }
+      else if (language !== 'javascript' && (m = /^(?:export\s+)?(?:declare\s+)?(?:const\s+)?enum\s+(?:class\s+|struct\s+)?([A-Za-z_$][\w$]*)/.exec(t))) { name = m[1]; kind = 'enum'; }
+      else if (language === 'typescript' && (m = /^(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)\s*(?:<[^=]*>)?\s*=\s*\{\s*$/.exec(t))) { name = m[1]; kind = 'type'; }
+      else if (language === 'cpp' && (m = /^(?:template\s*<[^>]*>\s*)?(class|struct|namespace)\s+([A-Za-z_]\w*)/.exec(t))) { name = m[2]; kind = m[1] === 'namespace' ? 'namespace' : 'class'; }
       else if ((m = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/.exec(t))) name = m[1];
       else if ((m = /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>|<)/.exec(t))) { name = m[1]; arrow = true; }
       else if ((m = /^(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/.exec(t))) { name = m[1]; arrow = true; }
@@ -291,7 +299,9 @@ Date: 2026-12-21
       let body = null;
       for (let j = i; j < Math.min(lines.length, i + 12) && !body; j++) {
         body = (byLine.get(j) || []).find(b => b.depth === depth[i] && b.paren === parenAt) || null;
-        if (!body && j > i && /;\s*$/.test(lines[j].trim()) ) break;
+        // A header ending in ';' with its brackets closed has no body (a TypeScript overload or declaration): the brace on
+        // a later line belongs to the next definition.
+        if (!body && /;\s*$/.test(lines[j].trim()) && (j > i || (parens[j + 1] ?? parens[j]) <= parens[i])) break;
       }
       const header = lines.slice(i, body ? body.line + 1 : i + 1).join(' ');
       if (arrow && !/=>|function\b/.test(header)) { if (!/=>/.test(lines.slice(i, i + 4).join(' '))) continue; body = null; }
@@ -310,7 +320,7 @@ Date: 2026-12-21
       } else continue;
       const item = { name, kind, start: i + 1, head: i + 1, bodyStart: (body ? body.line : i) + 2, end: end + 1, indent: indentOf(lines[i]) };
       items.push(item);
-      if (kind === 'class' && body) classAt.push({ depth: depth[i] + 1, end: end + 1 });
+      if ((kind === 'class' || kind === 'interface') && body) classAt.push({ depth: depth[i] + 1, end: end + 1 });
     }
     return nest(items);
   }
@@ -337,7 +347,7 @@ Date: 2026-12-21
    *   or has no place to cut
    */
   function splitBlocks(lines, item, language, long = LONG) {
-    if (item.kind === 'class' || item.end - item.start + 1 <= long) return [];
+    if (!CODE_KINDS.has(item.kind) || item.end - item.start + 1 <= long) return [];
     const strings = language === 'python' ? pythonStringLines(lines) : null;
     let first = item.bodyStart - 1;                         // 0-based
     const last = item.end - 1 - (cLike(language) ? 1 : 0)   // the closing brace isn't part of a block
@@ -611,7 +621,7 @@ Date: 2026-12-21
     const imports = importRange(lines, language), header = headerRange(lines, language), items = outline(lines, language), blocks = [];
     // A long function inside a split one is split too: its blocks nest inside one block of its parent.
     for (const item of items) {
-      if (item.kind === 'class') continue;
+      if (!CODE_KINDS.has(item.kind)) continue;
       const parts = splitBlocks(lines, item, language, long);
       const inside = blocks.filter(b => b.start <= item.start && item.end <= b.end);
       if (parts.length && inside.every(b => parts.every(p => b.start <= p.start && p.end <= b.end))) parts.forEach(p => blocks.push({ ...p, fn: item.name }));
@@ -620,7 +630,24 @@ Date: 2026-12-21
     return { imports, header, items, blocks, docs: docComments(lines, language, items) };
   }
 
-  const api = { languageOf, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
+  // -- Very long lines -----------------------------------------------------------------------------
+  const LONG_LINE = 1000  // characters: about seven wrapped rows in the reader
+  /**
+   * Input: text (one line), limit (optional, default LONG_LINE)
+   * Output: { head, hidden }: the line itself and 0 when it fits; otherwise its first ~limit characters, cut after a space,
+   *   comma, semicolon or bracket in the last eighth when there is one, and how many characters are left out
+   * Processing: A minified bundle is often one 300 KB line; drawn whole it wraps into ~2,000 rows that take 250 ms
+   *   frames to scroll past, so the reader shows its start and a button for the rest.
+   */
+  function clipLine(text, limit = LONG_LINE) {
+    text = String(text ?? '');
+    if (text.length <= limit + limit / 4) return { head: text, hidden: 0 };
+    let cut = limit;
+    for (let i = limit; i > limit - limit / 8; i--) if (' ,;)}]'.includes(text[i - 1])) { cut = i; break; }
+    return { head: text.slice(0, cut), hidden: text.length - cut };
+  }
+
+  const api = { languageOf, clipLine, LONG_LINE, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneCodeBlocks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

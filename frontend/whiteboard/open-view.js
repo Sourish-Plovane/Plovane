@@ -2,9 +2,10 @@
 Input: The whiteboard API (window.PlovaneWhiteboard), the board reply, and code.explain, code.translate and security.scan
 Output: The open panel (click a block or an API) and the API diagram overlay
 Processing: Shows what a clicked block does, its connections, risky lines, tests and code with plain English;
-  the API overlay hides the folder and file tree and draws only your code, your endpoints and the outside APIs
+  the API overlay hides the folder and file tree and draws only your code, your endpoints and the outside APIs.
+  The risk scan covers only the clicked file or folder (the whole project only for the API overlay)
 Changed by: Claude Code
-Date: 2026-11-23
+Date: 2026-12-22
 */
 
 // One diagram explains everything. Clicking a block opens a panel beside the board: what it does,
@@ -33,7 +34,7 @@ Date: 2026-11-23
 
   const st = { open: null, apis: false, scan: null, risks: {}, explain: {}, lines: {}, seq: null,
     trace: null, traceRunning: false, lastTest: localStorage.getItem('plovane-last-test') || '',
-    fixes: {}, fixing: {} }
+    fixes: {}, fixing: {}, scanned: new Set() }
 
   const icon = b => {
     const lang = b?.kind === 'file' && LANG_ICON[b.meta?.language]
@@ -174,20 +175,29 @@ Date: 2026-11-23
 
   // ----------------------------------------------------------- Risk scan -----
 
-  async function scan() {
+  // With a target (the clicked file or folder) only that is scanned: the whole-project scan held the server's one-op-at-a-time
+  // lock for 1.6 s on a big project, so "Read code" clicked meanwhile waited that long for the file. The API overlay still
+  // scans everything.
+  async function scan(target) {
     try {
-      const r = await op('security.scan')
-      st.scan = r; st.risks = {}
+      const r = await op('security.scan', target ? { target } : {})
+      if (target) {
+        st.scanned.add(target)
+        for (const p of Object.keys(st.risks)) if (p === target || p.startsWith(target + '/')) delete st.risks[p]
+      } else { st.scan = r; st.risks = {} }
       for (const w of r.weak_spots || []) (st.risks[w.file] ||= []).push(w)
       if (st.apis) renderApis()
       if (st.open) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : render(st.open)
     } catch (_) { }
   }
+  // The open block's file or folder path, when it has one (endpoints and outside APIs have none).
+  const scanTarget = () => { const b = st.open && !st.open.startsWith('ep:') ? blocks()[st.open] : null; return b?.path && b.kind !== 'external' ? b.path : '' }
+  const scannedFor = path => !!st.scan || (!!path && st.scanned.has(path))
 
   // ---------------------------------------------------------- Open panel -----
 
   function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null }
-  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan) scan(); loadTrace() }
+  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan) { const t = scanTarget(); if (!t) scan(); else if (!st.scanned.has(t)) scan(t) } loadTrace() }
 
   /**
    * Input: id (block id or null)
@@ -274,7 +284,7 @@ Date: 2026-11-23
           ${serves.length ? `<div class="op-label">Serves these endpoints (${serves.length})</div>${endpointChips(serves)}` : ''}
           ${calls.length ? `<div class="op-label">Calls these endpoints (${new Set(calls).size})</div>${endpointChips(calls)}` : ''}
           ${isFolder && kids.length ? `<div class="op-label">Inside (${kids.length})</div>${chips(kids.map(k => k.id))}` : ''}</div>
-        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${st.scan ? 'Nothing risky found.' : 'Scanning…'}</div>`}</div>` : ''}
+        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${scannedFor(b.path) ? 'Nothing risky found.' : 'Scanning…'}</div>`}</div>` : ''}
         ${test?.own ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge ${test.status === 'tested' ? 'ok' : ''}">${test.status === 'tested' ? '✓ Tested' : 'No tests'}</span></div>` : isFolder && untested ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge">${plural(untested, 'file')} with no tests</span></div>` : ''}
         ${isFile ? `<div class="op-sec"><h4>What each line does <button class="op-trace-btn" data-op-trace title="Run a pytest file under coverage and mark the lines that didn't run">${st.traceRunning ? 'Tracing…' : (traceFor(b.path) ? '↻ Re-run trace' : '▶ Trace with…')}</button></h4>${traceSummary(b)}<ol class="op-reader" id="op-reader"><li><span class="en">Loading…</span></li></ol></div>` : ''}
       </div>`
