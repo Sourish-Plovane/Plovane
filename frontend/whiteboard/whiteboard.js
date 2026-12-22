@@ -136,6 +136,10 @@ Date: 2026-11-14
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
   const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
+  // Input: b (object)  Output: boolean  Processing: Whether a block is left off the drawing: an agent or scan, or a file or
+  //   folder no longer on disk (the project sync marks it status "missing"; a board file committed with a folder the
+  //   checkout lacks drew it as if it were there).
+  const unseen=b=>HIDDEN.has(b.kind)||(b.status==='missing'&&(b.kind==='file'||b.kind==='folder'));
   const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};const fitAsks=new Map();  // levelId|max -> the card ids last fitted there (ensureGroups)  // see ensureGroups
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
   const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
@@ -195,7 +199,7 @@ Date: 2026-11-14
    */
   function ensureGroups(raw){if(groupsCache.src===raw)return groupsCache;groupsCache.src=raw;groupsCache.merged=null;groupsCache.kids=new Map();groupsCache.parentOf=new Map();
     const G=window.PlovaneGrouping;if(!G)return groupsCache;const virtual={},byParent=new Map();
-    Object.values(raw).forEach(b=>{if(HIDDEN.has(b.kind))return;const key=b.parent&&raw[b.parent]?b.parent:'';if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(b)});
+    Object.values(raw).forEach(b=>{if(unseen(b))return;const key=b.parent&&raw[b.parent]?b.parent:'';if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(b)});
     const arrows=state.data?.arrows?.length?state.data.arrows:Object.values((state.data?.board||state.data||{}).arrows||{});
     // Input: list (object[])  Output: [string,string][]  Processing: The arrows between these blocks, counting arrows to anything inside them.
     const edgesAmong=list=>{const inList=new Map(list.map(b=>[b.id,b]));const holder=id=>{let cur=raw[id],guard=0;while(cur&&guard++<40){if(inList.has(cur.id))return cur.id;cur=raw[cur.parent]}return null};
@@ -244,7 +248,7 @@ Date: 2026-11-14
   function childrenOf(id){const raw=rawBlocks(),cache=ensureGroups(raw),all=boardBlocks(),grouped=cache.kids.get(id==null?'':id),FN=window.PlovaneFunctions;
     if(grouped)return grouped.map(k=>all[k]).filter(Boolean);
     if(all[id]?.meta?.virtual)return FN?.childrenOf?.(all[id])||[];
-    const own=sortLevel(outlineFilter(Object.values(raw).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))));
+    const own=sortLevel(outlineFilter(Object.values(raw).filter(b=>!unseen(b)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))));
     return own.length||all[id]?.kind!=='file'?own:FN?.childrenOf?.(all[id])||own}
   /**
    * Input: list (object[])
@@ -526,7 +530,7 @@ Date: 2026-11-14
       cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
     else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
     top.leaf=!!leafCode;$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
-    const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
+    const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Double-click a block to open it';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
     drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();window.PlovaneViewSetup?.afterRender?.();
     $('#change-count').textContent=state.log.length?`${state.log.length} recent ${state.log.length===1?'change':'changes'}`:'No changes yet'}

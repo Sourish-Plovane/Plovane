@@ -48,7 +48,7 @@ const grouped = [
 let out = run(load(FILES), grouped);
 assert.ok(out.cards.length > 0, 'grouped folders still show under the Files base');
 assert.match(out.html, /data-section="section-backend"/);
-assert.match(out.html, /data-section="section-ml"/);
+assert.match(out.html, /data-section="section-ml"|whole-card" data-block="ml"/); // a section of only its folder is the folder's list card
 assert.ok(!out.cards.some(c => c.id === 'api'), 'the Files base still leaves services out');
 assert.ok(Number.isFinite(out.height) && out.height > 0);
 
@@ -81,7 +81,7 @@ for (const fit of [fitter, undefined]) {
   out = load({ top: 'flow', bottom: 'parts' }).layout(big.filter(b => !b.parent), FRAME, INNER, { ...helpers(big), fit }, [['a', 'b'], ['b', 'c']]);
   assert.ok(out.cards.length <= 12, `top keeps to 12 cards (fit ${fit ? 'on' : 'off'}): ${out.cards.length}`);
   for (const id of ['a', 'b', 'c', 'd', 'e']) assert.ok(out.cards.some(c => c.id === id), 'the diagram keeps every card');
-  for (const f of ['backend', 'cli', 'frontend', 'ml']) assert.match(out.html, new RegExp(`data-section="section-${f}"`), 'every folder keeps its section');
+  for (const f of ['backend', 'cli', 'frontend', 'ml']) assert.match(out.html, new RegExp(`data-section="section-${f}"|whole-card" data-block="${f}"`), 'every folder keeps its section (or its list card)');
 }
 // Without grouping, a section that cannot come down to its quota shows its folder alone.
 assert.ok(out.cards.some(c => c.id === 'backend'));
@@ -136,5 +136,33 @@ out = run(S1, named);
 const cardOf = id => (out.html.match(new RegExp(`<article [^>]*data-block="${id}"[^>]*>`)) || [''])[0];
 assert.match(cardOf('g-long'), /section-card sc-two/, 'a two-line name drops the summary line');
 assert.doesNotMatch(cardOf('g-short'), /sc-two/, 'a one-line name keeps it');
+
+// A folder section left showing only its own folder (plv's cli, frontend, scripts: a section "cli" holding one card
+// "cli") is drawn as that folder's card in the section's place, listing what is inside, with no frame around it; when
+// most folder sections come to that, the one or two still showing grouped cards do too (one row of lists).
+const plv = [{ id: 'svc', kind: 'service', name: 'api', parent: null }, { id: 'db', kind: 'database', name: 'db', parent: null },
+  ...['backend', 'cli', 'docs', 'examples', 'frontend', 'ml', 'scripts'].flatMap((f, i) => folder(f, 6 + i * 2)), { id: 'conf', kind: 'file', name: 'conftest.py', parent: null }];
+out = load({ top: 'flow', bottom: 'parts' }).layout(plv.filter(b => !b.parent), FRAME, INNER, { ...helpers(plv), fit: fitter }, [['svc', 'db']]);
+for (const f of ['backend', 'cli', 'docs', 'examples', 'frontend', 'ml', 'scripts']) {
+  assert.doesNotMatch(out.html, new RegExp(`data-section="section-${f}"`), `${f}: no frame around a card of its own name ${Array.from(out.html.matchAll(/data-section="([^"]+)"/g), m => m[1])}`);
+}
+const whole = id => (out.html.match(new RegExp(`<article [^>]*whole-card[^>]*data-block="${id}"[^>]*>[\\s\\S]*?</article>`)) || [''])[0];
+assert.match(whole('cli'), /<ul class="wc-kids"><li>f0\.py<\/li>/, 'the list card shows what is inside');
+assert.match(whole('ml'), /<small class="wc-count">16<\/small>/, 'and how many entries it holds');
+const cliRect = out.cards.find(c => c.id === 'cli').rect;
+assert.ok(cliRect.w > 2000 * 0.125 * 0.5 && cliRect.h > 0, 'a list card is at least a card wide');
+assert.ok(out.cards.length <= 12);
+
+// Cards in a row share its width by name length: a very short name gives some to a long one beside it, every other card
+// keeps the even width, and the row keeps its total; a short last row may grow into its spare room.
+const R = load(FILES).rowWidths;
+const sum = a => Array.from(a).reduce((x, v) => x + v, 0);
+let ws = R([3, 14], 100);
+assert.ok(ws[0] < 100 && ws[1] > 100 && Math.abs(sum(ws) - 200) < 1e-9, `cli beside pyproject.toml: ${Array.from(ws)}`);
+assert.ok(ws[0] >= 90, 'never under least (0.9 of the even width)');
+assert.deepEqual(Array.from(R([7, 14, 12], 100)), [100, 100, 100], 'no very short name: the even width');
+assert.deepEqual(Array.from(R([5, 5], 100)), [100, 100]);
+ws = R([3, 13], 100, 150);
+assert.ok(Math.abs(sum(ws) - 300) < 1e-9 && ws[1] > ws[0], 'a short row shares its grown width the same way');
 
 console.log('sections.js ok');

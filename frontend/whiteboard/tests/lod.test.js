@@ -3,13 +3,40 @@ Input: lod.js and arrows.js loaded through module.exports
 Output: exit code 0 and "lod.js ok" when every check passes (node:assert throws otherwise)
 Processing: Text shows from 11px on screen and, once hidden, comes back only at 12px; a tile steps full -> title ->
   block as it shrinks (a card stops at title) and does not flip back inside the 11-12px band; the fitted title grows for short names;
+  a long one-word title breaks between its pieces, else is cut in its middle keeping its extension;
   arrow labels go on their own arrow, busiest first, never on top of each other or a card, and the rest are hidden.
 Run: node frontend/whiteboard/tests/lod.test.js
 Changed by: Claude Code
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut } = require('../lod.js');
+
+// A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
+// before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
+assert.deepEqual(breakPieces('library_access'), ['library_', 'access']);
+assert.deepEqual(breakPieces('credentials.py'), ['credentials', '.py']);
+assert.deepEqual(breakPieces('project_ingestion.py'), ['project_', 'ingestion', '.py']);
+assert.deepEqual(breakPieces('landing-film'), ['landing-', 'film']);
+assert.deepEqual(breakPieces('PlovaneBoard'), ['Plovane', 'Board']);
+assert.deepEqual(breakPieces('__init__.py'), ['__init__', '.py']);
+assert.deepEqual(breakPieces('__main__'), ['__main__']);
+assert.deepEqual(breakPieces('Config & tokens'), ['Config & tokens']);
+assert.deepEqual(breakPieces('.agents'), ['.agents']);
+assert.equal(breakPieces('whiteboard_data.json').join(''), 'whiteboard_data.json');
+// Pieces fill lines greedily; one wider than a line never fits.
+assert.equal(piecesFit([60, 45], 70, 2), true);    // "library_" / "access"
+assert.equal(piecesFit([60, 45], 70, 1), false);
+assert.equal(piecesFit([60, 45], 110, 1), true);
+assert.equal(piecesFit([80], 70, 2), false);       // "whiteboard" on a 70px line
+// Still too long: cut in the middle, a file keeping its extension; the name itself when it fits.
+const under = n => t => t.length <= n;
+assert.equal(middleCut('credentials.py', under(14)), 'credentials.py');
+assert.equal(middleCut('credentials.py', under(10)), 'cred…ls.py');
+assert.ok(/^libr.*….*ess$/.test(middleCut('library_access', under(10))), middleCut('library_access', under(10)));
+assert.ok(middleCut('library_access', under(10)).length <= 10);
+assert.equal(middleCut('pyproject.toml', under(1)), 'p….toml'); // nothing fits: the shortest cut
+
 
 // Section and frame titles: readable as drawn, grown up to 1.6x in their band, else hidden (never drawn under 11px).
 assert.equal(headerLevel(12), 'full');

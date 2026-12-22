@@ -86,3 +86,25 @@ body[data-theme="dark"] .connections rect.wb-pill { fill:#1d2027; stroke:#3a3f4b
 .arch-does li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .arch-does li::before { content:"↳ "; color:var(--accent); }
 .arch-does .more::before { content:""; }
+
+/* Title-only cards (lod.js) give their name the card's width: less side padding, and a line tall enough for the
+   font's own ascent and descent (1.15 let tall glyphs spill out of the box, which read as a cut title). A long
+   one-word name breaks between its pieces (lod.js breakPieces: "library_" + "access") before it is cut in the middle. */
+.section-card.lod-title, .arch-card.lod-title { padding:.2em .3em; }
+#blocks .nest-card .nest-name-text.nn-short { white-space:nowrap; } /* cut in the middle: one line, never broken at the "…" */
+#blocks .nest-card.lod-title > header > .nest-name { line-height:1.22; }
+#blocks .nest-card .nest-name-text { white-space:inherit; }
+
+/* A folder drawn in place of a section that would hold only it (sections.js wholeCard): a section-sized card with its
+   name and count as the title and what is inside listed under it, in both the full and the title-only look (lod.js).
+   The list wraps entries that do not fit into a second column outside the card, so no line shows half cut. */
+#blocks .nest-card.section-card.whole-card { padding:.55em .9em; gap:.35em; }
+.whole-card > header { align-items:baseline; }
+.whole-card > header .kind-icon, .whole-card > header .lang-icon { font-size:max(.9em, calc(11.5px / var(--z, 1))); }
+#blocks .nest-card.whole-card > header > .wc-count { flex:none; width:auto; margin:0; opacity:1; font-size:max(.85em, calc(11.5px / var(--z, 1))); font-weight:600; color:var(--muted); flex-shrink:0; }
+.whole-card .wc-kids { flex:1 1 0; min-height:0; display:flex; flex-direction:column; flex-wrap:wrap; align-content:flex-start; column-gap:2em; list-style:none; margin:0; padding:0; overflow:hidden; font-size:max(.92em, calc(11.5px / var(--z, 1))); line-height:1.35; font-weight:500; color:var(--ink); }
+.whole-card .wc-kids li { width:100%; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#blocks .nest-card.whole-card.lod-title > header { flex:none; flex-wrap:nowrap; align-items:baseline; justify-content:flex-start; padding:0; }
+#blocks .nest-card.whole-card.lod-title > header > :is(.nest-icon, .wc-count) { display:inline; }
+#blocks .nest-card.whole-card.lod-title > .wc-kids { display:flex; }
+#blocks .nest-card.whole-card.lod-title > header > .nest-name { font-size:max(min(var(--lod-fs), 1em), calc(11.5px / var(--z, 1))) !important; text-align:left; }

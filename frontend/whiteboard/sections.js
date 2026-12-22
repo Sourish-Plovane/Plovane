@@ -78,6 +78,35 @@
   }
 
   /**
+   * Input: chars (number[]: each card's name length), cw (number: the even card width), most (number: the widest a card
+   *   in this row may average, cw for a full row), least (number: the narrowest a card may be, default 0.9 cw: layout
+   *   passes what still counts as readable, so sharing never squeezes a card)
+   * Output: number[] (each card's width)
+   * Processing: A row's width shared out by name length, so "pyproject.toml" gets room from "cli" beside it: each card
+   *   asks for its name's length (6 to 18 characters counted); only a name of 4 characters or fewer gives up width
+   *   (down to least), the others keep the even width, and what is given up goes to the names asking for more (at most
+   *   1.6 cw each); the row keeps its width (len x most). A row of names all the same length keeps the even width.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function rowWidths(chars, cw, most = cw, least = cw * 0.9) {
+    const n = chars.length, total = most * n, sum = a => a.reduce((x, v) => x + v, 0)
+    if (!n) return []
+    const want = chars.map(c => Math.max(6, Math.min(18, c)))
+    if (n === 1 || want.every(v => v === want[0])) return chars.map(() => most)
+    // Only a very short name (4 characters or fewer: "cli", "api") gives up width; every other card keeps the even width
+    // and the room given up goes to the names that ask for more than theirs, at most 1.6 cw each.
+    const floor = chars.map(c => (c <= 4 ? Math.min(least, most) : most)), spare = total - sum(floor)
+    const need = want.map((v, i) => Math.max(0, total * v / sum(want) - floor[i]))
+    if (spare <= 1e-9 || !sum(need)) return chars.map(() => most)
+    const give = Math.min(1, spare / sum(need))
+    const ws = floor.map((f, i) => Math.min(f + need[i] * give, Math.max(f, cw * 1.6)))
+    const left = (total - sum(ws)) / n // what the 1.6 cw cap left over goes back to every card alike
+    return ws.map(w => w + left)
+  }
+
+
+  /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
    * Output: object
    * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; few cards are drawn bigger to fill the room, a section's cards come in balanced rows, and a row too narrow for its cards has its widest section give up columns; at most MAX_CARDS cards in all (quotas), each section grouped down to its quota (h.fit) or shown as its folder alone; returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
@@ -155,6 +184,11 @@
         s.cards = [s.folder]
         if (s.parts) s.more = Math.max(0, filesUnder(s.folder).length - 1)
       }
+      // When most folder sections are left showing their folder alone (drawn as a list of what is inside, wholeCard),
+      // the few still showing grouped cards do too: one row of folder lists reads at a glance, where a lone section of
+      // squeezed group cards among them forced a second row and a smaller zoom for everything.
+      const folderSecs = code.filter(c => c.folder), solo = folderSecs.filter(c => c.cards.length === 1 && c.cards[0] === c.folder)
+      if (solo.length >= 3 && solo.length * 2 > folderSecs.length) for (const c of folderSecs) if (!solo.includes(c)) { c.cards = [c.folder]; if (c.parts) c.more = Math.max(0, filesUnder(c.folder).length - 1) }
     }
 
     // Nothing the base asked for is here (only services under the Files base, say): show what there is as plain cards
@@ -170,7 +204,11 @@
     // Processing: The width a section would like: enough columns for its cards to come out a little wider than tall overall.
     let partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
     let archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
+    // A section left showing only its own folder is drawn as one list card (wholeCard): it asks for a card's width, not a
+    // section's (no frame padding around it), and only it being narrower than a card counts as squeezed.
+    const whole = s => !s.arch && s.folder && s.cards.length === 1 && s.cards[0] === s.folder
     const natural = (s, columns = 0) => {
+      if (whole(s)) return cardW * 1.45
       if (s.arch && L) { const c = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2)))); return c * cardW * 1.2 + (c - 1) * cardW * 0.9 + 2 * pad }
       if (s.arch) { const n = tiers(s.cards, archEdges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
       const cw0 = s.parts ? partW : cardW
@@ -211,8 +249,11 @@
       const n = s.cards.length, short = Math.floor(n / rows), long = n - short * rows
       let j = 0
       for (let r = 0; r < rows; r++) {
-        const len = short + (r < long ? 1 : 0), x0 = pad + (cols - len) * (cw + cg) / 2
-        for (let c = 0; c < len; c++, j++) spots.push({ b: s.cards[j], x: x0 + c * (cw + cg), y: top + r * (ch0 + cg), w: cw, h: ch0 })
+        const len = short + (r < long ? 1 : 0), row = s.cards.slice(j, j + len)
+        // Each card in a row as wide as its name asks (rowWidths); a short row's cards may grow into some of its spare room.
+        const ws = rowWidths(row.map(b => String(b.name || b.id).length), cw, len < cols ? Math.min(cw * 1.5, (body - cg * (len - 1)) / len) : cw, Math.min(cw, Math.max(cw * 0.9, cw0 * (s.parts ? 1.12 : 0.77))))
+        let x = pad + (body - (ws.reduce((a, v) => a + v, 0) + cg * (len - 1))) / 2
+        for (let c = 0; c < len; c++, j++) { spots.push({ b: s.cards[j], x, y: top + r * (ch0 + cg), w: ws[c], h: ch0, even: cw }); x += ws[c] + cg }
       }
       return { spots, height: top + rows * ch0 + (rows - 1) * cg + pad }
     }
@@ -240,7 +281,7 @@
     let plan = null
     const n = sections.length
     // Input: o (object: a laid-out section)  Output: boolean  Processing: Whether any of its cards is squeezed too narrow to read.
-    const squeezed = o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))
+    const squeezed = o => whole(o.s) ? o.width < cardW * 1.15 : o.spots.some(sp => (sp.even ?? sp.w) < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75)) // the even width: sharing a row by name length (rowWidths) does not change which plan wins
     // Every way to cut the sections (in order) into rows; each row shares the width by what its sections would like.
     const search = () => {
       plan = null
@@ -329,9 +370,26 @@
 
     let y = y0, html = ''
     const cards = [], headers = [], frames = []
+    const isWhole = o => whole(o.s)
+    // A last row of folder lists (wholeCard) grows into the room left under it (up to half again its height), so the
+    // lists show more of what is inside instead of leaving a blank band at the bottom of the frame.
+    const lastRow = plan ? plan.laid.filter(r => r.length).at(-1) : null
+    if (shaped && lastRow && lastRow.some(isWhole) && goalH - used() > pad) {
+      const grow = Math.min(goalH - used() - pad * 0.5, lastRow[0].height * 0.5)
+      lastRow.forEach(o => { o.height += grow })
+    }
     for (const row of plan ? plan.laid.filter(r => r.length) : []) { // no sections leaves one empty row: nothing to draw
       let x = pad
       for (const o of row) {
+        // A section left showing only its own folder (one card named like the section) is drawn as that folder's card,
+        // the size of the section, listing what is inside: no frame around a single card of the same name.
+        if (isWhole(o)) {
+          const rect = { x, y, w: o.width, h: o.height }
+          cards.push({ id: o.s.folder.id, rect })
+          html += wholeCard(o.s.folder, rect, h, Math.min(headH * 0.5, rect.w * 0.08))
+          x += o.width + between
+          continue
+        }
         o.spots.forEach(sp => {
           const rect = { x: x + sp.x, y: y + sp.y, w: sp.w, h: sp.h }
           cards.push({ id: sp.b.id, rect })
@@ -429,6 +487,24 @@
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
       <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
+  }
+
+  /**
+   * Input: b (object: a folder), r (object), h (object), fs (number: the section titles' font size)
+   * Output: string
+   * Processing: A folder drawn in place of a section that would hold only it: its name as a section title with how many
+   *   entries it holds, and under it those entries, one a line (as many as fit), never drawn under 11.5px on screen, still
+   *   shown when the card is title-only (lod.js) so the folder's content reads without zooming in.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function wholeCard(b, r, h, fs) {
+    const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
+    // Every entry is listed; the list wraps the ones that do not fit into a column outside the card (sections.css), so
+    // no line is ever drawn half cut, and the count beside the name says how many there are.
+    const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(k => `<li>${h.esc(k.name || k.id)}${k.kind === 'folder' ? '/' : ''}</li>`).join('')}</ul>` : ''
+    return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
   }
 
   // ----------------------------------------------------------------------------- routing -----
@@ -775,5 +851,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths }
 })()

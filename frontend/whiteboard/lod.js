@@ -5,7 +5,10 @@ Output: Classes on them that hide text too small to read: a card shows all its t
 Processing: What a piece of text measures on screen is its font size times the zoom. Text under 11px is hidden.
   To stop text flickering when the zoom sits near the line, hidden text comes back only at 12px (hysteresis).
   A card keeps its title (at least 11.5px) unless that cuts it to a stub ("cl..."): then it is a plain block. A section's or frame's title grows up to 1.6x in its band, else hides.
-  The decisions are pure functions (textVisible, cardLevel, titleFit, titleLegible, headerLevel) that node
+  A one-word title too long for its card breaks between its pieces ("library_" + "access") and, still too long at the
+  smallest size, is cut in its middle keeping a file's extension ("creden…ls.py"), never at its end.
+  The decisions are pure functions (textVisible, cardLevel, titleFit, titleLegible, headerLevel, breakPieces, piecesFit,
+  middleCut) that node
   tests load through module.exports;
   apply() measures each element once (font sizes do not change with zoom) and only flips classes that change.
 Changed by: Claude Code
@@ -77,6 +80,65 @@ Date: 2026-12-22
     return fits >= need;
   }
 
+  /**
+   * Input: name (string)
+   * Output: string[] (pieces that join back into name)
+   * Processing: Where a one-word name may break onto a second line: after an inner "_" or "-" ("library_" + "access"),
+   *   before a file's extension ("credentials" + ".py") and between camelCase words ("Plovane" + "Board"). A name with
+   *   spaces breaks only at its spaces (no pieces), and so does a "_" at either end ("__init__" stays whole).
+   */
+  function breakPieces(name) {
+    const text = String(name || '');
+    if (!text || /\s/.test(text)) return [text];
+    const dot = text.lastIndexOf('.'), cuts = new Set();
+    for (let i = 1; i < text.length - 1; i++) {
+      const a = text[i - 1], b = text[i];
+      if ((a === '_' || a === '-') && /[A-Za-z0-9]/.test(text[i - 2] || '') && /[A-Za-z0-9]/.test(b)) cuts.add(i);
+      else if (/[a-z0-9]/.test(a) && /[A-Z]/.test(b)) cuts.add(i);
+    }
+    if (dot > 2 && dot < text.length - 1 && /\w/.test(text[dot - 1])) cuts.add(dot);
+    const out = []; let at = 0;
+    for (const c of [...cuts].sort((x, y) => x - y)) { out.push(text.slice(at, c)); at = c; }
+    out.push(text.slice(at));
+    return out;
+  }
+
+  /**
+   * Input: widths (number[]: each piece's width), avail (number: a line's width), lines (number: lines allowed)
+   * Output: boolean
+   * Processing: Whether the pieces fill at most that many lines, each line taking pieces while they fit (a piece wider
+   *   than a line never fits: it would be cut).
+   */
+  function piecesFit(widths, avail, lines) {
+    let used = 1, line = 0;
+    for (const w of widths) {
+      if (w > avail) return false;
+      if (line + w > avail) { used++; line = w; } else line += w;
+    }
+    return used <= lines;
+  }
+
+  /**
+   * Input: name (string), fits (function(string): boolean, whether a text fits one line)
+   * Output: string
+   * Processing: The name cut in its middle so it fits one line, keeping its start and its end: a file keeps its
+   *   extension ("credentials.py" -> "creden…ls.py", never "credentia…"), anything else its last few letters (a third of
+   *   what is kept, at most 2 or 3). The name itself when it fits; the shortest cut ("c….py") when nothing fits.
+   */
+  function middleCut(name, fits) {
+    const text = String(name || '');
+    if (fits(text)) return text;
+    const dot = text.lastIndexOf('.'), ext = dot > 0 && text.length - dot <= 6 ? text.slice(dot) : '';
+    const stem = ext ? text.slice(0, dot) : text;
+    let last = text;
+    for (let keep = stem.length - 1; keep >= 1; keep--) {
+      const tail = Math.min(ext ? 2 : 3, Math.floor(keep / 3)), head = keep - tail;
+      last = `${stem.slice(0, head)}…${tail ? stem.slice(stem.length - tail) : ''}${ext}`;
+      if (fits(last)) return last;
+    }
+    return last;
+  }
+
   const GROW = 1.6; // a section or frame title may grow to 1.6x inside its header band before it is hidden
 
   /**
@@ -116,7 +178,91 @@ Date: 2026-12-22
     const text = (name?.textContent || '').trim(), word = Math.max(0, ...text.split(/\s+/).map(t => t.length));
     const fit = titleFit(w, h, text.length, title, word);
     el.style.setProperty('--lod-fs', `${fit}px`);
-    return { kind: 'card', body: Math.min(body, title), fit, w, chars: text.length };
+    return { kind: 'card', body: Math.min(body, title), fit, w, chars: text.length, name: name && el.classList.contains('nest-card') ? splitName(name) : null };
+  }
+
+  /**
+   * Input: name (Element: a card's .nest-name)
+   * Output: object | null ({span, full, pieces}: the name's own text, wrapped so it can be shortened and put back)
+   * Processing: The name's text after any folder prefix (<i>) goes into one span with a line-break chance between its
+   *   pieces (breakPieces), so a long one-word name takes two lines instead of being cut.
+   */
+  function splitName(name) {
+    const nodes = [...name.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+    if (nodes.length !== 1) return null;
+    const full = nodes[0].textContent, pieces = breakPieces(full.trim()), span = document.createElement('span');
+    span.className = 'nest-name-text';
+    pieces.forEach((p, i) => { if (i) span.appendChild(document.createElement('wbr')); span.appendChild(document.createTextNode(p)); });
+    name.replaceChild(span, nodes[0]);
+    return { span, full: full.trim(), pieces, short: null };
+  }
+
+  let ruler = null;
+  /**
+   * Input: el (Element), text (string)
+   * Output: number (the text's width in em in el's font, or 0 while the web font is still loading)
+   * Processing: Measured on a canvas at 100px in the element's weight and family.
+   */
+  function emWidth(el, text) {
+    const st = getComputedStyle(el), font = `${st.fontStyle} ${st.fontWeight} 100px ${st.fontFamily}`;
+    if (document.fonts && document.fonts.status !== 'loaded' && !document.fonts.check(font, text)) return 0;
+    ruler ||= document.createElement('canvas').getContext('2d');
+    ruler.font = font;
+    return ruler.measureText(text).width / 100;
+  }
+
+  /**
+   * Input: el (Element: a card in title mode), s (object: its measure), scale (number)
+   * Output: void
+   * Processing: A title still too long for its card at the smallest size it is drawn (two lines, broken between its
+   *   pieces) is cut in its middle to one line ("creden…ls.py"), with the whole name as its tooltip; once it fits
+   *   again, the whole name comes back.
+   */
+  function shortenName(el, s, scale) {
+    const n = s.name, name = n && n.span.parentElement;
+    if (!name || (n.at === scale && n.level === s.level && n.em)) return; // nothing changed since the last look
+    n.at = scale; n.level = s.level;
+    let want = null;
+    if (s.level === 'title') {
+      const head = name.parentElement, hs = getComputedStyle(head);
+      let fs = parseFloat(getComputedStyle(name).fontSize) || 0;
+      const avail = (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) * 0.94;
+      if (!n.em && fs > 0) {
+        // Canvas widths run a few per cent narrower than the page draws bold text: calibrated once on the whole name
+        // as drawn on one line.
+        // The pieces lines break between: a name with spaces breaks at them (word by word), else between its pieces.
+        n.words = /\s/.test(n.full) ? n.full.split(/(?<=\s)/) : n.pieces;
+        const em = n.words.map(p => emWidth(name, p.trimEnd())), whole = emWidth(name, n.full);
+        if (em.every(v => v > 0) && whole > 0) {
+          n.span.classList.add('nn-short'); const drawn = n.span.offsetWidth; n.span.classList.remove('nn-short');
+          const k = drawn > 0 ? Math.max(1, drawn / (whole * fs)) : 1.1;
+          n.em = em.map(v => v * k); n.k = k;
+        }
+      }
+      const headH = head.clientHeight || el.clientHeight, linesAt = f => Math.max(1, Math.min(2, Math.floor(headH / (f * 1.22))));
+      if (n.em && !n.sized && avail > 0 && s.shared == null) {
+        // The fitted size counts letters, not their width: a title that does not fit at it gets the biggest size that
+        // does (lod.css still draws it at least 11.5px on screen; under that, the cut below takes over).
+        n.sized = true;
+        const ok = f => piecesFit(n.em.map(v => v * f), avail, linesAt(f));
+        if (!ok(s.fit)) {
+          let lo = 0, hi = s.fit;
+          for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid; }
+          if (lo > 0) { s.fit = lo; el.style.setProperty('--lod-fs', `${lo}px`); }
+          fs = parseFloat(getComputedStyle(name).fontSize) || fs;
+        }
+      }
+      if (n.em && fs > 0 && avail > 0) {
+        const lines = linesAt(fs);
+        if (!piecesFit(n.em.map(v => v * fs), avail, lines)) want = middleCut(n.full, t => emWidth(name, t) * n.k * fs <= avail);
+      }
+    }
+    if (want === n.short) return;
+    n.short = want;
+    n.span.textContent = '';
+    n.span.classList.toggle('nn-short', !!want);
+    if (want) { n.span.textContent = want; name.title = n.full; }
+    else { n.pieces.forEach((p, i) => { if (i) n.span.appendChild(document.createElement('wbr')); n.span.appendChild(document.createTextNode(p)); }); name.removeAttribute('title'); }
   }
 
   /**
@@ -151,6 +297,9 @@ Date: 2026-12-22
         if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
         if (s.parent != null && level === 'block') hidden.set(s.parent, (hidden.get(s.parent) || 0) + 1);
       }
+      // Titles too long for their card at the smallest size are cut in the middle (after every class above is set,
+      // so the sizes read here are the ones drawn).
+      for (const el of els) { const s = seen.get(el); if (s.name && (s.level === 'title' || s.name.short)) shortenName(el, s, scale); }
       // A card with any tile too small shows none of them, just how many it holds (no tiles left over its count).
       for (const card of host.querySelectorAll(':scope > .nest-card')) {
         const id = card.dataset.block, n = hidden.get(id) ? (tiles.get(id) || []).length : 0;
@@ -180,7 +329,7 @@ Date: 2026-12-22
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, apply, HIDE_BELOW, SHOW_AT, GROW };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);
