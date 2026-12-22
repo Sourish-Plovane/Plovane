@@ -141,7 +141,7 @@ def is_template(card: dict[str, Any]) -> bool:
 
 # Input: query (str), card (dict[str, Any]), own_lines (int | None), counts (dict | None)
 # Output: dict[str, Any]
-# Processing: Expected priced tokens saved by using, checking or skipping one result (a template also read and adapted), and the best of the three.
+# Processing: Expected priced tokens saved by using, checking or skipping one result (saving at most the lines it provides; a template also read and adapted), and the best of the three.
 # Changed by: Claude
 # Date: 2026-12-21
 def weigh(query: str, card: dict[str, Any], own_lines: int | None = None,
@@ -149,9 +149,11 @@ def weigh(query: str, card: dict[str, Any], own_lines: int | None = None,
     p = p_right(query, card, counts)
     theirs = code_tokens(card)
     own = TOKENS_PER_LINE * own_lines if own_lines else theirs  # what writing it yourself would cost
-    save = OUTPUT_PRICE * own - USE_COST
+    # A result saves at most the code it provides: a 6-line compose for a 40-line one leaves 34 lines to write.
+    kept = min(own, theirs)
+    save = OUTPUT_PRICE * kept - USE_COST
     if is_template(card):  # a fitting template is still read and its project-specific lines rewritten
-        adapt = EDIT_QUOTES * TEMPLATE_ADAPT_SHARE * OUTPUT_PRICE * own
+        adapt = EDIT_QUOTES * TEMPLATE_ADAPT_SHARE * OUTPUT_PRICE * kept
         use = p * (save - theirs - adapt) - (1 - p) * (USE_COST + theirs + OUTPUT_PRICE * own)
         check = p * (save - adapt) - theirs  # read once (get_helper), then take it and edit it
     else:

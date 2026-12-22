@@ -120,3 +120,21 @@ def test_search_leaves_out_other_ecosystems_and_ranks_coverage(monkeypatch):
     assert "t:php" not in ids and "t:node" in ids
     ids = [r["block_id"] for r in engine.search(COMPOSE_QUERY, language="yaml", k=5)["data"]["recommendations"]]
     assert ids[0] == "t:full"
+
+
+# Input: none
+# Output: None
+# Processing: The postgres-only compose cannot save a 40-line compose file, so it is written by hand and never advised over the full compose, which saves more.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_short_compose_is_not_credited_with_the_whole_file():
+    from ml.serving.decision import decide, weigh
+
+    card = {"block_id": "t:small", "name": "docker/docker-compose.yaml", "language": "yaml", "fit": "possible",
+            "description": "Docker Compose file; services postgres.", "code": SMALL_COMPOSE}
+    full = {**card, "block_id": "t:full", "name": "compose.yml", "code": FULL_COMPOSE,
+            "description": "Docker Compose file; services db, adminer, backend."}
+    assert weigh(COMPOSE_QUERY, card, own_lines=40)["action"] == "write"
+    assert decide(COMPOSE_QUERY, [card], own_lines=40)["do"] == "write"
+    assert weigh(COMPOSE_QUERY, full, own_lines=40)["saves"] >= weigh(COMPOSE_QUERY, card, own_lines=40)["saves"]
+    assert decide(COMPOSE_QUERY, [card, full], own_lines=40).get("id") != "t:small"

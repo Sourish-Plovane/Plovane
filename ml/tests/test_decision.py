@@ -228,6 +228,7 @@ def test_named_in_full_needs_two_name_words():
 
 
 TEMPLATE = "\n".join(f"      - run: step {i:02d} --opt-abcd" for i in range(34))  # about 310 tokens
+LONG_TEMPLATE = "\n".join(f"      - run: step {i:02d} --opt-abcd" for i in range(150))  # about 1,400 tokens
 
 
 # Input: none
@@ -312,7 +313,7 @@ def test_template_for_another_ecosystem_is_not_advised():
     assert p_right(query, clojure) == 0.03
     assert decide(query, [python, clojure], own_lines=30).get("id") != "t:clojure.yml"
     assert decide(query, [clojure], own_lines=30)["do"] == "write"
-    assert decide(query, [clojure, python], own_lines=60)["id"] == "t:python-app.yml"
+    assert decide(query, [clojure, {**python, "code": LONG_TEMPLATE}], own_lines=150)["id"] == "t:python-app.yml"
     node = "build and test a Node.js project on several Node versions in CI"
     node_ci = {**python, "block_id": "t:node.js.yml", "name": "node.js.yml",
                "description": "GitHub Actions workflow: Node.js CI; uses setup-node; runs npm"}
@@ -344,3 +345,29 @@ def test_ranking_moves_other_ecosystem_templates_down():
     assert [c.id for c in out] == ["b", "c", "a"] and out[2].calibrated_score < 0.5
     same = [cand("a", "clojure.yml", "Clojure CI"), cand("b", "compose.yml", "services db")]
     assert RecommendationPipeline.fit_ecosystems("docker compose with postgres", same) == same
+
+
+# Input: none
+# Output: None
+# Processing: A result saves at most the lines it provides: a short template or helper for a long file is written, a full-length one is still checked.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_saving_is_capped_at_the_results_own_size():
+    from ml.serving.decision import code_tokens, weigh
+
+    query = "CI workflow that runs pytest on every push"
+    short = {"block_id": "t:pytest-ci.yml", "name": "pytest-ci.yml", "language": "yaml", "fit": "possible",
+             "comments": "GitHub Actions workflow: runs pytest on push",
+             "code": "\n".join(f"      - run: step {i:02d}" for i in range(6))}
+    full = {**short, "code": LONG_TEMPLATE}
+    assert weigh(query, short, own_lines=150)["action"] == "write"  # 6 lines cannot save a 150-line file
+    assert weigh(query, full, own_lines=150)["action"] == "check"
+    assert weigh(query, full, own_lines=60)["action"] == "write"  # at 45%, 60 saved lines do not pay for a 150-line read
+    # The saving is the same whether the agent would write 60 lines or 600: only the template's lines are saved.
+    assert weigh(query, full, own_lines=600)["saves"] == weigh(query, full, own_lines=10 ** 4)["saves"]
+    helper = {"block_id": "x:partition", "name": "partition", "comments": "Split an iterable into chunks.",
+              "fit": "possible", "code": BIG}
+    big = weigh("split a list into chunks", helper, own_lines=10 ** 4)
+    assert big["saves"] == weigh("split a list into chunks", helper, own_lines=code_tokens(helper))["saves"]
+    small = {**helper, "code": "def partition(xs, n):\n    return [xs[i:i + n] for i in range(0, len(xs), n)]\n"}
+    assert weigh("split a list into chunks", small, own_lines=200)["action"] == "write"
