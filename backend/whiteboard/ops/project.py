@@ -21,6 +21,51 @@ from backend.whiteboard.registry import OpError, flag, operation
 
 JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\s+)['"](\.{1,2}/[^'"]+)['"]""")
 JS_EXTENSIONS = ("", ".js", ".ts", ".jsx", ".tsx", ".mjs", "/index.js", "/index.ts")
+JVM_IMPORT = re.compile(r"^[ \t]*import\s+(?:static\s+)?([A-Za-z_][\w.]*)", re.M)
+"""A Java or Kotlin import: ``import expo.modules.notifications.Foo;`` (a trailing ``.*`` or member is ignored)."""
+C_IMPORT = re.compile(r'^[ \t]*#\s*(?:import|include)\s+(?:"([^"]+)"|<([^>]+)>)', re.M)
+"""An Objective-C or C import: ``#import "EXFoo.h"``, or ``#import <EXNotifications/EXFoo.h>`` when the project has
+that header (system headers such as Foundation.h are not in the project, so they match nothing)."""
+NATIVE = {"java", "kotlin", "objc", "cpp"}
+"""Languages whose imports are matched by file name (Swift imports whole modules, so it has no file arrows)."""
+
+
+# Input: ctx (Context), path (str), text (str), cache (dict)
+# Output: list[tuple[int, str, str]]
+# Processing: A Java, Kotlin, Objective-C or C/C++ file's project imports as (line, imported name, target file): a JVM import's dotted name matched to a .java/.kt file whose path ends with it, a quoted #import to the header beside the file, else (quoted or <Framework/Header.h>) the only project file of that name.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def native_imports(ctx: Context, path: str, text: str, cache: dict[Any, Any]) -> list[tuple[int, str, str]]:
+    if "#native" not in cache:
+        by_name: dict[str, list[str]] = {}
+        for f in ctx.fs.files_under():
+            if f.endswith((".java", ".kt", ".h", ".hpp", ".hh")):
+                by_name.setdefault(os.path.basename(f), []).append(f)
+        cache["#native"] = by_name
+    by_name = cache["#native"]
+    language = codegen.language_of(path)
+    found: list[tuple[int, str, str]] = []
+    if language in ("java", "kotlin"):
+        for match in JVM_IMPORT.finditer(text):
+            parts = match.group(1).split(".")
+            for size in (len(parts), len(parts) - 1):  # a.b.Class, or a.b.Class.member (static / Kotlin top level)
+                if size < 2:
+                    continue
+                stem = "/".join(parts[:size])
+                hits = [f for ext in (".java", ".kt") for f in by_name.get(parts[size - 1] + ext, [])
+                        if f[: -len(ext)].endswith("/" + stem) or f[: -len(ext)] == stem]
+                if hits:
+                    found.append((text.count("\n", 0, match.start()) + 1, parts[size - 1], hits[0]))
+                    break
+    elif language in ("objc", "cpp"):
+        here = os.path.dirname(path)
+        for match in C_IMPORT.finditer(text):
+            spec = match.group(1) or match.group(2)
+            beside = os.path.normpath(os.path.join(here, spec)).replace(os.sep, "/")
+            hits = [beside] if match.group(1) and ctx.fs.path(beside).is_file() else by_name.get(os.path.basename(spec), [])
+            if len(hits) == 1:
+                found.append((text.count("\n", 0, match.start()) + 1, os.path.basename(spec).rsplit(".", 1)[0], hits[0]))
+    return [hit for hit in found if hit[2] != path]
 
 
 # Input: ctx (Context), folder (str)
@@ -73,9 +118,9 @@ def read_imports(ctx: Context, path: str, cache: dict[Any, Any]) -> tuple[str | 
 
 # Input: ctx (Context), path (str), modules (dict[str, str] | None)
 # Output: list[str]
-# Processing: Project files a source file imports (Python, including absolute imports from a sub-folder's package, and JavaScript/TypeScript, including "@/" path aliases). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once, and a ``cache`` dict shared with import_detail so each file is read and parsed once.
-# Changed by: Claude Code
-# Date: 2026-12-21
+# Processing: Project files a source file imports (Python, including absolute imports from a sub-folder's package, and JavaScript/TypeScript, including "@/" path aliases, and Java, Kotlin, Objective-C and C/C++ by file name). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once, and a ``cache`` dict shared with import_detail so each file is read and parsed once.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None,
                cache: dict[Any, Any] | None = None) -> list[str]:
     language = codegen.language_of(path)
@@ -110,6 +155,8 @@ def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None,
                 if ctx.fs.path(target + ext).is_file():
                     found.append(target + ext)
                     break
+    elif language in NATIVE:
+        found += [target for _, _, target in native_imports(ctx, path, text, {} if cache is None else cache)]
     return sorted(set(found))
 
 
@@ -138,9 +185,9 @@ def js_bound_names(names: str) -> list[str]:
 
 # Input: ctx (Context), source (str), target (str)
 # Output: dict[str, Any] | None
-# Processing: What one file takes from another it imports: the names it uses and the line of the import; None when no import of target is found. Pass ``modules`` and a ``cache`` dict when checking many arrows, so the project is listed once and each file is read and parsed once (re-importing a 240-file project went from about 35 s to about 4 s, and it holds the board lock meanwhile).
-# Changed by: Claude Code
-# Date: 2026-12-21
+# Processing: What one file takes from another it imports: the names it uses and the line of the import; None when no import of target is found. Pass ``modules`` and a ``cache`` dict when checking many arrows, so the project is listed once and each file is read and parsed once (re-importing a 240-file project went from about 35 s to about 4 s, and it holds the board lock meanwhile). Java, Kotlin and Objective-C imports name the imported class or header.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def import_detail(ctx: Context, source: str, target: str, modules: dict[str, str] | None = None,
                   cache: dict[Any, Any] | None = None) -> dict[str, Any] | None:
     cache = {} if cache is None else cache
@@ -183,6 +230,8 @@ def import_detail(ctx: Context, source: str, target: str, modules: dict[str, str
                 continue
             names = js_bound_names(match.group("i") or match.group("r") or "")
             hits.append((text.count("\n", 0, match.start()) + 1, names))
+    elif language in NATIVE:
+        hits += [(line, [name]) for line, name, hit in native_imports(ctx, source, text, cache) if hit == target]
     if not hits:
         return None
     uses: list[str] = []

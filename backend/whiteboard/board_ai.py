@@ -45,7 +45,7 @@ from typing import Any, Callable
 from backend.whiteboard import codegen, llm_agent, sketch_tidy
 from backend.whiteboard.ai_queue import Busy, queue_for, waiting_text
 from backend.whiteboard.engine import BOARD_AI, USER
-from backend.whiteboard.store import SKIP_DIRS
+from backend.whiteboard.store import code_dirs
 
 DEFAULT_MODELS = {"anthropic": "claude-haiku-5-5", "deepseek": "deepseek-chat", "openai": "gpt-5-mini"}
 MAX_ASK_STEPS = 20
@@ -392,13 +392,13 @@ def fit_text(text: str, budget: int) -> str:
 
 # Input: root (Path)
 # Output: list[str]
-# Processing: The project's files, as paths, skipping folders the board never shows (.git, node_modules, ...).
-# Changed by: Claude Code
-# Date: 2026-11-26
+# Processing: The project's files, as paths, skipping folders the board never shows (.git, node_modules, generated build output, ...).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def project_tree(root: Path) -> list[str]:
     found = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = [d for d in code_dirs(folder, dirs, root) if not d.startswith(".")]
         found.extend((Path(folder) / f).relative_to(root).as_posix() for f in sorted(files) if not f.startswith("."))
     return found
 
@@ -773,13 +773,13 @@ def signal_kinds(ws: Any) -> set[str]:
 
 # Input: root (Path)
 # Output: dict[str, tuple[int, int]]
-# Processing: Every source file in the project with its modification time and size.
-# Changed by: Claude Code
-# Date: 2026-11-25
+# Processing: Every source file in the project with its modification time and size (generated build output left out).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def source_stamps(root: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in code_dirs(folder, dirs, root) if not d.startswith(".")]
         for name in files:
             full = Path(folder) / name
             rel = full.relative_to(root).as_posix()

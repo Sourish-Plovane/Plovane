@@ -355,10 +355,12 @@ def js_exports(code: str) -> set[str]:
 
 # Input: root (Path), language (str)
 # Output: list[Path]
-# Processing: The project's source files of a language family (skipping vendored and build folders), reused for 20 s.
+# Processing: The project's source files of a language family (skipping vendored folders and generated build output), reused for 20 s.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def project_files(root: Path, language: str) -> list[Path]:
+    from backend.whiteboard.store import BUILD_DIRS, is_build_output
+
     key = f"{root}|{language}"
     hit = _scans.get(key)
     if hit and time.monotonic() - hit[0] < SCAN_TTL:
@@ -366,7 +368,8 @@ def project_files(root: Path, language: str) -> list[Path]:
     suffixes = FAMILIES.get(language, ())
     found: list[Path] = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = [d for d in sorted(dirs) if not d.startswith(".") and (
+            d not in SKIP_DIRS or (d in BUILD_DIRS and not is_build_output(folder, d, root)))]
         found += [Path(folder) / f for f in sorted(files) if f.endswith(suffixes)]
         if len(found) >= MAX_FILES:
             break
