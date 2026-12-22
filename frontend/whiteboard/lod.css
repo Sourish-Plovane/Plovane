@@ -37,3 +37,5 @@ body[data-theme="dark"] #blocks .nest-card.lod-block { background:#2c2f3a; }
 
 /* A short function card (whiteboard.js compactCells) keeps its title near its normal size: it has two summary lines to show. */
 #blocks .nest-card.fn-leaf.lod-title .nest-name { font-size:max(min(var(--lod-fs), 1.2em), calc(11.5px / var(--z, 1))) !important; }
+/* ...and its summary may run to four lines: a function card is mostly empty below two, so cutting there hid half the sentence. */
+#blocks .nest-card.fn-leaf.lod-title > header > .nest-sum { -webkit-line-clamp:4; }

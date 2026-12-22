@@ -29,6 +29,22 @@ Date: 2026-12-21
     return LANGUAGES[(String(path || '').split('/').pop().split('.').pop() || '').toLowerCase()] || 'text';
   }
 
+  // The file's badge, the same text and colour as the cards' language icon (open-view.js LANG_ICON), so the reader's
+  // header shows "Py" or "JS" rather than a glyph too small to read.
+  const BADGES = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], cpp: ['C+', '#A9C7FF'] };
+  const OTHER_BADGES = { css: ['#', '#D3BCFF'], scss: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], htm: ['<>', '#FFB899'], md: ['¶', '#E4E4EA'],
+    json: ['{}', '#B8F2C8'], sh: ['$', '#C8F5A0'], bash: ['$', '#C8F5A0'], yml: ['Y', '#E4E4EA'], yaml: ['Y', '#E4E4EA'], toml: ['T', '#E4E4EA'] };
+
+  /**
+   * Input: path (string)
+   * Output: {text, color}: the file's short language badge ("Py", "JS", "#" for CSS); a plain "≡" for any other file
+   */
+  function fileBadge(path) {
+    const ext = (String(path || '').split('/').pop().split('.').pop() || '').toLowerCase();
+    const [text, color] = BADGES[languageOf(path)] || OTHER_BADGES[ext] || ['≡', '#E4E4EA'];
+    return { text, color };
+  }
+
   const indentOf = line => { const m = /^[ \t]*/.exec(line)[0]; return m.replace(/\t/g, '    ').length; };
   const isBlank = line => !line || !line.trim();
   const cLike = language => language === 'javascript' || language === 'typescript' || language === 'cpp';
@@ -604,7 +620,7 @@ Date: 2026-12-21
     return { imports, header, items, blocks, docs: docComments(lines, language, items) };
   }
 
-  const api = { languageOf, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
+  const api = { languageOf, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneCodeBlocks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

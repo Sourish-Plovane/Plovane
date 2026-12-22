@@ -47,6 +47,9 @@ Date: 2026-12-21
     color:var(--accent);
     flex:none;
 }
+/* The language badge ("Py", "JS") in the reader's header: the colour of the file's card icon, text readable at 13px. */
+.fd-file-icon.badge { background:var(--c, #e4e4ea); color:#20242c; font:800 13px/1 var(--font-ui, system-ui); letter-spacing:-.02em; }
+body[data-theme="dark"] .fd-file-icon.badge { color:#15171c; }
 .fd-title {
     display:flex;
     flex-direction:column;
@@ -524,8 +527,8 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-jump .cv-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cv-jump small { color:var(--fd-muted); font-size:11px; font-variant-numeric:tabular-nums; }
 .cv-kind {
-    flex:none; width:16px; height:16px; display:inline-grid; place-items:center; border-radius:4px;
-    font:600 10px/1 var(--cv-mono); font-style:normal; color:var(--cv-label); background:#e3e6ec;
+    flex:none; width:17px; height:17px; display:inline-grid; place-items:center; border-radius:4px;
+    font:600 11px/1 var(--cv-mono); font-style:normal; color:var(--cv-label); background:#e3e6ec;
 }
 .cv-kind.class { background:#e4e1f3; color:#4b3fa6; }
 

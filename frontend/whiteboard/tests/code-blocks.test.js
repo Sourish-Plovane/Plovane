@@ -3,7 +3,8 @@ Input: code-blocks.js loaded through module.exports
 Output: exit code 0 and "code-blocks.js ok" when every check passes (node:assert throws otherwise)
 Processing: Checks the import block at the top of Python, JavaScript and TypeScript files (multi-line imports,
   require, docstrings and comments before them), the outline's line ranges, how a long function is cut into
-  blocks at blank lines and comments, and the block titles (from the comment above, else a verb-object phrase).
+  blocks at blank lines and comments, the block titles (from the comment above, else a verb-object phrase) and the
+  reader header's language badge.
 Run: node frontend/whiteboard/tests/code-blocks.test.js
 Changed by: Claude Code
 Date: 2026-12-21
@@ -334,5 +335,15 @@ def f():
     pass
 `), 'python'), []);
 assert.deepEqual(CB.docComments(['# Input: a', '# Output: b', 'def f(): pass'], 'text'), []);
+
+// -- The reader header's badge: the card's language icon text, never an unreadable glyph ------------------------
+assert.deepEqual(CB.fileBadge('cli/app.py'), { text: 'Py', color: '#9CC8FF' });
+assert.equal(CB.fileBadge('frontend/whiteboard/code-view.js').text, 'JS');
+assert.equal(CB.fileBadge('src/App.TSX').text, 'TS');
+assert.equal(CB.fileBadge('kernels/add.cu').text, 'C+');
+assert.equal(CB.fileBadge('frontend/landing/landing.css').text, '#');
+assert.equal(CB.fileBadge('README.md').text, '¶');
+assert.equal(CB.fileBadge('Makefile').text, '≡');
+assert.equal(CB.fileBadge('').text, '≡');
 
 console.log('code-blocks.js ok');

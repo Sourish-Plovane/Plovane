@@ -9,7 +9,7 @@ Processing: buildLevel turns the reply into virtual blocks (meta.virtual, meta.f
   above it, else its docstring's first sentence, else its first statement's verb-object phrase, else none
   (never the name echoed back). Calls become one arrow per
   caller and callee pair; arrows.js merges them ("3 calls") when they climb to the same class or group card.
-  Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s) and redraws.
+  Doc markup (``x``, :func:`x`, **x**) is taken out of summaries. Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s) and redraws.
 Changed by: Claude
 Date: 2026-12-22
 */
@@ -27,6 +27,16 @@ Date: 2026-12-22
     if (!words.length) return '';
     return words[0][0].toUpperCase() + words[0].slice(1) + (words.length > 1 ? ' ' + words.slice(1).join(' ') : '');
   };
+
+  // Input: text (string)  Output: string  Processing: Doc markup taken out for a card: ``x``, `x`, :func:`~a.b` (-> b), **x**,
+  //   [label](url) (-> label), ruler runs (-----); a card shows plain words, never reST or Markdown punctuation.
+  const plainText = text => String(text || '')
+    .replace(/:[\w.+-]+:`~?([^`<]*?)(?:\s*<[^>]*>)?`/g, (m, x) => (/^~/.test(m.split('`')[1]) ? x.split('.').pop() : x))
+    .replace(/``([^`]+)``/g, '$1').replace(/`([^`]+)`_{0,2}/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')   // not __x__: that is a dunder name (__init__)
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\s*[-=~#*_]{3,}\s*/g, ' ')   // a "-- Syntax colours -----" ruler keeps its words only
+    .replace(/\s+/g, ' ').trim().replace(/^[-=~#*_]{2,}\s+|\s+[-=~#*_]{2,}$/g, '');
 
   // Input: text (string)  Output: string  Processing: The first sentence of a doc line, without a trailing full stop.
   const firstSentence = text => String(text || '').trim().split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '');
@@ -128,10 +138,10 @@ Date: 2026-12-22
         const text = lines[i];
         if (!COMMENT.test(text || '')) break;
         const m = /Processing:\s*(.+)$/.exec(text);
-        if (m) { const out = m[1].replace(/\s*\*\/\s*$/, '').trim(); if (out && !echoesName(out, name)) return out.length > 160 ? out.slice(0, 157) + '…' : out }
+        if (m) { const out = plainText(m[1].replace(/\s*\*\/\s*$/, '')); if (out && !echoesName(out, name)) return out.length > 160 ? out.slice(0, 157) + '…' : out }
       }
     }
-    const doc = item && item.doc && !/^(Input|Output|Changed by|Date)\s*:/i.test(item.doc) ? firstSentence(item.doc) : '';
+    const doc = item && item.doc && !/^(Input|Output|Changed by|Date)\s*:/i.test(item.doc) ? plainText(firstSentence(item.doc)) : '';
     if (doc && !echoesName(doc, name)) return doc;
     const phrase = statementPhrase(item, lines);
     return phrase && !echoesName(phrase, name) ? phrase : '';
@@ -227,7 +237,7 @@ Date: 2026-12-22
         entry.level = buildLevel(data || {}, block, { group: opts.group });
       }).catch(() => { /* keep what we had; with nothing, the file shows its code */ }).then(() => {
         entry.state = entry.level ? 'ready' : 'failed'; entry.at = Date.now(); entry.busy = false; version++;
-        if (opts.onReady) opts.onReady(path);
+        if (opts.onReady) opts.onReady(path, block);
       });
       return entry.state === 'loading';
     }
@@ -254,7 +264,11 @@ Date: 2026-12-22
     return { pending, childrenOf, mergeInto, arrows, codeTarget, levels };
   }
 
-  const exported = { phraseOf, firstSentence, summaryOf, statementPhrase, echoesName, buildLevel, codeTarget, createStore, MAX_CARDS };
+  // Input: focus (string|null: the zoomed-into block's id), block (the file whose cards just loaded)  Output: boolean
+  // Processing: Whether the level on screen is that file's, so it must be fitted again now that its cards exist.
+  const refitOnReady = (focus, block) => !!block && !!focus && focus === block.id;
+
+  const exported = { phraseOf, plainText, refitOnReady, firstSentence, summaryOf, statementPhrase, echoesName, buildLevel, codeTarget, createStore, MAX_CARDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
@@ -266,7 +280,12 @@ Date: 2026-12-22
       return data;
     },
     group: (list, edges, max) => window.PlovaneGrouping?.group?.(list, edges, max) || null,
-    onReady: () => window.PlovaneWhiteboard?.render?.(),
+    // A file zoomed into before its cards came (Zoom in from the panel flies there at once) was fitted to the
+    // empty "loading" level, leaving the cards at 37-51 %: refit it when they arrive. Any other file just redraws.
+    onReady: (path, block) => {
+      const wb = window.PlovaneWhiteboard;
+      if (refitOnReady(wb && wb.focus, block) && wb.refit) wb.refit(); else wb?.render?.();
+    },
   });
   root.PlovaneFunctions = Object.assign(store, exported);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -480,7 +480,9 @@ Date: 2026-11-23
     const d = t.dataset
     if (d.ovApis !== undefined) return setApis(!st.apis)
     if (d.opClose !== undefined) return hide()
-    if (d.opZoom) { setApis(false); return wb.flyTo(d.opZoom) }
+    // Zooming in (here or from the selection popup) closes the panel: it would cover a third of the level zoomed into.
+    if (d.action === 'zoom-into') return hide()
+    if (d.opZoom) { setApis(false); hide(); return wb.flyTo(d.opZoom) }
     if (d.opEndpoint) return openEndpoint(d.opEndpoint)
     if (d.opGo) return focusOn(d.opGo)
     if (d.opFile && d.opLine) { const id = byPath()[d.opFile]; if (id) focusOn(id, Number(d.opLine)); return }

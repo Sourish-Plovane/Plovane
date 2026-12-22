@@ -5,9 +5,9 @@ Processing: Draws file details at the right zoom level and opens the code reader
   "Setup" row, long functions in labelled foldable blocks, a sticky current-function header and a jump list
   (analysis in code-blocks.js); the labelled comment above each def (Input / Output / Processing / Changed by /
   Date) folds into one muted line with its Processing text. Files clicked in the Explorer open here first; Edit
-  hands the file to the editor tabs at the current function
+  hands the file to the editor tabs at the current function. The header shows the file's language badge ("Py", "JS")
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 
 // Code view (issue #64): zoom into a file card and it fades into plain-English blocks; zoom
@@ -167,9 +167,15 @@ Date: 2026-12-21
     }).join('')}</div>`
   }
 
+  // The file's language badge ("Py", "JS"), as on its card; the old ▧ glyph read as an empty square at 30 px.
+  function badgeHTML(path) {
+    const b = window.PlovaneCodeBlocks?.fileBadge?.(path) || { text: '≡', color: '#E4E4EA' }
+    return `<span class="fd-file-icon badge" style="--c:${esc(b.color)}" aria-hidden="true">${esc(b.text)}</span>`
+  }
+
   function headHTML(block, path) {
     const steps = functionsOf(path).reduce((n, fn) => n + fn.steps.length, 0)
-    return `<div class="fd-head"><span class="fd-file-icon">▧</span><div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
+    return `<div class="fd-head">${badgeHTML(path)}<div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
       <span class="fd-muted">${esc(path)}</span></div><span class="fd-chip">${LABELS[languageOf(path)]}</span>
       ${steps ? `<span class="fd-chip soft">${steps} steps</span>` : ''}
       <button class="fd-btn" data-fd="panel" data-path="${esc(path)}">Open code panel</button></div>`
@@ -435,7 +441,7 @@ Date: 2026-12-21
     panel.el.hidden = false
     panel.el.classList.toggle('editing', panel.editing)
     panel.el.classList.toggle('reading', !panel.editing && panel.tab === 'code')
-    panel.el.innerHTML = `<header class="cp-head"><span class="fd-file-icon">▧</span><div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
+    panel.el.innerHTML = `<header class="cp-head">${badgeHTML(path)}<div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
         <span class="fd-muted">${esc(path)} · ${status}</span></div><button class="cp-close" data-fd="close" aria-label="Close code panel">×</button></header>
       <nav class="cp-tools">${panel.editing ? '<span class="cp-hint">Saving updates the file on disk. Undo reverts it.</span>' : `<div class="cp-tabs" role="tablist">
         <button role="tab" class="${panel.tab === 'code' ? 'active' : ''}" data-fd="tab" data-tab="code">Code</button>

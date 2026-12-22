@@ -1,7 +1,7 @@
 /*
 Input: functions-view.js (and grouping.js) loaded through module.exports
 Output: exit code 0 and "functions-view.js ok" when every check passes (node:assert throws otherwise)
-Processing: Summaries come from the Processing comment line, else the doc's first sentence, else the first
+Processing: Summaries (doc markup such as ``x`` and :func:`x` taken out) come from the Processing comment line, else the doc's first sentence, else the first
   statement's verb-object phrase, else nothing (never the name echoed); a reply
   becomes function and class cards (methods inside their class) with one calls arrow per pair; arrows.js merges
   method calls into one counted arrow at the class; a file with 30 functions is gathered into at most 12 cards; the
@@ -14,6 +14,22 @@ const assert = require('node:assert/strict');
 const F = require('../functions-view.js');
 const { group } = require('../grouping.js');
 const { merge, label } = require('../arrows.js');
+
+// Doc markup never reaches a card: reST ``code`` and roles, Markdown `code`, **bold** and links; dunder names stay.
+assert.equal(F.plainText('Return the ``state``-th completion for ``text`` from HANDLERS.'), 'Return the state-th completion for text from HANDLERS.');
+assert.equal(F.plainText('See :func:`~cli.app.main` and :class:`Foo`'), 'See main and Foo');
+assert.equal(F.plainText('Uses `fetch` and **retries** ([docs](http://x))'), 'Uses fetch and retries (docs)');
+assert.equal(F.plainText('Called from __init__ with *args'), 'Called from __init__ with *args');
+assert.equal(F.plainText('-- Syntax colours ------------------------------'), 'Syntax colours');
+assert.equal(F.plainText('a -- b'), 'a -- b');
+assert.equal(F.summaryOf({ name: 'complete', lines: [1, 2], doc: 'Return the ``state``-th match. More text.' }, ['def complete(text, state):', '    pass']), 'Return the state-th match');
+assert.equal(F.summaryOf({ name: 'f', lines: [2, 3] }, ['# Processing: Reads ``path`` once.', 'def f():', '    pass']), 'Reads path once.');
+
+// A level zoomed into before its cards arrived is refitted when they come (only when that file is on screen).
+assert.equal(F.refitOnReady('f1', { id: 'f1' }), true);
+assert.equal(F.refitOnReady('f2', { id: 'f1' }), false);
+assert.equal(F.refitOnReady(null, { id: 'f1' }), false);
+assert.equal(F.refitOnReady('f1', null), false);
 
 // Names become phrases.
 assert.equal(F.phraseOf('buildLevel'), 'Build level');
@@ -108,13 +124,15 @@ assert.equal(F.codeTarget(file), null);
 // The store: fetches once, says pending until ready, then answers children and merged blocks.
 (async () => {
   let calls = 0, ready = 0;
-  const store = F.createStore({ fetch: async path => { calls++; assert.equal(path, 'shop/orders.py'); return reply }, group, onReady: () => { ready++ } });
+  let readyArgs = null;
+  const store = F.createStore({ fetch: async path => { calls++; assert.equal(path, 'shop/orders.py'); return reply }, group, onReady: (p, b) => { ready++; readyArgs = [p, b && b.id] } });
   assert.equal(store.pending({ id: 'n', kind: 'function' }), false, 'only files load');
   assert.equal(store.pending(file), true);
   assert.equal(store.pending(file), true);
   assert.equal(store.childrenOf(file), null);
   await new Promise(r => setTimeout(r, 10));
   assert.equal(calls, 1); assert.equal(ready, 1);
+  assert.deepEqual(readyArgs, ['shop/orders.py', file.id], 'onReady names the file block, so the board can refit its level');
   assert.equal(store.pending(file), false);
   assert.equal(calls, 1, 'fresh results are not fetched again');
   assert.deepEqual(store.childrenOf(file).map(b => b.name), ['double', 'total', 'Cart']);
