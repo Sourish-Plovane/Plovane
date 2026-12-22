@@ -1,9 +1,9 @@
 /*
 Input: Prompts typed in the bottom panel, the board's agents, and server chat updates
 Output: One tabbed chat in the bottom panel with every agent and the whiteboard AI
-Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current
-Changed by: Claude Code
-Date: 2026-12-16
+Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current; shrinks the panel to a one-line bar while you work on the board
+Changed by: Claude
+Date: 2026-12-22
 */
 
 /* The bottom chat: every agent and the whiteboard AI in one place.
@@ -480,6 +480,65 @@ Date: 2026-12-16
   new MutationObserver(size).observe(dock, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', size);
 
+  // -- One line while you work on the board -------------------------------------
+  // By default ('auto') the board keeps the window's height down to a one-line prompt bar: the whole panel
+  // (chat, status, tools) opens over the board's bottom when you click or focus the prompt, type "/", or a
+  // reply arrives, and shrinks back when you go back to the board with the prompt empty. 'full' keeps the
+  // panel open as before. The choice is remembered (agent-chat.css: body.dock-auto, body.dock-slim).
+  const slim = { mode: saved('plovane-dock-mode', 'auto') === 'full' ? 'full' : 'auto', awake: false };
+  const pin = document.createElement('button');
+  pin.type = 'button';
+  pin.className = 'dock-pin';
+  $('.prompt-meta')?.append(pin);
+  const wake = document.createElement('button');
+  wake.type = 'button';
+  wake.className = 'dock-wake';
+  wake.textContent = '⌃';
+  wake.title = 'Show the whole prompt panel: chat, status and tools';
+  wake.setAttribute('aria-label', 'Show the whole prompt panel');
+  $('.prompt-box')?.append(wake);
+
+  // Input: none
+  // Output: void
+  // Processing: Set body.dock-auto (the panel opens over the board, which keeps the room) and body.dock-slim (shrunk
+  //   to the bar): auto needs the 'auto' choice, the panel shown and the CLI closed; slim also needs it asleep and the
+  //   prompt empty. Labels the keep-open button for the current choice.
+  function slimSync() {
+    const auto = slim.mode === 'auto' && !dock.classList.contains('closed') && !dock.classList.contains('cli-open');
+    document.body.classList.toggle('dock-auto', auto);
+    document.body.classList.toggle('dock-slim', auto && !slim.awake && !input.value.trim());
+    pin.textContent = slim.mode === 'auto' ? 'Keep open' : 'Shrink to one line';
+    pin.title = slim.mode === 'auto' ? 'Keep the prompt panel open while you work on the board' : 'Shrink the prompt panel to one line while you work on the board (it opens when you type)';
+  }
+  // Input: on (boolean)
+  // Output: void
+  // Processing: Open (true) or shrink (false) the panel in 'auto'.
+  function setAwake(on) {
+    if (slim.awake === on) return;
+    slim.awake = on;
+    slimSync();
+  }
+  slimSync();
+  new MutationObserver(slimSync).observe(dock, { attributes: true, attributeFilter: ['class'] });
+  dock.addEventListener('focusin', () => setAwake(true));
+  dock.addEventListener('pointerdown', () => setAwake(true));
+  input.addEventListener('input', slimSync);
+  input.addEventListener('keydown', e => { if (e.key === 'Escape' && !input.value.trim() && slim.mode === 'auto') { setAwake(false); input.blur(); } });
+  // On press, not click: the panel opens under the pointer, so the button is gone before the click would land.
+  wake.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setAwake(true); input.focus(); });
+  pin.addEventListener('click', () => {
+    slim.mode = slim.mode === 'auto' ? 'full' : 'auto';
+    save('plovane-dock-mode', slim.mode);
+    slim.awake = slim.mode === 'auto' ? false : slim.awake;
+    slimSync();
+  });
+  // Back to the board (a press on the canvas, the side panels or the bars) with nothing typed shrinks it again.
+  document.addEventListener('pointerdown', e => {
+    const t = e.target;
+    if (!slim.awake || !t?.closest || dock.contains(t) || t.closest('.dock-chat, .dc-menu, .dc-zones, dialog, .autocomplete')) return;
+    if (t.closest('.workspace, .topbar') && !input.value.trim()) setAwake(false);
+  }, true);
+
   // -- Tabs ---------------------------------------------------------------------
 
   // Input: key (string)
@@ -545,6 +604,7 @@ Date: 2026-12-16
   function apply(name, data) {
     const c = convo(name);
     const fresh = (data.events || []).filter(e => e.id == null || e.id >= c.next);
+    if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) setAwake(true);  // a reply opens the panel (not the history loaded with the page)
     if (data.next < c.next) c.events = [];  // the chat was cleared elsewhere
     c.events.push(...fresh);
     c.next = data.next;
@@ -625,6 +685,7 @@ Date: 2026-12-16
       add({ role: 'tool', needs_confirmation: true, command: (detail.commands || []).join('; '), run_id: detail.run_id });
       whiteboard.running = false;
     } else if (detail.status === 'error') { add({ role: 'error', text: detail.text }); whiteboard.running = false; }
+    if (detail.status !== 'sent') setAwake(true);  // the answer opens the panel
     whiteboard.events = whiteboard.events.slice(-80);
     whiteboard.next = whiteboard.events.length;
     save('plovane-chat-whiteboard', whiteboard.events.filter(e => !e.run_id));

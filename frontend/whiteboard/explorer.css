@@ -252,7 +252,6 @@ Date: 2026-12-10
 
 /* With the overlay bar showing, the focus bar sits below it; on an empty board only the start card shows. */
 .ex-has-bar .focus-bar { top:104px; }
-.ex-has-bar .minimap { top:107px; }
 .ex-empty #blocks, .ex-empty #connections, .ex-empty .focus-bar, .ex-empty .canvas-hint { visibility:hidden; }
 
 /* ------------------------------------------------------------------ Dark theme */

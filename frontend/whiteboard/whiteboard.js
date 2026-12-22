@@ -493,7 +493,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function focusEntry(){const all=boardBlocks(),v=$('#canvas-viewport');if(!nest.stack.length)nest.stack=[{id:null,w:FRAME_W,h:FRAME_W*Math.max(.45,Math.min(1,(v.clientHeight||600)/(v.clientWidth||1000)))}];
+  function focusEntry(){const all=boardBlocks(),v=$('#canvas-viewport');if(!nest.stack.length){const R=v?roomOf():{w:1000,h:600};nest.stack=[{id:null,w:FRAME_W,h:FRAME_W*Math.max(.3,Math.min(1,R.h/R.w))}]}  // shaped like the free room, so the top fits it edge to edge
     const bad=nest.stack.findIndex((e,i)=>i>0&&!all[e.id]);if(bad>0)nest.stack=nest.stack.slice(0,bad);return nest.stack[nest.stack.length-1]}
   /**
    * Input: none
@@ -507,7 +507,8 @@ Date: 2026-11-14
     const fnWait=!kids.length&&!!window.PlovaneFunctions?.pending?.(focus);
     let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&!fnWait&&focus&&codeSource(focus);
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
-    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
+    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),R=roomOf();top.base=Math.round(FRAME_W*Math.max(.3,Math.min(1,R.h/R.w)));const rootHead=Math.min(frame.w*.065,top.base*.2);frame.h=top.base;inner={x:0,y:rootHead,w:frame.w,h:frame.h-rootHead,head:rootHead};  // the room-shaped frame sections.js fills; a slimmer title band than a zoomed-in level's
+      const s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
     else if(kids.length&&kids.every(fnLeaf)){const c=compactCells(kids,top.w);top.h=frame.h=c.h;top.compact=true;inner=innerOf(frame);c.cells.forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
     else if(kids.length){if(window.PlovaneLayout?.levelHeight){top.h=frame.h=window.PlovaneLayout.levelHeight(top.w,roomOf());inner=innerOf(frame)}  // shaped like the window, not the card clicked (layout.js)
       cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
@@ -522,9 +523,10 @@ Date: 2026-11-14
    * Output: void
    * Processing: Arrows between the cards in view; an arrow to a block deeper inside goes to the card holding it
    *   (arrows.js). Arrows between the same two cards become one, labelled with its route, "N API routes" or "N imports"; a very short
-   *   arrow (cards side by side) curves up so it can be seen and clicked. With sections.js loaded, arrows are routed through the gaps instead.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   *   arrow (cards side by side) curves up so it can be seen and clicked; A->B and B->A are one line with a head at each end (arrows.js
+   *   pairUp). With sections.js loaded, arrows are routed through the gaps instead.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,A=window.PlovaneArrows;
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
@@ -535,10 +537,12 @@ Date: 2026-11-14
     if(window.PlovaneSections){const list=[...groups.values()].map(g=>{const {s,t,first:a,endpoints,detail,ids,count}=g;return {s,t,detail,ids,count,cls:`${a.type||'calls'} ${a.status||''}`,tag:`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`,label:A.label(g)}});
       $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
       $('#connections').innerHTML=window.PlovaneSections.arrows(list,id=>nest.items.get(id).rect,frame,nest.sectionHeaders||[])+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#8a82c4"/></marker></defs>`;return}
-    const paths=[...groups.values()].map(g=>{const {s,t,first:a,endpoints}=g,R=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(R,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,R.x+R.w/2,R.y+R.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge,label=A.label(g);
-      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}" data-count="${g.count}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}" marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
+    // A->B and B->A become one line with a head at each end and one label ("14 imports · 8 back"), as sections.js draws them.
+    const pairs=A.pairUp?A.pairUp([...groups.values()].map(g=>({...g,label:A.label(g)}))):[...groups.values()].map(g=>({...g,label:A.label(g)}));
+    const paths=pairs.map(g=>{const {s,t,first:a,label}=g,endpoints=g.both&&g.back?[...g.endpoints,...g.back.endpoints]:g.endpoints,R=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(R,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,R.x+R.w/2,R.y+R.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge;
+      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}" data-count="${g.count}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}"${g.both?' marker-start="url(#arrowhead-start)"':''} marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
     $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
-    $('#connections').innerHTML=paths+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker></defs>`}
+    $('#connections').innerHTML=paths+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker><marker id="arrowhead-start" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker></defs>`}
   /**
    * Input: none
    * Output: void
@@ -720,15 +724,16 @@ Date: 2026-11-14
    * Input: none
    * Output: {l, t, r, b} (pixels)
    * Processing: The margins of the canvas that floating controls cover, so a fitted level is drawn in the free area
-   *   only: the bars at the top (topRoom), the tool palette on the left, the block tray, hint line and zoom buttons
-   *   at the bottom, and the chat dock where it overlaps the canvas; the sides also keep room for arrow lanes and labels
+   *   only: the bars at the top (topRoom), the tool palette on the left, the block tray, hint line, minimap and zoom
+   *   buttons at the bottom, and the chat dock where it overlaps the canvas (not while it shrinks to one line as you work); the sides also keep room for arrow lanes and labels
    *   drawn just outside the cards.
    * Changed by: Claude
    * Date: 2026-12-22
    */
   function freeRoom(){const vp=$('#canvas-viewport'),relax=document.body.classList.contains('relax'),out={l:28,t:relax?28:topRoom(),r:28,b:16};if(!vp||relax)return out;const V=vp.getBoundingClientRect(),shown=e=>e&&e.offsetParent&&e.getBoundingClientRect().width>0;
     const pal=$('.studio-palette');if(shown(pal))out.l=Math.max(out.l,pal.getBoundingClientRect().right-V.left+16);
-    for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','.prompt-dock']){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
+    const slimDock=document.body.classList.contains('dock-auto');  // the prompt panel opens over the board only while you type (agent-chat.js): fit for the board as you work on it
+    for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','#minimap',...(slimDock?[]:['.prompt-dock'])]){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
     return out}
   function topRoom(){return $('#canvas-viewport')?.classList.contains('ex-has-bar')?150:104}
   /**
@@ -1088,7 +1093,7 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   let lastViewport={w:0,h:0};new ResizeObserver(()=>{viewCache={w:viewport.clientWidth||1000,h:viewport.clientHeight||600};const v=viewCache;if(Math.abs(v.w-lastViewport.w)<2&&Math.abs(v.h-lastViewport.h)<2)return;lastViewport=v;if(!state.data||state.fitted===false)return;if(nest.stack.length===1)nest.stack=[];render();fit(false)}).observe(viewport);
-  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&document.activeElement!==$('#prompt-input')){$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
+  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&document.activeElement!==$('#prompt-input')&&!typing(e.target)){e.preventDefault();$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}/* one key to type a command from the board; the key itself is not typed twice */if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
   const promptHistory=state.history;state.log=promptHistory.slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
   (async()=>{try{state.commands=(await request('commands')).commands||[]}catch(_){}await loadBoards();await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
 
@@ -1404,6 +1409,6 @@ Date: 2026-11-14
   async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{boardLoading('Drawing your project from its code…');await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
-  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
+  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),refit(){if(!state.data)return;render();if(state.fitted)fit(false)},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
   if(!window.plovaneDesktop?.goHome)$('[data-action="home"]')?.setAttribute('hidden','');  // the home page exists only in the desktop app
 })();

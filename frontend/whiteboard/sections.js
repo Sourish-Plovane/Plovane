@@ -59,13 +59,14 @@
   /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
    * Output: object
-   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the screen's shape, so cards stay readable; at most MAX_CARDS cards in all, each section grouped down to its share (h.fit); returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; at most MAX_CARDS cards in all, each section grouped down to its share (h.fit); returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   function layout(kids, frame, inner, h, edges) {
-    const pad = frame.w * 0.022, gap = frame.w * 0.028, headH = frame.w * 0.034, W = frame.w - 2 * pad
-    const cardW = frame.w * 0.125, cardH = frame.w * 0.058 // a card's name stays readable at the overview zoom
+    // Sizes in frame units at density 1; a top too tall for the room is drawn denser (scaleTo, below).
+    let pad = frame.w * 0.022, gap = frame.w * 0.028, headH = frame.w * 0.034, W = frame.w - 2 * pad
+    let cardW = frame.w * 0.125, cardH = frame.w * 0.058 // a card's name stays readable at the overview zoom
     // The base says what this sheet draws: the diagram on top (or not), and under it what each part does, the folders, or nothing.
     const wbApi = window.PlovaneWhiteboard, B = wbApi?.board?.bases
     const onFiles = wbApi?.plo === (wbApi?.FILE_EXPLORER || 'whiteboards/files.plo')
@@ -116,12 +117,12 @@
     // The architecture's arrows lifted to its cards (a group card stands for the services inside it).
     const archEdges = arch.length && h.edgesAmong ? h.edgesAmong(arch.map(b => b.id)) : edges
     const L = window.PlovaneLayout
-    const cg = gap * 1.1
+    let cg = gap * 1.1
     // Input: s (object)
     // Output: number
     // Processing: The width a section would like: enough columns for its cards to come out a little wider than tall overall.
-    const partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
-    const archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
+    let partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
+    let archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
     const natural = s => {
       if (s.arch && L) { const c = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2)))); return c * cardW * 1.2 + (c - 1) * cardW * 0.9 + 2 * pad }
       if (s.arch) { const n = tiers(s.cards, archEdges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
@@ -137,7 +138,7 @@
       if (s.arch && L) {
         // Layered (layout.js): what calls sits above what it calls, ordered to cut crossings, in a box about half as tall as
         // wide; cards keep a readable size inside their cells and the spare room becomes gaps for the arrows.
-        const ids = s.cards.map(b => b.id), boxH = Math.max(archH * 1.4, body * 0.5)
+        const ids = s.cards.map(b => b.id), boxH = archBox ?? Math.max(archH * 1.4, body * 0.5)
         const cells = L.place(ids, archEdges, { x: pad, y: top, w: body, h: boxH }, { pad: 0, gap: cg * 2, ratio: 1.8 })
         cells.forEach((c, i) => { const w = Math.min(c.w, cardW * 1.2), hh = Math.min(c.h, archH * 1.1); spots.push({ b: s.cards[i], x: c.x + (c.w - w) / 2, y: c.y + (c.h - hh) / 2, w, h: hh }) })
         const ys = spots.map(sp => sp.y), lo = Math.min(...ys) - top
@@ -157,29 +158,86 @@
       s.cards.forEach((b, j) => spots.push({ b, x: pad + (j % cols) * (cw + cg), y: top + Math.floor(j / cols) * (ch0 + cg), w: cw, h: ch0 }))
       return { spots, height: top + rows * ch0 + (rows - 1) * cg + pad }
     }
+    // The shape to fill: the frame whiteboard.js shaped like the window's free room (so the top fits it edge to edge at a
+    // readable zoom), else the canvas less its bars.
     const view = document.getElementById('canvas-viewport')
-    const aspect = Math.max(1.2, Math.min(3, ((view?.clientWidth || 1400) - 80) / Math.max(200, (view?.clientHeight || 700) - 120)))
-    const y0 = inner.y + pad * 0.4, between = gap * 1.2
-    // Every way to cut the sections (in order) into rows; each row shares the width by what its sections would like.
+    const shaped = frame.h > 0 && frame.h < frame.w * 1.2
+    const aspect = shaped ? Math.max(1, Math.min(4.5, frame.w / frame.h)) : Math.max(1.2, Math.min(3, ((view?.clientWidth || 1400) - 80) / Math.max(200, (view?.clientHeight || 700) - 120)))
+    let y0 = inner.y + pad * 0.4, between = gap * 1.2
+    const goalH = frame.w / aspect
+    // The diagram's box: as tall as the room left over once the other sections are laid out (searched below), so a
+    // short wide window gets a short wide diagram; at most half as tall as wide, at least room for its cards.
+    let archBox = null
+    // Input: k (number: 1 = the sizes above)
+    // Output: void
+    // Processing: Set every card, gap and section header size for density k (the project's own title band keeps its size).
+    const scaleTo = k => {
+      pad = frame.w * 0.022 * k; gap = frame.w * 0.028 * k; headH = frame.w * 0.034 * k; W = frame.w - 2 * pad
+      cardW = frame.w * 0.125 * k; cardH = frame.w * 0.058 * k; cg = gap * 1.1
+      partW = cardW * 1.4; partH = cardH * 1.7; archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3
+      y0 = inner.y + pad * 0.4; between = gap * 1.2
+      archBox = shaped && archSection && L ? archH * 1.4 : null
+    }
     let plan = null
     const n = sections.length
-    for (let mask = 0; mask < (1 << Math.max(0, n - 1)); mask++) {
-      if (L && archSection && n > 1 && !(mask & 1)) continue // the diagram gets a row of its own: its arrows and labels need the room
-      const rows = [[]]
-      sections.forEach((sec, i) => { rows[rows.length - 1].push(sec); if (i < n - 1 && mask & (1 << i)) rows.push([]) })
-      let total = y0
-      const laid = rows.map(row => {
-        const want = row.map(natural), room = W - between * (row.length - 1), k = room / want.reduce((a, v) => a + v, 0)
-        const widths = want.map(v => v * k), out = row.map((sec, i) => ({ s: sec, width: widths[i], ...arrange(sec, widths[i]) }))
-        const height = Math.max(...out.map(o => o.height))
-        out.forEach(o => { o.height = height })
-        total += height + between
-        return out
-      })
-      // Cards squeezed too narrow to read rule a plan out (architecture names are longer, so they need more room).
-      const crowd = laid.flat().some(o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))) ? 1 : 0
-      const score = Math.abs(Math.log((frame.w / total) / aspect)) + crowd * 10
-      if (!plan || score < plan.score) plan = { laid, score }
+    // Every way to cut the sections (in order) into rows; each row shares the width by what its sections would like.
+    const search = () => {
+      plan = null
+      for (let mask = 0; mask < (1 << Math.max(0, n - 1)); mask++) {
+        if (L && archSection && n > 1 && !(mask & 1)) continue // the diagram gets a row of its own: its arrows and labels need the room
+        const rows = [[]]
+        sections.forEach((sec, i) => { rows[rows.length - 1].push(sec); if (i < n - 1 && mask & (1 << i)) rows.push([]) })
+        let total = y0
+        const laid = rows.map(row => {
+          const want = row.map(natural), room = W - between * (row.length - 1), k = room / want.reduce((a, v) => a + v, 0)
+          const widths = want.map(v => v * k), out = row.map((sec, i) => ({ s: sec, width: widths[i], ...arrange(sec, widths[i]) }))
+          const height = Math.max(...out.map(o => o.height))
+          out.forEach(o => { o.height = height })
+          total += height + between
+          return out
+        })
+        // Cards squeezed too narrow to read rule a plan out (architecture names are longer, so they need more room).
+        const crowd = laid.flat().some(o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))) ? 1 : 0
+        // In a room-shaped frame, coming out taller than the room costs zoom, so it weighs far more than coming out short.
+        const over = Math.log((total - between + pad * 0.6) / goalH)
+        const score = (shaped ? Math.max(0, over) * 3 + Math.abs(over) * 0.25 : Math.abs(Math.log((frame.w / total) / aspect))) + crowd * 10
+        if (!plan || score < plan.score) plan = { laid, score, total }
+      }
+    }
+    const used = () => plan.total - between + pad * 0.6
+    // Input: k (number)
+    // Output: void
+    // Processing: The best plan at density k, the diagram's box grown into the spare height.
+    const planAt = k => {
+      scaleTo(k)
+      search()
+      // Grow the diagram's box into the spare height: the tallest of a few sizes whose layout still fits (its cards keep
+      // their size, so a taller box can switch to more rows and come out taller than the room).
+      if (archBox != null && plan && goalH - used() > pad) {
+        const least = archBox, most = Math.max(least, Math.min((W - 2 * pad) * 0.5, least + goalH - used())), first = { archBox, plan }
+        let done = false
+        for (let k = 0; k <= 5 && !done; k++) {
+          archBox = most - (most - least) * k / 6
+          search()
+          done = used() <= goalH + 1
+        }
+        if (!done) ({ archBox, plan } = first)
+      }
+    }
+    // Denser only when needed: the first density (1, then a little smaller, down to 0.75) whose top fits the room at the
+    // zoom that spans its width, so a short window still gets the whole top at a readable zoom; when none fits, the one
+    // whose cards come out biggest on screen (density x the zoom it fits at).
+    const fits = () => plan && plan.score < 10 && used() <= goalH + 1 // and not crowded
+    planAt(1)
+    if (shaped && plan && !fits()) {
+      const onScreen = k => k * Math.min(1, goalH / used()) - (plan.score >= 10 ? 1 : 0) // a crowded plan only as a last resort
+      let best = { k: 1, size: onScreen(1) }
+      for (const k of [0.9, 0.82, 0.75]) {
+        planAt(k)
+        if (fits()) { best = null; break }
+        if (onScreen(k) > best.size + 1e-6) best = { k, size: onScreen(k) }
+      }
+      if (best) planAt(best.k)
     }
 
     let y = y0, html = ''
@@ -203,7 +261,7 @@
       return `<section class="wb-section ${s.arch ? 'arch' : ''}" data-section="${h.esc(s.id)}" style="left:${x}px;top:${top}px;width:${width}px;height:${height}px">
         <header style="height:${headH}px;font-size:${headH * 0.5}px"${go}><b>${s.arch ? '◇' : s.folder ? '▰' : '▤'} ${h.esc(s.title)}</b><small>${h.esc(s.sub)}${s.arch ? ' · click an arrow to see the steps it goes through' : s.parts ? ` · ${s.cards.length} part${s.cards.length === 1 ? '' : 's'}${s.more ? `, ${s.more} more inside` : ''} · click one to read its code` : ` · ${s.cards.length} shown · point at a card to see what it uses`}</small></header></section>`
     }).join('')
-    return { html: framesHTML + html, cards, headers, height: y + pad * 0.2 }
+    return { html: framesHTML + html, cards, headers, height: y - (frames.length ? between : 0) + pad * 0.6 } // no gap after the last row
   }
 
   /**

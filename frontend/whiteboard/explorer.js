@@ -73,9 +73,10 @@ Date: 2026-12-12
    * Output: none
    * Processing: Draw the compact view bar: the base you look at, one Overlays dropdown (each overlay on or off, focus, and
    *             the built-in checks not on the board yet) and a ⋯ menu (View layer components, set up my view, new
-   *             overlay with AI, link a .plo file). Shown on File explorer always, on other whiteboards once they have blocks.
-   * Changed by: Claude Code
-   * Date: 2026-12-15
+   *             overlay with AI, link a .plo file). Shown on File explorer always, on other whiteboards once they have blocks;
+   *             when it appears or goes, the level is shaped and fitted again for the room left (whiteboard.js refit).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   const SMALL_PROJECT = 30  // blocks; up to this, single overlays show in the dropdown without the ⋯
 
@@ -83,7 +84,10 @@ Date: 2026-12-12
     const s = overlayState(), onFiles = wb.plo === FILES
     const hasBlocks = Object.values(boardBlocks()).some(b => b.kind !== 'agent')
     bar.hidden = !s || !(onFiles || hasBlocks)
+    const had = viewport.classList.contains('ex-has-bar')
     viewport.classList.toggle('ex-has-bar', !bar.hidden)
+    // The bar takes room from the top of the canvas: the level drawn for the room without it is shaped and fitted again.
+    if (had === bar.hidden && wb.refit) requestAnimationFrame(() => wb.refit())
     if (bar.hidden) return
     bar.style.top = `${toolbar ? toolbar.offsetTop + toolbar.offsetHeight : 48}px`
     const B = wb.board?.bases, view = B?.view || {}, base = B?.bases?.[view.base]

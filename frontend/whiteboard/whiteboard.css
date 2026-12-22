@@ -871,12 +871,13 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     font-size:9px;
     color:#767c87;
 }
+/* Bottom right, beside the zoom buttons: in the strip fit() already keeps clear (whiteboard.js freeRoom), never over a level's title. */
 .minimap {
     position:absolute;
-    right:18px;
-    top:63px;
-    width:142px;
-    height:98px;
+    right:134px;
+    bottom:15px;
+    width:150px;
+    height:56px;
     border:1px solid #e7e8ec;
     border-radius:3px;
     background:#f6f7f9;
@@ -886,7 +887,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .mini-label {
     position:absolute;
-    top:6px;
+    top:4px;
     left:7px;
     font-size:7px;
     color:#a0a4ad;
@@ -894,7 +895,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .mini-inner {
     position:absolute;
-    inset:19px 8px 8px;
+    inset:15px 6px 4px;
     background:radial-gradient(circle,#ececf1 .7px,transparent .8px);
     background-size:7px 7px;
 }

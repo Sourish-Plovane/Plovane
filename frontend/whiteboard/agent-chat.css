@@ -548,3 +548,32 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 .ap-card p { margin:3px 0; }
 .ap-ask { margin-top:5px; padding:6px 8px; border-radius:6px; background:#fff6e5; color:#7a4d00; }
 .ap-ask small { display:block; color:#9a7a40; }
+
+/* -- One line while you work on the board (agent-chat.js slimSync) -------------
+   body.dock-auto: the board keeps the whole height down to a one-line prompt bar; the full panel
+   (chat, status, tools) opens over the bottom of the board while you type or a reply arrives, so the
+   board never jumps. body.dock-slim: shrunk to the bar. Typing is still one click or "/" away. */
+:root { --dock-slim:46px; }
+body.dock-auto .workspace { height:calc(100vh - 58px - var(--dock-slim)); }
+body.dock-auto .prompt-dock { z-index:45; margin-top:calc(var(--dock-slim) - var(--prompt-height)); transition:margin-top .16s ease, height .16s ease; }
+body.dock-auto .prompt-dock.has-chat { margin-top:calc(var(--dock-slim) - var(--prompt-height) - var(--chat-h)); }
+body.dock-auto:not(.dock-slim) .prompt-dock { box-shadow:0 -10px 30px #20242c14; }
+body.dock-slim .prompt-dock,
+body.dock-slim .prompt-dock.has-chat { height:var(--dock-slim); margin-top:0; padding-top:5px; padding-bottom:5px; overflow:hidden; }
+body.dock-slim .prompt-dock .dock-chat,
+body.dock-slim .prompt-dock .prompt-top,
+body.dock-slim .prompt-dock .prompt-footer,
+body.dock-slim .prompt-dock .cli-panel,
+body.dock-slim .prompt-dock .bottom-resize,
+body.dock-slim .prompt-dock .corner-resize,
+body.dock-slim .prompt-dock .autocomplete { display:none; }
+body.dock-slim .prompt-box { height:36px; padding:4px 6px 4px 10px; align-items:center; box-shadow:none; }
+body.dock-slim .prompt-box textarea { height:20px !important; line-height:20px; overflow:hidden; white-space:nowrap; }
+body.dock-slim .prompt-box .attach-btn,
+body.dock-slim .prompt-box .send-btn { margin-top:0; }
+body.dock-slim .prompt-box .send-btn { height:27px; width:27px; font-size:15px; }
+.dock-wake { display:none; border:0; background:transparent; color:#9399a4; font-size:13px; padding:2px 6px; cursor:pointer; }
+.dock-wake:hover { color:var(--ink); }
+body.dock-slim .dock-wake { display:inline-block; }
+.prompt-meta .dock-pin { border:0; background:transparent; color:var(--muted, #8a909b); font:inherit; font-size:10px; padding:0 4px; white-space:nowrap; cursor:pointer; }
+.prompt-meta .dock-pin:hover { color:var(--ink); }
