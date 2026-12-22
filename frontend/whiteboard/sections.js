@@ -455,10 +455,11 @@
     // Labels are sized to read at least LABEL_PX on screen when this level is fitted to the window (lod.js hides
     // them again when zoomed out under 11px).
     const base = frame.w / 118, font = Math.max(base, LABEL_PX / fitScaleOf(frame)), r = m * 0.55, small = base * DETAIL_SIZE
-    // Each label goes on its own arrow, busiest arrows first (arrows.js), over a card's title band (its top quarter) at most at a corner; one with
-    // no free spot waits for a hover.
+    // Each label goes on its own arrow, busiest arrows first (arrows.js), never over a card's title (titleBands); one
+    // with no room even in its short form ("15 · 3") waits for a hover.
     const named = routed.filter(({ e }) => e.label)
-    const { spots, taken: labels } = A.placeLabels(named.map(({ e, pts }) => ({ pts, text: e.label, rank: (quiet(e) ? 0 : 1e6) + (e.count || 1) })), obstacles, font, { overCards: true, paths: routed.filter(r => !quiet(r.e)).map(r => r.pts), keepClear: [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])].map(c => ({ x: c.x, y: c.y, w: c.w, h: Math.min(c.h * 0.25, font * 3.2) })) })
+    const cardsHere = [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])]
+    const { spots, taken: labels } = A.placeLabels(named.map(({ e, pts }) => ({ pts, text: e.label, rank: (quiet(e) ? 0 : 1e6) + (e.count || 1) })), obstacles, font, { overCards: true, paths: routed.filter(r => !quiet(r.e)).map(r => r.pts), keepClear: cardsHere.flatMap(c => titleBands(c, font)) })
     const spotOf = new Map(named.map(({ e }, i) => [e, spots[i]]))
     const lines = [], words = []
     routed.forEach(({ e, pts }) => {
@@ -470,7 +471,7 @@
       // A small pill behind the words keeps them readable where they sit on a line or a card.
       // Placed at the size it has when the level fits the window; zoomed in, it shrinks about its centre to stay
       // ~LABEL_PX on screen (never under the base size), so it never grows into its neighbours.
-      const text = spot ? `<g class="wb-tag" style="--f:${font.toFixed(2)};--b:${(base / font).toFixed(4)}" data-lod-fs="${font}"><rect class="wb-pill${q}" ${e.tag} x="${(spot.x - spot.w / 2).toFixed(1)}" y="${(spot.y - spot.h / 2).toFixed(1)}" width="${spot.w.toFixed(1)}" height="${spot.h.toFixed(1)}" rx="${Math.min(spot.h / 2, font * 0.7).toFixed(1)}"/><text ${e.tag}${more} x="${spot.x.toFixed(1)}" y="${(spot.y + font * 0.36).toFixed(1)}" text-anchor="middle" style="font-size:${font}px" class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${spot.lines ? spot.lines.map((t, i) => `<tspan x="${spot.x.toFixed(1)}" dy="${(i ? font * 1.15 : -font * 0.575).toFixed(1)}">${escText(t)}</tspan>`).join('') : escText(e.label)}</text></g>` : ''
+      const text = spot ? `<g class="wb-tag" style="--f:${font.toFixed(2)};--b:${(base / font).toFixed(4)}" data-lod-fs="${font}"><rect class="wb-pill${q}" ${e.tag} x="${(spot.x - spot.w / 2).toFixed(1)}" y="${(spot.y - spot.h / 2).toFixed(1)}" width="${spot.w.toFixed(1)}" height="${spot.h.toFixed(1)}" rx="${Math.min(spot.h / 2, font * 0.7).toFixed(1)}"/><text ${e.tag}${more} x="${spot.x.toFixed(1)}" y="${(spot.y + font * 0.36).toFixed(1)}" text-anchor="middle" style="font-size:${font}px" class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${spot.text ? `<title>${escText(e.label)}</title>${escText(spot.text)}` : escText(e.label)}</text></g>` : ''
       // Where the arrow happens in the code, in small print near the label where there is room: readable once you zoom in.
       const box = detail.length ? detailSpot(pts, { x: spot.x, y: spot.y + font * 0.36 + (spot.h - font * 1.4) / 2 }, detail, small, font, labels, obstacles) : null
       const fine = box ? detail.map((line, i) => {
@@ -484,6 +485,22 @@
     // head turned round (auto-start-reverse).
     const startHead = '<defs><marker id="arrowhead-start" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M0,0 L0,6 L6,3 z" fill="#8a82c4"/></marker></defs>'
     return lines.join('') + words.join('') + startHead
+  }
+
+  /**
+   * Input: c ({x,y,w,h}: a card), font (number: the arrow label size, in board units)
+   * Output: {x,y,w,h}[]
+   * Processing: Where a card's title can be, for arrow labels to keep off (arrows.js placeLabels keepClear). Fully
+   *   drawn, the title sits in the top ~4.8 label-heights (one or two lines under the padding); zoomed out to
+   *   title-only (lod.css) it is centred in the card with its summary under it. A card shorter than the two bands
+   *   together is all title.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function titleBands(c, font) {
+    const top = Math.max(c.h * 0.25, font * 4.8)
+    if (c.h <= top + font * 3) return [{ x: c.x, y: c.y, w: c.w, h: c.h }]
+    return [{ x: c.x, y: c.y, w: c.w, h: top }, { x: c.x, y: c.y + c.h / 2 - font * 2.6, w: c.w, h: font * 4 }]
   }
 
   /**

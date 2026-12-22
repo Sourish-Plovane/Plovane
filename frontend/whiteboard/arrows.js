@@ -194,18 +194,36 @@ Date: 2026-12-22
   }
 
   /**
+   * Input: text (string: an arrow's label, such as "15 imports · 3 back")
+   * Output: string
+   * Processing: The short form of a label for an arrow with no room for the full one: each part keeps its count
+   *   ("15 imports · 3 back" -> "15 · 3", "3 calls" -> "3"); a part with no count keeps its first word, cut to 10
+   *   letters ("POST /api/v1/recommendations" -> "POST…"). The full label shows on hover.
+   */
+  function shortLabel(text) {
+    return String(text).split(' · ').map(part => {
+      const n = part.trim().match(/^\d[\d,.]*[kKmM]?/);
+      if (n) return n[0];
+      const w = part.trim().split(/\s+/)[0] || '';
+      return (w.length > 10 ? w.slice(0, 9) : w) + (w.length > 10 || part.trim() !== w ? '…' : '');
+    }).join(' · ');
+  }
+
+  /**
    * Input: items ({pts: number[][], text: string, rank: number}[]), obstacles ({x,y,w,h}[]: cards), font (number),
    *   opts ({overCards: boolean, inset: number, keepClear: {x,y,w,h}[]: boxes never covered, such as card titles,
    *   paths: number[][][]: every drawn arrow, so a label prefers a spot that hides no other arrow's line})
-   * Output: {spots: {x, y, w, h, shown, lines?}[] (same order as items; x,y the label's centre, always on its own arrow), taken: {x,y,w,h}[]}
+   * Output: {spots: {x, y, w, h, shown, text?}[] (same order as items; x,y the label's centre, always on its own arrow;
+   *   text is set when the short form was placed), taken: {x,y,w,h}[]}
    * Processing: Highest rank first (the arrow standing for most arrows). A label is always centred on its own line (a
    *   pill over the line), never beside it, so it cannot look as if it belongs to another arrow. Candidate spots run
    *   along the arrow's straight runs, runs the label fits along first and longest first, from the middle of the run
-   *   outwards (FRACTIONS). The first spot covering no placed label, no card and no other arrow's line wins (always one
-   *   line); then one that may cross another line; with overCards then the
-   *   spot covering the least card (cards count a little smaller, by inset, so a label may touch a card's edge), which
-   *   may graze a keepClear box by at most 15% of the label. No spot: shown is false and the label sits at the middle of its longest run, for when it is
-   *   shown on hover.
+   *   outwards (FRACTIONS). A keepClear box (a card's title) is a hard obstacle at every step: no label ever covers one.
+   *   In order, the first spot that works wins: the full label covering no placed label, no card and no other arrow's
+   *   line; then one that may cross another line; then the same two with the short label (shortLabel: "15 · 3");
+   *   with overCards then the spot covering the least card body (cards count a little smaller, by inset, so a label
+   *   may touch a card's edge), full label then short. No spot: shown is false (the label shows on hover only) and it
+   *   sits on its own line at the first spot clear of every keepClear box (else the middle of its longest run).
    */
   // Where along a straight run a label is tried, middle first.
   const FRACTIONS = [0.5, 0.4, 0.6, 1 / 3, 2 / 3, 0.25, 0.75, 0.2, 0.8, 1 / 6, 5 / 6];
@@ -223,7 +241,6 @@ Date: 2026-12-22
     for (const i of order) {
       const { pts = [], text = '' } = items[i];
       // Always one line: a two-way arrow's label ("14 imports · 8 back") is one pill, never two stacked ones.
-      const shapes = [{ w: String(text).length * font * 0.6 + font * 0.9, h: font * 1.4 }];
       const runs = [];
       for (let k = 1; k < pts.length; k++) {
         const a = pts[k - 1], b = pts[k];
@@ -237,30 +254,48 @@ Date: 2026-12-22
         return out;
       };
       const free = (bx, overLines) => !taken.some(t => hits(bx, t)) && !clear.some(t => hits(bx, t)) && (overLines || !others.some(l => l.segs.some(sg => crosses(bx, sg))));
+      // The short form is tried only when it is shorter: "3 calls" -> "3".
+      const short = shortLabel(text), texts = short !== String(text) ? [String(text), short] : [String(text)];
+      const shapeOf = t => ({ w: t.length * font * 0.6 + font * 0.9, h: font * 1.4, text: t });
       let best = null;
-      for (const overLines of [false, true]) {
-        for (const sh of shapes) { const c = candsFor(sh).find(c => { const bx = box(c, sh); return free(bx, overLines) && !cards.some(o => hits(bx, o)); }); if (c) { best = { c, sh }; break; } }
+      for (const t of texts) {
+        const sh = shapeOf(t);
+        for (const overLines of [false, true]) {
+          const c = candsFor(sh).find(c => { const bx = box(c, sh); return free(bx, overLines) && !cards.some(o => hits(bx, o)); });
+          if (c) { best = { c, sh }; break; }
+        }
         if (best) break;
       }
-      // Still nowhere: with overCards, the spot covering the least card (a label may be half on a card's edge). It
-      // may graze a keepClear box (a card's title band) at a corner, at most 15% of the label, at four times the cost.
+      // Still nowhere: with overCards, the spot covering the least card body (a label may be half on a card's edge),
+      // never a title (keepClear) and never another label.
       if (!best && opts.overCards) {
-        let least = Infinity;
         const area = (bx, list) => list.reduce((sum, o) => sum + Math.max(0, Math.min(bx.x + bx.w, o.x + o.w) - Math.max(bx.x, o.x)) * Math.max(0, Math.min(bx.y + bx.h, o.y + o.h) - Math.max(bx.y, o.y)), 0);
-        for (const sh of shapes) for (const c of candsFor(sh)) {
-          const bx = box(c, sh), graze = area(bx, clear);
-          if (taken.some(t => hits(bx, t)) || graze > 0.15 * bx.w * bx.h) continue;
-          const cover = area(bx, cards) + 4 * graze;
-          if (cover < least - 1e-6) { least = cover; best = { c, sh }; }
+        for (const t of texts) {
+          const sh = shapeOf(t);
+          let least = Infinity;
+          for (const c of candsFor(sh)) {
+            const bx = box(c, sh);
+            if (taken.some(o => hits(bx, o)) || clear.some(o => hits(bx, o))) continue;
+            const cover = area(bx, cards);
+            if (cover < least - 1e-6) { least = cover; best = { c, sh }; }
+          }
+          if (best) break;
         }
       }
-      if (best) { taken.push(box(best.c, best.sh)); spots[i] = { x: best.c[0], y: best.c[1], w: best.sh.w, h: best.sh.h, shown: true, ...(best.sh.lines ? { lines: best.sh.lines } : {}) }; }
-      else { const r = runs.slice().sort((p, q) => q.len - p.len)[0], m = r ? [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2] : (pts[0] || [0, 0]); spots[i] = { x: m[0], y: m[1], w: shapes[0].w, h: shapes[0].h, shown: false }; }
+      if (best) {
+        taken.push(box(best.c, best.sh));
+        spots[i] = { x: best.c[0], y: best.c[1], w: best.sh.w, h: best.sh.h, shown: true, ...(best.sh.text !== String(text) ? { text: best.sh.text } : {}) };
+      } else {
+        // Hover only: the full label, on its own line, where it covers no title if there is such a spot.
+        const sh = shapeOf(String(text)), c = candsFor(sh).find(c => !clear.some(t => hits(box(c, sh), t)));
+        const r = runs.slice().sort((p, q) => q.len - p.len)[0], m = c || (r ? [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2] : (pts[0] || [0, 0]));
+        spots[i] = { x: m[0], y: m[1], w: sh.w, h: sh.h, shown: false };
+      }
     }
     return { spots, taken };
   }
 
-  const api = { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, placeLabels };
+  const api = { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneArrows = api;
 })(typeof window !== 'undefined' ? window : globalThis);

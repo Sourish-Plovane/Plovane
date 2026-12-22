@@ -10,7 +10,7 @@ Changed by: Claude Code
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, placeLabels } = require('../arrows.js');
+const { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels } = require('../arrows.js');
 
 const parents = { src: null, lib: null, 'a.py': 'src', 'b.py': 'src', 'c.py': 'lib', 'f': 'a.py' };
 const parentOf = id => parents[id] ?? null;
@@ -129,5 +129,33 @@ const crossing = [[[0, 50], [300, 50]], [[60, 0], [60, 100]]];
 const sp2 = placeLabels([{ pts: crossing[0], text: 'x', rank: 1 }], [], 10, { paths: crossing }).spots[0];
 assert.ok(Math.abs(sp2.x - 60) > sp2.w / 2);
 assert.equal(distToPath([3, 4], [[0, 0], [10, 0]]), 4);
+
+// ---- Card titles (keepClear) are hard obstacles; no room means the short label, then hover only.
+assert.equal(shortLabel('15 imports · 3 back'), '15 · 3');
+assert.equal(shortLabel('3 calls'), '3');
+assert.equal(shortLabel('POST /api/v1/recommendations'), 'POST…');
+assert.equal(shortLabel('health and project calls'), 'health…');
+// The only free stretch of the line is short: the full label would have to sit on a card; the title band forbids the
+// card's top, so the short label goes on the free stretch.
+const tcard = { x: 100, y: 0, w: 200, h: 100 };
+const tline = [[60, 20], [400, 20]];                       // runs over the card's title band, free 60..100 and 300..400
+const tband = { x: 100, y: 0, w: 200, h: 40 };
+const ts = placeLabels([{ pts: tline, text: '15 imports · 3 back', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0];
+assert.equal(ts.shown, true);
+assert.equal(ts.text, '15 · 3');
+const tb = { x: ts.x - ts.w / 2, y: ts.y - ts.h / 2, w: ts.w, h: ts.h };
+assert.ok(!(tb.x < tband.x + tband.w && tband.x < tb.x + tb.w && tb.y < tband.y + tband.h && tband.y < tb.y + tb.h), 'short label stays off the title');
+// A label that fits off the cards keeps its full text.
+assert.equal(placeLabels([{ pts: [[0, 200], [400, 200]], text: '15 imports · 3 back', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0].text, undefined);
+// The fallback over a card body never touches its title band, not even a corner (it used to allow 15%).
+const body = placeLabels([{ pts: [[110, 60], [290, 60]], text: '2 calls', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0];
+assert.equal(body.shown, true);
+assert.ok(body.y - body.h / 2 >= tband.y + tband.h, 'body label is under the title band');
+// The same line 15 units higher would graze the title band: hover only.
+assert.equal(placeLabels([{ pts: [[110, 45], [290, 45]], text: '2 calls', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0].shown, false);
+// Every spot on the line is on a title: hover only, never drawn over the title.
+const hov = placeLabels([{ pts: [[120, 20], [280, 20]], text: '15 imports · 3 back', rank: 1 }], [tcard], 10, { overCards: true, keepClear: [tband] }).spots[0];
+assert.equal(hov.shown, false);
+assert.ok(distToPath([hov.x, hov.y], [[120, 20], [280, 20]]) < 1e-6);
 
 console.log('arrows.js ok');
