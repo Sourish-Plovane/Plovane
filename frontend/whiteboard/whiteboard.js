@@ -444,22 +444,23 @@ Date: 2026-11-14
   /**
    * Input: frame (object)
    * Output: void
-   * Processing: Arrows between the cards in view; an arrow to a block deeper inside goes to the card holding it.
-   *   Arrows between the same two cards become one, labelled with its route or "N API routes"; a very short
+   * Processing: Arrows between the cards in view; an arrow to a block deeper inside goes to the card holding it
+   *   (arrows.js). Arrows between the same two cards become one, labelled with its route, "N API routes" or "N imports"; a very short
    *   arrow (cards side by side) curves up so it can be seen and clicked. With sections.js loaded, arrows are routed through the gaps instead.
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-21
    */
-  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,holder=id=>{let b=all[id],guard=0;while(b&&guard++<20){const it=nest.items.get(b.id);if(it&&it.level===1)return b.id;b=all[drawnParent(b)]}return null};
+  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,A=window.PlovaneArrows;
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
-    const seen=new Set(),arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{});
-    const groups=new Map();arrows.forEach(a=>{const s=holder(a.source||a.from||a.source_node_id),t=holder(a.target||a.to||a.target_node_id);if(!s||!t||s===t)return;const key=s+'>'+t;if(!groups.has(key))groups.set(key,{s,t,first:a,endpoints:[],detail:[],ids:[]});const g=groups.get(key);g.ids.push(a.id);(a.meta?.detail||[]).forEach(d=>{if(!g.detail.includes(d))g.detail.push(d)});if(a.endpoint&&!g.endpoints.includes(a.endpoint))g.endpoints.push(a.endpoint)});
-    const short=ep=>String(ep).replace(/^[^:]*:/,'');
-    if(window.PlovaneSections){const list=[...groups.values()].map(({s,t,first:a,endpoints,detail,ids})=>({s,t,detail,ids,cls:`${a.type||'calls'} ${a.status||''}`,tag:`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`,label:endpoints.length>1?`${endpoints.length} API routes`:endpoints.length?short(endpoints[0]):(a.label||a.style?.label||(a.type==='api'?'API':''))}));
+    const arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{});
+    // Each end climbs to the card drawn at this level; same-pair arrows merge into one counted arrow.
+    const merged=A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>!!all[id]&&nest.items.get(id)?.level===1);
+    const groups=new Map(merged.map(g=>[g.s+'>'+g.t,{...g,ids:g.arrows.map(a=>a.id),detail:[...new Set(g.arrows.flatMap(a=>a.meta?.detail||[]))]}]));
+    if(window.PlovaneSections){const list=[...groups.values()].map(g=>{const {s,t,first:a,endpoints,detail,ids,count}=g;return {s,t,detail,ids,count,cls:`${a.type||'calls'} ${a.status||''}`,tag:`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`,label:A.label(g)}});
       $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
       $('#connections').innerHTML=window.PlovaneSections.arrows(list,id=>nest.items.get(id).rect,frame,nest.sectionHeaders||[])+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#8a82c4"/></marker></defs>`;return}
-    const paths=[...groups.values()].map(({s,t,first:a,endpoints})=>{const A=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(A,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,A.x+A.w/2,A.y+A.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge,label=endpoints.length>1?`${endpoints.length} API routes`:endpoints.length?short(endpoints[0]):(a.label||(a.type==='api'?'API':a.type||''));
-      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}" marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
+    const paths=[...groups.values()].map(g=>{const {s,t,first:a,endpoints}=g,R=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(R,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,R.x+R.w/2,R.y+R.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge,label=A.label(g);
+      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}" data-count="${g.count}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}" marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
     $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
     $('#connections').innerHTML=paths+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker></defs>`}
   /**

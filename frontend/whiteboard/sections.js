@@ -370,7 +370,9 @@
       const detail = quiet(e) ? [] : (e.detail || []).slice(0, 4)
       const more = detail.length ? ` data-arrows="${escText((e.ids || []).join('|'))}"` : ''
       // A white copy behind the words keeps them readable where they cross another line.
-      const text = e.label ? `<text class="wb-halo" ${at} aria-hidden="true">${escText(e.label)}</text><text ${e.tag}${more} ${at} class="wb-label${detail.length ? ' wb-has-detail' : ''}">${escText(e.label)}</text>` : ''
+      // A quiet arrow's label ("3 imports") hides with its line until you point at one of its cards.
+      const q = quiet(e) ? ' wb-quiet' : ''
+      const text = e.label ? `<text class="wb-halo${q}" ${at} aria-hidden="true">${escText(e.label)}</text><text ${e.tag}${more} ${at} class="wb-label${q}${detail.length ? ' wb-has-detail' : ''}">${escText(e.label)}</text>` : ''
       // Where the arrow happens in the code, in small print near the label where there is room: readable once you zoom in.
       const box = detail.length ? detailSpot(pts, spot, detail, small, font, labels, obstacles) : null
       const fine = box ? detail.map((line, i) => {
