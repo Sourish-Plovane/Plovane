@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from ml.evaluation.project_bench.catalog import BY_KEY, reference
-from ml.evaluation.project_bench.generator import LANGUAGES, SIZES, FileSpec, Project, generate
+from ml.evaluation.project_bench.generator import LANGUAGES, PROFILES, SIZES, FileSpec, Project, generate
 from ml.evaluation.project_bench.verify import check
 from ml.evaluation.token_savings import OUTPUT_PRICE_RATIO, Cost, Tools, load_counter
 from ml.serving.decision import TEMPLATE_MIN_LINES
@@ -245,6 +245,8 @@ class Bench:
         language = project.language
         code, name = reference(helper, language)
         text = (Path(project.root) / spec.path).read_text(errors="replace")
+        if spec.lines:  # realistic profile: the helper shares a utility module; writing it is writing its own lines
+            text = "\n".join(text.splitlines()[spec.lines[0] - 1:spec.lines[1]]) + "\n"
         write = Cost(output=self.n(text))
         lines = len([line for line in code.splitlines() if line.strip()])
         if lines <= MIN_LINES:  # the server says: write tiny functions yourself, a search costs more
@@ -366,7 +368,7 @@ class Bench:
     # Input: project (Project), rng (random.Random)
     # Output: list[Step]
     # Processing: Price EDIT_TASKS later changes: edit a function, add a field to an entity, add an endpoint.
-    # Changed by: Claude Code
+    # Changed by: Claude
     # Date: 2026-12-21
     def maintenance(self, project: Project, rng: random.Random) -> list[Step]:
         from ml.serving.outline import read_lines
@@ -377,14 +379,21 @@ class Bench:
             by_role.setdefault(spec.role, []).append(spec)
         steps = []
         kinds = ["edit"] * 3 + ["add-field", "add-endpoint"]
+        editable = by_role["service"] + by_role["routes"] + by_role["model"] + by_role["shared"]
+        if project.profile == "realistic":  # a change lands on a function, so files with more code get more changes
+            everywhere = [(spec, item) for spec in editable + by_role["repository"]
+                          for item in self.functions(root, spec.path)]
         for _ in range(EDIT_TASKS):
             kind = rng.choice(kinds)
             if kind == "edit":
-                spec = rng.choice(by_role["service"] + by_role["routes"] + by_role["model"] + by_role["shared"])
-                items = self.functions(root, spec.path)
-                if not items:
-                    continue
-                item = rng.choice(items)
+                if project.profile == "realistic":
+                    spec, item = rng.choice(everywhere)
+                else:
+                    spec = rng.choice(editable)
+                    items = self.functions(root, spec.path)
+                    if not items:
+                        continue
+                    item = rng.choice(items)
                 change = Cost(output=self.n(read_lines(root / spec.path, *item["lines"])["code"]) + self.call("Edit", file_path=spec.path))
                 steps.append(Step("edit", spec.path, self.read_whole(root, spec.path) + change,
                                   self.read_for_change(root, spec.path, item["lines"]) + change,
@@ -461,11 +470,12 @@ class Bench:
     # Input: project (Project), seed (int)
     # Output: ProjectReport
     # Processing: Price building the project file by file, then maintaining it.
-    # Changed by: Claude Code
+    # Changed by: Claude
     # Date: 2026-12-21
     def run(self, project: Project, seed: int = 0) -> ProjectReport:
         root = Path(project.root)
-        lines = sum(len((root / f.path).read_text(errors="replace").splitlines()) for f in project.files)
+        paths = dict.fromkeys(f.path for f in project.files)  # helpers sharing a utility module count it once
+        lines = sum(len((root / path).read_text(errors="replace").splitlines()) for path in paths)
         report = ProjectReport(project.name, project.language, project.size, len(project.files), lines)
         for spec in project.files:
             if spec.role == "config":
@@ -558,7 +568,7 @@ def markdown(summary: dict) -> str:
 # Input: argv (list[str] | None)
 # Output: None
 # Processing: CLI: generate projects, price them, write JSON and Markdown results.
-# Changed by: Claude Code
+# Changed by: Claude
 # Date: 2026-12-21
 def main(argv: list[str] | None = None) -> None:
     import argparse
@@ -571,6 +581,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", default="ml/evaluation/project_bench/results")
     parser.add_argument("--small-file-lines", nargs="+", type=int, default=[0, 150],
                         help="policies to compare: read files up to this many lines whole (0 = always outline)")
+    parser.add_argument("--profile", choices=PROFILES, default="default",
+                        help="default: every file short (results v1-v3); realistic: file lengths as measured in real "
+                             "projects (results v4)")
     args = parser.parse_args(argv)
     os.environ.setdefault("PLOVANE_LIVE_GITHUB", "0")  # no live GitHub fallback: the library alone, repeatable
 
@@ -578,7 +591,7 @@ def main(argv: list[str] | None = None) -> None:
 
     count, tokenizer = load_counter()
     engine, tools = get_engine(), Tools(count)
-    projects = [(generate(language, size, seed, Path(args.projects)), seed)
+    projects = [(generate(language, size, seed, Path(args.projects), profile=args.profile), seed)
                 for size in args.sizes for language in args.languages for seed in args.seeds]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -600,7 +613,7 @@ def main(argv: list[str] | None = None) -> None:
                               "everything": report.totals()["saved_priced_pct"]}), flush=True)
         summary = summarise(reports, bench, {"tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO,
                                              "min_lines": MIN_LINES, "config_min_lines": CONFIG_MIN_LINES,
-                                             "edit_tasks": EDIT_TASKS,
+                                             "edit_tasks": EDIT_TASKS, "profile": args.profile,
                                              "small_file_lines": small, "seconds": round(time.time() - started)})
         tag = f"small{small}"
         (out / f"summary_{tag}.json").write_text(json.dumps(summary, indent=2))

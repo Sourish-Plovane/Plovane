@@ -290,3 +290,111 @@ def test_adapt_quotes_the_old_lines():
     replaced = bench.adapt("a\n" + "x" * 80 + "\nc", "a\nb\nc", "f.yml")
     added = bench.adapt("a\nc", "a\nb\nc", "f.yml")
     assert same.output == 0 and replaced.output > added.output > 0
+
+
+# ---------------------------------------------------------------- realistic profile
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A realistic Python project is deterministic, has files of every role and its own (many) tests pass.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_realistic_python_project_runs(tmp_path):
+    first = generate("python", "medium", 2, tmp_path / "a", profile="realistic")
+    second = generate("python", "medium", 2, tmp_path / "b", profile="realistic")
+    root = Path(first.root)
+    assert [(root / f.path).read_text() for f in first.files] == \
+        [(Path(second.root) / f.path).read_text() for f in second.files]
+    assert first.profile == "realistic" and first.name.endswith("-real")
+    assert max(len((root / f.path).read_text().splitlines()) for f in first.files) > 400
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=root,
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout[-2000:]
+    assert int(done.stdout.strip().splitlines()[-1].split()[0]) > 100  # every grown feature and route is tested
+
+
+# Input: tmp_path (Path), language (str)
+# Output: None
+# Processing: Realistic JavaScript and TypeScript projects pass their own tests under node --test.
+# Changed by: Claude
+# Date: 2026-12-21
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+def test_realistic_script_project_runs(tmp_path, language):
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    project = generate(language, "small", 2, tmp_path, profile="realistic")
+    done = subprocess.run(["node", "--test"], cwd=project.root, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout[-2000:]
+
+
+# Input: tmp_path (Path), profile (str)
+# Output: tuple[dict[int, int], list[int]]
+# Processing: File-length percentiles (and all lengths) of the 18 projects the v4 results use, in one profile.
+# Changed by: Claude
+# Date: 2026-12-21
+def generated_percentiles(tmp_path: Path, profile: str) -> tuple[dict[int, int], list[int]]:
+    from ml.evaluation.project_bench.sizes import MEASURED_PERCENTILES, MIN_FILE_LINES, percentile
+
+    counts = []
+    for language in ("python", "javascript", "typescript"):
+        for size in ("small", "medium", "large"):
+            for seed in (1, 2):
+                project = generate(language, size, seed, tmp_path, profile=profile)
+                for path in dict.fromkeys(f.path for f in project.files if f.role != "config"):
+                    lines = len((Path(project.root) / path).read_text().splitlines())
+                    if lines >= MIN_FILE_LINES:
+                        counts.append(lines)
+    return {q: percentile(counts, q) for q in MEASURED_PERCENTILES}, counts
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Realistic file lengths follow the percentiles measured in real projects; the default stays short.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_realistic_file_lengths_match_measured(tmp_path):
+    from ml.evaluation.project_bench.sizes import MEASURED_PERCENTILES
+
+    got, _ = generated_percentiles(tmp_path / "real", "realistic")
+    for q in (25, 50, 75, 90, 95):
+        assert 0.8 <= got[q] / MEASURED_PERCENTILES[q] <= 1.25, (q, got[q], MEASURED_PERCENTILES[q])
+    assert 0.7 <= got[99] / MEASURED_PERCENTILES[99] <= 1.3, (got[99], MEASURED_PERCENTILES[99])
+    _, default = generated_percentiles(tmp_path / "default", "default")
+    assert max(default) < 80  # the default profile is what results v1-v3 measured
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A helper sharing a utility module is priced by its own lines, and reusing it still saves.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_grouped_helper_is_priced_by_its_own_lines(tmp_path):
+    project = generate("python", "small", 1, tmp_path, profile="realistic")
+    spec = next(f for f in project.files if f.role == "helper" and f.helper == "parse_csv_line")
+    assert spec.path.endswith("utils/web.py") and spec.lines
+    tools = Tools(lambda text: max(1, len(text) // 4))
+    step = Bench(FakeEngine(broken=False), tools).helper_step(project, spec)
+    module = (Path(project.root) / spec.path).read_text()
+    own = "\n".join(module.splitlines()[spec.lines[0] - 1:spec.lines[1]])
+    assert "def parse_csv_line" in own and "def parse_query" not in own
+    assert step.scratch.output == max(1, len(own + "\n") // 4) < len(module) // 4
+    assert step.note.startswith("use: reused") and step.plovane.priced < step.scratch.priced
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: In the realistic profile edits land on functions, so they fall in the larger files more often.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_realistic_edits_land_in_larger_files(tmp_path):
+    project = generate("javascript", "medium", 1, tmp_path, profile="realistic")
+    root = Path(project.root)
+    report = Bench(FakeEngine(broken=False), Tools(lambda text: max(1, len(text) // 4)), small_file_lines=80).run(project)
+    length = {f.path: len((root / f.path).read_text().splitlines()) for f in project.files}
+    edited = [length[s.path] for s in report.steps if s.phase == "edit"]
+    candidates = [length[f.path] for f in project.files if f.role in ("service", "routes", "model", "shared", "repository")]
+    assert edited and sum(edited) / len(edited) > sum(candidates) / len(candidates)
+    assert report.lines == sum(len((root / p).read_text().splitlines()) for p in dict.fromkeys(f.path for f in project.files))

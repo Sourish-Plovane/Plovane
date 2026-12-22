@@ -103,6 +103,10 @@ SHARED_HELPERS = ("deep_merge", "chunk", "pick", "omit", "camel_to_snake", "snak
 SIZES = {"small": (1, 3), "medium": (1, 7), "large": (3, 7)}
 """Size -> (domains, entities per domain)."""
 
+PROFILES = ("default", "realistic")
+"""default: every file short, as in results v1-v3. realistic: entities grow by a seeded maturity and helpers share
+utility modules, so file lengths follow those measured in real projects (see realistic.py and sizes.py)."""
+
 
 @dataclass
 class FileSpec:
@@ -115,6 +119,7 @@ class FileSpec:
     helper: str | None = None  # the catalogue key, for role == "helper"
     entity: str | None = None
     domain: str | None = None
+    lines: list[int] | None = None  # for a helper sharing a module with others: its own line range (realistic profile)
 
 
 @dataclass
@@ -128,6 +133,7 @@ class Project:
     files: list[FileSpec]
     entities: list[str]
     helpers: list[str]
+    profile: str = "default"
 
     # Input: none
     # Output: dict
@@ -1536,19 +1542,22 @@ volumes:
 # ---------------------------------------------------------------- generate
 
 
-# Input: language (str), size (str), seed (int), out (Path), domains (list[str] | None)
+# Input: language (str), size (str), seed (int), out (Path), domains (list[str] | None), profile (str)
 # Output: Project
 # Processing: Write one project to disk and return its manifest in build order.
-# Changed by: Claude Code
+# Changed by: Claude
 # Date: 2026-12-21
-def generate(language: str, size: str, seed: int, out: Path, domains: list[str] | None = None) -> Project:
-    if language not in LANGUAGES or size not in SIZES:
-        raise ValueError(f"language must be one of {LANGUAGES} and size one of {tuple(SIZES)}")
+def generate(language: str, size: str, seed: int, out: Path, domains: list[str] | None = None,
+             profile: str = "default") -> Project:
+    if language not in LANGUAGES or size not in SIZES or profile not in PROFILES:
+        raise ValueError(f"language must be one of {LANGUAGES}, size one of {tuple(SIZES)}, profile one of {PROFILES}")
     rng = random.Random(f"{language}:{size}:{seed}")
     n_domains, per_domain = SIZES[size]
     chosen = domains or rng.sample(sorted(DOMAINS), n_domains)
     picked = {d: sorted(rng.sample(sorted(DOMAINS[d]), per_domain), key=list(DOMAINS[d]).index) for d in chosen}
-    name = f"{'-'.join(chosen)}-{size}-{language[:2]}{seed}"
+    name = f"{'-'.join(chosen)}-{size}-{language[:2]}{seed}" + ("-real" if profile == "realistic" else "")
+    if profile == "realistic":
+        return _generate_realistic(language, size, seed, out, picked, name)
     pkg = "app"
     writer = PythonWriter(pkg) if language == "python" else ScriptWriter(language)
     root = out / name
@@ -1629,10 +1638,129 @@ def generate(language: str, size: str, seed: int, out: Path, domains: list[str] 
     return project
 
 
+# Input: language (str), size (str), seed (int), out (Path), picked (dict[str, list[str]]), name (str)
+# Output: Project
+# Processing: The realistic profile: grown entities, helpers grouped in utility modules, a router that checks ids.
+# Changed by: Claude
+# Date: 2026-12-21
+def _generate_realistic(language: str, size: str, seed: int, out: Path, picked: dict[str, list[str]],
+                        name: str) -> Project:
+    from ml.evaluation.project_bench import realistic
+
+    writer = PythonWriter("app") if language == "python" else ScriptWriter(language)
+    root = out / name
+    files: dict[str, str] = {}
+    specs: list[FileSpec] = []
+    entity_files: dict[tuple[str, str], dict] = {}
+    needed: list[str] = list(SHARED_HELPERS)
+    for domain, ents in picked.items():
+        for e in ents:
+            grow = random.Random(f"{language}:{size}:{seed}:{domain}:{e}")
+            level = realistic.maturity(grow)
+            fields = realistic.with_extra_fields(DOMAINS[domain][e], level, grow)
+            made = writer.entity(e, fields, domain)
+            uses = json.loads(made.pop("__uses__"))
+            search_field = next((f for f, k in fields if k in ("title", "name")), fields[0][0])
+            if language == "python":
+                made = realistic.grow_python(e, plural(e), fields, search_field, level, made, writer.pkg)
+            else:
+                made = realistic.grow_script(e, plural(e), fields, search_field, level, made, writer.ts, writer.ext)
+            entity_files[(domain, e)] = {"files": made, "uses": uses}
+            for key in uses["model"] + uses["service"]:
+                if key not in needed:
+                    needed.append(key)
+    if "parse_query" not in needed:
+        needed.append("parse_query")
+
+    ext = ".py" if language == "python" else writer.ext
+    base = "app/utils" if language == "python" else "src/utils"
+    module_path = {key: f"{base}/{realistic.helper_module(key)}{ext}" for key in needed}
+    regroup = lambda text: realistic.regroup_imports(text, language)  # noqa: E731
+
+    for path, text in writer.configs(name).items():
+        files[path] = text
+        specs.append(FileSpec(path, "config"))
+    for module in dict.fromkeys(realistic.helper_module(k) for k in needed):
+        keys = [k for k in needed if realistic.helper_module(k) == module]
+        text, ranges = realistic.helper_module_text(module, keys, language)
+        path = f"{base}/{module}{ext}"
+        files[path] = text
+        for key in keys:
+            specs.append(FileSpec(path, "helper", helper=key, lines=ranges[key]))
+    shared = {path: regroup(text) for path, text in writer.shared().items()}
+    for path, text in shared.items():
+        files[path] = text
+        if text.strip() and not path.endswith("__init__.py"):
+            used = list(dict.fromkeys(module_path[k] for k in SHARED_HELPERS
+                                      if BY_KEY[k].py_name in text or BY_KEY[k].js_name in text))
+            specs.append(FileSpec(path, "shared", deps=used))
+        elif text.strip():
+            specs.append(FileSpec(path, "shared"))
+    errors = next(p for p in shared if "errors" in p)
+    db = next(p for p in shared if p.split("/")[-1].startswith("db"))
+    pagination = next(p for p in shared if "pagination" in p)
+    serialize = next(p for p in shared if "serialize" in p)
+    web = module_path["parse_query"]
+
+    for (domain, e), entry in entity_files.items():
+        made, uses = entry["files"], entry["uses"]
+        model, repo, service, routes, test = list(made)
+        for path, text in made.items():
+            files[path] = regroup(text)
+        helpers = lambda keys: list(dict.fromkeys(module_path[k] for k in keys))  # noqa: E731
+        specs.append(FileSpec(model, "model", deps=[errors] + helpers(uses["model"]), entity=e, domain=domain))
+        specs.append(FileSpec(repo, "repository", deps=[db, model], detail_deps=[model], entity=e, domain=domain))
+        specs.append(FileSpec(service, "service", deps=[errors, pagination, model, repo] + helpers(uses["service"]),
+                              detail_deps=[model], entity=e, domain=domain))
+        route_deps = [errors, pagination, serialize, model, service] + ([web] if "parse_query" in files[routes]
+                                                                       or "parseQuery" in files[routes] else [])
+        specs.append(FileSpec(routes, "routes", deps=route_deps, entity=e, domain=domain))
+        specs.append(FileSpec(test, "test", deps=[service, model], detail_deps=[model], entity=e, domain=domain))
+
+    wiring = writer.wiring(picked)
+    for path, text in wiring.items():
+        wiring[path] = _check_ids(text)
+    route_files = [s.path for s in specs if s.role == "routes"]
+    for path, text in wiring.items():
+        files[path] = text
+        if not text.strip() or path.endswith("__init__.py"):
+            continue
+        role = "router" if "router" in path and "test" not in path else ("test" if "test" in path else "entry")
+        deps = route_files if role == "router" else [next(p for p in wiring if "router" in p and "test" not in p)]
+        if role == "entry":
+            deps += [next(p for p in shared if "config" in p)]
+        specs.append(FileSpec(path, role, deps=deps))
+
+    for path, text in files.items():
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    project = Project(name=name, language=language, size=size, root=str(root), files=specs,
+                      entities=[f"{d}.{e}" for d, es in picked.items() for e in es], helpers=needed,
+                      profile="realistic")
+    (root / "plovane-bench.json").write_text(json.dumps(project.manifest(), indent=2))
+    return project
+
+
+# Input: text (str)
+# Output: str
+# Processing: A router that matches <id> only to digits (grown services have literal routes beside <id> routes).
+# Changed by: Claude
+# Date: 2026-12-21
+def _check_ids(text: str) -> str:
+    text = text.replace(
+        """        args = [int(p) for w, p in zip(want, parts) if w == "<id>"]
+        if all(w == p or w == "<id>" for w, p in zip(want, parts)):
+            return handler, args""",
+        """        if all(w == p or (w == "<id>" and p.isdigit()) for w, p in zip(want, parts)):
+            return handler, [int(p) for w, p in zip(want, parts) if w == "<id>"]""")
+    return text.replace("w === parts[i] || w === '<id>'", "w === parts[i] || (w === '<id>' && /^\\d+$/.test(parts[i]))")
+
+
 # Input: argv (list[str] | None)
 # Output: None
 # Processing: CLI: generate one project and print where it went.
-# Changed by: Claude Code
+# Changed by: Claude
 # Date: 2026-12-21
 def main(argv: list[str] | None = None) -> None:
     import argparse
@@ -1642,8 +1770,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--size", choices=tuple(SIZES), default="medium")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", default="generated_projects")
+    parser.add_argument("--profile", choices=PROFILES, default="default",
+                        help="default: short files (results v1-v3); realistic: file lengths as in real projects")
     args = parser.parse_args(argv)
-    project = generate(args.language, args.size, args.seed, Path(args.out))
+    project = generate(args.language, args.size, args.seed, Path(args.out), profile=args.profile)
     lines = sum(len((Path(project.root) / f.path).read_text().splitlines()) for f in project.files)
     print(json.dumps({"root": project.root, "files": len(project.files), "lines": lines,
                       "entities": len(project.entities), "helpers": len(project.helpers)}))

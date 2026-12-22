@@ -64,3 +64,35 @@ What it says, honestly:
 - Overall Plovane is now at break-even (-0.1%). The remaining loss is the 8 parse_csv_line searches, all advised "write".
 - Still assumed: on "check", the agent judges perfectly by reading (helpers and configs alike) whether to keep the result; per-project percentages are averaged in the headline, with the pooled ratio shown beside it.
 - Seen in passing, not fixed: for the Python CI query the advice now picks clojure.yml (short, "possible", 45%) over python-app.yml (longer, so dearer to read). A wrong-language template judged 45% likely right is a p_right weakness in ml/ranking/name_match.py.
+
+## v4: realistic file sizes (2026-12-21)
+
+**Why.** In v1-v3 every generated file was under 80 lines and most helpers under 15, so outlines, read_lines and reuse of long code never had anything to work on: the honest result was break-even. Real code bases are not like that. The new `--profile realistic` (default unchanged, so v1-v3 reproduce byte for byte) generates projects whose file lengths follow those measured in real projects.
+
+**What was measured** (`ml/evaluation/project_bench/sizes.py`, re-run with `python -m ml.evaluation.project_bench.sizes`): line counts of 462 .py/.js/.ts files of 3+ lines from requests, flask, click, werkzeug, jinja2 and urllib3 (site-packages), this repo's backend/ and frontend/ (vendored code excluded), and 21 npm packages in frontend/desktop/node_modules (got's dependencies; react/react-dom left out as they ship only bundles).
+
+| percentile | 10 | 25 | 50 | 75 | 90 | 95 | 99 |
+|---|---|---|---|---|---|---|---|
+| measured, real projects (lines) | 24 | 79 | 172 | 385 | 684 | 1034 | 1549 |
+| generated, realistic profile (these 18 projects) | 27 | 79 | 168 | 355 | 690 | 915 | 1323 |
+| generated, default profile (v1-v3) | all files under 80 lines | | | | | | |
+
+**How projects grow** (`realistic.py`). Each entity draws a seeded *maturity* from Beta(0.9, 1.2). Maturity decides how many everyday columns it has picked up (notes, owner email, priority, labels, discount...; up to 9 of 12), which per-field features it has (field checks, set/get/clear, set-for-many, finders, ordering, summaries, rankings, search, frequencies, status transitions) and which entity features (details, validation preview, report, sorting, bulk, CSV export, filter queries, completeness, audit log, CSV import, compare/duplicate, permissions, cache, events, archive, history, duplicate merging). Each adds working code with docstrings to the repository, service, routes and model, and tests (unit tests plus an API test per route). Helpers live in five utility modules (text, collections, validation, formatting, web) instead of one file each. The Beta shape is the only fitted number, fitted to the measured percentiles by a small grid search, not to any benchmark result. All 18 projects pass their own tests (87 to 1801 tests each, pytest or node --test).
+
+**Bench changes needed by the profile, nothing else:** a helper sharing a module is priced by its own lines; a project's line count counts each file once; under the realistic profile a maintenance edit picks a function uniformly across services, routes, models, repositories and shared files, so larger files get proportionally more edits (the default profile still picks a file first, as before). Pricing rules are the same as v3.
+
+Command: `python -m ml.evaluation.project_bench.bench --profile realistic --sizes small medium large --seeds 1 2 --small-file-lines 80`. Files: v4/REPORT.md, v4/summary_small80.json, v4/steps_small80.json. Saved = 1 - plovane/scratch, so **a negative number means Plovane cost more**.
+
+| run | mean lines per project | configs | helpers | writing code | build total | maintenance | everything (mean) | everything (pooled) |
+|---|---|---|---|---|---|---|---|---|
+| v3 (default profile) | 2,360 | 0.0% | -1.4% | 0.0% | -0.1% | 0.0% | -0.1% | -0.1% |
+| v4 (realistic profile) | 17,723 | 0.0% | -1.4% | +9.8% | +9.5% | +40.4% | +17.5% | +15.7% |
+
+By size (mean per project, everything): small +21.7%, medium +17.5%, large +13.3%. By language: Python +15.8%, JavaScript +18.3%, TypeScript +18.4%.
+
+What it says, honestly:
+- With realistic file sizes Plovane saves, mainly by reading outlines and the lines a change needs instead of whole files. Maintenance saves the most (edits 49.5%, new endpoints 46.6%, new fields 26.0%); writing new files saves 9.9%, because typing the new file (output, priced 5x) dominates and is the same either way. 2 of 340 edits cost more with Plovane (outline plus lines dearer than the whole file).
+- Large projects save less overall than small ones (+13.3% vs +21.7%) only because the bench prices a fixed 30 maintenance tasks per project, so building weighs more in large projects. The pooled figure (+15.7%) weights large projects by their tokens.
+- The library still saves nothing: helpers and configs are unchanged from v3 (only parse_csv_line is over 15 lines; all 8 searches advised "write", -1.4% on helpers). The saving here is all outline/read_lines.
+- Assumptions that favour Plovane and are not measured: the scratch agent reads every file it builds on in full every time (no memory of files already in context), and the Plovane agent reads exactly the outline and the right lines, with no wasted look-ups. Both are the same as in v1-v3, but bigger files make them matter more.
+- The grown code is template-generated: regular, with many small functions per file. Real large files have longer, more varied functions, which would make outlines relatively cheaper than here. That is not measured either. The generated tail is also slightly short of the real one (p95 915 vs 1034, p99 1323 vs 1549), which leans conservative.
