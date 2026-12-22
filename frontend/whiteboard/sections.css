@@ -19,12 +19,16 @@
 
 /* Folder and file cards inside a section: the name is what you read from afar. */
 .section-card { display:flex; flex-direction:column; gap:.3em; padding:.6em .8em; box-sizing:border-box; font-family:var(--font-ui); overflow:hidden; }
-.section-card > header { display:flex; align-items:flex-start; gap:.4em; padding:0; overflow:hidden; white-space:nowrap; }
+.section-card > header { display:flex; align-items:flex-start; gap:.4em; padding:0; overflow:hidden; white-space:nowrap; flex-shrink:0; }
 .section-card .nest-name { font-weight:800; color:var(--ink); overflow:hidden; text-overflow:ellipsis; }
 .section-card .nest-name i { font-style:normal; font-weight:600; color:var(--muted); }
 .section-card > small { font-size:.6em; color:var(--muted); display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
-.section-card .sc-kids { display:flex; flex-wrap:wrap; gap:.25em; margin-top:auto; font-size:.55em; overflow:hidden; max-height:1.6em; flex-shrink:0; }
-.section-card .sc-kids span { padding:.1em .5em; border-radius:999px; background:var(--accent-soft); color:var(--ink); white-space:nowrap; }
+/* One row of chips, each exactly 1.5em tall (its emoji kept inside, not styled as a chip of its own): chips that wrap
+   stay fully hidden, none peeks out under the row. */
+.section-card .sc-kids { display:flex; flex-wrap:wrap; gap:.25em; margin-top:auto; font-size:.55em; overflow:hidden; max-height:1.5em; flex-shrink:0; }
+.section-card .sc-kids > span { padding:0 .5em; height:1.5em; line-height:1.5em; overflow:hidden; box-sizing:border-box; border-radius:999px; background:var(--accent-soft); color:var(--ink); white-space:nowrap; }
+.section-card .sc-kids .kind-icon { font-size:.9em; }
+.section-card.sc-two > small { display:none; } /* the name took two lines: the chips say what is inside */
 .section-card .sc-kids .more { background:var(--line); color:var(--muted); }
 .section-card.folder-card { background:color-mix(in srgb, #f3a95f 7%, #fff); }
 

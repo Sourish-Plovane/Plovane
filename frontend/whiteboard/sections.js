@@ -354,9 +354,9 @@
   /**
    * Input: b (object), r (object), h (object)
    * Output: string
-   * Processing: A card for one part of the architecture: icon, name, kind and its one-line summary, in type big enough to read at the top level, with its widgets as small signs (widgets.js).
+   * Processing: A card for one part of the architecture: icon, name, kind and its one-line summary, in type big enough to read at the top level, with its widgets as small signs (widgets.js); a two-line name drops the summary line (sc-two).
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-22
    */
   function archCard(b, r, h) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b), kind = { external: 'outside system', server: 'server', service: 'service', database: 'database', queue: 'queue' }[b.kind] || b.kind
@@ -400,18 +400,33 @@
   }
 
   /**
+   * Input: name (string), w (number: the card's width), fs (number: its font size)
+   * Output: boolean
+   * Processing: Whether a section card's bold name (about 0.6em a letter) needs a second line beside its icon and padding.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function wrapsName(name, w, fs) {
+    return String(name).length * 0.6 * fs > w - fs * 3.2
+  }
+
+  /**
    * Input: b (object), r (object), h (object), folder (object | undefined)
    * Output: string
-   * Processing: A card for a folder or file in a section: a big name (with the folder it sits in when it was opened out), its one-line summary, and for a folder the first few things inside it, with its widgets as small signs (widgets.js).
+   * Processing: A card for a folder or file in a section: a big name (with the folder it sits in when it was opened out), its one-line summary, and for a folder the first few things inside it, with its widgets as small signs (widgets.js); a two-line name drops the summary line (sc-two).
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-22
    */
   function sectionCard(b, r, h, folder) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
     const path = folder && b.path && folder.path && b.path.startsWith(folder.path + '/') ? b.path.slice(folder.path.length + 1) : ''
     const where = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
+    const fs = Math.min(r.h * 0.2, r.w * 0.085), name = `${where}${b.name || b.id}`
+    // A name too wide for one line takes two: then the summary line goes (the chips below list what is inside), so the
+    // second title line is never drawn over it.
+    const twoLines = kids.length > 0 && wrapsName(name, r.w, fs)
     const inside = kids.length ? `<div class="sc-kids">${kids.slice(0, 6).map(k => `<span>${h.iconOf(k)} ${h.esc(k.name)}</span>`).join('')}${kids.length > 6 ? `<span class="more">+${kids.length - 6}</span>` : ''}</div>` : ''
-    return `<article class="nest-card ${h.esc(b.kind)}-card section-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.2, r.w * 0.085)}px">
+    return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
       <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
   }
@@ -760,5 +775,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName }
 })()

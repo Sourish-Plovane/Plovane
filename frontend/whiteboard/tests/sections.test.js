@@ -124,4 +124,17 @@ for (const f of ['click', 'rich']) {
 const part = out.cards.find(c => c.id === 'click-f0').rect;
 assert.ok(part.h * Math.min(1, SHORT.h / out.height) >= 158 * 525 / 891 * 0.94, `part card on screen: ${Math.round(part.h)}`);
 
+// A folder card whose name needs two lines ('Output, remove & exists' on a 461 x 142 card, 28px type) drops its summary
+// line, so the second title line is not drawn over it (e2e: 'exists' sat on '4 inside · ...'); a short name keeps it.
+const S1 = load(FILES);
+assert.equal(S1.wrapsName('Output, remove & exists', 461.5, 28.4), true);
+assert.equal(S1.wrapsName('Copy & empty', 461.5, 28.4), false);
+const named = [{ id: 'lib', kind: 'folder', name: 'lib', parent: null },
+  { id: 'g-long', kind: 'group', name: 'Output, remove & exists and more words here', parent: 'lib' }, ...folder('k1', 3, 'g-long'),
+  { id: 'g-short', kind: 'group', name: 'Copy', parent: 'lib' }, ...folder('k2', 3, 'g-short')];
+out = run(S1, named);
+const cardOf = id => (out.html.match(new RegExp(`<article [^>]*data-block="${id}"[^>]*>`)) || [''])[0];
+assert.match(cardOf('g-long'), /section-card sc-two/, 'a two-line name drops the summary line');
+assert.doesNotMatch(cardOf('g-short'), /sc-two/, 'a one-line name keeps it');
+
 console.log('sections.js ok');
