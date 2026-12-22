@@ -511,9 +511,22 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cp-body.code:has(.cv-reader) { padding:0; overflow:hidden; display:flex; }
 .cv-reader { flex:1; display:grid; grid-template-columns:220px minmax(0, 1fr); min-height:0; }
 .cv-reader.no-outline { grid-template-columns:minmax(0, 1fr); }
+.cv-reader { position:relative; }
+
+/* Find in file (⌘F): top right of the code, over the sticky header */
+.cv-find {
+    position:absolute; top:6px; right:18px; z-index:4; display:flex; align-items:center; gap:4px;
+    padding:4px 4px 4px 8px; border:1px solid var(--fd-line); border-radius:8px; background:var(--fd-bg);
+    box-shadow:0 6px 20px #26324a1f; font:12px/1.4 var(--cv-ui);
+}
+.cv-find[hidden] { display:none; }
+.cv-find-input { width:200px; border:0; outline:none; background:transparent; color:var(--fd-ink); font:13px/1.4 var(--cv-mono); }
+.cv-find-count { min-width:64px; color:var(--fd-muted); font-size:11.5px; text-align:right; font-variant-numeric:tabular-nums; }
+.cv-find-btn { width:24px; height:24px; border:0; border-radius:5px; background:transparent; color:var(--cv-label); font:13px/1 var(--cv-ui); cursor:pointer; }
+.cv-find-btn:hover { background:var(--cv-soft); color:var(--fd-ink); }
 
 /* Jump list */
-.cv-outline { overflow:auto; padding:10px 8px 24px; border-right:1px solid var(--fd-line); background:var(--cv-soft); }
+.cv-outline { position:relative; overflow:auto; padding:10px 8px 24px; border-right:1px solid var(--fd-line); background:var(--cv-soft); }
 .cv-outline-title { padding:4px 8px 8px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--cv-label); }
 .cv-outline-title span { font-weight:500; color:var(--fd-muted); }
 .cv-jump {
@@ -524,6 +537,9 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 }
 .cv-jump:hover { background:#eceef2; }
 .cv-jump.current { background:#e6e8ee; font-weight:600; }
+.cv-jumps { position:relative; }
+.cv-jumps-window { position:absolute; top:0; left:0; right:0; }
+.cv-jump { height:26px; box-sizing:border-box; } /* fixed: the list draws only the entries in view (JUMP_H in code-view.js) */
 .cv-jump .cv-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cv-jump small { color:var(--fd-muted); font-size:11px; font-variant-numeric:tabular-nums; }
 .cv-kind {
@@ -537,10 +553,10 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-kind.type { background:#e3efdc; color:#3b6526; }
 
 /* Code */
-.cv-scroll { position:relative; overflow:auto; min-height:0; padding-bottom:40vh; scroll-padding-top:44px; }
+.cv-scroll { position:relative; overflow:auto; min-height:0; padding-bottom:40vh; scroll-padding-top:44px; overflow-anchor:none; }
 .cv-scroll:focus { outline:none; }
 .cv-sticky {
-    position:sticky; top:0; z-index:2;
+    position:sticky; top:0; left:0; z-index:2; box-sizing:border-box; width:var(--cv-vw, 100%);
     display:flex; align-items:center; gap:7px; min-height:34px;
     padding:6px 18px 6px calc(var(--cv-gutter) + 6px);
     background:var(--fd-bg);
@@ -554,27 +570,35 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-sticky .cv-block-name { color:var(--cv-label); }
 .cv-sticky .cv-range, .cv-sticky .cv-file + .cv-range { margin-left:auto; padding-left:12px; color:var(--fd-muted); font-size:12px; }
 .cv-sticky .cv-file { font-weight:600; }
-.cv-code { font:13px/var(--cv-line) var(--cv-mono); color:var(--fd-ink); padding-top:4px; }
-.cv-line { display:grid; grid-template-columns:var(--cv-gutter) minmax(0, 1fr); }
-.cv-line .cv-ln { padding-right:14px; text-align:right; color:#69707c; font-size:12px; user-select:none; font-variant-numeric:tabular-nums; }
-.cv-line code {
-    font:inherit; white-space:pre-wrap; overflow-wrap:anywhere;
-    /* a wrapped line hangs four columns past its own indent instead of falling back to column 0 */
-    padding-left:calc((var(--i, 0) + 4) * 1ch); text-indent:-4ch; padding-right:18px;
+/* Only the rows in view are in the page (code-view.js renderWindow): .cv-code is as tall as the whole file and
+   .cv-window, moved down to the first drawn row, holds them. Every row has a fixed height (ROW_H in code-view.js):
+   a line is 21px (31px for a top-level def with space above), so lines don't wrap and the code scrolls sideways,
+   the line numbers staying put. */
+.cv-code { position:relative; font:13px/21px var(--cv-mono); color:var(--fd-ink); }
+.cv-window { position:absolute; top:0; left:0; right:0; }
+.cv-line { display:grid; grid-template-columns:var(--cv-gutter) minmax(0, 1fr); box-sizing:border-box; overflow:clip; } /* clip, not hidden: hidden would stop the number column sticking */
+.cv-line .cv-ln {
+    position:sticky; left:0; z-index:1; padding-right:14px; text-align:right; color:#69707c; background:var(--fd-bg);
+    font-size:12px; user-select:none; font-variant-numeric:tabular-nums;
 }
-.cv-line:hover { background:#f7f8fa; }
+.cv-line code { font:inherit; white-space:pre; tab-size:4; padding-left:calc(var(--i, 0) * 1ch); padding-right:18px; }
+.cv-line:hover, .cv-line:hover .cv-ln { background:#f7f8fa; }
+.cv-line.cv-hit, .cv-line.cv-hit .cv-ln { background:#fff4c2; }
 .cv-more {
     margin-left:8px; padding:1px 8px; border:1px solid var(--fd-line); border-radius:6px; background:var(--cv-soft);
     color:var(--cv-label); font:500 12px/1.5 var(--cv-ui); text-indent:0; white-space:nowrap; cursor:pointer;
 }
 .cv-more:hover { color:var(--fd-ink); border-color:#c9cdd6; }
 .cv-more:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.cv-line.cv-def.depth-0 { margin-top:10px; }
+.cv-line.cv-gap { padding-top:10px; }
 .cv-line.cv-def.depth-0 .cv-ln { color:var(--fd-ink); }
 .cv-flash { animation:cv-flash 1.2s ease-out; }
 @keyframes cv-flash { from { background:#eef0ff; } to { background:transparent; } }
 
-/* Folds: the import block and the labelled blocks of long functions */
+/* Folds: the import block and the labelled blocks of long functions. A fold's head is one fixed-height row
+   (.cv-row) whose button spans the view (--cv-vw) and stays put when the code scrolls sideways. */
+.cv-row { display:flow-root; box-sizing:border-box; overflow:clip; }
+.cv-row > .cv-fold-head { position:sticky; left:0; box-sizing:border-box; width:var(--cv-vw, 100%); }
 .cv-fold-head {
     display:flex; align-items:baseline; gap:6px; width:100%;
     margin:6px 0 2px; padding:3px 18px 3px calc(var(--cv-gutter) + var(--i, 0) * 1ch);
@@ -589,7 +613,6 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-fold-head:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:4px; }
 .cv-chev { display:inline-block; width:10px; color:var(--fd-muted); transition:transform .12s; transform:rotate(0deg); }
 .cv-fold.open > .cv-fold-head .cv-chev { transform:rotate(90deg); }
-.cv-fold:not(.open) > .cv-fold-body { display:none; }
 .cv-fold.block > .cv-fold-head { border-top:1px dashed var(--fd-line); padding-top:6px; }
 .cv-fold.imports > .cv-fold-head, .cv-fold.about > .cv-fold-head { margin:4px 0 6px; padding-top:6px; padding-bottom:6px; background:var(--cv-soft); border-block:1px solid var(--fd-line); }
 .cv-fold.imports.open > .cv-fold-head { margin-bottom:2px; }
@@ -598,7 +621,8 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 @media (prefers-reduced-motion:reduce) { .cv-chev { transition:none; } .cv-flash { animation:none; } }
 
 body[data-theme="dark"] .code-panel.reading { --cv-soft:#1d2027; --cv-label:#b5bac6; }
-body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover { background:#2a2e37; }
+body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover, body[data-theme="dark"] .cv-line:hover .cv-ln { background:#2a2e37; }
+body[data-theme="dark"] .cv-line.cv-hit, body[data-theme="dark"] .cv-line.cv-hit .cv-ln { background:#4a4120; }
 body[data-theme="dark"] .cv-jump.current { background:#323743; }
 body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
 body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }
@@ -607,6 +631,8 @@ body[data-theme="dark"] .cv-kind.enum { background:#463a24; color:#f1d39c; }
 body[data-theme="dark"] .cv-kind.namespace { background:transparent; color:#c9ceda; box-shadow:inset 0 0 0 1px #4a5060; }
 body[data-theme="dark"] .cv-kind.type { background:#2f4228; color:#bfe0ab; }
 body[data-theme="dark"] .cv-line .cv-ln { color:#7d8494; }
+body[data-theme="dark"] .cv-flash { animation-name:cv-flash-dark; }
+@keyframes cv-flash-dark { from { background:#34365a; } to { background:transparent; } }
 
 /* The labelled comment above a def (Input / Output / Processing / Changed by / Date), folded into one muted line */
 .cv-fold.doc > .cv-doc-head {
@@ -616,8 +642,6 @@ body[data-theme="dark"] .cv-line .cv-ln { color:#7d8494; }
 .cv-fold.doc > .cv-doc-head .cv-doc-mark { flex:none; color:#8a919d; font-style:normal; }
 .cv-fold.doc > .cv-doc-head .cv-doc-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cv-fold.doc > .cv-doc-head:hover .cv-doc-text { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
-.cv-fold.doc.open > .cv-doc-head .cv-doc-text { white-space:normal; }
-.cv-fold.doc + .cv-line.cv-def { margin-top:0; }
 body[data-theme="dark"] .cv-fold.doc > .cv-doc-head { color:#a3a9b6; }
 /* With editor tabs open, the reader sits under their strip so the tabs stay reachable */
 body.wb-has-tabs .code-panel.reading { top:40px; }

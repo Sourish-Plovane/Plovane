@@ -93,3 +93,38 @@ def test_files_lists_project_files(tmp_path):
     listed = ok(ws, "/files")
     assert [f["path"] for f in listed["files"]] == ["README.md", "shop/cart.py"]
     assert [f["path"] for f in ok(ws, "/files shop")["files"]] == ["shop/cart.py"]
+
+
+# Input: tmp_path
+# Output: None
+# Processing: GET /code/text returns a file's text without the board lock and refuses folders, missing files, escapes and agents.
+# Changed by: Claude Code
+# Date: 2026-12-22
+def test_code_text_route_reads_without_the_board_lock(tmp_path):
+    import threading
+
+    import pytest
+
+    pytest.importorskip("flask")
+    from backend.whiteboard.ops.code import version_of
+    from backend.whiteboard.server import create_app
+
+    lock = threading.RLock()
+    app = create_app(project(tmp_path, {"shop/cart.py": CART, "notes.md": "# hi\n"}), lock=lock)
+    app.config["plovane_watch"] = False
+    client = app.test_client()
+    reply = client.get("/api/v1/whiteboard/code/text?path=shop/cart.py").get_json()
+    assert reply["ok"], reply
+    assert reply["data"]["result"] == {"path": "shop/cart.py", "line": 1, "content": CART, "version": version_of(CART)}
+    # A slow board reply holds the lock: the file still opens.
+    got = {}
+    with lock:
+        reader = threading.Thread(target=lambda: got.update(client.get("/api/v1/whiteboard/code/text?path=/shop/cart.py").get_json()))
+        reader.start()
+        reader.join(5)
+    assert got.get("ok") and got["data"]["result"]["content"] == CART
+    for bad, code in (("shop", "INVALID_ARGS"), ("", "INVALID_ARGS"), ("shop/none.py", "NOT_FOUND"), ("../outside.py", "INVALID_PATH")):
+        reply = client.get(f"/api/v1/whiteboard/code/text?path={bad}").get_json()
+        assert not reply["ok"] and reply["error"]["code"] == code, (bad, reply)
+    reply = client.get("/api/v1/whiteboard/code/text?path=shop/cart.py", headers={"X-Plovane-Agent": "bot"}).get_json()
+    assert reply["error"]["code"] == "FORBIDDEN"

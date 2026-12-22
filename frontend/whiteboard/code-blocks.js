@@ -7,9 +7,10 @@ Processing: Pure text scanning, no parser: Python by indentation (skipping tripl
   regex literals. A long function is cut where a top-level statement of its body follows a blank line or starts
   a comment; each block is titled by the comment above it, or else by a short verb-object phrase made from its
   first statement ("Fetch rows", "Loop over items"). TypeScript interfaces, enums, namespaces and object types get
-  their own kinds; a line over ~1,000 characters is clipped for the reader (clipLine). code-view.js draws the reader
-  from these, and node tests load the module through module.exports.
-Run: node frontend/whiteboard/tests/code-blocks.test.js
+  their own kinds; a line over ~1,000 characters is clipped for the reader (clipLine). Also the reader's windowing
+  (readerRows, rowAt, rowOfLine, windowRange) and syntax scanning (scanLine, lineStates). code-view.js draws the
+  reader from these, and node tests load the module through module.exports.
+Run: node frontend/whiteboard/tests/code-blocks.test.js; node frontend/whiteboard/tests/code-window.test.js
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -648,7 +649,154 @@ Date: 2026-12-22
     return { head: text.slice(0, cut), hidden: text.length - cut };
   }
 
-  const api = { languageOf, clipLine, LONG_LINE, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG };
+  // -- Syntax tokens (the reader's colours) ----------------------------------------------------------
+  const TRIPLE = /[rbuf]{0,2}("{3}|'{3})/iy, STRING = /"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?/y;
+  const NUMBER = /\d[\w.]*/y, WORD = /[A-Za-z_]\w*/y, CALL = /\s*\(/y, DIRECTIVE = /#\s*\w+/y;
+  const at = (re, text, i) => { re.lastIndex = i; const m = re.exec(text); return m ? m[0] : null; };
+
+  /**
+   * Input: line (string), language ('python', 'javascript', 'cpp', 'java', 'objc', 'text', ...), state ({ block, triple },
+   *   changed in place: inside a /* *\/ comment or a Python triple-quoted string at the line's end), emit (optional
+   *   (cls, text) callback: cls is 'cm', 'str', 'num', 'kw' (a C preprocessor directive), 'id', 'call' (a name before
+   *   '(') or '' for anything else)
+   * Output: none; emit sees the whole line in order
+   * Processing: One left-to-right pass with sticky regexes (no slicing). Without emit it only carries the state, which
+   *   the reader runs over the lines above the visible window so a comment opened off screen still colours.
+   */
+  function scanLine(line, language, state, emit) {
+    const hashComment = language === 'python', cLike = language !== 'python' && language !== 'text';
+    const directives = language === 'cpp' || language === 'objc', n = line.length;
+    let i = 0, m;
+    const out = emit || (() => {});
+    while (i < n) {
+      if (state.block) {
+        const end = line.indexOf('*/', i), stop = end < 0 ? n : end + 2;
+        out('cm', line.slice(i, stop)); i = stop;
+        if (end >= 0) state.block = false;
+        continue;
+      }
+      if (state.triple) { // inside a Python triple-quoted string (docstrings)
+        const end = line.indexOf(state.triple, i), stop = end < 0 ? n : end + 3;
+        out('str', line.slice(i, stop)); i = stop;
+        if (end >= 0) state.triple = null;
+        continue;
+      }
+      const c = line[i];
+      if (hashComment && (m = at(TRIPLE, line, i)) && !(i > 0 && /\w/.test(line[i - 1]))) {
+        const q = m.slice(-3), close = line.indexOf(q, i + m.length);
+        if (close < 0) { state.triple = q; out('str', line.slice(i)); return; }
+        out('str', line.slice(i, close + 3)); i = close + 3; continue;
+      }
+      if (cLike && c === '/' && line[i + 1] === '*') { state.block = true; continue; }
+      if ((hashComment && c === '#') || (cLike && c === '/' && line[i + 1] === '/')) { out('cm', line.slice(i)); return; }
+      if (directives && c === '#' && !line.slice(0, i).trim() && (m = at(DIRECTIVE, line, i))) { out('kw', m); i += m.length; continue; }
+      if ((c === '"' || c === "'" || c === '`') && (m = at(STRING, line, i))) { out('str', m); i += m.length; continue; }
+      if (c >= '0' && c <= '9') { m = at(NUMBER, line, i); out('num', m); i += m.length; continue; }
+      if ((m = at(WORD, line, i))) {
+        if (emit) emit(at(CALL, line, i + m.length) !== null ? 'call' : 'id', m);
+        i += m.length; continue;
+      }
+      out('', c); i++;
+    }
+  }
+
+  // State codes for lineStates: 0 plain, 1 inside /* */, 2 inside """, 3 inside '''.
+  const encode = s => (s.block ? 1 : s.triple === '"""' ? 2 : s.triple === "'''" ? 3 : 0);
+  const decode = code => ({ block: code === 1, triple: code === 2 ? '"""' : code === 3 ? "'''" : null });
+
+  /**
+   * Input: cache ({ states: Uint8Array(lines + 1), done }, from lineStates.create), lines (string[]), language,
+   *   upTo (0-based line index), colour (optional (line) => bool: false for a line drawn without colours, which
+   *   then doesn't move the state; default every line)
+   * Output: the state ({ block, triple }) at the start of line upTo
+   * Processing: Carries the state forward from the last line already done, so scrolling down costs only the
+   *   lines between; jumping to the end of a 60,000-line file scans it once (about 50 ms).
+   */
+  function lineStates(cache, lines, language, upTo, colour) {
+    upTo = Math.max(0, Math.min(upTo, lines.length));
+    if (cache.done < upTo) {
+      const state = decode(cache.states[cache.done]);
+      for (let k = cache.done; k < upTo; k++) {
+        const text = lines[k];
+        if (!colour || colour(text)) scanLine(text, language, state);
+        cache.states[k + 1] = encode(state);
+      }
+      cache.done = upTo;
+    }
+    return decode(cache.states[upTo]);
+  }
+  lineStates.create = count => ({ states: new Uint8Array(count + 1), done: 0 });
+
+  // -- Reader windowing ---------------------------------------------------------------------------------
+  /**
+   * Input: count (lines in the file), folds ([{ start, end }] sorted outer first, from the reader), isOpen (fold) => bool,
+   *   lineHeight (line number) => px, headHeight (fold) => px
+   * Output: { length, line: Int32Array (the line each row shows, or for a fold's head row its first line), head:
+   *   Int32Array (fold index + 1 for a head row, else 0), top: Float64Array(length + 1) (each row's top in px; top[length]
+   *   is the total height) }
+   * Processing: The rows the reader would draw, flat: a fold's head row, then (when it is open) its lines; a closed
+   *   fold skips to its end, with every fold inside it. The reader draws only the rows in view (fixed heights, so a
+   *   row's top is a sum), which keeps a 60,000-line file at about a hundred rows in the page.
+   */
+  function readerRows(count, folds, isOpen, lineHeight, headHeight) {
+    const line = new Int32Array(count + folds.length), head = new Int32Array(count + folds.length), top = new Float64Array(count + folds.length + 1);
+    let r = 0, y = 0, next = 0;
+    for (let n = 1; n <= count; n++) {
+      let skipTo = 0;
+      while (next < folds.length && folds[next].start <= n) {
+        const fold = folds[next];
+        if (fold.start === n && !skipTo) {
+          line[r] = n; head[r] = next + 1; top[r] = y; y += headHeight(fold); r++;
+          if (!isOpen(fold)) skipTo = fold.end;
+        }
+        next++;
+      }
+      if (skipTo) {
+        while (next < folds.length && folds[next].start <= skipTo) next++; // folds inside a closed fold
+        n = Math.max(n, skipTo);
+        continue;
+      }
+      line[r] = n; head[r] = 0; top[r] = y; y += lineHeight(n); r++;
+    }
+    top[r] = y;
+    return { length: r, line: line.subarray(0, r), head: head.subarray(0, r), top: top.subarray(0, r + 1) };
+  }
+
+  /**
+   * Input: rows (from readerRows), y (px from the top of the code)
+   * Output: the index of the row at y (the first or last row past either end), or -1 when there are no rows
+   */
+  function rowAt(rows, y) {
+    if (!rows.length) return -1;
+    let lo = 0, hi = rows.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (rows.top[mid] <= y) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  /**
+   * Input: rows, line (1-based)
+   * Output: the index of the row that draws the line, or -1 when a closed fold hides it
+   */
+  function rowOfLine(rows, line) {
+    let lo = 0, hi = rows.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (rows.line[mid] < line) lo = mid + 1; else hi = mid; }
+    while (lo < rows.length && rows.line[lo] === line && rows.head[lo]) lo++;
+    return lo < rows.length && rows.line[lo] === line && !rows.head[lo] ? lo : -1;
+  }
+
+  /**
+   * Input: rows, scrollY (px from the top of the code to the top of the view), height (view height, px), overscan
+   *   (extra rows drawn above and below, default 30)
+   * Output: { from, to }: the rows to draw, to exclusive
+   */
+  function windowRange(rows, scrollY, height, overscan = 30) {
+    if (!rows.length) return { from: 0, to: 0 };
+    const first = rowAt(rows, Math.max(0, scrollY)), last = rowAt(rows, Math.max(0, scrollY + height));
+    return { from: Math.max(0, first - overscan), to: Math.min(rows.length, last + 1 + overscan) };
+  }
+
+  const api = { languageOf, clipLine, LONG_LINE, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG,
+    scanLine, lineStates, readerRows, rowAt, rowOfLine, windowRange };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneCodeBlocks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

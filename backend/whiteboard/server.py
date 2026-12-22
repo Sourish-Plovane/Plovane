@@ -900,6 +900,30 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             return fail(reply["error"], reply["message"])
         return send({"ok": True, "data": reply, "error": None})
 
+    # Input: none (?path=src/app.py)
+    # Output: tuple
+    # Processing: One file's text for the person's code reader (as code.open answers), read without the board lock so a big file opens without waiting behind /board.
+    # Changed by: Claude Code
+    # Date: 2026-12-22
+    @app.get("/api/v1/whiteboard/code/text")
+    def code_text():
+        from backend.whiteboard.ops.code import version_of
+        from backend.whiteboard.store import FileJournal
+
+        refused = person_only()
+        if refused:
+            return refused
+        rel = str(request.args.get("path") or "").strip().strip("/")
+        files = FileJournal(workspace.root)
+        try:
+            if not rel or files.is_dir(rel):
+                return fail("INVALID_ARGS", f"{rel!r} is not a file in the project")
+            content = files.read(rel)
+        except OpError as exc:
+            return fail(exc.code, exc.message)
+        return send({"ok": True, "data": {"result": {"path": rel, "line": 1, "content": content, "version": version_of(content)}},
+                     "error": None})
+
     # Input: none
     # Output: tuple
     # Processing: Take requests the app handled (one, or {"requests": [...]}) for live API status and attack checks.
