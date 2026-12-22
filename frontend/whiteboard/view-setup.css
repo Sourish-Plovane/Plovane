@@ -2,6 +2,10 @@
 .vs-ask { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:70; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
 .vs-ask[hidden] { display:none; }
 .vs-ask.vs-invite { display:flex; align-items:center; gap:10px; width:auto; max-width:calc(100% - 40px); padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
+/* Docked in the overlay bar's right end (view-setup.js sets top), so it covers no cards. */
+.vs-ask.vs-invite.vs-docked { left:auto; right:12px; bottom:auto; transform:none; animation:none; height:32px; padding:0 4px 0 6px; gap:8px; font-size:12px; box-shadow:0 4px 14px rgba(30, 20, 70, .12); }
+.vs-ask.vs-invite.vs-docked .vs-avatar { width:20px; height:20px; font-size:11px; }
+.vs-ask.vs-invite.vs-docked button { padding:3px 10px; }
 .vs-ask.vs-invite button { padding:5px 12px; border-radius:999px; font:inherit; cursor:pointer; }
 .vs-ask header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
 .vs-avatar { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; }

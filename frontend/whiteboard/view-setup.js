@@ -80,6 +80,7 @@ Date: 2026-12-15
     card.hidden = !step && !ask.busy && !ask.invite
     card.classList.toggle('vs-invite', ask.invite && !step && !ask.busy)
     if (card.hidden) return
+    dock()
     if (card.classList.contains('vs-invite')) {
       card.innerHTML = `<span class="vs-avatar">✦</span><span>Atlas can set up this view for you in three quick questions.</span>
         <button data-vs-restart>Set up my view</button><button class="secondary" data-vs-close>Not now</button>`
@@ -106,6 +107,22 @@ Date: 2026-12-15
       <form class="vs-other" data-vs-other><input name="other" placeholder="Other: type your own answer" autocomplete="off" aria-label="Your own answer"><button>Send</button></form>
       ${asked ? '<footer><button class="secondary" data-vs-back>Back</button></footer>' : ''}`
     card.querySelector('.vs-option')?.focus()
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Dock the one-line invite in the empty right end of the overlay bar, so it never sits over the cards;
+   *   with no bar (or a narrow window) it floats at the bottom as before. Re-docks whenever the bar shows, hides or resizes.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function dock() {
+    const bar = document.querySelector('.ex-bar')
+    if (bar && !dock.watched && window.ResizeObserver) { dock.watched = true; new ResizeObserver(() => dock()).observe(bar) }  // the bar can appear after the invite
+    const on = !card.hidden && card.classList.contains('vs-invite') && bar && !bar.hidden && bar.offsetHeight > 0 && window.innerWidth >= 1000
+    card.classList.toggle('vs-docked', !!on)
+    card.style.top = on ? `${bar.offsetTop + Math.max(0, (bar.offsetHeight - 32) / 2)}px` : ''
   }
 
   /**
@@ -264,6 +281,7 @@ Date: 2026-12-15
    * Date: 2026-12-15
    */
   function maybeAskFirstTime() {
+    if (ask.invite) requestAnimationFrame(dock)  // after the overlay bar has drawn for this render
     const B = wb.board?.bases
     if (!B || localStorage.getItem(ASKED_KEY) || ask.step || ask.busy) return
     if (B.view?.setup || Object.keys(B.view?.answers || {}).length) return

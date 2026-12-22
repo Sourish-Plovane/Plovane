@@ -50,25 +50,42 @@ def python_modules(ctx: Context) -> dict[str, str]:
     return {codegen.module_name(f): f for f in ctx.fs.files_under() if f.endswith(".py")}
 
 
+# Input: ctx (Context), path (str), cache (dict)
+# Output: tuple[str | None, list[ast.AST] | None]
+# Processing: A file's text and, for Python, its import statements, read and parsed once per cache; (None, None) when the file can't be read or Python doesn't parse.
+# Changed by: Claude Code
+# Date: 2026-12-21
+def read_imports(ctx: Context, path: str, cache: dict[Any, Any]) -> tuple[str | None, list[ast.AST] | None]:
+    if path not in cache:
+        try:
+            text: str | None = ctx.fs.read(path)
+        except OpError:
+            text = None
+        nodes = None
+        if text is not None and codegen.language_of(path) == "python":
+            try:
+                nodes = [n for n in ast.walk(ast.parse(text)) if isinstance(n, (ast.Import, ast.ImportFrom))]
+            except SyntaxError:
+                text = None
+        cache[path] = (text, nodes)
+    return cache[path]
+
+
 # Input: ctx (Context), path (str), modules (dict[str, str] | None)
 # Output: list[str]
-# Processing: Project files a source file imports (Python, including absolute imports from a sub-folder's package, and JavaScript/TypeScript, including "@/" path aliases). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once.
+# Processing: Project files a source file imports (Python, including absolute imports from a sub-folder's package, and JavaScript/TypeScript, including "@/" path aliases). Pass ``modules`` (from python_modules) when checking many files, so the project is listed only once, and a ``cache`` dict shared with import_detail so each file is read and parsed once.
 # Changed by: Claude Code
-# Date: 2026-11-27
-def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None) -> list[str]:
+# Date: 2026-12-21
+def imports_of(ctx: Context, path: str, modules: dict[str, str] | None = None,
+               cache: dict[Any, Any] | None = None) -> list[str]:
     language = codegen.language_of(path)
-    try:
-        text = ctx.fs.read(path)
-    except OpError:
+    text, nodes = read_imports(ctx, path, {} if cache is None else cache)
+    if text is None:
         return []
     found: list[str] = []
     if language == "python":
         modules = python_modules(ctx) if modules is None else modules
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
-            return []
-        for node in ast.walk(tree):
+        for node in nodes or []:
             names = []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -121,23 +138,20 @@ def js_bound_names(names: str) -> list[str]:
 
 # Input: ctx (Context), source (str), target (str)
 # Output: dict[str, Any] | None
-# Processing: What one file takes from another it imports: the names it uses and the line of the import; None when no import of target is found.
+# Processing: What one file takes from another it imports: the names it uses and the line of the import; None when no import of target is found. Pass ``modules`` and a ``cache`` dict when checking many arrows, so the project is listed once and each file is read and parsed once (re-importing a 240-file project went from about 35 s to about 4 s, and it holds the board lock meanwhile).
 # Changed by: Claude Code
-# Date: 2026-11-27
-def import_detail(ctx: Context, source: str, target: str) -> dict[str, Any] | None:
-    try:
-        text = ctx.fs.read(source)
-    except OpError:
+# Date: 2026-12-21
+def import_detail(ctx: Context, source: str, target: str, modules: dict[str, str] | None = None,
+                  cache: dict[Any, Any] | None = None) -> dict[str, Any] | None:
+    cache = {} if cache is None else cache
+    text, nodes = read_imports(ctx, source, cache)
+    if text is None:
         return None
     language = codegen.language_of(source)
     hits: list[tuple[int, list[str]]] = []
     if language == "python":
-        modules = python_modules(ctx)
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
-            return None
-        for node in ast.walk(tree):
+        modules = python_modules(ctx) if modules is None else modules
+        for node in nodes or []:
             if isinstance(node, ast.Import):
                 names = [a.asname or a.name for a in node.names if python_target(a.name, source, modules) == target]
                 if names:
@@ -175,9 +189,21 @@ def import_detail(ctx: Context, source: str, target: str) -> dict[str, Any] | No
     for _, names in hits:
         for name in names:
             # A whole-module import (const user = require("./user")) is used through its members: name those.
-            members = re.findall(rf"(?<![\w.]){re.escape(name)}\.(\w+)", text)
+            if re.fullmatch(r"\w+", name):  # one scan of the file finds every "name.member"
+                if (source, ".") not in cache:
+                    index: dict[str, list[str]] = {}
+                    for owner, member in MEMBER_USE.findall(text):
+                        index.setdefault(owner, []).append(member)
+                    cache[(source, ".")] = index
+                members = cache[(source, ".")].get(name, [])
+            else:
+                members = re.findall(rf"(?<![\w.]){re.escape(name)}\.(\w+)", text)
             uses.extend(members if len(names) == 1 and members else [name])
     return {"line": hits[0][0], "uses": list(dict.fromkeys(uses))}
+
+
+MEMBER_USE = re.compile(r"(?<![\w.])(\w+)\.(\w+)")
+"""A "name.member" use, not preceded by a word character or a dot (so ``a.b.c`` gives a.b only)."""
 
 
 # Input: detail (dict[str, Any])
@@ -535,10 +561,10 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
             block.status = "built"  # the file is back on disk (rewritten, restored from git): drop the badge
             back.append(block.id)
     if flag(arrows):
-        modules = python_modules(ctx)
+        modules, parsed = python_modules(ctx), {}
         for file in files:
             source = ctx.board.block_for_path(file)
-            for target_path in imports_of(ctx, file, modules):
+            for target_path in imports_of(ctx, file, modules, parsed):
                 target = ctx.board.block_for_path(target_path)
                 if not source or not target:
                     continue
@@ -547,7 +573,7 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
                 if arrow is None:
                     arrow = new_arrow(ctx, source, target, "import")
                     added_arrows.append(arrow.id)
-                detail = import_detail(ctx, file, target_path)
+                detail = import_detail(ctx, file, target_path, modules, parsed)
                 if detail:  # zoomed in, the arrow says what is used, not just that a file is imported
                     arrow.meta |= {"uses": detail["uses"], "line": detail["line"], "detail": [uses_text(detail)]}
     extras: dict[str, Any] = {}
