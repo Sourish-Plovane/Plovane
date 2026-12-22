@@ -11,7 +11,7 @@ Changed by: Claude
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels } = require('../arrows.js');
+const { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels, refitLabels } = require('../arrows.js');
 
 const parents = { src: null, lib: null, 'a.py': 'src', 'b.py': 'src', 'c.py': 'lib', 'f': 'a.py' };
 const parentOf = id => parents[id] ?? null;
@@ -178,5 +178,46 @@ assert.equal(graze.shown, false, 'a spot 2 off the card edge is too close');
 // Nothing inside either card is free (both all title): the old last resort, never a title.
 const allTitle = placeLabels([{ pts: gapLine, text: '2 imports', rank: 1 }], [upper, lower], 10, { overCards: true, keepClear: [upper, lower] }).spots[0];
 assert.equal(allTitle.shown, false);
+
+// Zoomed in, a card's chips and title move under a label placed at fit zoom (refitLabels): it moves along its own line
+// to the nearest spot clear of titles, chips, kept labels and card borders, else hides; a clear label stays put.
+const rcard = { x: 0, y: 0, w: 300, h: 150 }, chip = { x: 10, y: 120, w: 120, h: 20 }, rtitle = { x: 10, y: 10, w: 200, h: 30 };
+const vline = []; for (let y = 10; y <= 250; y += 10) vline.push([60, y]); // a vertical arrow out of the card's bottom
+const onChip = { x: 60, y: 130, w: 60, h: 14, gap: 2, cands: vline.slice().sort((p, q) => Math.abs(p[1] - 130) - Math.abs(q[1] - 130)) };
+const stay = { x: 200, y: 80, w: 60, h: 14, gap: 2, cands: [] };
+const [moved, kept] = refitLabels([onChip, stay], [chip, rtitle], { cards: [rcard] });
+assert.deepEqual(kept, { x: 200, y: 80, shown: true, moved: false }, 'clear of titles and chips: stays');
+assert.equal(moved.shown, true); assert.equal(moved.moved, true); assert.equal(moved.x, 60, 'on its own line');
+const mb = { x: moved.x - 30, y: moved.y - 7, w: 60, h: 14 };
+const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+assert.ok(!over(mb, chip) && !over(mb, rtitle), `off chip and title: ${JSON.stringify(mb)}`);
+const inside = mb.x >= 2 && mb.y >= 2 && mb.x + mb.w <= 298 && mb.y + mb.h <= 148, off = mb.y >= 152 || mb.y + mb.h <= -2;
+assert.ok(inside || off, 'never on the card border');
+assert.equal(moved.y, 110, 'nearest free spot: just above the chip, inside the card');
+// Card text (soft) is avoided when another spot is free: the same label then goes below the card.
+const [soft1] = refitLabels([onChip], [chip, rtitle], { cards: [rcard], soft: [{ x: 10, y: 50, w: 200, h: 65 }] });
+assert.ok(soft1.y - 7 >= 152, `below the card when its body text is taken: ${soft1.y}`);
+// Two labels wanting the same spot: the busier (first) gets it, the second takes the next free one.
+const [a1, a2] = refitLabels([onChip, { ...onChip }], [chip, rtitle], { cards: [rcard] });
+assert.ok(!over({ x: a1.x - 30, y: a1.y - 7, w: 60, h: 14 }, { x: a2.x - 30, y: a2.y - 7, w: 60, h: 14 }), 'no two labels overlap');
+// A kept label is never pushed: a moving one avoids it.
+const [k1, m1] = refitLabels([{ x: 60, y: 100, w: 60, h: 14, cands: [] }, onChip], [chip, rtitle], { cards: [rcard] });
+assert.equal(k1.moved, false); assert.ok(!over({ x: m1.x - 30, y: m1.y - 7, w: 60, h: 14 }, { x: 30, y: 93, w: 60, h: 14 }));
+// No free spot anywhere on its line: hidden (shown on hover), left where it was; candidates are only asked for then.
+let asked = 0;
+const [gone] = refitLabels([{ x: 60, y: 130, w: 60, h: 14, cands: () => { asked++; return [[60, 130], [60, 25], [60, 150]]; } }], [chip, rtitle], { cards: [rcard] });
+assert.deepEqual(gone, { x: 60, y: 150, shown: false, moved: true }, 'only spot clear of chip and title is on the border: hidden, shown there on hover'); assert.equal(asked, 1);
+const [none2] = refitLabels([{ x: 60, y: 130, w: 60, h: 14, cands: [[60, 130]] }], [chip, rtitle], { cards: [rcard] });
+assert.deepEqual(none2, { x: 60, y: 130, shown: false, moved: false }, 'nowhere clear: hidden where it was');
+refitLabels([{ x: 200, y: 80, w: 60, h: 14, cands: () => { asked++; return []; } }], [chip, rtitle], { cards: [rcard] });
+assert.equal(asked, 1, 'a label that stays never samples its line');
+// A label already shown on hover only stays hidden; it moves only off a title or chip, and takes no shown label's room.
+const [hv, after] = refitLabels([{ ...onChip, hover: true }, { ...onChip }], [chip, rtitle], { cards: [rcard] });
+assert.deepEqual(hv, { x: 60, y: 110, shown: false, moved: true }); assert.deepEqual(after, { x: 60, y: 110, shown: true, moved: true });
+assert.deepEqual(refitLabels([{ ...stay, hover: true }], [chip, rtitle], {})[0], { x: 200, y: 80, shown: false, moved: false });
+let measured = 0;
+refitLabels([stay], [chip, rtitle], { cards: () => { measured++; return [rcard]; }, soft: () => { measured++; return []; } });
+assert.equal(measured, 0, 'cards and card text are measured only when a label has to move');
+assert.equal(refitLabels([onChip], [chip, rtitle], { cards: () => [rcard], soft: () => [] })[0].y, 110);
 
 console.log('arrows.js ok');

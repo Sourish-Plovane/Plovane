@@ -10,7 +10,7 @@ Changed by: Claude Code
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn } = require('../lod.js');
 
 // A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
 // before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
@@ -141,5 +141,16 @@ assert.equal(placeLabels([{ pts: [[0, 0], [10, 0]], text: 'x', rank: 1 }], [{ x:
 // A keepClear box (a card's title) is never covered, even when labels may go over cards.
 const kc = placeLabels([{ pts: [[0, 0], [10, 0]], text: 'x', rank: 1 }], [{ x: -500, y: -500, w: 1000, h: 1000 }], 10, { overCards: true, keepClear: [{ x: -500, y: -500, w: 1000, h: 1000 }] });
 assert.equal(kc.spots[0].shown, false);
+
+// An arrow label's drawn size (sections.css .wb-tag): full at the zoom it was placed for, shrinking zoomed in to keep
+// ~12.5px on screen, never under its base size; candidate spots on its line come nearest first.
+assert.equal(labelScale(1, 12.5, 0.5), 1);
+assert.equal(labelScale(0.5, 12.5, 0.5), 1, 'zoomed out: never bigger than placed');
+assert.equal(labelScale(2, 12.5, 0.2), 0.5);
+assert.equal(labelScale(10, 12.5, 0.5), 0.5, 'never under its base size');
+assert.deepEqual(nearestFirst([[0, 0], [9, 0], [4, 0]], 5, 0), [[4, 0], [9, 0], [0, 0]]);
+// A line too short for its label is carried on past both ends (into the cards it joins), every step up to reach.
+assert.deepEqual(carryOn([[0, 0], [0, 10], [0, 20]], 6, 3), [[0, -3], [0, -6], [0, 23], [0, 26]]);
+assert.deepEqual(carryOn([[5, 5]], 6, 3), []);
 
 console.log('lod.js ok');

@@ -8,7 +8,8 @@ Processing: Each arrow end climbs up its parents until it reaches a card that is
   sharing a corridor into side-by-side lanes; placeLabels then centres each label on its own arrow (middle of its
   longest straight run first, then along it), busiest arrows first, never on top of another label or a card's border
   (in a gap too narrow for it, inside the card the arrow starts from, on its line carried on) and, where it can, over
-  no other arrow's line; a label with no such spot is marked hidden (shown on hover).
+  no other arrow's line; a label with no such spot is marked hidden (shown on hover). refitLabels re-checks the
+  placed labels against titles and chips as drawn at the current zoom (lod.js), moving or hiding any now on one.
   Pure functions: whiteboard.js and sections.js call them, and node tests load them through module.exports.
 Changed by: Claude
 Date: 2026-12-22
@@ -323,7 +324,54 @@ Date: 2026-12-22
     return { spots, taken };
   }
 
-  const api = { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels };
+  /**
+   * Input: labels ({x, y, w, h, gap?, hover?, cands?: number[][] | function(): number[][]}[]: each label's centre and
+   *   size as drawn now, busiest first, with other centres on its own line, nearest first; a function is called only
+   *   when the label has to move; hover: a label already shown on hover only), hard ({x,y,w,h}[]: card titles and chips as drawn now, never covered),
+   *   opts ({soft: {x,y,w,h}[]: other card text, kept clear where possible; cards: {x,y,w,h}[]; gap: number; soft and
+   *   cards may be functions returning them, called only when a label has to move})
+   * Output: {x, y, shown, moved}[] (same order as labels)
+   * Processing: Labels are placed at the zoom that fits the level; zoomed in or out, titles and chips change size
+   *   and place (lod.js) and can end up under a label. A label clear of every title, chip and kept label stays where
+   *   placeLabels put it (those keep their spots first). The others move along their own line to the nearest spot clear
+   *   of titles, chips, kept labels and other card text and on no card's border (gap clear of it, or wholly inside the
+   *   card); then the same without the card text; with no such spot it is hidden (shown on hover), at the nearest
+   *   spot on its line clear of titles and chips if there is one (where a hover-only label goes too).
+   */
+  function refitLabels(labels, hard, opts = {}) {
+    // soft and cards may be functions: measured only when some label has to move.
+    let soft = null, cards = null;
+    const need = () => { if (!cards) { const v = x => (typeof x === 'function' ? x() : x) || []; soft = v(opts.soft); cards = v(opts.cards).filter(r => r.w > 0 && r.h > 0); } };
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    const grow = (r, d) => ({ x: r.x - d, y: r.y - d, w: r.w + 2 * d, h: r.h + 2 * d });
+    const box = (c, l) => ({ x: c[0] - l.w / 2, y: c[1] - l.h / 2, w: l.w, h: l.h });
+    const clearOf = (bx, list) => !list.some(o => hits(bx, o));
+    const offBorders = (bx, g) => cards.every(r => !hits(bx, grow(r, g)) || within(bx, grow(r, -g)));
+    const out = new Array(labels.length), taken = [];
+    labels.forEach((l, i) => {
+      const bx = box([l.x, l.y], l);
+      if (l.hover) { if (clearOf(bx, hard)) out[i] = { x: l.x, y: l.y, shown: false, moved: false }; return; }
+      if (clearOf(bx, hard) && clearOf(bx, taken)) { taken.push(bx); out[i] = { x: l.x, y: l.y, shown: true, moved: false }; }
+    });
+    labels.forEach((l, i) => {
+      if (out[i]) return;
+      if (!l.hover) need();
+      const cands = (typeof l.cands === 'function' ? l.cands() : l.cands) || [], g = l.gap ?? opts.gap ?? 0;
+      let c = null;
+      for (const strict of l.hover ? [] : [true, false]) {
+        c = cands.find(p => { const bx = box(p, l); return clearOf(bx, hard) && clearOf(bx, taken) && (!strict || clearOf(bx, soft)) && offBorders(bx, g); });
+        if (c) break;
+      }
+      if (c) { taken.push(box(c, l)); out[i] = { x: c[0], y: c[1], shown: true, moved: true }; return; }
+      // Hover only: shown while pointing at one of its cards, then where it covers no title or chip if it can.
+      const h = cands.find(p => clearOf(box(p, l), hard));
+      out[i] = h ? { x: h[0], y: h[1], shown: false, moved: true } : { x: l.x, y: l.y, shown: false, moved: false };
+    });
+    return out;
+  }
+
+  const api = { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, shortLabel, placeLabels, refitLabels };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneArrows = api;
 })(typeof window !== 'undefined' ? window : globalThis);

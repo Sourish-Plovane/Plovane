@@ -11,6 +11,8 @@ Processing: What a piece of text measures on screen is its font size times the z
   middleCut) that node
   tests load through module.exports;
   apply() measures each element once (font sizes do not change with zoom) and only flips classes that change.
+  After a zoom step (or a redraw of the arrows) the arrow labels are re-checked against the titles and chips as now
+  drawn (refit, arrows.js refitLabels): one on a title or chip moves along its own arrow, else waits for a hover.
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -337,6 +339,137 @@ Date: 2026-12-22
     }
     const svg = document.getElementById('connections');
     if (svg) for (const el of svg.querySelectorAll('[data-lod-fs]')) toggleText(el, parseFloat(el.dataset.lodFs), scale);
+    if (svg) queueRefit(svg, scale);
+  }
+
+  /**
+   * Input: z (number: zoom), f (number: the label's font, board units), b (number: its base size over f)
+   * Output: number
+   * Processing: How much an arrow label is drawn shrunk about its centre at this zoom (sections.css .wb-tag): it keeps
+   *   ~12.5px on screen zoomed in, never under its base size, never over the size it was placed at.
+   */
+  function labelScale(z, f, b) {
+    return Math.min(1, Math.max(b || 0, 12.5 / ((z || 1) * (f || 1))));
+  }
+
+  /**
+   * Input: pts (number[][]: points along a label's line), x, y (number: where it was placed)
+   * Output: number[][] (the points nearest that spot first)
+   */
+  function nearestFirst(pts, x, y) {
+    return pts.slice().sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y));
+  }
+
+  /**
+   * Input: pts (number[][]: points along a line, start to end), reach (number), step (number)
+   * Output: number[][]
+   * Processing: The line carried on past each end into the card it starts from and the one it ends at, every step up
+   *   to reach: where a label on an arrow in a gap too narrow for it can go (as arrows.js placeLabels does).
+   */
+  function carryOn(pts, reach, step) {
+    const out = [];
+    if (pts.length < 2 || !(step > 0)) return out;
+    for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
+      const L = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!L) continue;
+      const dx = (p[0] - q[0]) / L, dy = (p[1] - q[1]) / L;
+      for (let d = step; d <= reach; d += step) out.push([p[0] + dx * d, p[1] + dy * d]);
+    }
+    return out;
+  }
+
+  // Arrow labels as drawn (sections.js), read once per drawing: rebuilt when #connections is redrawn.
+  const tags = { first: null, n: -1, list: [], scale: 0, dirty: true, queued: false, observed: null };
+  const HARD = '#blocks .nest-card .nest-name, #blocks .wb-section > header > b, #blocks .nest-frame > header > b, #blocks .sc-kids > span, #blocks .wc-kids li';
+  const SOFT = '#blocks .nest-card > small, #blocks .nest-card > header > small, #blocks .nest-card .nest-sum';
+
+  /**
+   * Input: svg (Element: #connections)
+   * Output: object[] (one per label: its group, pill, text, placed centre and size, font, base size, its arrow's path)
+   */
+  function labelsOf(svg) {
+    const gs = svg.querySelectorAll('g.wb-tag');
+    if (gs.length === tags.n && gs[0] === tags.first) return tags.list;
+    const paths = new Map();
+    for (const p of svg.querySelectorAll('path.routed')) paths.set(`${p.dataset.source}>${p.dataset.target}`, p);
+    tags.first = gs[0]; tags.n = gs.length; tags.dirty = true;
+    tags.list = [...gs].map(g => {
+      const rect = g.querySelector('rect.wb-pill'), text = g.querySelector('text.wb-label');
+      if (!rect || !text) return null;
+      const n = a => parseFloat(rect.getAttribute(a)) || 0, x = n('x'), y = n('y'), w = n('width'), h = n('height');
+      return {
+        g, rect, text, w, h, cx: x + w / 2, cy: y + h / 2, rx: x, ry: y, tx: parseFloat(text.getAttribute('x')) || 0, ty: parseFloat(text.getAttribute('y')) || 0,
+        f: parseFloat(g.style.getPropertyValue('--f')) || h / 1.4, b: parseFloat(g.style.getPropertyValue('--b')) || 0,
+        path: paths.get(`${rect.dataset.source}>${rect.dataset.target}`) || null, pts: null,
+        crowded: rect.classList.contains('wb-crowded'), quiet: rect.classList.contains('wb-quiet'), at: null, hid: false,
+      };
+    }).filter(Boolean);
+    return tags.list;
+  }
+
+  /**
+   * Input: svg (Element), scale (number)
+   * Output: void
+   * Processing: After this zoom's classes are set (and the rest of this camera move has run), re-check the arrow labels
+   *   against titles and chips as now drawn; only when the zoom changed, a card changed level or the arrows were redrawn
+   *   (panning alone re-checks nothing).
+   */
+  function queueRefit(svg, scale) {
+    if (tags.observed !== svg && typeof MutationObserver !== 'undefined') {
+      tags.observed = svg;
+      new MutationObserver(() => { tags.dirty = true; queueRefit(svg, tags.scale || scale); }).observe(svg, { childList: true });
+    }
+    if (scale === tags.scale && !tags.dirty) return;
+    tags.scale = scale;
+    if (tags.queued) return;
+    tags.queued = true;
+    queueMicrotask(() => { tags.queued = false; refit(svg, tags.scale); });
+  }
+
+  /**
+   * Input: svg (Element), scale (number)
+   * Output: void
+   * Processing: Each shown label's box as drawn at this zoom (labelScale) against the titles and chips as drawn
+   *   (measured once, in board units); a label now on one moves along its own arrow (arrows.js refitLabels, the
+   *   arrow sampled once) or, with no free spot, waits for a hover (wb-crowded) until the zoom frees its own spot.
+   */
+  function refit(svg, scale) {
+    const A = root.PlovaneArrows, list = labelsOf(svg);
+    tags.dirty = false;
+    if (!A || !A.refitLabels || !list.length || !svg.isConnected) return;
+    const live = list.filter(l => !l.g.classList.contains('lod-hide'));
+    if (!live.length) return;
+    const M = svg.getScreenCTM();
+    if (!M || !M.a || !M.d) return;
+    const toBoard = r => ({ x: (r.left - M.e) / M.a, y: (r.top - M.f) / M.d, w: r.width / M.a, h: r.height / M.d });
+    const measure = sel => { const out = []; for (const e of document.querySelectorAll(sel)) { const r = e.getBoundingClientRect(); if (r.width > 0.5 && r.height > 0.5) out.push(toBoard(r)); } return out; };
+    const hard = measure(HARD), soft = () => measure(SOFT), cards = () => measure('#blocks > .nest-card');
+    // Labels shown always, then those shown while pointing at a card (quiet), then those placed hover-only (crowded).
+    const order = [...live.filter(l => !l.quiet && !l.crowded), ...live.filter(l => l.quiet && !l.crowded), ...live.filter(l => l.crowded)];
+    const res = A.refitLabels(order.map(l => {
+      const k = labelScale(scale, l.f, l.b);
+      return {
+        x: l.cx, y: l.cy, w: l.w * k, h: l.h * k, gap: l.f * k * 0.3, hover: l.crowded,
+        cands: () => {
+          if (!l.pts) {
+            l.pts = [];
+            try { const len = l.path ? l.path.getTotalLength() : 0; for (let i = 0; i <= 48; i++) { const p = l.path.getPointAtLength(len * i / 48); l.pts.push([p.x, p.y]); } } catch (e) { /* no geometry: it can only hide */ }
+            l.pts = l.pts.concat(carryOn(l.pts, Math.max(l.w, l.h) / 2 + l.h * 3, l.h / 2));
+          }
+          return nearestFirst(l.pts, l.cx, l.cy);
+        },
+      };
+    }), hard, { soft, cards });
+    order.forEach((l, i) => {
+      const r = res[i], at = r.moved ? [r.x, r.y] : null;
+      if (String(at) !== String(l.at)) {
+        const dx = at ? at[0] - l.cx : 0, dy = at ? at[1] - l.cy : 0;
+        l.rect.setAttribute('x', (l.rx + dx).toFixed(1)); l.rect.setAttribute('y', (l.ry + dy).toFixed(1));
+        l.text.setAttribute('x', (l.tx + dx).toFixed(1)); l.text.setAttribute('y', (l.ty + dy).toFixed(1));
+        l.at = at;
+      }
+      if (!l.crowded && l.hid === r.shown) { l.hid = !r.shown; l.rect.classList.toggle('wb-crowded', l.hid); l.text.classList.toggle('wb-crowded', l.hid); }
+    });
   }
 
   // Input: el (Element), fs (number | null: its font size, read once when null), scale (number)  Output: void
@@ -348,7 +481,7 @@ Date: 2026-12-22
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 
-  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, apply, HIDE_BELOW, SHOW_AT, GROW };
+  const api = { textVisible, cardLevel, titleFit, headerLevel, titleLegible, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, apply, HIDE_BELOW, SHOW_AT, GROW };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneLod = api;
 })(typeof window !== 'undefined' ? window : globalThis);
