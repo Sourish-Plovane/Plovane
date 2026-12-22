@@ -398,3 +398,104 @@ def test_realistic_edits_land_in_larger_files(tmp_path):
     candidates = [length[f.path] for f in project.files if f.role in ("service", "routes", "model", "shared", "repository")]
     assert edited and sum(edited) / len(edited) > sum(candidates) / len(candidates)
     assert report.lines == sum(len((root / p).read_text().splitlines()) for p in dict.fromkeys(f.path for f in project.files))
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: The per-turn context charge adds (turns - 1) times each arm's input to that arm, the same rule for both.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_context_charge_is_the_same_for_both_arms(tmp_path):
+    from ml.evaluation.token_savings import Cost
+
+    project = generate("python", "small", 1, tmp_path, profile="realistic")
+    tools = Tools(lambda text: max(1, len(text) // 4))
+    plain = Bench(FakeEngine(broken=False), tools, small_file_lines=80).run(project, seed=1)
+    charged = Bench(FakeEngine(broken=False), tools, small_file_lines=80, turns=3).run(project, seed=1)
+    assert len(plain.steps) == len(charged.steps)
+    for before, after in zip(plain.steps, charged.steps):
+        assert after.scratch == before.scratch + Cost(input=2 * before.scratch.input)
+        assert after.plovane == before.plovane + Cost(input=2 * before.plovane.input)
+    step = bench_module.Step("edit", "x", Cost(100, 10), Cost(100, 10))
+    Bench(FakeEngine(broken=False), tools, turns=4).with_context(step)
+    assert step.scratch == step.plovane == Cost(400, 10)
+
+
+# Input: tmp_path (Path), language (str)
+# Output: None
+# Processing: On every single edit of a realistic project the grep-first scratch agent reads no more than a whole-file read.
+# Changed by: Claude
+# Date: 2026-12-21
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_grep_baseline_never_costs_more_than_whole_file(tmp_path, language):
+    project = generate(language, "small", 1, tmp_path, profile="realistic")
+    tools = Tools(lambda text: max(1, len(text) // 4))
+    whole = Bench(FakeEngine(broken=False), tools, small_file_lines=80).run(project, seed=1)
+    grep = Bench(FakeEngine(broken=False), tools, small_file_lines=80, scratch="grep").run(project, seed=1)
+    edits = [(a, b) for a, b in zip(whole.steps, grep.steps) if a.phase == "edit"]
+    assert edits and any(b.scratch.priced < a.scratch.priced for a, b in edits)
+    for a, b in zip(whole.steps, grep.steps):
+        assert (a.phase, a.path) == (b.phase, b.path)
+        assert b.scratch.priced <= a.scratch.priced, (a.phase, a.path, a.note)
+        assert b.plovane == a.plovane  # the scratch option leaves the Plovane arm alone
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Within one task the grep scratch agent does not pay twice for the same file.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_grep_baseline_remembers_files_within_a_task(tmp_path):
+    from ml.evaluation.token_savings import Cost
+
+    project = generate("python", "medium", 1, tmp_path, profile="realistic")
+    root = Path(project.root)
+    bench = Bench(FakeEngine(broken=False), Tools(lambda text: max(1, len(text) // 4)), scratch="grep")
+    path = max((f.path for f in project.files if f.role == "service"),
+               key=lambda p: len((root / p).read_text().splitlines()))
+    seen: set[str] = set()
+    first = bench.scratch_read(root, path, seen)
+    assert first.total > 0 and bench.scratch_read(root, path, seen) == Cost()
+    assert first.input < bench.read_whole(root, path).input  # definition grep of a long file: less than the file
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Misses are drawn from the seed: same seed same costs and count, another seed differs, rate 0 never misses, misses only add cost.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_miss_probability_is_deterministic_by_seed(tmp_path):
+    project = generate("typescript", "small", 1, tmp_path, profile="realistic")
+    tools = Tools(lambda text: max(1, len(text) // 4))
+
+    # Input: rate (float), seed (int)
+    # Output: tuple[list, int]
+    # Processing: Plovane's step costs and miss count for one miss rate and seed.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def priced(rate: float, seed: int) -> tuple[list, int]:
+        bench = Bench(FakeEngine(broken=False), tools, small_file_lines=80, miss_rate=rate, miss_seed=seed)
+        return [s.plovane for s in bench.run(project, seed=1).steps], bench.misses
+
+    exact, none = priced(0.0, 0)
+    one, misses = priced(0.2, 7)
+    assert none == 0 and priced(0.2, 7) == (one, misses)
+    assert misses > 0 and priced(0.2, 8)[0] != one
+    assert all(b.priced >= a.priced for a, b in zip(exact, one)) and sum(b.priced for b in one) > sum(a.priced for a in exact)
+    always, count = priced(1.0, 0)
+    reads = sum(1 for a, b in zip(exact, always) if b != a)
+    assert count >= reads > 0
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: With --plovane-symbol an edit reads the named function with read_symbol, cheaper than outline + read_lines.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_named_edit_uses_read_symbol(tmp_path):
+    project = generate("python", "medium", 1, tmp_path, profile="realistic")
+    tools = Tools(lambda text: max(1, len(text) // 4))
+    outline = Bench(FakeEngine(broken=False), tools, small_file_lines=80).run(project, seed=1)
+    named = Bench(FakeEngine(broken=False), tools, small_file_lines=80, symbol=True).run(project, seed=1)
+    pairs = [(a, b) for a, b in zip(outline.steps, named.steps) if a.phase == "edit" and a.plovane != b.plovane]
+    assert pairs and all(b.plovane.priced < a.plovane.priced for a, b in pairs)

@@ -20,6 +20,20 @@ the functions they change.
 
 Tokens are priced as in the published study: output costs OUTPUT_PRICE_RATIO times input.
 
+Opt-in stress options (results v5; all off by default, so v1-v4 reproduce exactly):
+
+- ``--scratch grep``: a stronger scratch agent, as Claude Code works. To change a known function it greps the file for
+  the name (``grep -n``: the call out, the matching lines in) and reads windows of ``READ_WINDOW`` lines from where the
+  definition starts (Read with offset/limit); for a file it only builds on it greps the definition lines (a
+  poor man's outline, without line ranges). Files of ``READ_WINDOW`` lines or fewer are read whole. Within one task it
+  never reads a file twice.
+- ``--turns N``: a task takes N turns, and everything read is re-sent as input on each later turn, so each read
+  token is charged ``N - 1`` more times, in both arms alike (full input price: no prompt-caching discount).
+- ``--plovane-symbol``: the task names the function (the grep agent above relies on that), so the Plovane agent does
+  what the server says for a known name: read_symbol(path, name), not outline + read_lines.
+- ``--miss-rate P``: the Plovane agent's read_lines is wrong with probability P (seeded by ``--miss-seed``): it
+  paid for the wrong lines, then reads the whole file.
+
     python -m ml.evaluation.project_bench.bench --sizes small medium large --seeds 1 2 --out results/
 """
 
@@ -38,7 +52,7 @@ from typing import Any
 from ml.evaluation.project_bench.catalog import BY_KEY, reference
 from ml.evaluation.project_bench.generator import LANGUAGES, PROFILES, SIZES, FileSpec, Project, generate
 from ml.evaluation.project_bench.verify import check
-from ml.evaluation.token_savings import OUTPUT_PRICE_RATIO, Cost, Tools, load_counter
+from ml.evaluation.token_savings import GREP_LINES, OUTPUT_PRICE_RATIO, READ_WINDOW, Cost, Tools, load_counter
 from ml.serving.decision import TEMPLATE_MIN_LINES
 
 MIN_LINES = 15
@@ -56,6 +70,17 @@ TEST_RUN_TOKENS = 60
 """Tokens of one extra test run and reading its failure, paid only when a taken helper fails."""
 EDIT_TASKS = 30
 """Maintenance tasks per project."""
+TURNS_PER_TASK = 3
+"""Turns of one task under ``--turns`` in results v5: look (read what is needed), change (Edit or Write), check
+(run the tests). An assumption, not measured; the same for both arms."""
+MISS_RATE = 0.2
+"""Chance that the Plovane agent's first read_lines misses, under ``--miss-rate`` in results v5. The navigation study
+(ml/evaluation/study_2026_12/data/nav_results.json) found the symbol in 1718 of 1725 tasks (0.4% misses), but that is
+the tool resolving a name it was given, not an agent choosing the right lines from an outline, so the conservative
+20% is used instead."""
+
+DEFINITION_PATTERN = r"^\s*(export |async |static )*(def|class|function|interface|type) "
+"""What the grep-first scratch agent searches a file for to see its definitions (charged as the call's text)."""
 
 CONFIG_QUERIES = {
     ("python", ".github/workflows/ci.yml"): ("CI that runs pytest and flake8 on every push for a Python app", "yaml"),
@@ -110,13 +135,20 @@ class ProjectReport:
 class Bench:
     """Prices projects against one library engine, caching searches and test runs across projects."""
 
-    # Input: engine, tools (Tools)
+    # Input: engine, tools (Tools), small_file_lines (int), scratch (str), turns (int), miss_rate (float), miss_seed (int), symbol (bool)
     # Output: None
-    # Processing: Keep the engine, the token counter, the small-file rule and empty caches.
+    # Processing: Keep the engine, the token counter, the small-file rule, the v5 stress options and empty caches.
     # Changed by: Claude Code
     # Date: 2026-12-21
-    def __init__(self, engine, tools: Tools, small_file_lines: int = 0):
+    def __init__(self, engine, tools: Tools, small_file_lines: int = 0, scratch: str = "whole", turns: int = 1,
+                 miss_rate: float = 0.0, miss_seed: int = 0, symbol: bool = False):
         self.engine = engine
+        self.scratch_mode = scratch  # "whole" (v1-v4) or "grep" (grep, then windows; remembers files within a task)
+        self.turns = turns  # turns per task: what is read is re-sent turns - 1 more times (1 = not charged, v1-v4)
+        self.miss_rate, self.miss_seed = miss_rate, miss_seed
+        self.symbol = symbol  # the task names the function: Plovane calls read_symbol instead of outline + read_lines
+        self.miss_rng = random.Random(f"miss:{miss_seed}")
+        self.misses = 0
         self.small = small_file_lines  # files this short are read whole instead of outlined (0 = never)
         self.tools = tools
         self.searches: dict[tuple[str, str, int | None], dict] = {}
@@ -197,15 +229,42 @@ class Bench:
     def is_small(self, text: str) -> bool:
         return bool(self.small) and len(text.splitlines()) <= self.small
 
-    # Input: root (Path), path (str), lines (list[int])
+    # Input: root (Path), path (str), lines (list[int]), name (str)
     # Output: Cost
-    # Processing: Reading what a change needs: the outline and the changed lines, or the whole file if it is small.
-    # Changed by: Claude Code
+    # Processing: Reading what a change needs: the outline and the changed lines (read_symbol when the task names the function and --plovane-symbol is on), or the whole file if small.
+    # Changed by: Claude
     # Date: 2026-12-21
-    def read_for_change(self, root: Path, path: str, lines: list[int]) -> Cost:
+    def read_for_change(self, root: Path, path: str, lines: list[int], name: str = "") -> Cost:
         if self.is_small((root / path).read_text(errors="replace")):
             return self.read_whole(root, path)
+        if self.symbol and name:
+            return self.read_named(root, path, lines, name)
         return self.read_outline(root, path) + self.read_part(root, path, lines)
+
+    # Input: root (Path), path (str), lines (list[int]), name (str)
+    # Output: Cost
+    # Processing: read_symbol(path, name); if it returns another definition of that name, read_lines of the right one after it.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def read_named(self, root: Path, path: str, lines: list[int], name: str) -> Cost:
+        from ml.serving.outline import read_symbol
+
+        reply = read_symbol(root / path, name)
+        cost = Cost(input=self.n(json.dumps(reply)), output=self.n(json.dumps({"name": "read_symbol", "input": {"path": path, "name": name}})))
+        if [reply.get("start"), reply.get("end")] != list(lines):
+            return cost + self.read_part(root, path, lines)  # the name was ambiguous: read the right lines too
+        return cost + self.missed(root, path)
+
+    # Input: root (Path), path (str)
+    # Output: Cost
+    # Processing: Under --miss-rate, whether this targeted read missed (seeded): if so, the cost of then reading the whole file.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def missed(self, root: Path, path: str) -> Cost:
+        if self.miss_rate and self.miss_rng.random() < self.miss_rate:
+            self.misses += 1
+            return self.read_whole(root, path)
+        return Cost()
 
     # Input: root (Path), path (str), lines (list[int])
     # Output: Cost
@@ -216,7 +275,73 @@ class Bench:
         from ml.serving.outline import read_lines
 
         part = read_lines(root / path, *lines)
-        return Cost(input=self.n(json.dumps(part)), output=self.call("read_lines", path=path, start=lines[0], end=lines[1]))
+        cost = Cost(input=self.n(json.dumps(part)), output=self.call("read_lines", path=path, start=lines[0], end=lines[1]))
+        return cost + self.missed(root, path)  # a miss: these were the wrong lines (same size), then the whole file
+
+    # Input: root (Path), path (str), seen (set[str] | None), lines (list[int] | None), name (str)
+    # Output: Cost
+    # Processing: How the scratch agent reads a file: whole (v1-v4), or with --scratch grep a definition grep or grep-and-window, nothing if read earlier in the task.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def scratch_read(self, root: Path, path: str, seen: set[str] | None = None, lines: list[int] | None = None,
+                     name: str = "") -> Cost:
+        if self.scratch_mode != "grep":
+            return self.read_whole(root, path)
+        if seen is not None:
+            if path in seen:
+                return Cost()  # already in context this task
+            seen.add(path)
+        text = (root / path).read_text(errors="replace").splitlines()
+        if len(text) <= READ_WINDOW:
+            return self.read_whole(root, path)  # a window would be the whole file
+        if lines is None:
+            return self.grep_definitions(root, path, text)
+        return self.grep_window(path, text, lines, name)
+
+    # Input: path (str), text (list[str]), lines (list[int]), name (str)
+    # Output: Cost
+    # Processing: grep -n the file for a function's name, then Read windows of READ_WINDOW lines from where it starts to its end.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def grep_window(self, path: str, text: list[str], lines: list[int], name: str) -> Cost:
+        import re
+
+        word = re.compile(rf"\b{re.escape(name)}\b") if name else None
+        hits = [f"{n}:{line.strip()[:200]}" for n, line in enumerate(text, 1) if word and word.search(line)][:GREP_LINES]
+        grep = self.call("Grep", pattern=name, path=path, **{"-n": True}, output_mode="content")
+        start, end = lines
+        reads = max(1, -(-(end - start + 1) // READ_WINDOW))
+        window = "\n".join(text[start - 1:start - 1 + reads * READ_WINDOW])
+        read = reads * self.call("Read", file_path=path, offset=start, limit=READ_WINDOW)
+        return Cost(input=self.n("\n".join(hits)) + self.n(window), output=grep + read)
+
+    # Input: root (Path), path (str), text (list[str])
+    # Output: Cost
+    # Processing: grep -n a file for its definition lines (each definition's first line, no ranges), or read it whole when it has none.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def grep_definitions(self, root: Path, path: str, text: list[str]) -> Cost:
+        from ml.evaluation.token_savings import definitions
+
+        _, outline = self.file(root, path)
+        starts = sorted({item["lines"][0] for item in definitions(outline)})
+        if not starts:
+            return self.read_whole(root, path)
+        hits = [f"{n}:{text[n - 1].strip()[:200]}" for n in starts if n <= len(text)]
+        grep = self.call("Grep", pattern=DEFINITION_PATTERN, path=path, **{"-n": True}, output_mode="content")
+        return Cost(input=self.n("\n".join(hits)), output=grep)
+
+    # Input: step (Step)
+    # Output: Step
+    # Processing: Charge both arms for re-sending what they read on each later turn of the task (turns - 1 times its input).
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def with_context(self, step: Step) -> Step:
+        if self.turns > 1:
+            extra = self.turns - 1
+            step.scratch = step.scratch + Cost(input=extra * step.scratch.input)
+            step.plovane = step.plovane + Cost(input=extra * step.plovane.input)
+        return step
 
     # ------------------------------------------------------------ build
 
@@ -230,8 +355,10 @@ class Bench:
         text = (root / spec.path).read_text(errors="replace")
         write = Cost(output=self.n(text))
         scratch, plovane = write, write
+        seen: set[str] = set()
         for dep in spec.deps:
-            scratch = scratch + self.read_whole(root, dep)
+            scratch = scratch + (self.read_whole(root, dep) if dep in spec.detail_deps
+                                 else self.scratch_read(root, dep, seen))
             plovane = plovane + (self.read_whole(root, dep) if dep in spec.detail_deps else self.read_outline(root, dep))
         return Step("code", spec.path, scratch, plovane)
 
@@ -371,7 +498,7 @@ class Bench:
     # Changed by: Claude
     # Date: 2026-12-21
     def maintenance(self, project: Project, rng: random.Random) -> list[Step]:
-        from ml.serving.outline import read_lines
+        from ml.serving.outline import read_lines, symbol_name
 
         root = Path(project.root)
         by_role: dict[str, list[FileSpec]] = {}
@@ -395,13 +522,15 @@ class Bench:
                         continue
                     item = rng.choice(items)
                 change = Cost(output=self.n(read_lines(root / spec.path, *item["lines"])["code"]) + self.call("Edit", file_path=spec.path))
-                steps.append(Step("edit", spec.path, self.read_whole(root, spec.path) + change,
-                                  self.read_for_change(root, spec.path, item["lines"]) + change,
+                scratch_read = self.scratch_read(root, spec.path, set(), item["lines"], symbol_name(item["sig"]))
+                steps.append(Step("edit", spec.path, scratch_read + change,
+                                  self.read_for_change(root, spec.path, item["lines"], symbol_name(item["sig"])) + change,
                                   note=item["sig"][:60]))
             elif kind == "add-field":
                 entity = rng.choice(by_role["model"]).entity
                 touched = [s for s in project.files if s.entity == entity and s.role in ("model", "service", "routes", "test")]
                 scratch = plovane = Cost()
+                seen: set[str] = set()
                 for spec in touched:
                     # What changes: the model's class or field list, the service's prepare(), the test sample.
                     items = self.functions(root, spec.path)
@@ -410,16 +539,19 @@ class Bench:
                     if spec.role == "routes":
                         part_cost, write = Cost(), 0  # routes pass every field through: read the outline only to check
                         plovane = plovane + self.read_outline(root, spec.path)
-                        scratch = scratch + self.read_whole(root, spec.path)
+                        scratch = scratch + self.scratch_read(root, spec.path, seen)
                         continue
                     if target:
                         code = read_lines(root / spec.path, *target["lines"])["code"]
                         write = self.n(code) // 4 + self.call("Edit", file_path=spec.path)  # a few lines change
-                        plovane = plovane + self.read_for_change(root, spec.path, target["lines"])
+                        plovane = plovane + self.read_for_change(root, spec.path, target["lines"], symbol_name(target["sig"]))
+                        scratch = scratch + self.scratch_read(root, spec.path, seen, target["lines"],
+                                                              symbol_name(target["sig"]))
                     else:
                         write = self.n(text) // 8 + self.call("Edit", file_path=spec.path)
                         plovane = plovane + self.read_whole(root, spec.path)
-                    scratch = scratch + self.read_whole(root, spec.path)
+                        scratch = scratch + (Cost() if spec.path in seen else self.read_whole(root, spec.path))
+                        seen.add(spec.path)
                     scratch, plovane = scratch + Cost(output=write), plovane + Cost(output=write)
                 steps.append(Step("add-field", entity, scratch, plovane, note=f"{len(touched)} files"))
             else:
@@ -432,11 +564,15 @@ class Bench:
                 svc_example = self.pick(svc_items, ("change", "create")) or (svc_items[0] if svc_items else None)
                 new_rule = self.n(read_lines(root / service.path, *svc_example["lines"])["code"]) if svc_example else 80
                 write = Cost(output=new_handler + new_rule + 2 * self.call("Edit", file_path=route.path))
-                scratch = self.read_whole(root, route.path) + self.read_whole(root, service.path) + write
+                scratch = write
+                for spec, ex in ((route, example), (service, svc_example)):
+                    scratch = scratch + self.scratch_read(root, spec.path, set(), ex["lines"] if ex else None,
+                                                          symbol_name(ex["sig"]) if ex else "")
                 plovane = write
-                plovane = plovane + (self.read_for_change(root, route.path, example["lines"]) if example
+                plovane = plovane + (self.read_for_change(root, route.path, example["lines"], symbol_name(example["sig"])) if example
                                      else self.read_outline(root, route.path))
-                plovane = plovane + (self.read_for_change(root, service.path, svc_example["lines"]) if svc_example
+                plovane = plovane + (self.read_for_change(root, service.path, svc_example["lines"],
+                                                           symbol_name(svc_example["sig"])) if svc_example
                                      else self.read_outline(root, service.path))
                 steps.append(Step("add-endpoint", route.path, scratch, plovane))
         return steps
@@ -477,6 +613,7 @@ class Bench:
         paths = dict.fromkeys(f.path for f in project.files)  # helpers sharing a utility module count it once
         lines = sum(len((root / path).read_text(errors="replace").splitlines()) for path in paths)
         report = ProjectReport(project.name, project.language, project.size, len(project.files), lines)
+        self.miss_rng = random.Random(f"miss:{self.miss_seed}:{project.name}:{seed}")  # same draws in any project order
         for spec in project.files:
             if spec.role == "config":
                 report.steps.append(self.config_step(project, spec))
@@ -485,6 +622,7 @@ class Bench:
             else:
                 report.steps.append(self.code_step(project, spec))
         report.steps.extend(self.maintenance(project, random.Random(f"{project.name}:{seed}")))
+        report.steps = [self.with_context(step) for step in report.steps]
         return report
 
 
@@ -584,6 +722,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--profile", choices=PROFILES, default="default",
                         help="default: every file short (results v1-v3); realistic: file lengths as measured in real "
                              "projects (results v4)")
+    parser.add_argument("--scratch", choices=("whole", "grep"), default="whole",
+                        help="scratch agent: whole = reads whole files (v1-v4); grep = greps, reads windows, remembers "
+                             "files within a task (v5)")
+    parser.add_argument("--turns", type=int, default=1,
+                        help=f"turns per task; what is read is re-sent each later turn, both arms (v5 uses {TURNS_PER_TASK})")
+    parser.add_argument("--miss-rate", type=float, default=0.0,
+                        help=f"chance Plovane's read_lines misses and it reads the whole file (v5 uses {MISS_RATE})")
+    parser.add_argument("--miss-seed", type=int, default=0)
+    parser.add_argument("--plovane-symbol", action="store_true",
+                        help="the task names the function (as --scratch grep assumes): Plovane calls read_symbol, as the "
+                             "server instructs, instead of outline + read_lines (v5)")
     args = parser.parse_args(argv)
     os.environ.setdefault("PLOVANE_LIVE_GITHUB", "0")  # no live GitHub fallback: the library alone, repeatable
 
@@ -598,7 +747,8 @@ def main(argv: list[str] | None = None) -> None:
     shared: Bench | None = None
     report_md = []
     for small in args.small_file_lines:
-        bench = Bench(engine, tools, small_file_lines=small)
+        bench = Bench(engine, tools, small_file_lines=small, scratch=args.scratch, turns=args.turns,
+                      miss_rate=args.miss_rate, miss_seed=args.miss_seed, symbol=args.plovane_symbol)
         if shared:  # same searches and test verdicts: only the reading rule changes
             bench.searches, bench.verdicts = shared.searches, shared.verdicts
         shared = bench
@@ -614,7 +764,12 @@ def main(argv: list[str] | None = None) -> None:
         summary = summarise(reports, bench, {"tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO,
                                              "min_lines": MIN_LINES, "config_min_lines": CONFIG_MIN_LINES,
                                              "edit_tasks": EDIT_TASKS, "profile": args.profile,
-                                             "small_file_lines": small, "seconds": round(time.time() - started)})
+                                             "small_file_lines": small, "seconds": round(time.time() - started),
+                                             **({"scratch": args.scratch, "turns": args.turns, "miss_rate": args.miss_rate,
+                                                 "miss_seed": args.miss_seed, "plovane_misses": bench.misses,
+                                                 "plovane_symbol": args.plovane_symbol}
+                                                if (args.scratch, args.turns, args.miss_rate, args.plovane_symbol)
+                                                != ("whole", 1, 0.0, False) else {})})
         tag = f"small{small}"
         (out / f"summary_{tag}.json").write_text(json.dumps(summary, indent=2))
         (out / f"steps_{tag}.json").write_text(json.dumps([{"project": r.name, "steps": [asdict(s) for s in r.steps]}

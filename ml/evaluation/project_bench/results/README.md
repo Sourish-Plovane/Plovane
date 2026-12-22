@@ -96,3 +96,34 @@ What it says, honestly:
 - The library still saves nothing: helpers and configs are unchanged from v3 (only parse_csv_line is over 15 lines; all 8 searches advised "write", -1.4% on helpers). The saving here is all outline/read_lines.
 - Assumptions that favour Plovane and are not measured: the scratch agent reads every file it builds on in full every time (no memory of files already in context), and the Plovane agent reads exactly the outline and the right lines, with no wasted look-ups. Both are the same as in v1-v3, but bigger files make them matter more.
 - The grown code is template-generated: regular, with many small functions per file. Real large files have longer, more varied functions, which would make outlines relatively cheaper than here. That is not measured either. The generated tail is also slightly short of the real one (p95 915 vs 1034, p99 1323 vs 1549), which leans conservative.
+
+## v5: stress-testing the v4 saving (2026-12-22)
+
+**Why.** v4's +17.5% rests on two assumptions that favour Plovane: the scratch agent reads every file it touches in full, and the Plovane agent reads exactly the right lines first time. v5 adds opt-in flags to `bench.py` that remove each one; with no flags the bench is unchanged (checked: the HEAD bench and the new one give byte-identical steps and summary on the same generated projects. The v4 row below differs from the published v4 by at most 1 point only because the outline header carries the projects' folder path, and these runs wrote projects to a different folder).
+
+**Assumptions, plainly:**
+- `--scratch grep` (stronger scratch, like Claude Code): the task names the function to change. The agent greps the file for that name (cost: the Grep call out, the matching lines in) and Reads windows of 80 lines from where the definition starts until its end (Read with offset/limit). For files it only builds on (writing new code, checking routes) it greps their definition lines (each definition's first line, no ranges or docstrings): a free, poor man's outline. Files of 80 lines or fewer are read whole. It never reads a file twice within one task (in this bench no task re-reads a file, so this memory changes nothing).
+- `--turns 3` (context charge, both arms the same): a task takes 3 turns (look, change, check). What is read in a task is re-sent as input on each later turn, so every input token of a step is charged 2 more times, in both arms. Priced at the full input price: no prompt-caching discount (with caching, re-sent tokens cost about a tenth, and this charge would shrink). Not measured: an assumption.
+- `--plovane-symbol`: since the grep agent is told the function's name, the Plovane agent is too, and does what the server instructs for a known name: `read_symbol(path, name)` instead of outline + read_lines (if the name is ambiguous and the first match is the wrong definition, it then reads the right lines too).
+- `--miss-rate 0.2`: each targeted Plovane read (read_lines or read_symbol) misses with probability 0.2, drawn from a seeded RNG per project (`--miss-seed`, default 0); a miss pays for the wrong lines and then reads the whole file. The navigation study (study_2026_12/data/nav_results.json) found the named symbol in 1718 of 1725 tasks (0.4% misses), but that is the tool resolving a given name, not an agent picking lines from an outline, so the task's conservative 20% is used; 5% is shown as a sensitivity. The grep arm is never charged a miss.
+
+Command: `python -m ml.evaluation.project_bench.bench --profile realistic --sizes small medium large --seeds 1 2 --small-file-lines 80` plus the flags shown. Files: v5/REPORT.md, v5/summary_*.json (one per row), v5/steps_grep_context3_symbol_miss20.json. Saved = 1 - plovane/scratch, so **a negative number means Plovane cost more**.
+
+| run | flags | writing code | build total | maintenance | everything (mean) | everything (pooled) | Plovane misses |
+|---|---|---|---|---|---|---|---|
+| v4 baselines (scratch reads whole files; Plovane exact) | `none` | +9.7% | +9.5% | +40.3% | **+17.5%** | +15.7% | 0 |
+| + per-turn context, 3 turns/task, both arms | `--turns 3` | +19.9% | +19.6% | +47.5% | **+30.1%** | +28.5% | 0 |
+| stronger scratch (grep + windows + memory) + context; Plovane outline + read_lines as v4 | `--scratch grep --turns 3` | -8.0% | -7.9% | -61.3% | **-19.2%** | -16.6% | 0 |
+| stronger scratch + context; Plovane uses read_symbol for the named function | `--scratch grep --turns 3 --plovane-symbol` | -8.0% | -7.9% | +32.3% | **+0.6%** | -2.1% | 0 |
+| imperfect Plovane: 20% of targeted reads miss, then whole file | `--miss-rate 0.2` | +9.7% | +9.5% | +22.5% | **+12.8%** | +12.4% | 147 |
+| both: stronger scratch + context + 20% misses (outline + read_lines) | `--scratch grep --turns 3 --miss-rate 0.2` | -8.0% | -7.9% | -122.5% | **-32.4%** | -25.9% | 147 |
+| both: stronger scratch + context + read_symbol + 20% misses | `--scratch grep --turns 3 --plovane-symbol --miss-rate 0.2` | -8.0% | -7.9% | -28.9% | **-12.5%** | -11.5% | 147 |
+| sensitivity: as above with 5% misses | `--scratch grep --turns 3 --plovane-symbol --miss-rate 0.05` | -8.0% | -7.9% | +14.3% | **-3.0%** | -5.0% | 40 |
+
+What it says, honestly:
+- **The v4 headline does not survive a grep-first baseline.** Against an agent that greps and reads 80-line windows, outline + read_lines loses badly (-19.2% overall, maintenance -61%: an outline of a 500-line file costs more than a grep plus one window). The v4 saving came from the whole-file baseline, not from outlines being cheaper than what a careful agent does.
+- Writing new code is -8% against the grep agent in every grep row: grepping definition lines is cheaper than Plovane's outline (which carries line ranges and docstrings). Whether the outline's extra content saves later look-ups is not modelled.
+- When Plovane is given the same knowledge (the function's name) and uses read_symbol as the server says, maintenance saves +32% even against the grep agent, but overall is break-even (+0.6% mean, -2.1% pooled) because of the -8% on writing code.
+- Imperfect Plovane: 20% misses with whole-file recovery cut the v4 result from +17.5% to +12.8% against the original baseline. Combined with the strong baseline it is -12.5% (read_symbol) or -32.4% (outline). At 5% misses the strongest Plovane variant is -3.0%.
+- The per-turn context charge alone raises the v4 saving (+30.1%), since it multiplies input, which is what Plovane saves; it is applied identically to both arms.
+- **Defensible claim from this bench:** against a whole-file reader Plovane saves 13-30%; against a careful grep-first agent it is roughly break-even at best (read_symbol, few misses) and loses with outline + read_lines. The library (helpers, configs) still saves nothing here. Next: make writing-code cheaper (an outline without docstrings or ranges for build-on files) and prefer read_symbol whenever the name is known.
