@@ -18465,6 +18465,72 @@
   }
  },
  "blocks": {
+  "about-css": {
+   "h": 60,
+   "id": "about-css",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "css",
+    "summary": "Input: about.html, on top of landing.css (tokens, nav, footer) Output: The About us page layout: a\u2026",
+    "summary_by": "parser",
+    "summary_hash": "d11be34c5e99"
+   },
+   "name": "about.css",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/about.css",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 48.0
+  },
+  "about-html": {
+   "h": 60,
+   "id": "about-html",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: About us | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "7a5d25038ce6"
+   },
+   "name": "about.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/about.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 48.0
+  },
+  "about-js": {
+   "h": 60,
+   "id": "about-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Input: The loaded About us page Output: The current year in the footer Processing: Writes this\u2026",
+    "summary_by": "parser",
+    "summary_hash": "5dc4daa197da"
+   },
+   "name": "about.js",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/about.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 388.0,
+   "y": 48.0
+  },
   "access-py": {
    "h": 60,
    "id": "access-py",
@@ -19028,7 +19094,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 572.0,
    "y": 48.0
   },
   "auth-js": {
@@ -19050,8 +19116,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 48.0
+   "x": 20.0,
+   "y": 132.0
   },
   "auth-py": {
    "h": 60,
@@ -19644,6 +19710,72 @@
    "x": 20.0,
    "y": 132.0
   },
+  "book-demo-html": {
+   "h": 60,
+   "id": "book-demo-html",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: Book a demo | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "e568544adebc"
+   },
+   "name": "book-demo.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/book-demo.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 132.0
+  },
+  "book-demo-js": {
+   "h": 60,
+   "id": "book-demo-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Input: The visitor's age answer and consent on book-demo.html, and the link in booking-config.js Output: The\u2026",
+    "summary_by": "parser",
+    "summary_hash": "13b344ea0e0b"
+   },
+   "name": "book-demo.js",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/book-demo.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 388.0,
+   "y": 132.0
+  },
+  "booking-config-js": {
+   "h": 60,
+   "id": "booking-config-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "The demo booking link that book-demo.html embeds once a visitor passes the age and consent check\u2026",
+    "summary_by": "parser",
+    "summary_hash": "efd43896044f"
+   },
+   "name": "booking-config.js",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/booking-config.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 572.0,
+   "y": 132.0
+  },
   "calibration-py": {
    "h": 60,
    "id": "calibration-py",
@@ -20155,6 +20287,28 @@
    "w": 160,
    "x": 388.0,
    "y": 368.0
+  },
+  "cookies-html-2": {
+   "h": 60,
+   "id": "cookies-html-2",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: Cookies | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "12d663794cdf"
+   },
+   "name": "cookies.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/cookies.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 216.0
   },
   "credentials-py": {
    "h": 60,
@@ -21082,7 +21236,7 @@
    "status": "built",
    "style": {},
    "symbol": null,
-   "w": 384.0,
+   "w": 752.0,
    "x": 796.0,
    "y": 368.0
   },
@@ -21481,7 +21635,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Code with AI, confidently.",
     "summary_by": "parser",
-    "summary_hash": "2581ea44df8f"
+    "summary_hash": "1cd653f17694"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -21491,8 +21645,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 132.0
+   "x": 204.0,
+   "y": 216.0
   },
   "index-html-8": {
    "h": 60,
@@ -22309,9 +22463,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Input: The landing page markup Output: The look of the Plovane landing page Processing: Light, calm\u2026",
+    "summary": "Input: The landing page and the legal pages Output: The look of the Plovane site Processing\u2026",
     "summary_by": "parser",
-    "summary_hash": "c8fe1d01e73e"
+    "summary_hash": "e4d03b9b1ff8"
    },
    "name": "landing.css",
    "parent": "frontend-landing-film",
@@ -22321,8 +22475,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 132.0
+   "x": 388.0,
+   "y": 216.0
   },
   "landing-js": {
    "h": 60,
@@ -22353,9 +22507,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "Input: Scrolling, menu and play clicks, and the beta application form Output: Revealed sections, the film\u2026",
+    "summary": "Input: Scrolling, resizing, menu, carousel and play clicks, and the beta application form Output: The drawn\u2026",
     "summary_by": "parser",
-    "summary_hash": "6fcbabb1092d"
+    "summary_hash": "c31dbef76757"
    },
    "name": "landing.js",
    "parent": "frontend-landing-film",
@@ -22365,7 +22519,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 572.0,
    "y": 216.0
   },
   "language-py": {
@@ -22739,8 +22893,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 216.0
+   "x": 20.0,
+   "y": 300.0
   },
   "login-html": {
    "h": 60,
@@ -22761,7 +22915,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 300.0
   },
   "logs-py": {
@@ -23622,7 +23776,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 300.0
   },
   "pipeline-py": {
@@ -23829,6 +23983,28 @@
    "w": 160,
    "x": 388.0,
    "y": 452.0
+  },
+  "privacy-html-2": {
+   "h": 60,
+   "id": "privacy-html-2",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: Privacy | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "5d83f17a7381"
+   },
+   "name": "privacy.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/privacy.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 572.0,
+   "y": 300.0
   },
   "project-py": {
    "h": 60,
@@ -24809,6 +24985,28 @@
    "x": 20.0,
    "y": 536.0
   },
+  "supabase-config-js-2": {
+   "h": 60,
+   "id": "supabase-config-js-2",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Supabase project the beta form writes to.",
+    "summary_by": "parser",
+    "summary_hash": "f22f7ded9e7a"
+   },
+   "name": "supabase-config.js",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/supabase-config.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 384.0
+  },
   "supabase-py": {
    "h": 60,
    "id": "supabase-py",
@@ -24984,6 +25182,28 @@
    "w": 160,
    "x": 204.0,
    "y": 536.0
+  },
+  "terms-html-2": {
+   "h": 60,
+   "id": "terms-html-2",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: Terms | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "c4e570143ea4"
+   },
+   "name": "terms.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/terms.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 384.0
   },
   "test-agent-access-map-py": {
    "h": 60,
@@ -26827,7 +27047,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 388.0,
    "y": 384.0
   },
   "view-py": {

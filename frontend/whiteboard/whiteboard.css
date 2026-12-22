@@ -1383,6 +1383,33 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     gap:8px;
     margin-top:14px;
 }
+/* /template list: one row per template, picking one starts /template apply in the prompt */
+.modal-body .template-list {
+    display:grid;
+    gap:6px;
+}
+.modal-body .template-row {
+    display:grid;
+    gap:1px;
+    width:100%;
+    text-align:left;
+    padding:9px 12px;
+    border:1px solid #e9eaf0;
+    border-radius:8px;
+    background:#fff;
+    color:#2b2f38;
+    line-height:1.45;
+    cursor:pointer;
+}
+.modal-body .template-row:hover,.modal-body .template-row:focus-visible {
+    border-color:var(--accent);
+    background:var(--accent-soft);
+}
+.template-row b { font-size:12px; }
+.template-row span { font-size:11px; color:#5c6270; }
+.template-row small { font-size:10px; color:#9ba0aa; }
+body[data-theme="dark"] .modal-body .template-row { background:#22252d; border-color:#383c47; color:#e5e7ee; }
+body[data-theme="dark"] .template-row span { color:#b4b9c4; }
 .modal-actions .secondary {
     background:#f0eff5;
     color:#5c6270;

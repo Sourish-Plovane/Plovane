@@ -7,7 +7,7 @@ Processing: Switches overlays with /overlay on|off, asks Plovane's AI for new on
   number of requests on it, split into numbered arrows (one per API request) once you zoom in far enough or click it.
   Outside AI tools get no whiteboard controls: only Plovane changes the whiteboard.
 Changed by: Claude Code
-Date: 2026-12-12
+Date: 2026-12-21
 */
 
 (() => {
@@ -186,15 +186,114 @@ Date: 2026-12-12
     const k = 1 / Math.max(Math.abs(dx) / (r.w / 2) || 0, Math.abs(dy) / (r.h / 2) || 0, 1e-6)
     return [cx + dx * Math.min(k, 1), cy + dy * Math.min(k, 1)]
   }
+  const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1
+
+  /**
+   * Input: pts (number[][]: corners of a polyline), r (number: corner radius)
+   * Output: string
+   * Processing: SVG path data for the polyline with each corner rounded.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function rounded(pts, r) {
+    return pts.map((p, i) => {
+      if (!i) return `M${p[0]} ${p[1]}`
+      if (i === pts.length - 1) return `L${p[0]} ${p[1]}`
+      const [px, py] = pts[i - 1], [qx, qy] = pts[i + 1]
+      const d1 = Math.hypot(p[0] - px, p[1] - py) || 1, d2 = Math.hypot(qx - p[0], qy - p[1]) || 1, k = Math.min(r, d1 / 2, d2 / 2)
+      return `L${p[0] - (p[0] - px) / d1 * k} ${p[1] - (p[1] - py) / d1 * k} Q${p[0]} ${p[1]} ${p[0] + (qx - p[0]) / d2 * k} ${p[1] + (qy - p[1]) / d2 * k}`
+    }).join(' ')
+  }
+
+  /**
+   * Input: scale (number: the current zoom)
+   * Output: object { boxes (rect[]: section titles), runs (object[]: straight runs of the board's routed arrows) }
+   * Processing: What else is drawn on the board, in board units, for overlay arrows to stay clear of.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function drawnAlready(scale) {
+    const origin = world?.getBoundingClientRect(), boxes = [], runs = []
+    if (!origin) return { boxes, runs }
+    document.querySelectorAll('#canvas-world .wb-section > header').forEach(head => {
+      const parts = [...head.children].map(c => c.getBoundingClientRect()).filter(r => r.width)
+      if (!parts.length) return
+      const left = Math.min(...parts.map(r => r.left)), right = Math.max(...parts.map(r => r.right))
+      const top = Math.min(...parts.map(r => r.top)), bottom = Math.max(...parts.map(r => r.bottom))
+      boxes.push({ x: (left - origin.left) / scale, y: (top - origin.top) / scale, w: (right - left) / scale, h: (bottom - top) / scale })
+    })
+    document.querySelectorAll('#connections path.routed').forEach(path => {
+      const pts = ((path.getAttribute('d') || '').match(/[ML][^MLQ]*|Q[^MLQ]*/g) || []).map(part => part.match(/-?[\d.]+/g)?.map(Number).slice(-2)).filter(p => p?.length === 2)
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]]
+        if (Math.abs(a[1] - b[1]) < 0.5 && Math.abs(a[0] - b[0]) > 1) runs.push({ flat: true, at: a[1], from: a[0], to: b[0] })
+        else if (Math.abs(a[0] - b[0]) < 0.5 && Math.abs(a[1] - b[1]) > 1) runs.push({ flat: false, at: a[0], from: a[1], to: b[1] })
+      }
+    })
+    return { boxes, runs }
+  }
+
+  /**
+   * Input: A, B (rect: the cards an arrow joins), boxes (rect[]: every card on screen), used (object[]: runs already
+   *   taken by earlier arrows, added to), unit (number: one screen pixel), lane (number: offset within its bundle),
+   *   t (number: where along the arrow its number sits, 0-1)
+   * Output: object { d (SVG path data), x, y (where the number goes) }
+   * Processing: A straight arrow when no other card is in the way; else the shortest detour over, under, left or right
+   *   of the cards between, through a gap no earlier arrow uses, so an arrow never runs across a card or its label.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function route(A, B, boxes, used, unit, lane, t) {
+    const pad = unit * 8, others = boxes.filter(r => r !== A && r !== B && !inside(A, r) && !inside(B, r) && !inside(r, A) && !inside(r, B))
+    const hit = (x1, y1, x2, y2) => others.some(r => {
+      for (let s = 0; s <= 1.0001; s += 0.05) {
+        const x = x1 + (x2 - x1) * s, y = y1 + (y2 - y1) * s
+        if (x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad) return true
+      }
+      return false
+    })
+    const ax = A.x + A.w / 2, ay = A.y + A.h / 2, bx = B.x + B.w / 2, by = B.y + B.h / 2
+    const len = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / len * lane, ny = (bx - ax) / len * lane
+    const [x1, y1] = edge(A, bx, by), [x2, y2] = edge(B, ax, ay)
+    if (!hit(x1 + nx, y1 + ny, x2 + nx, y2 + ny)) {
+      const sx = x1 + nx, sy = y1 + ny, ex = x2 + nx, ey = y2 + ny
+      return { d: `M${sx} ${sy} L${ex} ${ey}`, x: sx + (ex - sx) * t, y: sy + (ey - sy) * t }
+    }
+    const taken = (flat, at, from, to) => used.some(u => u.flat === flat && Math.abs(u.at - at) < unit * 16 &&
+      Math.min(from, to) < Math.max(u.from, u.to) && Math.max(from, to) > Math.min(u.from, u.to))
+    // Over and under run flat between the two cards' tops or bottoms; left and right run upright beside them.
+    const sides = [
+      { flat: true, dir: -1, base: Math.min(A.y, B.y), a: [ax + lane, A.y], b: [bx + lane, B.y] },
+      { flat: true, dir: 1, base: Math.max(A.y + A.h, B.y + B.h), a: [ax + lane, A.y + A.h], b: [bx + lane, B.y + B.h] },
+      { flat: false, dir: -1, base: Math.min(A.x, B.x), a: [A.x, ay + lane], b: [B.x, by + lane] },
+      { flat: false, dir: 1, base: Math.max(A.x + A.w, B.x + B.w), a: [A.x + A.w, ay + lane], b: [B.x + B.w, by + lane] }]
+    let best = null
+    for (const s of sides) {
+      for (let k = 1; k <= 12; k++) {
+        const at = s.base + s.dir * unit * (14 + 18 * k)
+        const p1 = s.flat ? [s.a[0], at] : [at, s.a[1]], p2 = s.flat ? [s.b[0], at] : [at, s.b[1]]
+        if (taken(s.flat, at, s.flat ? p1[0] : p1[1], s.flat ? p2[0] : p2[1])) continue
+        if (hit(...s.a, ...p1) || hit(...p1, ...p2) || hit(...p2, ...s.b)) continue
+        const cost = Math.hypot(p1[0] - s.a[0], p1[1] - s.a[1]) + Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) + Math.hypot(s.b[0] - p2[0], s.b[1] - p2[1])
+        if (!best || cost < best.cost) best = { cost, s, at, pts: [s.a, p1, p2, s.b] }
+        break
+      }
+    }
+    if (!best) return { d: `M${x1 + nx} ${y1 + ny} L${x2 + nx} ${y2 + ny}`, x: x1 + nx + (x2 - x1) * t, y: y1 + ny + (y2 - y1) * t }
+    const [, p1, p2] = best.pts
+    used.push({ flat: best.s.flat, at: best.at, from: best.s.flat ? p1[0] : p1[1], to: best.s.flat ? p2[0] : p2[1] })
+    return { d: rounded(best.pts, unit * 12), x: p1[0] + (p2[0] - p1[0]) * t, y: p1[1] + (p2[1] - p1[1]) * t }
+  }
 
   /**
    * Input: none
    * Output: none
    * Processing: Draw every arrow overlay that is on. Arrows between the same two blocks on screen form one bundle with
    *   the number of requests on it; a bundle long enough on screen (or clicked) splits into one numbered arrow per
-   *   request, each labelled with what it calls, how often, and whether the last call passed.
+   *   request, each labelled with what it calls, how often, and whether the last call passed. Each arrow is routed
+   *   around the cards between its ends (route).
    * Changed by: Claude Code
-   * Date: 2026-12-10
+   * Date: 2026-12-21
    */
   function drawArrows() {
     st.drawQueued = false
@@ -212,7 +311,7 @@ Date: 2026-12-12
     if (!layers.length) { svg.innerHTML = ''; legend.hidden = true; return }
     // One unit is one screen pixel at the current zoom, so numbers and labels stay readable at any zoom level.
     let html = '', defs = '', legendRows = []
-    const unit = 1 / scale
+    const unit = 1 / scale, drawn = drawnAlready(scale), boxes = [...items.values()].map(i => i.rect).concat(drawn.boxes), used = drawn.runs
     for (const { id, spec, list } of layers) {
       const color = colorOf(spec)
       const groups = new Map()
@@ -226,13 +325,13 @@ Date: 2026-12-12
       for (const [key, g] of groups) {
         const A = items.get(g.sId).rect, B = items.get(g.tId).rect
         const [x1, y1] = edge(A, B.x + B.w / 2, B.y + B.h / 2), [x2, y2] = edge(B, A.x + A.w / 2, A.y + A.h / 2)
-        const len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len, ny = (x2 - x1) / len
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1
         const fan = g.arrows.length === 1 || st.expanded.has(`${id}|${key}`) || len * scale > FAN_OUT_PX
         const total = g.arrows.reduce((n, a) => n + (a.count || 0), 0), failed = g.arrows.some(a => a.status === 'fail')
         if (!fan) {
-          const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, c = failed ? STATUS_COLOR.fail : color
+          const r = route(A, B, boxes, used, unit, 0, 0.5), mx = r.x, my = r.y, c = failed ? STATUS_COLOR.fail : color
           html += `<g class="ex-bundle" data-ex-expand="${esc(`${id}|${key}`)}" style="--c:${c}"><title>${esc(spec.label)}: ${g.arrows.length} between these blocks. Zoom in or click to split them.</title>
-            <path d="M${x1} ${y1} L${x2} ${y2}" stroke-width="${unit * 5}" marker-end="url(#ex-head-${esc(id)})"/>
+            <path d="${r.d}" stroke-width="${unit * 5}" marker-end="url(#ex-head-${esc(id)})"/>
             <circle cx="${mx}" cy="${my}" r="${unit * 13}"/><text x="${mx}" y="${my}" font-size="${unit * 13}">${g.arrows.length}</text>
             ${total ? `<text class="sub" x="${mx}" y="${my + unit * 24}" font-size="${unit * 11}">${total} call${total === 1 ? '' : 's'}</text>` : ''}</g>`
           continue
@@ -240,14 +339,13 @@ Date: 2026-12-12
         const gap = Math.min(unit * 30, (Math.min(A.h, A.w, B.h, B.w) * 0.8) / Math.max(1, g.arrows.length))
         g.arrows.forEach((a, i) => {
           const off = (i - (g.arrows.length - 1) / 2) * gap
-          const ax = x1 + nx * off, ay = y1 + ny * off, bx = x2 + nx * off, by = y2 + ny * off
-          const t = 0.5 + ((i % 3) - 1) * 0.12, lx = ax + (bx - ax) * t, ly = ay + (by - ay) * t
+          const t = 0.5 + ((i % 3) - 1) * 0.12, r = route(A, B, boxes, used, unit, off, t), lx = r.x, ly = r.y
           const c = STATUS_COLOR[a.status] || color
           const label = `${a.label || ''}${a.count ? ` · ${a.count}` : ''}${a.fails ? ` · ${a.fails} failed` : ''}`
           const target = boardBlocks()[a.target]
           html += `<g class="ex-arrow" style="--c:${c}" ${a.endpoint ? `data-ex-endpoint="${esc(a.endpoint)}"` : `data-ex-go="${esc(a.target)}"`}>
             <title>${esc(`${a.number}. ${a.label || ''} → ${target?.name || a.target}${a.count ? `\n${a.count} request${a.count === 1 ? '' : 's'}${a.fails ? `, ${a.fails} failed` : ''}` : '\nNo requests seen yet'}`)}</title>
-            <path d="M${ax} ${ay} L${bx} ${by}" stroke-width="${unit * 2.2}" marker-end="url(#ex-head-${esc(id)})"/>
+            <path d="${r.d}" stroke-width="${unit * 2.2}" marker-end="url(#ex-head-${esc(id)})"/>
             <circle cx="${lx}" cy="${ly}" r="${unit * 10}"/><text x="${lx}" y="${ly}" font-size="${unit * 11}">${a.number}</text>
             <text class="tag" x="${lx + unit * 14}" y="${ly}" font-size="${unit * 12}">${esc(label)}</text></g>`
         })

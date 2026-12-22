@@ -3,7 +3,7 @@ Input: The overlay bar, the start card and the arrow overlay layer from explorer
 Output: Their look: a chip bar under the toolbar, a centred dark-accented card, numbered arrows and a legend
 Processing: Styles that sit on top of the whiteboard without moving anything it already draws
 Changed by: Claude Code
-Date: 2026-12-10
+Date: 2026-12-21
 */
 
 /* ---------------------------------------------------------------- Overlay bar */
@@ -194,13 +194,14 @@ Date: 2026-12-10
 .ex-arrows .ex-bundle path { opacity:.55; stroke-linecap:round; }
 .ex-arrows .ex-bundle:hover path { opacity:.8; }
 
+/* Sits above the + Blocks tray and stops short of the AI palette centred on the left edge. */
 .ex-legend {
     position:absolute;
     z-index:3;
     left:14px;
-    bottom:52px;
+    bottom:84px;
     width:260px;
-    max-height:44%;
+    max-height:max(96px, calc(50% - 150px));
     overflow:auto;
     padding:10px;
     border:1px solid var(--line);
