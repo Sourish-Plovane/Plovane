@@ -4,13 +4,15 @@ Output: exit code 0 and "grouping.js ok" when every check passes (node:assert th
 Processing: Crowded levels (a 43-file tests folder, a 60-file mixed folder, 300 files, a level of 11 folders held to
   3 cards) are grouped and every level of the result, nested groups included, is checked: at most the limit, no
   group of one, every block shown exactly once, role names kept, and range/language groups named from their files.
+  Also: a widely imported file does not lead a cluster, linked clusters gather into one card before name ranges,
+  and tests and build folders never gather with code.
 Run: node frontend/whiteboard/tests/grouping.test.js
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
 globalThis.PlovaneNaming = require('../naming.js');
-const { group, MAX_CARDS, leafPaths } = require('../grouping.js');
+const { group, clusters, MAX_CARDS, leafPaths } = require('../grouping.js');
 const MIN_GROUP = 4;
 const ROLE_NAMES = new Set(['Tests', 'Docs', 'Settings', 'Images and fonts', 'Package files', 'Outside code']);
 const leaves = u => u.isGroup ? u.members.flatMap(leaves) : [u];
@@ -105,5 +107,58 @@ assert.ok(!c.some(u => u.isGroup && u.name === 'Theme'), 'no "Theme" group holdi
 
 // 7. A level that already fits is left alone.
 assert.equal(group(tests.slice(0, MAX_CARDS)), null);
+
+// 8. A file the whole level imports (registry.py) does not lead a cluster it only touches: a cluster leads with
+// the file most tied to the rest of it (model.py, used by mermaid, plo and overlays), and the group takes its name.
+const wb = ['registry.py', 'model.py', 'overlays.py', 'mermaid.py', 'plo.py',
+  'engine.py', 'agent_chat.py', 'llm_agent.py', 'server.py', 'events.py', 'presence.py', 'auth.py', 'paths.py', 'errors.py', 'logs.py'].map(n => file('wb', n));
+const wbEdges = [['mermaid', 'model'], ['overlays', 'model'], ['plo', 'model'], ['plo', 'overlays'], ['model', 'registry'], ['plo', 'registry'], ['mermaid', 'registry'],
+  ['engine', 'registry'], ['engine', 'agent_chat'], ['agent_chat', 'llm_agent'], ['engine', 'llm_agent'],
+  ['server', 'registry'], ['server', 'events'], ['server', 'presence'], ['events', 'presence'],
+].map(([x, z]) => [`wb/${x}.py`, `wb/${z}.py`]);
+const wbClusters = clusters(wb, wbEdges);
+const modelCluster = wbClusters.find(cl => cl.some(x => x.name === 'model.py'));
+assert.ok(modelCluster.some(x => x.name === 'registry.py'), 'registry.py sits in the model cluster (the case under test)');
+assert.equal(modelCluster[0].name, 'model.py', `the cluster leads with model.py, not the widely imported registry.py: ${modelCluster.map(x => x.name)}`);
+assert.ok(!wbClusters.some(cl => cl[0].name === 'registry.py'), 'registry.py leads no cluster');
+
+// 9. Clusters of clusters: two families of 30 files (ten tight trios each, every trio importing the one before) and
+// 14 unrelated files. The trios (grouped by their shared first word) still leave too many cards, so trios that import
+// each other gather again by arrows: no card mixes the two families, and no name range mixes a family with loose files.
+const fam = [], famEdges = [];
+for (const [f, letter] of [['red', 'z'], ['blue', 'a']]) {
+  for (let k = 0; k < 10; k++) {
+    const names = [0, 1, 2].map(i => `${letter}${f}${k}_${['core', 'io', 'calc'][i]}${i}.py`);
+    names.forEach(n => fam.push(file('fam', n)));
+    famEdges.push([`fam/${names[0]}`, `fam/${names[1]}`], [`fam/${names[1]}`, `fam/${names[2]}`], [`fam/${names[0]}`, `fam/${names[2]}`]);
+    if (k) famEdges.push([`fam/${names[0]}`, `fam/${letter}${f}${k - 1}_core0.py`]);
+  }
+}
+for (let i = 0; i < 14; i++) fam.push(file('fam', `${'bcdefghijklmnopq'[i]}loose${i}.py`));
+const fu = grouped(fam, famEdges);
+const familyOf = p => /red/.test(p) ? 'red' : /blue/.test(p) ? 'blue' : 'loose';
+for (const u of fu.filter(x => x.isGroup)) {
+  const kinds = new Set(leafPaths(u).map(familyOf));
+  assert.equal(kinds.size, 1, `"${u.name}" mixes ${[...kinds]}`);
+}
+assert.ok(fu.filter(u => u.isGroup && /^family:/.test(u.key)).length >= 2, 'linked groups gather into families');
+
+// 10. Tests and build output never gather with code: a lone tests folder, a lone test file and a dist folder in a
+// crowded code folder stay cards of their own (by name ranges, arrows or language they would join code groups).
+const src = [];
+for (let i = 0; i < 20; i++) src.push(file('src', `${'abcdefghijklmnopqrst'[i]}mod${i}.py`));
+src.push(folder('src', 'tests'), file('src', 'test_amod.py'), folder('src', 'dist'));
+const srcEdges = [['src/test_amod.py', 'src/amod0.py'], ['src/amod0.py', 'src/bmod1.py'], ['src/bmod1.py', 'src/cmod2.py']];
+const sg = grouped(src, srcEdges);
+const isTestOrBuild = p => /\/(tests|dist|test_[^/]*)$/.test(p);
+for (const g of sg.filter(u => u.isGroup)) {
+  const ps = leafPaths(g);
+  assert.ok(ps.every(isTestOrBuild) || !ps.some(isTestOrBuild), `"${g.name}" mixes tests or build output with code: ${ps}`);
+}
+// Two build folders are one "Build output" group, never part of a code group.
+const built = [...src.slice(0, 20), folder('src', 'dist'), folder('src', 'coverage')];
+const bg = grouped(built);
+assert.ok(bg.some(u => u.isGroup && u.key === 'role:build' && u.name === 'Build output') || bg.filter(u => /^(dist|coverage)$/.test(u.name || '')).length === 2, 'build folders stay together and apart from code');
+for (const g of bg.filter(u => u.isGroup && u.key !== 'role:build')) assert.ok(!leafPaths(g).some(p => /\/(dist|coverage)$/.test(p)), `"${g.name}" holds a build folder`);
 
 console.log('grouping.js ok');

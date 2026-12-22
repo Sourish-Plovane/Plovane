@@ -19,10 +19,11 @@ Date: 2026-12-22
   const ROLES = [                // checked in order; the first that matches names the group
     ['tests', 'Tests', 'Checks that the code works', (n, b) => b.kind === 'folder' ? /^(tests?|__tests__|spec|specs|e2e)$/i.test(n) : /(^test_|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|^conftest\.py$)/i.test(n)],
     ['docs', 'Docs', 'Notes and guides', (n, b) => b.kind !== 'folder' && (/\.(md|mdx|rst|txt)$/i.test(n) && !/^requirements/i.test(n) || /^(LICENSE|NOTICE|CHANGELOG|AUTHORS|THIRD_PARTY_LICENSES)(\.|$)/i.test(n)) || b.kind === 'folder' && /^docs?$/i.test(n)],
-    ['config', 'Settings', 'How the project is built, run and deployed', (n, b) => b.kind !== 'folder' && (/\.(json|jsonc|ya?ml|toml|ini|cfg|conf|env|lock)$/i.test(n) || /^(Dockerfile|Makefile|Procfile|requirements.*\.txt|setup\.(py|cfg)|pyproject\.toml|tsconfig.*|vite\.config\..*|webpack\.config\..*|\.?env.*|wrangler\..*)$/i.test(n))],
+    ['config', 'Settings', 'How the project is built, run and deployed', (n, b) => b.kind !== 'folder' && (/\.(json|jsonc|ya?ml|toml|ini|cfg|conf|env|lock)$/i.test(n) || /^(Dockerfile|Makefile|Procfile|requirements.*\.txt|setup\.(py|cfg)|pyproject\.toml|tsconfig.*|vite\.config\..*|webpack\.config\..*|\.env(\.[\w.-]+)?|wrangler\..*)$/i.test(n))],
     ['assets', 'Images and fonts', 'Pictures, icons, fonts and media', (n, b) => b.kind === 'folder' ? /^(img|images|icons|fonts|media|assets|static)$/i.test(n) : /\.(png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|mp[34]|webm|mov|wav|pdf)$/i.test(n)],
     ['package', 'Package files', 'Files that set up the package', (n, b) => b.kind !== 'folder' && /^(__init__|__main__)\.py$/.test(n)],
     ['vendor', 'Outside code', 'Code copied in from other projects', (n, b) => b.kind === 'folder' && /^(vendor|third_party|external|node_modules|__pycache__)$/i.test(n)],
+    ['build', 'Build output', 'Files the build makes', (n, b) => b.kind === 'folder' && /^(dist|build|out|target|coverage|htmlcov|\.next|\.nuxt|site-packages|.*\.egg-info)$/i.test(n)],
   ];
   const LANGUAGES = [
     [/\.py$/i, 'Python modules'], [/\.(tsx?|mts|cts)$/i, 'TypeScript'], [/\.(jsx?|mjs|cjs)$/i, 'JavaScript'],
@@ -104,8 +105,13 @@ Date: 2026-12-22
     }
     const byCluster = new Map();
     blocks.forEach((b, i) => { if (!byCluster.has(member[i])) byCluster.set(member[i], []); byCluster.get(member[i]).push(b) });
-    const degree = b => { const i = index.get(b.id); let d = 0; for (const [k, v] of w) { const [x, y] = k.split(',').map(Number); if (x === i || y === i) d += v } return d };
-    return [...byCluster.values()].filter(c => c.length >= 2).map(c => c.sort((a, b) => degree(b) - degree(a) || nameOf(a).localeCompare(nameOf(b))));
+    // A cluster leads with the block most tied to the rest of it (arrows inside the cluster), so a file the whole
+    // level imports (a registry, a utils module) does not name a cluster it only touches; ties go to all arrows.
+    const degree = (b, inside) => { const i = index.get(b.id); let d = 0; for (const [k, v] of w) { const [x, y] = k.split(',').map(Number); const o = x === i ? y : y === i ? x : -1; if (o >= 0 && (!inside || inside.has(o))) d += v } return d };
+    return [...byCluster.values()].filter(c => c.length >= 2).map(c => {
+      const inside = new Set(c.map(b => index.get(b.id)));
+      return c.sort((a, b) => degree(b, inside) - degree(a, inside) || degree(b) - degree(a) || nameOf(a).localeCompare(nameOf(b)));
+    });
   }
 
   /*
@@ -131,13 +137,19 @@ Date: 2026-12-22
       groups.push(g);
       return g;
     };
-    const loose = () => units.filter(u => !u.isGroup && u.kind !== 'folder' && u.kind !== 'group');
+    // Tests, docs, settings, images, outside code and build output too few for a group of their own stay cards of
+    // their own: never gathered with code by name, arrows, language or name range.
+    const aside = new Set();
+    let mostly = null;                              // the role most of the level shares (a tests folder), if any
+    const loose = () => units.filter(u => !u.isGroup && u.kind !== 'folder' && u.kind !== 'group' && !aside.has(u));
 
     // 1. What a file is for: tests, docs, settings, images, package files, outside code.
     for (const [key, name, summary, test] of ROLES) {
       const members = units.filter(u => !u.isGroup && test(nameOf(u), u));
       // A role most of the level shares says nothing (the tests in a tests folder): group those files by name instead.
+      if (members.length > list.length * 0.6) mostly = key;
       if (members.length >= 2 && members.length <= list.length * 0.6) make('role:' + key, name, summary, members);
+      else if (members.length === 1 && list.length > 1 && key !== 'package') aside.add(members[0]);   // __init__.py is code
     }
     // 2. Files that share a first word or a name belong together (agent-chat + agent-studio; explorer.js + explorer.css).
     // A first word most of the level shares (test_ in a tests folder) is skipped: the next word tells the files apart.
@@ -153,6 +165,22 @@ Date: 2026-12-22
     if (units.length > max) {
       for (const c of clusters(loose(), edges)) { const g = make('near:' + c[0].id, listName(c), null, c); if (g) g.hub = c[0] }
     }
+    // 3b. Still too many: groups (by arrows or shared names) that import each other gather again, with the loose
+    //   blocks they import or are imported by, the same way one level up (a cluster of clusters), before any name
+    //   range could split them by spelling.
+    //   Not in a folder of tests: tests import the same helpers, which says nothing of what they test.
+    if (units.length > max && !mostly && units.some(u => u.isGroup && /^(near|word):/.test(u.key))) {
+      const unitOf = new Map(), keyOf = new Map();
+      units.forEach((u, i) => { keyOf.set(u, 'u' + i); for (const b of u.isGroup ? leaves(u) : [u]) unitOf.set(b.id, 'u' + i) });
+      const free = units.filter(u => !(u.isGroup && /^role:/.test(u.key)) && !aside.has(u));
+      const linked = (edges || []).map(([s, t]) => [unitOf.get(s), unitOf.get(t)]).filter(([a, b]) => a && b && a !== b);
+      for (const c of clusters(free.map(u => ({ id: keyOf.get(u), name: nameOf(u), unit: u })), linked)) {
+        const members = c.map(x => x.unit);
+        if (!members.some(u => u.isGroup)) continue;
+        const lead = members.find(u => u.isGroup && u.hub) || members[0];
+        make('family:' + (lead.hub ? lead.hub.id : firstId(lead)), listName(members), null, members);   // named by what its groups share, not one file
+      }
+    }
     // 4. Too many: the files left gather by language.
     if (units.length > max) {
       const by = new Map();
@@ -163,7 +191,11 @@ Date: 2026-12-22
     }
     // 5. Too many: the rest go into name ranges, like a dictionary, so the level fits.
     if (units.length > max) {
-      const fixed = units.filter(u => u.isGroup && /^role:/.test(u.key));
+      // Role cards stay as they are; so do groups made from arrows while they leave room for ranges of the rest
+      // (a range never mixes a family of files that import each other with loose files near it in spelling).
+      let fixed = units.filter(u => u.isGroup && /^role:/.test(u.key) || aside.has(u));
+      const near = units.filter(u => u.isGroup && /^(near|family):/.test(u.key));
+      if (fixed.length + near.length <= max - 2) fixed = [...fixed, ...near];
       const rest = units.filter(u => !fixed.includes(u)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
       const room = Math.max(2, max - fixed.length), size = Math.max(Math.ceil(rest.length / room), Math.min(5, Math.ceil(rest.length / 3)));  // ranges of about five, never too many
       if (size >= 2) {
@@ -215,6 +247,8 @@ Date: 2026-12-22
     }
     return out;
   }
+  // Input: u (object)  Output: object[]  Processing: The real blocks a unit stands for: itself, or a group's blocks at any depth.
+  const leaves = u => u.isGroup ? u.members.flatMap(leaves) : [u];
   // Input: g (object)  Output: number  Processing: How many real blocks a group holds, at any depth.
   const leafCount = g => g.members.reduce((n, m) => n + (m.isGroup ? leafCount(m) : 1), 0);
   /*
@@ -249,7 +283,7 @@ Date: 2026-12-22
     if (!N || !N.nameGroups) return;
     const walk = (level, above) => {
       const gs = level.filter(u => u.isGroup);
-      if (gs.some(g => /^(near|lang|range):/.test(g.key))) {
+      if (gs.some(g => /^(near|family|lang|range):/.test(g.key))) {
         // Paths below the folder the whole level shares, so its name (whiteboard/ops) does not name every group.
         const all = gs.map(leafPaths), dirs = all.flat().map(p => p.split('/').slice(0, -1));
         let k = 0; while (dirs.length && dirs.every(d => d.length > k && d[k] === dirs[0][k])) k++;
@@ -258,11 +292,11 @@ Date: 2026-12-22
         const trim = p => { const parts = p.split('/').slice(k), last = parts.pop(); return [...parts, lead && files.every(f => f.startsWith(lead)) ? last.slice(lead.length) : last].join('/') };
         // Names in use above (the group this level sits in) or beside it (Tests, Settings) are passed on, so naming.js
         // widens a repeat ("Console & screen" inside "Console") instead of the group falling back to its file list.
-        const fixed = [...gs.filter(g => !/^(near|lang|range):/.test(g.key)).map(g => g.name), ...above];
+        const fixed = [...gs.filter(g => !/^(near|family|lang|range):/.test(g.key)).map(g => g.name), ...above];
         const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })), fixed);
         const taken = new Set(fixed);
         gs.forEach((g, i) => {
-          if (!/^(near|lang|range):/.test(g.key) || !names[i]) return;
+          if (!/^(near|family|lang|range):/.test(g.key) || !names[i]) return;
           // A name a group inside already has: list what is inside instead ("Agent, code & explorer").
           const inner = g.members.filter(m => m.isGroup).map(m => m.name), mine = /^range:/.test(g.key) && g.members.length <= 3 && !inner.length ? listName(g.members) : inner.includes(names[i]) ? listName(inner.length >= 2 ? g.members.filter(m => m.isGroup) : g.members) : names[i];
           if (!taken.has(mine)) { g.name = mine; taken.add(mine) }
