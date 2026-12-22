@@ -106,4 +106,19 @@ assert.match(inner[0], /^Console & \w+$/);
 assert.equal(inner[1], 'Pretty');
 assert.deepEqual(nameGroups([{ paths: ['console.py', 'screen.py'] }, { paths: ['pretty.py'] }]), nameGroups([{ paths: ['console.py', 'screen.py'] }, { paths: ['pretty.py'] }], []));
 
+// Rule: function words (of, the, to, ...) never become name words, from any source: a hub function or file
+// (functionsOf -> "Functions", never "Functions & of" as QA saw), a folder, or file names made only of them.
+const fnNames = ['functionsOf', 'buildLevel', 'summaryOf', 'phraseOf', 'codeTarget', 'mergeInto', 'pending', 'arrows', 'fetchLevel', 'redraw'];
+const viaHub = nameGroups([{ paths: fnNames, hub: 'functionsOf' }, { paths: ['alpha', 'beta'] }]);
+assert.equal(viaHub[0], 'Functions');
+const FN = /(^|[\s,&])(of|the|to|for|and|in|on|with|by|a|an|is|from)($|[\s,&])/i;
+for (const [paths, hub] of [[['parts_of_speech.py', 'kind_of.py', 'out_of_range.py', 'one_of.py'], 'kind_of.py'],
+  [['of/the.py', 'of/to.py', 'of/and.py'], ''], [['get_of.py', 'set_the.py', 'for_each.py', 'in_place.py'], 'get_of.py']]) {
+  const name = nameGroups([{ paths, hub }, { paths: ['zeta.py', 'eta.py'] }])[0];
+  // Only a name with nothing else in it (a folder called "of") is left as it is.
+  assert.ok(!FN.test(name) || name === 'Of', `no function word in "${name}"`);
+}
+assert.ok(!FN.test(groupName(['kind_of.py', 'sort_of.py', 'instance_of.py'], [['zeta.py']])));
+assert.equal(nameGroups([{ paths: ['to_the.py', 'of_a.py', 'parts_of.py'] }, { paths: ['zeta.py'] }])[0], 'Parts');
+
 console.log('naming.js ok');

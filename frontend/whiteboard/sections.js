@@ -74,6 +74,13 @@
     const hidden = new Set(onFiles ? [] : (B?.hidden || []))
     const kidsOf = id => h.childrenOf(id).filter(k => !hidden.has(k.id))
     kids = kids.filter(b => !hidden.has(b.id))
+    // With no diagram on top (the Files base), a group card at the top is opened into what it holds: a group is an
+    // architecture kind, so the folders grouped inside it would otherwise vanish with it (and with every top card
+    // grouped, nothing at all was left to lay out).
+    if (base.top === 'none') {
+      const open = (b, depth = 0) => b.kind === 'group' && depth < 4 && kidsOf(b.id).length ? kidsOf(b.id).flatMap(k => open(k, depth + 1)) : [b]
+      kids = kids.flatMap(b => open(b))
+    }
     const files = b => { const kids = kidsOf(b.id); return kids.length ? kids.reduce((n, k) => n + files(k), 0) : 1 }
     const arch = base.top === 'none' ? [] : kids.filter(b => ARCH.has(b.kind))
     const folders = base.bottom === 'folders' ? kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION) : []
@@ -113,6 +120,9 @@
       if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose), parts: true })
     }
 
+    // Nothing the base asked for is here (only services under the Files base, say): show what there is as plain cards
+    // instead of an empty page; when even that is empty (all hidden), there is no section at all and nothing is drawn.
+    if (!archSection && !code.length && kids.length) code.push({ id: 'section-more', title: 'Parts', sub: 'Everything at the top of the project', cards: fit('', kids) })
     const sections = [...(archSection ? [archSection] : []), ...code]
     // The architecture's arrows lifted to its cards (a group card stands for the services inside it).
     const archEdges = arch.length && h.edgesAmong ? h.edgesAmong(arch.map(b => b.id)) : edges
@@ -242,7 +252,7 @@
 
     let y = y0, html = ''
     const cards = [], headers = [], frames = []
-    for (const row of plan ? plan.laid : []) {
+    for (const row of plan ? plan.laid.filter(r => r.length) : []) { // no sections leaves one empty row: nothing to draw
       let x = pad
       for (const o of row) {
         o.spots.forEach(sp => {

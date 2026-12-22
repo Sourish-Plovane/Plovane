@@ -9,6 +9,7 @@ Processing: Every path is cut into words (folders, then the file name without it
   folder, the file it gathers round, or (two or three files) the files themselves name it. Each added word must speak
   for a file the earlier ones miss; path words outrank summary-only words and whole file names outrank parts of them;
   run-together names split (boardfile -> Board file), versions are no words, and a name used above is widened.
+  Function words (of, the, to, ...) never become name words, whatever the name was built from (a hub like functionsOf).
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude
@@ -29,6 +30,14 @@ Date: 2026-12-22
     'backend server client code impl default v1 v2 handles handle uses use makes make gets get sets set does ' +
     'none what them they their which when where each every also than then only more less some other have were will ' +
     'your about after before over under just like used using shows show does done'
+  ).split(' '));
+  // Function words (articles, prepositions, conjunctions, pronouns, helper verbs) never name anything, wherever the name's
+  // words come from: a hub file or function (functionsOf -> "Functions", never "Functions & of"), a folder, a file name.
+  const FUNCTION_WORDS = new Set((
+    'a an and or nor but if so as at by for from in into onto of off on to with without within via per vs than then ' +
+    'the this that these those it its is are be been being was were am do does did done has have had will would can ' +
+    'could should shall may might must not no we you he she they them their our your my his her who whom whose which ' +
+    'what when where why how all any each every some such about after before over under up out'
   ).split(' '));
   const UPPER = new Set(['api', 'ui', 'ux', 'css', 'html', 'js', 'mcp', 'llm', 'ai', 'db', 'sql', 'cli', 'http',
     'https', 'url', 'json', 'id', 'io', 'sdk', 'jwt', 'oauth', 'smtp', 'ci', 'gpu', 'ml', 'pdf', 'csv', 'svg', 'sse']);
@@ -55,7 +64,7 @@ Date: 2026-12-22
   }
 
   // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js and utils.py name nothing).
-  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0]).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
+  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0]).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
 
   // Input: paths (string[])  Output: string  Processing: The deepest folder every path sits in ("" when they share none).
   function commonFolder(paths) {
@@ -80,9 +89,11 @@ Date: 2026-12-22
     return m ? `${m[1]} ${m[2]}` : word;
   };
 
-  // Input: list (string[])  Output: string  Processing: "A", "A & b" or "A, b & c", capitalised once at the start.
+  // Input: list (string[])  Output: string  Processing: "A", "A & b" or "A, b & c", capitalised once at the start; function
+  //   words are taken out of every part ("functions of" -> "functions") and a part left empty is dropped, unless nothing would be left.
   function join(list) {
-    const shown = list.map(display);
+    const clean = list.map(part => { const ws = String(part).split(/[\s_-]+/).filter(Boolean); return ws.some(w => FUNCTION_WORDS.has(w.toLowerCase())) ? ws.filter(w => !FUNCTION_WORDS.has(w.toLowerCase())).join(' ') : String(part) }).filter(Boolean);
+    const shown = (clean.length ? clean : list).map(display);
     const text = shown.length <= 2 ? shown.join(' & ') : `${shown.slice(0, -1).join(', ')} & ${shown[shown.length - 1]}`;
     return text ? text[0].toUpperCase() + text.slice(1) : text;
   }
