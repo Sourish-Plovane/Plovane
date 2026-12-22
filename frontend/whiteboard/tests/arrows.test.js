@@ -10,7 +10,7 @@ Changed by: Claude Code
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { liftTo, merge, label, pairUp, assignLanes, distToPath, placeLabels } = require('../arrows.js');
+const { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, placeLabels } = require('../arrows.js');
 
 const parents = { src: null, lib: null, 'a.py': 'src', 'b.py': 'src', 'c.py': 'lib', 'f': 'a.py' };
 const parentOf = id => parents[id] ?? null;
@@ -60,13 +60,16 @@ const paired = pairUp([
   { s: 'B', t: 'A', label: '15 imports', count: 15, ids: [3], detail: ['y'] },
 ]);
 assert.equal(paired.length, 2);
-assert.deepEqual([paired[0].s, paired[0].t, paired[0].both, paired[0].label, paired[0].count], ['B', 'A', true, '15 imports · 3 calls', 18]);
+assert.deepEqual([paired[0].s, paired[0].t, paired[0].both, paired[0].label, paired[0].count], ['B', 'A', true, '15 imports · 3 calls back', 18]);
 assert.deepEqual(paired[0].ids, [3, 1]);
 assert.deepEqual(paired[0].detail, ['y', 'x']);
 assert.equal(paired[0].back.label, '3 calls');
 assert.equal(paired[1].both, undefined);           // C->A has no reverse: left as it is
 const calmFirst = pairUp([{ s: 'A', t: 'B', label: '3 calls', count: 3, quiet: 0 }, { s: 'B', t: 'A', label: '15 imports', count: 15, quiet: 1 }], (a, b) => a.quiet - b.quiet);
-assert.equal(calmFirst[0].label, '3 calls · 15 imports');
+assert.equal(calmFirst[0].label, '3 calls · 15 imports back');
+assert.equal(pairUp([{ s: 'A', t: 'B', label: '14 imports', count: 14 }, { s: 'B', t: 'A', label: '8 imports', count: 8 }])[0].label, '14 imports · 8 back');
+assert.equal(pairLabel('GET /x', 'reads'), 'GET /x · reads');
+assert.equal(pairLabel('2 calls', ''), '2 calls');
 assert.equal(pairUp([{ s: 'A', t: 'B', label: '', count: 1 }, { s: 'B', t: 'A', label: '2 calls', count: 2 }])[0].label, '2 calls');
 
 // ---- Lanes: three routes sharing the corridor y=100 (and two sharing x=50 on the way in) are pulled apart.
@@ -101,7 +104,7 @@ const turn = [{ pts: [[0, 100], [100, 100], [100, 300]] }, { pts: [[0, 100], [10
 assignLanes(turn, 10);
 assert.ok(turn[1].pts[0][1] < turn[0].pts[0][1]);
 
-// ---- Labels lie on their own path, never beside it; a two-way label may stack on two lines where one won't fit.
+// ---- Labels lie on their own path, never beside it; a two-way label is one pill on one line, never stacked.
 const cardsR = [{ x: 0, y: 0, w: 100, h: 60 }, { x: 160, y: 0, w: 100, h: 60 }, { x: 0, y: 200, w: 100, h: 60 }];
 const paths = [
   [[100, 30], [160, 30]],                                  // short gap between two cards: 60 wide
@@ -115,7 +118,7 @@ const items = [
 ];
 const { spots } = placeLabels(items, cardsR, 10, { overCards: true, paths });
 spots.forEach((sp, i) => assert.ok(distToPath([sp.x, sp.y], items[i].pts) < 1e-6, `label ${i} sits on its own arrow`));
-assert.deepEqual(spots[0].lines, ['2 calls', '2 externals']);   // stacked: narrower than one line
+assert.equal(spots[0].lines, undefined);   // one line, never stacked
 assert.ok(spots.every(sp => sp.shown));
 // Even a label that cannot be shown keeps its spot on its own line.
 const crowded = placeLabels([{ pts: [[0, 0], [10, 0]], text: 'a', rank: 2 }, { pts: [[0, 0], [10, 0]], text: 'b', rank: 1 }], [], 10, {});

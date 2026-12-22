@@ -4,7 +4,7 @@ Output: One arrow per pair of visible cards, with how many arrows it stands for 
 Processing: Each arrow end climbs up its parents until it reaches a card that is drawn at this level, so an
   arrow into a file deep inside a folder ends at the folder's card. Arrows that then start and end on the same
   card are dropped; arrows between the same two cards (same direction) become one, counted ("3 imports").
-  pairUp makes an A->B and B->A pair one line with a head at each end and both labels; assignLanes spreads routes
+  pairUp makes an A->B and B->A pair one line with a head at each end and one combined label ("14 imports · 8 back"); assignLanes spreads routes
   sharing a corridor into side-by-side lanes; placeLabels then centres each label on its own arrow (middle of its
   longest straight run first, then along it), busiest arrows first, never on top of another label and, where it can,
   over no other arrow's line; a label with no free spot is marked hidden (shown on hover).
@@ -76,11 +76,25 @@ Date: 2026-12-22
   /**
    * Input: edges ({s, t, label, count, ids, detail, ...}[]: one per direction, as merge gives them),
    *   prefer ((a, b) => number, optional: below 0 when a should lead a pair; default the busier one)
-   * Output: the same edges with each A->B / B->A pair made one: {...leader, both: true, back: other, label: "3 calls · 15 imports",
+   * Output: the same edges with each A->B / B->A pair made one: {...leader, both: true, back: other, label: "14 imports · 8 back" (pairLabel),
    *   count: sum, ids and detail joined}; edges with no reverse are returned as they are, in their first-seen order
    * Processing: Two arrows between the same two cards in opposite directions would be routed along the same gaps and
    *   drawn on top of each other; one line with a head at both ends and both labels reads better.
    */
+  /**
+   * Input: lead, back (strings: the two directions' labels, the leader's first)
+   * Output: string
+   * Processing: One label for a two-way line: "14 imports · 8 back" when both count the same thing, "15 imports · 3 calls
+   *   back" when they differ, the other label alone when one side has none. Always one line: never two stacked labels.
+   */
+  function pairLabel(lead, back) {
+    lead = String(lead || ''); back = String(back || '');
+    if (!lead || !back) return lead || back;
+    const a = /^(\d+) (.+)$/.exec(lead), b = /^(\d+) (.+)$/.exec(back);
+    if (a && b && a[2] === b[2]) return `${lead} · ${b[1]} back`;
+    return `${lead} · ${back}${b ? ' back' : ''}`;
+  }
+
   function pairUp(edges, prefer) {
     const cmp = prefer || ((a, b) => (b.count || 1) - (a.count || 1));
     const byKey = new Map(), out = [];
@@ -90,7 +104,7 @@ Date: 2026-12-22
       if (other && other.s === e.t && other.t === e.s && !other.both) {
         const [lead, back] = cmp(other, e) <= 0 ? [other, e] : [e, other];
         const both = { ...lead, both: true, back, count: (lead.count || 1) + (back.count || 1),
-          label: [lead.label, back.label].filter(Boolean).join(' · '),
+          label: pairLabel(lead.label, back.label),
           ids: [...(lead.ids || []), ...(back.ids || [])], detail: [...new Set([...(lead.detail || []), ...(back.detail || [])])] };
         out[out.indexOf(other)] = both;
         byKey.set(key, both);
@@ -187,8 +201,8 @@ Date: 2026-12-22
    * Processing: Highest rank first (the arrow standing for most arrows). A label is always centred on its own line (a
    *   pill over the line), never beside it, so it cannot look as if it belongs to another arrow. Candidate spots run
    *   along the arrow's straight runs, runs the label fits along first and longest first, from the middle of the run
-   *   outwards (FRACTIONS). The first spot covering no placed label, no card and no other arrow's line wins (a two-part
-   *   label "a · b" may also try two lines, spot.lines); then one that may cross another line; with overCards then the
+   *   outwards (FRACTIONS). The first spot covering no placed label, no card and no other arrow's line wins (always one
+   *   line); then one that may cross another line; with overCards then the
    *   spot covering the least card (cards count a little smaller, by inset, so a label may touch a card's edge), which
    *   may graze a keepClear box by at most 15% of the label. No spot: shown is false and the label sits at the middle of its longest run, for when it is
    *   shown on hover.
@@ -208,10 +222,8 @@ Date: 2026-12-22
     const order = items.map((it, i) => i).sort((a, b) => (items[b].rank || 0) - (items[a].rank || 0) || a - b);
     for (const i of order) {
       const { pts = [], text = '' } = items[i];
-      // A two-way arrow's label ("3 calls · 15 imports") may also go on two lines, half as wide, where one line won't fit.
-      const parts = String(text).split(' · ');
+      // Always one line: a two-way arrow's label ("14 imports · 8 back") is one pill, never two stacked ones.
       const shapes = [{ w: String(text).length * font * 0.6 + font * 0.9, h: font * 1.4 }];
-      if (parts.length === 2) shapes.push({ lines: parts, w: Math.max(...parts.map(t => t.length)) * font * 0.6 + font * 0.9, h: font * 2.55 });
       const runs = [];
       for (let k = 1; k < pts.length; k++) {
         const a = pts[k - 1], b = pts[k];
@@ -248,7 +260,7 @@ Date: 2026-12-22
     return { spots, taken };
   }
 
-  const api = { liftTo, merge, label, pairUp, assignLanes, distToPath, placeLabels };
+  const api = { liftTo, merge, label, pairLabel, pairUp, assignLanes, distToPath, placeLabels };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneArrows = api;
 })(typeof window !== 'undefined' ? window : globalThis);

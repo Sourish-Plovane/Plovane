@@ -8,9 +8,10 @@ Processing: A small Sugiyama layout. Cycles are broken (greedy feedback-arc orde
   too-wide layer wraps). Within each layer, barycenter sweeps (down, up, down, up) and adjacent swaps order the cards to cut crossings; the best order wins,
   ties keep reading order. No randomness: the same input always gives the same positions, and a card with no
   arrows keeps its reading-order place, so a small change moves few cards.
+  levelHeight shapes a zoomed-in level's frame like the window's free room, so the level fits at a readable zoom.
   Pure functions: whiteboard.js and sections.js call them (window.PlovaneLayout); node tests load them through module.exports.
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 (function (root) {
   'use strict';
@@ -303,7 +304,45 @@ Date: 2026-12-21
     return crossings(rects.map(r => [r.x + r.w / 2, r.y + r.h / 2]), g.edges);
   }
 
-  const api = { place, layers, rank: (ids, edges) => rank(ids.length, indexGraph(ids, edges).edges), crossings: countCrossings, segmentsCross };
+  /**
+   * Input: w (number: the level frame's width), room ({w, h}: the free part of the window it is fitted into),
+   *   opts ({minScale = 0.72, fill = 0.92, lo = 0.22, hi = 0.75})
+   * Output: number (the frame's height)
+   * Processing: A level's frame is shaped like the room, not like the card that was clicked, so its cards (which fill
+   *   the frame) land at a readable zoom: the frame is as tall as the room holds at fill x the zoom that spans the
+   *   room's width (at least minScale when the room is that wide, never above 1:1), between lo and hi times its width.
+   *   A short wide window gives a short wide frame (one or two rows of cards); a tall one a taller frame.
+   */
+  function levelHeight(w, room, opts) {
+    const o = opts || {}, minScale = o.minScale ?? 0.72, fill = o.fill ?? 0.92, lo = o.lo ?? 0.22, hi = o.hi ?? 0.75;
+    if (!(w > 0) || !room || !(room.w > 0) || !(room.h > 0)) return w * 0.625;
+    const full = room.w / w, s = Math.max(Math.min(full, 1) * fill, Math.min(full, minScale));
+    return Math.max(w * lo, Math.min(w * hi, room.h / s));
+  }
+
+  /**
+   * Input: n (number: short function cards), w (number: frame width), room ({w, h} or null), opts ({minScale = 0.7})
+   * Output: {cols, rows, gap, rowGap, pad, ch, cw, head, H} (frame units; H the card area's height, head the title band)
+   * Processing: Balanced rows of at most 4 cards with wide gaps, as before; when that frame would fit the room under
+   *   minScale (it is too tall for a short wide window), more cards a row (up to 6) and then tighter gaps and slightly
+   *   shorter cards, the first shape that fits at minScale winning (else the one that fits best).
+   */
+  function compactGrid(n, w, room, opts) {
+    const minScale = (opts && opts.minScale) || 0.7, shapes = [];
+    for (const tight of [false, true]) for (const most of [4, 5, 6]) {
+      const rows = Math.ceil(n / most), cols = Math.ceil(n / rows);
+      const gap = w * (tight ? 0.04 : 0.06), rowGap = w * (tight ? 0.04 : 0.07), pad = w * (tight ? 0.02 : 0.035), ch = w * (tight ? 0.065 : 0.08);
+      const cw = Math.min(w * 0.3, (w - 2 * pad - gap * (cols - 1)) / cols), H = 2 * pad + rows * ch + (rows - 1) * rowGap, head = Math.min(w * 0.12, H * 3 / 7);
+      const fit = room && room.w > 0 && room.h > 0 ? Math.min(room.w / w, room.h / (head + H)) : Infinity;
+      shapes.push({ cols, rows, gap, rowGap, pad, ch, cw, head, H, fit });
+      if (!room || fit >= Math.min(minScale, room.w / w) - 1e-9) break;
+    }
+    const ok = shapes.find(s => !room || s.fit >= Math.min(minScale, room.w / w) - 1e-9);
+    const { fit, ...best } = ok || shapes.reduce((a, b) => (b.fit > a.fit + 1e-9 ? b : a));
+    return best;
+  }
+
+  const api = { place, layers, levelHeight, compactGrid, rank: (ids, edges) => rank(ids.length, indexGraph(ids, edges).edges), crossings: countCrossings, segmentsCross };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.PlovaneLayout = api;
 })(typeof window !== 'undefined' ? window : null);

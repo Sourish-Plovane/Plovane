@@ -323,7 +323,7 @@
     const A = window.PlovaneArrows
     // On the sectioned top level, import arrows wait until you point at a card (they would crowd the overview).
     const quiet = e => extra.length > 0 && /\bimport\b/.test(e.cls)
-    // A->B and B->A become one line with a head at each end and both labels ("3 calls · 15 imports"); the shown kind leads.
+    // A->B and B->A become one line with a head at each end and one label ("14 imports · 8 back"); the shown kind leads.
     edges = A.pairUp(edges, (a, b) => quiet(a) - quiet(b) || (b.count || 1) - (a.count || 1))
     const ids = [...new Set(edges.flatMap(e => [e.s, e.t]))]
     const boxes = new Map(ids.map(id => [id, rectOf(id)]))
@@ -475,10 +475,13 @@
    * Input: frame (object: the level's frame in world units)
    * Output: number
    * Processing: About the zoom at which the frame fits the window (as whiteboard.js fit() does), to size labels for it.
-   * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
   function fitScaleOf(frame) {
+    // The free room fit() uses (clear of the bars, tray and chat dock) when whiteboard.js offers it.
+    const room = window.PlovaneWhiteboard?.room?.()
+    if (room && room.w > 0 && room.h > 0) return Math.max(0.05, Math.min(room.w / frame.w, room.h / frame.h))
     const v = document.getElementById('canvas-viewport'), w = v?.clientWidth || 1200, h = v?.clientHeight || 700
     return Math.max(0.05, Math.min((w - 24) / frame.w, (h - 120) / frame.h))
   }

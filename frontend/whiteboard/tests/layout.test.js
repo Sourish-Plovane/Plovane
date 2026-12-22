@@ -10,7 +10,7 @@ Changed by: Claude Code
 Date: 2026-12-21
 */
 const assert = require('node:assert/strict');
-const { place, layers, rank, crossings } = require('../layout.js');
+const { place, layers, rank, crossings, levelHeight, compactGrid } = require('../layout.js');
 
 // The old whiteboard.js grid: n cells filling a box, columns closest to 16:10, in reading order.
 function grid(n, r) {
@@ -95,5 +95,26 @@ assert.deepEqual(rank([...ids, 'new'], edges).slice(0, ids.length), rank(ids, ed
 // Unknown ids, empty input and tiny boxes do not throw.
 assert.deepEqual(place([], [], box), []);
 assert.equal(place(['a'], [['a', 'zzz']], { x: 5, y: 5, w: 100, h: 60 }).length, 1);
+
+// ---- A level's frame is shaped like the room it is fitted into, so it fits at a readable zoom.
+const fitOf = (w, h, room) => Math.min(room.w / w, room.h / h);
+for (const room of [{ w: 1329, h: 346 }, { w: 1384, h: 700 }, { w: 1800, h: 520 }, { w: 900, h: 300 }]) {
+  const h = levelHeight(1600, room), s = fitOf(1600, h, room);
+  assert.ok(s >= Math.min(0.7, room.w / 1600) - 1e-9, `fit ${s.toFixed(2)} for room ${room.w}x${room.h}`);
+  assert.ok(s <= 1 + 1e-9);
+  // Twelve cards in what is left under the title band still get cells of a readable size (laptop-sized rooms and up).
+  const head = Math.min(1600 * 0.12, h * 0.3), cells = place(Array.from({ length: 12 }, (_, i) => `c${i}`), [['c0', 'c1'], ['c1', 'c2']], { x: 0, y: head, w: 1600, h: h - head });
+  if (room.w >= 1300) assert.ok(cells.every(c => c.w * s >= 100 && c.h * s >= 60), `12 cells readable in room ${room.w}x${room.h}`);
+}
+assert.equal(levelHeight(1600, { w: 400, h: 2000 }), 1600 * 0.75);   // a tall narrow room: capped, fitted by width
+assert.equal(levelHeight(1600, null), 1000);                         // no room known: the old 16:10
+
+// ---- Function levels: up to 12 short cards fit a short wide room at 70%; with no room known, the old 4-a-row shape.
+for (const n of [1, 3, 5, 8, 9, 12]) {
+  const room = { w: 1329, h: 346 }, g = compactGrid(n, 1600, room), s = Math.min(room.w / 1600, room.h / (g.head + g.H));
+  assert.ok(s >= 0.7, `${n} function cards fit at ${s.toFixed(2)}`);
+  assert.ok(g.cols * g.rows >= n && g.cols <= 6 && g.cw * s >= 120, `${n} cards: ${g.cols}x${g.rows}, ${Math.round(g.cw * s)}px wide`);
+}
+assert.deepEqual([compactGrid(5, 1600, null).cols, compactGrid(5, 1600, null).rows], [3, 2]);
 
 console.log('layout.js ok');

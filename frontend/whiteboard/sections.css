@@ -47,7 +47,7 @@ body[data-theme="dark"] #canvas-world .connections marker path { fill:#a59ee0; }
 .connections text.wb-label, .connections text.wb-halo { font-family:var(--font-ui); font-weight:700; transition:opacity .15s; }
 .connections text.wb-label { fill:#3f4555; stroke:none; }
 .connections text.wb-halo { fill:#fff; stroke:#fff; stroke-width:4px; stroke-linejoin:round; pointer-events:none; }
-.connections.wb-focus text.wb-halo { opacity:.15; }
+.connections.wb-focus text.wb-halo { opacity:0; }
 .connections path.wb-quiet, .connections text.wb-quiet, .connections rect.wb-quiet { opacity:0; }
 .connections text.wb-detail { font-weight:600; }
 .connections text.wb-label.wb-detail { fill:#5b6170; pointer-events:auto; cursor:pointer; }
@@ -60,6 +60,8 @@ ol.wb-steps .wb-step small { color:var(--muted); font-family:var(--font-mono); f
 .connections.wb-focus text.wb-quiet, .connections.wb-focus path.wb-quiet, .connections.wb-focus rect.wb-quiet { opacity:0; }
 .connections.wb-focus .wb-quiet.wb-lit { opacity:1; }
 .connections.wb-focus [data-source].wb-lit { opacity:1; }
+/* Pointing at a card dims the other arrows' lines but hides their labels: a faded label floating on a faint line reads as noise. */
+.connections.wb-focus g.wb-tag > [data-source]:not(.wb-lit), .connections.wb-focus text.wb-detail:not(.wb-lit) { opacity:0; }
 .connections.wb-focus path.wb-lit { stroke-width:3; }
 body[data-theme="dark"] .wb-section { background:#1f232bcc; border-color:#343844; }
 body[data-theme="dark"] .connections text.wb-label { fill:#d6d9e2; }

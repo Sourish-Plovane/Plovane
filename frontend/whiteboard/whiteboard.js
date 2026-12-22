@@ -330,12 +330,13 @@ Date: 2026-11-14
    * Input: kids (object[]: function cards), w (number: frame width)
    * Output: {cells: object[], h: number (the frame's height)}
    * Processing: Short cards sized to a title and two summary lines, at most 4 a row in balanced rows (5 cards: 3+2),
-   *   with wide gaps so call arrows run between cards; layout.js orders them by their calls. The frame is as tall as
+   *   with wide gaps so call arrows run between cards (more a row and tighter gaps when that would not fit a short wide
+   *   window at 70%: layout.js compactGrid); layout.js orders them by their calls. The frame is as tall as
    *   its title band plus the rows.
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function compactCells(kids,w){const n=kids.length,rows=Math.ceil(n/4),cols=Math.ceil(n/rows),gap=w*.06,rowGap=w*.07,pad=w*.035,ch=w*.08,cw=Math.min(w*.3,(w-2*pad-gap*(cols-1))/cols);
+  function compactCells(kids,w){const n=kids.length,G=window.PlovaneLayout?.compactGrid?window.PlovaneLayout.compactGrid(n,w,roomOf()):null,rows=G?G.rows:Math.ceil(n/4),cols=G?G.cols:Math.ceil(n/rows),gap=G?G.gap:w*.06,rowGap=G?G.rowGap:w*.07,pad=G?G.pad:w*.035,ch=G?G.ch:w*.08,cw=G?G.cw:Math.min(w*.3,(w-2*pad-gap*(cols-1))/cols);
     const H=2*pad+rows*ch+(rows-1)*rowGap,head=Math.min(w*.12,H*3/7),bw=cols*cw+(cols-1)*gap+2*pad,box={x:(w-bw)/2,y:head,w:bw,h:H},L=window.PlovaneLayout,ids=kids.map(k=>k.id),edges=L&&window.PlovaneArrows&&n>1?levelEdges(ids):[];
     let cells=null;if(edges.length){try{cells=L.place(ids,edges,box,{ratio:cw/ch,pad,gap})}catch(_){cells=null}}
     if(!cells||cells.some(c=>!(c.w>0)))cells=ids.map((_,i)=>{const r=Math.floor(i/cols),inRow=r<rows-1?cols:n-r*cols,x0=box.x+pad+(cols-inRow)*(cw+gap)/2;return {x:x0+(i%cols)*(cw+gap),y:head+pad+r*(ch+rowGap),w:cw,h:ch}});
@@ -508,7 +509,8 @@ Date: 2026-11-14
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
     else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
     else if(kids.length&&kids.every(fnLeaf)){const c=compactCells(kids,top.w);top.h=frame.h=c.h;top.compact=true;inner=innerOf(frame);c.cells.forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
-    else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
+    else if(kids.length){if(window.PlovaneLayout?.levelHeight){top.h=frame.h=window.PlovaneLayout.levelHeight(top.w,roomOf());inner=innerOf(frame)}  // shaped like the window, not the card clicked (layout.js)
+      cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
     else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
     top.leaf=!!leafCode;$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
@@ -623,7 +625,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-21
    */
-  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
+  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||Math.abs(top.h-rect.h*f)>rect.h*f*.08||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
   /**
    * Input: none
    * Output: boolean
@@ -706,6 +708,14 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-21
    */
+  /**
+   * Input: none
+   * Output: {w, h} (pixels)
+   * Processing: The free part of the canvas a fitted level is drawn in (the viewport less freeRoom's margins).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function roomOf(){const v=viewSize(),R=freeRoom();return {w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)}}
   /**
    * Input: none
    * Output: {l, t, r, b} (pixels)
@@ -1394,6 +1404,6 @@ Date: 2026-11-14
   async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{boardLoading('Drawing your project from its code…');await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
-  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
+  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
   if(!window.plovaneDesktop?.goHome)$('[data-action="home"]')?.setAttribute('hidden','');  // the home page exists only in the desktop app
 })();
