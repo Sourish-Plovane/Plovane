@@ -1,0 +1,56 @@
+/*
+Input: naming.js loaded through module.exports
+Output: exit code 0 and "naming.js ok" when every check passes (node:assert throws otherwise)
+Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plural folding, and group names
+  chosen by tf-idf against sibling groups: the words that set a group apart, acronyms in capitals, the common
+  folder when nothing stands out, and repeated names widened so siblings differ.
+Run: node frontend/whiteboard/tests/naming.test.js
+Changed by: Claude
+Date: 2026-12-21
+*/
+const assert = require('node:assert/strict');
+const { words, stem, pathWords, commonFolder, nameGroups, groupName } = require('../naming.js');
+
+// Words: every naming style splits the same way; extensions and stopwords never name a group.
+assert.deepEqual(words('sessionStore_v2-helperHTTPClient'), ['session', 'store', 'v2', 'helper', 'http', 'client']);
+assert.deepEqual(pathWords('src/auth/user_session.test.ts'), { folders: ['auth'], file: ['user', 'session'] });
+assert.deepEqual(pathWords('lib/index.js'), { folders: [], file: [] });
+assert.equal(stem('sessions'), 'session');
+assert.equal(stem('queries'), 'query');
+assert.equal(stem('status'), 'status');
+assert.equal(commonFolder(['a/b/c.py', 'a/b/d/e.py']), 'a/b');
+assert.equal(commonFolder(['x.py', 'a/y.py']), '');
+
+// tf-idf over siblings: each group is named by what sets it apart, not by the folder they all share.
+const names = nameGroups([
+  { paths: ['backend/auth/session.py', 'backend/auth/login.py', 'backend/auth/tokens.py', 'backend/auth/sessionStore.js'] },
+  { paths: ['backend/billing/invoice.py', 'backend/billing/stripe_webhook.py', 'backend/billing/invoiceTemplates.py'] },
+  { paths: ['backend/whiteboard/ops/readable.py', 'backend/whiteboard/ops/english.py', 'backend/whiteboard/tests/test_readable_rules.py'] },
+]);
+assert.deepEqual(names, ['Auth & session', 'Invoice & billing', 'Readable & whiteboard']);
+assert.ok(names.every(n => !/backend/i.test(n)), 'the shared parent folder never names a group');
+
+// Siblings in one folder: file-name words decide; at most three words.
+const F = 'frontend/whiteboard/';
+const level = nameGroups([['explorer.js', 'explorer.css'], ['memory-3d.js', 'memory-board.js', 'memory-board.css'],
+  ['code-view.js', 'code-view.css', 'open-view.js', 'live-view.js']].map(g => ({ paths: g.map(x => F + x) })));
+assert.deepEqual(level, ['Explorer', 'Memory', 'View']);
+assert.ok(level.every(n => n.split(/, | & /).length <= 3));
+
+// Acronyms show in capitals; summaries add words when file names are vague.
+assert.equal(groupName(['ml/serving/llm_api.py', 'ml/serving/llm_client.py'], [['ml/ranking/x.py']]), 'LLM');
+assert.match(groupName(['pkg/a.py', 'pkg/b.py'], [['pkg/c.py']], ['Sends password reset emails', 'Sends welcome emails']), /^Email/);
+
+// Nothing distinctive: the common folder, then "Files".
+assert.equal(groupName(['src/payments/index.js', 'src/payments/utils.js']), 'Payments');
+assert.equal(groupName(['index.js', 'main.py']), 'Files');
+
+// Same name among siblings: each is widened with a word the other lacks.
+const twins = nameGroups([{ paths: ['api/user.py', 'api/user_admin.py'] }, { paths: ['api/user.py', 'api/user_export.py'] }]);
+assert.notEqual(twins[0], twins[1]);
+
+// Deterministic: the same input always gives the same names.
+const twice = () => nameGroups([{ paths: ['a/zeta.py'] }, { paths: ['a/alpha.py'] }]);
+assert.deepEqual(twice(), twice());
+
+console.log('naming.js ok');
