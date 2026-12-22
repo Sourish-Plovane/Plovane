@@ -12,6 +12,7 @@
   const OWN_SECTION = 6 // a top-level folder with at least this many files under it gets its own section
   const SPREAD_TO = 5   // a section with fewer cards opens its biggest folder card into the cards inside it
   const MAX_CARDS = 12  // ...but never into more cards than this
+  const GROW = [1.15, 1.3, 1.45, 1.6, 1.8] // card sizes above 1 tried when the top has room to spare (layout)
 
   // ---------------------------------------------------------------------------- layout -----
 
@@ -57,9 +58,26 @@
   const columnsFor = (n, ratio) => Math.max(1, Math.min(n, Math.round(Math.sqrt(n * ratio))))
 
   /**
+   * Input: sizes (number[]: how many files each section below the diagram holds), budget (number: cards left for them)
+   * Output: number[]
+   * Processing: How many cards each section may show: an even share when every one can have two or more, else one
+   *   each and a second for the biggest while the budget lasts (so the top keeps to MAX_CARDS).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function quotas(sizes, budget) {
+    const n = sizes.length
+    if (n && budget >= 2 * n) return sizes.map(() => Math.floor(budget / n))
+    const q = sizes.map(() => 1)
+    let left = budget - n
+    sizes.map((v, i) => i).sort((a, b) => sizes[b] - sizes[a] || a - b).forEach(i => { if (left-- > 0) q[i] = 2 })
+    return q
+  }
+
+  /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
    * Output: object
-   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; at most MAX_CARDS cards in all, each section grouped down to its share (h.fit); returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
+   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; few cards are drawn bigger to fill the room, a section's cards come in balanced rows, and a row too narrow for its cards has its widest section give up columns; at most MAX_CARDS cards in all (quotas), each section grouped down to its quota (h.fit) or shown as its folder alone; returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
    * Changed by: Claude
    * Date: 2026-12-22
    */
@@ -85,39 +103,55 @@
     const arch = base.top === 'none' ? [] : kids.filter(b => ARCH.has(b.kind))
     const folders = base.bottom === 'folders' ? kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION) : []
     const rest = base.bottom === 'folders' ? kids.filter(b => !ARCH.has(b.kind) && !folders.includes(b)) : []
-    // The whole top shows at most MAX_CARDS cards: each section gets its share, and bigger ones are grouped (h.fit).
-    const nSections = base.bottom === 'parts' ? kids.filter(b => !ARCH.has(b.kind) && b.kind === 'folder').length + (kids.some(b => !ARCH.has(b.kind) && b.kind !== 'folder') ? 1 : 0) : folders.length + (rest.length ? 1 : 0)
-    const share = Math.max(2, Math.floor((arch.length ? Math.max(MAX_CARDS - arch.length, 2 * nSections) : MAX_CARDS) / Math.max(1, nSections)))
+    // The whole top shows at most MAX_CARDS cards: the diagram's, and the rest shared out among the sections below it
+    // (quotas: an even share, or when there is not room for two each, one each and two for the biggest), each section
+    // grouped down to its quota (h.fit); a folder section left one card shows the folder itself.
+    const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
+    const tops = kids.filter(b => !ARCH.has(b.kind))
+    const partFolders = base.bottom === 'parts' ? tops.filter(b => b.kind === 'folder' && filesUnder(b).length) : []
+    const loose = base.bottom === 'parts' ? tops.filter(b => b.kind !== 'folder') : rest
+    const below = [...(base.bottom === 'parts' ? partFolders : folders).map(f => ({ key: f.id, size: files(f) })), ...(loose.length ? [{ key: '', size: loose.length }] : [])]
+    const quota = new Map(quotas(below.map(u => u.size), MAX_CARDS - arch.length).map((q, i) => [below[i].key, q]))
     // The File explorer mirrors the folders: each section shows its folder's own entries, grouped only past MAX_CARDS
     // (childrenOf already groups a crowded folder), never fitted into topic groups to share the screen.
-    const fit = (id, cards) => onFiles ? (h.fit && cards.length > MAX_CARDS ? h.fit(id, cards, MAX_CARDS) : cards)
-      : h.fit && cards.length > share ? h.fit(id, cards, share) : cards
-    // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its share).
+    const fit = (id, cards, q) => onFiles ? (h.fit && cards.length > MAX_CARDS ? h.fit(id, cards, MAX_CARDS) : cards)
+      : h.fit && cards.length > q ? h.fit(id, cards, Math.max(2, q)) : cards
+    // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its quota).
     const spread = f => {
       let cards = kidsOf(f.id)
       if (onFiles) return fit(f.id, cards) // a folder shows its own entries, its subfolders stay folders
-      for (let guard = 0; cards.length < Math.min(SPREAD_TO, share) && guard < 4; guard++) {
+      const q = quota.get(f.id) ?? 2
+      if (q <= 1) return [f]
+      for (let guard = 0; cards.length < Math.min(SPREAD_TO, q) && guard < 4; guard++) {
         const big = cards.filter(c => c.kind === 'folder' && kidsOf(c.id).length).sort((a, b) => files(b) - files(a))[0]
-        if (!big || cards.length - 1 + kidsOf(big.id).length > share) break
+        if (!big || cards.length - 1 + kidsOf(big.id).length > q) break
         const at = cards.indexOf(big)
         cards = [...cards.slice(0, at), ...kidsOf(big.id), ...cards.slice(at + 1)]
       }
-      return fit(f.id, cards)
+      return fit(f.id, cards, q)
     }
     const archSection = arch.length ? { id: 'section-architecture', title: 'How it fits together', sub: 'The main parts and what talks to what', cards: arch, arch: true } : null
     const code = folders.map(f => ({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || f.path || '', cards: spread(f), folder: f }))
-    if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: fit('', rest) })
+    if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: fit('', rest, quota.get('')) })
     if (base.bottom === 'parts') {
       // What each part does: every file under each top folder, each with the sentence that says what it is for.
-      // Grouped like the folders (h.fit, at most its share of MAX_CARDS), so the top never turns into a wall of tiny file cards.
-      const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
-      const tops = kids.filter(b => !ARCH.has(b.kind))
-      for (const f of tops.filter(b => b.kind === 'folder')) {
-        const all = filesUnder(f)
-        if (all.length) { const cards = spread(f); code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards, more: Math.max(0, all.length - cards.length), parts: true, folder: f }) }
+      // Grouped like the folders (h.fit, at most its quota), so the top never turns into a wall of tiny file cards.
+      for (const f of partFolders) {
+        const cards = spread(f)
+        code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards, more: Math.max(0, filesUnder(f).length - cards.length), parts: true, folder: f })
       }
-      const loose = tops.filter(b => b.kind !== 'folder')
-      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose), parts: true })
+      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose, quota.get('')), parts: true })
+    }
+    // Grouping cannot always come down to a quota (h.fit keeps at least two cards, and some groups stay apart): while the
+    // top still holds too many cards, the smallest folder section showing more than one shows its folder alone.
+    if (!onFiles) {
+      const count = () => arch.length + code.reduce((n, s) => n + s.cards.length, 0)
+      for (let guard = 0; count() > MAX_CARDS && guard < code.length; guard++) {
+        const s = code.filter(c => c.folder && c.cards.length > 1).sort((a, b) => a.cards.length - b.cards.length || files(a.folder) - files(b.folder))[0]
+        if (!s) break
+        s.cards = [s.folder]
+        if (s.parts) s.more = Math.max(0, filesUnder(s.folder).length - 1)
+      }
     }
 
     // Nothing the base asked for is here (only services under the Files base, say): show what there is as plain cards
@@ -133,13 +167,15 @@
     // Processing: The width a section would like: enough columns for its cards to come out a little wider than tall overall.
     let partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
     let archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
-    const natural = s => {
+    const natural = (s, columns = 0) => {
       if (s.arch && L) { const c = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2)))); return c * cardW * 1.2 + (c - 1) * cardW * 0.9 + 2 * pad }
       if (s.arch) { const n = tiers(s.cards, archEdges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
       const cw0 = s.parts ? partW : cardW
-      const cols = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2))))
+      const cols = columns || colsOf(s)
       return cols * cw0 + (cols - 1) * cg + 2 * pad
     }
+    // Input: s (object)  Output: number  Processing: The columns a section of cards would like (a little wider than tall).
+    const colsOf = s => Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2))))
     // Input: s (object), width (number)
     // Output: object (where each card goes inside the section, relative to its top-left, and the height)
     // Processing: Lay a section's cards out at a width: architecture in tiers, folders in a grid.
@@ -163,9 +199,18 @@
         return { spots, height: top + rows * ch + (rows - 1) * rowGap + pad }
       }
       const cw0 = s.parts ? partW : cardW, ch0 = s.parts ? partH : cardH
-      const cols = Math.max(1, Math.min(s.cards.length, Math.floor((body + cg) / (cw0 * 0.8 + cg))))
-      const cw = (body - cg * (cols - 1)) / cols, rows = Math.ceil(s.cards.length / cols)
-      s.cards.forEach((b, j) => spots.push({ b, x: pad + (j % cols) * (cw + cg), y: top + Math.floor(j / cols) * (ch0 + cg), w: cw, h: ch0 }))
+      // As many columns as fit, then balanced rows (lengths differ by at most one, as on the inner levels): 4 cards
+      // where 3 fit make 2 + 2, not 3 + 1.
+      const most = Math.max(1, Math.min(s.cards.length, Math.floor((body + cg) / (cw0 * 0.8 + cg))))
+      const rows = Math.ceil(s.cards.length / most), cols = Math.ceil(s.cards.length / rows)
+      const cw = (body - cg * (cols - 1)) / cols
+      // The first n % rows rows hold one card more; a shorter row is centred under the longer ones.
+      const n = s.cards.length, short = Math.floor(n / rows), long = n - short * rows
+      let j = 0
+      for (let r = 0; r < rows; r++) {
+        const len = short + (r < long ? 1 : 0), x0 = pad + (cols - len) * (cw + cg) / 2
+        for (let c = 0; c < len; c++, j++) spots.push({ b: s.cards[j], x: x0 + c * (cw + cg), y: top + r * (ch0 + cg), w: cw, h: ch0 })
+      }
       return { spots, height: top + rows * ch0 + (rows - 1) * cg + pad }
     }
     // The shape to fill: the frame whiteboard.js shaped like the window's free room (so the top fits it edge to edge at a
@@ -182,7 +227,8 @@
     // Output: void
     // Processing: Set every card, gap and section header size for density k (the project's own title band keeps its size).
     const scaleTo = k => {
-      pad = frame.w * 0.022 * k; gap = frame.w * 0.028 * k; headH = frame.w * 0.034 * k; W = frame.w - 2 * pad
+      const kk = Math.min(k, 1) // bigger cards (GROW) keep the headers and gaps of density 1
+      pad = frame.w * 0.022 * kk; gap = frame.w * 0.028 * kk; headH = frame.w * 0.034 * kk; W = frame.w - 2 * pad
       cardW = frame.w * 0.125 * k; cardH = frame.w * 0.058 * k; cg = gap * 1.1
       partW = cardW * 1.4; partH = cardH * 1.7; archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3
       y0 = inner.y + pad * 0.4; between = gap * 1.2
@@ -190,6 +236,8 @@
     }
     let plan = null
     const n = sections.length
+    // Input: o (object: a laid-out section)  Output: boolean  Processing: Whether any of its cards is squeezed too narrow to read.
+    const squeezed = o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))
     // Every way to cut the sections (in order) into rows; each row shares the width by what its sections would like.
     const search = () => {
       plan = null
@@ -199,15 +247,30 @@
         sections.forEach((sec, i) => { rows[rows.length - 1].push(sec); if (i < n - 1 && mask & (1 << i)) rows.push([]) })
         let total = y0
         const laid = rows.map(row => {
-          const want = row.map(natural), room = W - between * (row.length - 1), k = room / want.reduce((a, v) => a + v, 0)
-          const widths = want.map(v => v * k), out = row.map((sec, i) => ({ s: sec, width: widths[i], ...arrange(sec, widths[i]) }))
+          // Each section's width in proportion to the width it would like. When that squeezes a card too narrow (a
+          // section of one card cannot stack its cards as the others do), the section asking for the most columns
+          // gives one up, one at a time, until none is squeezed: a row of 3 + 2 + 1 cards becomes 2 + 2 + 1 (two rows
+          // in the first section), not one column each.
+          const cols = row.map(sec => sec.arch ? 0 : colsOf(sec))
+          const share = () => {
+            const want = row.map((sec, i) => natural(sec, cols[i])), room = W - between * (row.length - 1), k = room / want.reduce((a, v) => a + v, 0)
+            return row.map((sec, i) => ({ s: sec, width: want[i] * k, ...arrange(sec, want[i] * k) }))
+          }
+          let out = share()
+          for (let guard = 0; row.length > 1 && out.some(squeezed) && guard < MAX_CARDS; guard++) {
+            const most = cols.indexOf(Math.max(...cols))
+            if (cols[most] <= 1) break
+            cols[most]--
+            const alt = share()
+            if (!alt.some(squeezed) || alt.filter(squeezed).length <= out.filter(squeezed).length) out = alt
+          }
           const height = Math.max(...out.map(o => o.height))
           out.forEach(o => { o.height = height })
           total += height + between
           return out
         })
         // Cards squeezed too narrow to read rule a plan out (architecture names are longer, so they need more room).
-        const crowd = laid.flat().some(o => o.spots.some(sp => sp.w < cardW * (o.s.arch ? 0.95 : o.s.parts ? 1.1 : 0.75))) ? 1 : 0
+        const crowd = laid.flat().some(squeezed) ? 1 : 0
         // In a room-shaped frame, coming out taller than the room costs zoom, so it weighs far more than coming out short.
         const over = Math.log((total - between + pad * 0.6) / goalH)
         const score = (shaped ? Math.max(0, over) * 3 + Math.abs(over) * 0.25 : Math.abs(Math.log((frame.w / total) / aspect))) + crowd * 10
@@ -248,6 +311,13 @@
         if (onScreen(k) > best.size + 1e-6) best = { k, size: onScreen(k) }
       }
       if (best) planAt(best.k)
+    } else if (shaped && plan) {
+      // Bigger when there is room: a top of few cards fills a room-shaped frame by drawing them bigger (and, as the
+      // inner levels do, in more rows when that shapes it better), instead of a thin strip over a blank bottom. Of the
+      // sizes that still fit and crowd no card, the one that fills the most of the room's height wins (the bigger on a tie).
+      let best = { k: 1, fill: used() / goalH }
+      for (const k of GROW) { planAt(k); if (fits() && used() / goalH > best.fill + 0.02) best = { k, fill: used() / goalH } }
+      planAt(best.k)
     }
 
     let y = y0, html = ''
@@ -683,5 +753,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers }
+  window.PlovaneSections = { layout, arrows, tiers, quotas }
 })()

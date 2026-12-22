@@ -4,7 +4,9 @@ Output: exit code 0 and "sections.js ok" when every check passes (node:assert th
 Processing: The top of a project under the Files base (no diagram, folders below) never crashes and never loses the
   folders: top cards all grouped (the case QA hit: "Cannot read properties of undefined (reading 'height')") are opened
   into the folders they hold; a top with only services shows them as plain cards; everything hidden draws nothing.
-  The code base still draws its diagram.
+  The code base still draws its diagram. The top of "How the code works" keeps to 12 cards when the diagram leaves less
+  than two a section (proj_big: 5 + 4 x 2 = 13 before), even when grouping cannot come down to a section's quota; and a
+  short wide window gets cards drawn bigger rather than a thin strip over a blank bottom.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -17,8 +19,9 @@ const vm = require('node:vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'sections.js'), 'utf8');
 
 // Input: spec (the base's top/bottom), hidden (ids)  Output: window.PlovaneSections  Processing: Load sections.js on a fake page.
-function load(spec, hidden = []) {
-  const window = { PlovaneWhiteboard: { plo: 'whiteboard.plo', FILE_EXPLORER: 'whiteboards/files.plo', board: { bases: { view: { spec }, hidden } } } };
+function load(spec, hidden = [], { plo = 'whiteboard.plo', layered = false } = {}) {
+  const window = { PlovaneWhiteboard: { plo, FILE_EXPLORER: 'whiteboards/files.plo', board: { bases: { view: { spec }, hidden } } } };
+  if (layered) window.PlovaneLayout = require(path.join(__dirname, '..', 'layout.js')); // the diagram laid out as in the page
   const context = { window, document: { getElementById: () => null, addEventListener() {} } };
   vm.createContext(context);
   vm.runInContext(SRC, context);
@@ -62,5 +65,47 @@ assert.ok(Number.isFinite(out.height));
 out = run(load({ top: 'flow', bottom: 'parts' }), [{ id: 'svc', kind: 'service', parent: null }, { id: 'db', kind: 'database', parent: null }, ...folder('backend', 8)]);
 assert.match(out.html, /section-architecture/);
 assert.ok(out.cards.some(c => c.id === 'svc'));
+
+// Quotas: an even share when every section can have two, else one each and a second for the biggest.
+const S0 = load({ top: 'flow', bottom: 'parts' });
+assert.deepEqual(Array.from(S0.quotas([30, 8, 10, 20], 12)), [3, 3, 3, 3]);
+assert.deepEqual(Array.from(S0.quotas([30, 8, 10, 20], 7)), [2, 1, 2, 2]);
+assert.deepEqual(Array.from(S0.quotas([5, 5], 1)), [1, 1]);
+assert.deepEqual(Array.from(S0.quotas([], 7)), []);
+
+// proj_big's shape: five diagram cards over four top folders. h.fit groups a list into `max` chunks, but never below two.
+const fitter = (id, list, max) => { const k = Math.max(2, max), per = Math.ceil(list.length / k), out = []; for (let i = 0; i < list.length; i += per) out.push({ id: `g:${id}:${i}`, kind: 'group', name: 'g' }); return out };
+const big = [...['a', 'b', 'c', 'd', 'e'].map(id => ({ id, kind: 'service', name: id, parent: null })), ...folder('backend', 30), ...folder('cli', 8), ...folder('frontend', 10), ...folder('ml', 20)];
+for (const fit of [fitter, undefined]) {
+  out = load({ top: 'flow', bottom: 'parts' }).layout(big.filter(b => !b.parent), FRAME, INNER, { ...helpers(big), fit }, [['a', 'b'], ['b', 'c']]);
+  assert.ok(out.cards.length <= 12, `top keeps to 12 cards (fit ${fit ? 'on' : 'off'}): ${out.cards.length}`);
+  for (const id of ['a', 'b', 'c', 'd', 'e']) assert.ok(out.cards.some(c => c.id === id), 'the diagram keeps every card');
+  for (const f of ['backend', 'cli', 'frontend', 'ml']) assert.match(out.html, new RegExp(`data-section="section-${f}"`), 'every folder keeps its section');
+}
+// Without grouping, a section that cannot come down to its quota shows its folder alone.
+assert.ok(out.cards.some(c => c.id === 'backend'));
+
+// Few cards in a short wide room (qa3 js's File explorer at 1280x720: one strip of four cards over a blank bottom):
+// drawn bigger to fill it, and the top still fits the room.
+const few = [{ id: 'fs', kind: 'folder', name: 'fs', parent: null }, ...folder('lib', 10, 'fs'), { id: 'ga', kind: 'folder', name: 'ga', parent: null }, ...folder('src', 8, 'ga'), { id: 'boot', kind: 'file', name: 'bootstrap.js', parent: 'ga' }, { id: 'h2', kind: 'folder', name: 'h2', parent: null }, ...folder('source', 10, 'h2')];
+const WIDE = { x: 0, y: 0, w: 2400, h: 800 }, WIDE_IN = { x: 0, y: 156, w: 2400, h: 644, head: 156 };
+out = load(FILES, [], { plo: 'whiteboards/files.plo', layered: true }).layout(few.filter(b => !b.parent), WIDE, WIDE_IN, helpers(few), []);
+assert.equal(out.cards.length, 4);
+const card = out.cards.find(c => c.id === 'lib').rect;
+assert.ok(card.h > 2400 * 0.058 * 1.2, `few cards drawn bigger than density 1: ${Math.round(card.h)}`);
+assert.ok(out.height <= WIDE.h * 1.01, `and the top still fits the room: ${Math.round(out.height)} of ${WIDE.h}`);
+assert.ok(out.height > WIDE.h * 0.75, `and fills most of it (was 514 of 800): ${Math.round(out.height)}`);
+
+// A section's cards come in balanced rows (lengths differ by at most one), at any room shape.
+const four = [...folder('click', 4), ...folder('rich', 4), ...folder('extra', 7)];
+for (const h of [600, 900, 1200, 1600, 2000]) { // HEAD: 3 + 1 at 600, 5 + 2 at 900 and up
+  out = load({ top: 'flow', bottom: 'parts' }).layout(four.filter(b => !b.parent), { x: 0, y: 0, w: 2000, h }, { x: 0, y: 120, w: 2000, h: h - 120, head: 120 }, helpers(four), []);
+  for (const f of ['click', 'rich', 'extra']) {
+    const rows = new Map();
+    out.cards.filter(c => c.id.startsWith(f + '-')).forEach(c => rows.set(Math.round(c.rect.y), (rows.get(Math.round(c.rect.y)) || 0) + 1));
+    const lens = [...rows.values()];
+    assert.ok(Math.max(...lens) - Math.min(...lens) <= 1, `${f} at height ${h}: rows of ${lens.join(' + ')}`);
+  }
+}
 
 console.log('sections.js ok');
