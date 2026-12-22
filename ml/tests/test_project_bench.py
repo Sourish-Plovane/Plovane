@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ml.evaluation.project_bench.bench import Bench
+from ml.evaluation.project_bench.bench import CONFIG_MIN_LINES, MIN_LINES, Bench
 from ml.evaluation.project_bench.catalog import BY_KEY, HELPERS, reference, typescript
 from ml.evaluation.project_bench.generator import generate
 from ml.evaluation.project_bench.verify import check
@@ -124,8 +124,8 @@ class FakeEngine:
 # Changed by: Claude Code
 # Date: 2026-12-21
 def test_helper_reuse_counts_only_when_tests_pass(tmp_path):
-    project = generate("python", "small", 5, tmp_path)
-    spec = next(f for f in project.files if f.role == "helper" and f.helper == "levenshtein")
+    project = generate("python", "small", 1, tmp_path)  # has parse_csv_line, the one helper over 15 lines
+    spec = next(f for f in project.files if f.role == "helper" and f.helper == "parse_csv_line")
     tools = Tools(lambda text: max(1, len(text) // 4))
     good = Bench(FakeEngine(broken=False), tools).helper_step(project, spec)
     bad = Bench(FakeEngine(broken=True), tools).helper_step(project, spec)
@@ -148,3 +148,54 @@ def test_whole_project_is_priced(tmp_path):
         if step.phase in ("edit", "add-endpoint"):
             assert step.plovane.input <= step.scratch.input  # with every file "small", Plovane reads the same files
     json.dumps(report.totals())
+
+
+class RecordingEngine(FakeEngine):
+    """A FakeEngine that remembers every search it was asked for."""
+
+    # Input: none
+    # Output: None
+    # Processing: Hand out working code and start an empty list of queries.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def __init__(self):
+        super().__init__(broken=False)
+        self.asked: list[str] = []
+
+    # Input: query (str), language (str)
+    # Output: dict
+    # Processing: Record the query, then answer as FakeEngine does.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def search_helpers(self, query, language):
+        self.asked.append(query)
+        return super().search_helpers(query, language)
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: As the server advises, helpers and configs of 15 lines or fewer are written without a search; longer ones are searched.
+# Changed by: Claude
+# Date: 2026-12-21
+def test_only_long_helpers_and_configs_are_searched(tmp_path):
+    assert MIN_LINES == CONFIG_MIN_LINES == 15  # the server's "more than about 15 lines", not a tuned number
+    project = generate("python", "small", 1, tmp_path)
+    engine = RecordingEngine()
+    bench = Bench(engine, Tools(lambda text: max(1, len(text) // 4)))
+    for spec in project.files:
+        if spec.role == "helper":
+            step = bench.helper_step(project, spec)
+            code, _ = reference(BY_KEY[spec.helper], "python")
+            long = len([line for line in code.splitlines() if line.strip()]) > MIN_LINES
+            assert (BY_KEY[spec.helper].query in engine.asked) == long
+            if not long:
+                assert step.note == "short: written by hand" and step.plovane.priced == step.scratch.priced
+        elif spec.role == "config":
+            before = len(engine.asked)
+            step = bench.config_step(project, spec)
+            text = (Path(project.root) / spec.path).read_text()
+            if len([line for line in text.splitlines() if line.strip()]) <= CONFIG_MIN_LINES:
+                assert len(engine.asked) == before and step.plovane.priced == step.scratch.priced
+    assert "parse_csv_line" in [h["helper"] for h in bench.helper_log]
+    dockerfile = next(f for f in project.files if f.path == "Dockerfile")
+    assert bench.config_step(project, dockerfile).note == "short: written by hand"

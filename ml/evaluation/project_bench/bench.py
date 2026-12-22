@@ -7,12 +7,12 @@ real outline, so the benchmark costs nothing and gives the same answer every tim
 new file. Helpers and config files are written by hand. Later changes read whole files.
 
 **Plovane.** For files it builds on, the agent reads the outline (signatures with line ranges), and reads in
-full only the files whose details it needs (a model's fields). For a general-purpose helper of at least
-``MIN_LINES`` lines it searches the library first; when the top result is a strong fit it takes it with
-use_helper, and **the taken code must pass the helper's tests as it is**, run for real
+full only the files whose details it needs (a model's fields). It follows the server's instructions: only for a
+general-purpose helper whose own version would be over ``MIN_LINES`` (about 15) lines does it search the library,
+passing that length as own_lines; when the advice is "use" it takes the result with use_helper, and **the taken code must pass the helper's tests as it is**, run for real
 (:mod:`verify`). If it fails, the agent paid for the search and the attempt, and writes the helper anyway.
-For a CI workflow, Dockerfile or compose file it searches for a template, takes the top strong fit, and then
-writes only the lines that differ from the project's file. Later changes read an outline and the lines of
+For a CI workflow, Dockerfile or compose file over ``CONFIG_MIN_LINES`` lines it searches for a template (also
+passing own_lines), takes the advised one, and then writes only the lines that differ from the project's file. Later changes read an outline and the lines of
 the functions they change.
 
 Tokens are priced as in the published study: output costs OUTPUT_PRICE_RATIO times input.
@@ -37,8 +37,16 @@ from ml.evaluation.project_bench.generator import LANGUAGES, SIZES, FileSpec, Pr
 from ml.evaluation.project_bench.verify import check
 from ml.evaluation.token_savings import OUTPUT_PRICE_RATIO, Cost, Tools, load_counter
 
-MIN_LINES = 5
-"""Helpers shorter than this (non-blank lines) are written by hand without searching, as the server advises."""
+MIN_LINES = 15
+"""The server's stated rule (backend/mcp_server/server.py instructions): search only before writing a general-purpose
+function "that would take you more than about 15 lines"; write tiny functions yourself, as a search costs more
+than they do. A helper is searched for only when its hand-written version has more than this many non-blank lines.
+Taken from the server's guidance, not tuned on the benchmark's results."""
+CONFIG_MIN_LINES = MIN_LINES
+"""Config files at or under this many non-blank lines are written by hand without searching. The server gives no
+separate number for configs, so the same rule is used: a search reply plus taking and adapting a template costs
+about as much as typing a ~15-line file, so a template can only pay off for longer ones (a 7-line Dockerfile is
+written directly; a 25-line compose file or CI workflow is searched for)."""
 TEST_RUN_TOKENS = 60
 """Tokens of one extra test run and reading its failure, paid only when a taken helper fails."""
 EDIT_TASKS = 30
@@ -106,24 +114,25 @@ class Bench:
         self.engine = engine
         self.small = small_file_lines  # files this short are read whole instead of outlined (0 = never)
         self.tools = tools
-        self.searches: dict[tuple[str, str], dict] = {}
+        self.searches: dict[tuple[str, str, int | None], dict] = {}
         self.verdicts: dict[tuple[str, str, str], dict] = {}
         self.helper_log: list[dict] = []
 
-    # Input: query (str), language (str)
+    # Input: query (str), language (str), own_lines (int | None)
     # Output: dict
-    # Processing: The search_helpers reply (results and advice) for a query, cached: the same query gives the same reply.
-    # Changed by: Claude Code
+    # Processing: The search_helpers reply (results and advice, weighed against an own_lines-long own version) for a query, cached.
+    # Changed by: Claude
     # Date: 2026-12-21
-    def search(self, query: str, language: str) -> dict:
-        key = (query, language)
+    def search(self, query: str, language: str, own_lines: int | None = None) -> dict:
+        key = (query, language, own_lines)
         if key not in self.searches and hasattr(self.engine, "search_helpers"):  # a stand-in engine (tests)
             self.searches[key] = self.engine.search_helpers(query, language)
         if key not in self.searches:
             from ml.serving import federated
 
             # What search_helpers returns (results plus data.advice), without the live GitHub look.
-            self.searches[key] = federated.search(query, language=language, k=3, online=False, engine=self.engine)
+            self.searches[key] = federated.search(query, language=language, k=3, online=False, own_lines=own_lines,
+                                                  engine=self.engine)
         return self.searches[key]
 
     # Input: text (str)
@@ -224,7 +233,7 @@ class Bench:
     # Input: project (Project), spec (FileSpec)
     # Output: Step
     # Processing: Price one helper file: write it by hand, or search, take, test, and fall back to writing.
-    # Changed by: Claude Code
+    # Changed by: Claude
     # Date: 2026-12-21
     def helper_step(self, project: Project, spec: FileSpec) -> Step:
         helper = BY_KEY[spec.helper]
@@ -233,13 +242,14 @@ class Bench:
         text = (Path(project.root) / spec.path).read_text(errors="replace")
         write = Cost(output=self.n(text))
         lines = len([line for line in code.splitlines() if line.strip()])
-        if lines < MIN_LINES:
+        if lines <= MIN_LINES:  # the server says: write tiny functions yourself, a search costs more
             return Step("helper", spec.path, write, write, note="short: written by hand")
-        reply = self.search(helper.query, language)
+        reply = self.search(helper.query, language, own_lines=lines)
         recs = reply.get("data", {}).get("recommendations", [])
         # search_helpers with path: a "use" is written into the file in the same call (data.written).
         look = Cost(input=self.n(json.dumps(reply)),
-                    output=self.call("search_helpers", query=helper.query, language=language, path=spec.path))
+                    output=self.call("search_helpers", query=helper.query, language=language, path=spec.path,
+                                     own_lines=lines))
         top = recs[0] if recs else None
         record = {"helper": helper.key, "language": language, "top": top.get("id") if top else None,
                   "fit": top.get("fit") if top else None}
@@ -292,19 +302,21 @@ class Bench:
     # Input: project (Project), spec (FileSpec)
     # Output: Step
     # Processing: Price one config file: write it, or search for a template, take it and write the lines that differ.
-    # Changed by: Claude Code
+    # Changed by: Claude
     # Date: 2026-12-21
     def config_step(self, project: Project, spec: FileSpec) -> Step:
         text = (Path(project.root) / spec.path).read_text(errors="replace")
         write = Cost(output=self.n(text))
         ask = CONFIG_QUERIES.get((project.language, spec.path))
+        lines = len([line for line in text.splitlines() if line.strip()])
         if not ask:
             return Step("config", spec.path, write, write, note="written by hand")
+        if lines <= CONFIG_MIN_LINES:  # tiny: typing it costs less than a search
+            return Step("config", spec.path, write, write, note="short: written by hand")
         query, kind = ask
-        reply = self.search(query, kind)
-        recs = reply.get("data", {}).get("recommendations", [])
-        look = Cost(input=self.n(json.dumps(reply)), output=self.call("search_helpers", query=query, language=kind))
-        top = recs[0] if recs else None
+        reply = self.search(query, kind, own_lines=lines)
+        look = Cost(input=self.n(json.dumps(reply)),
+                    output=self.call("search_helpers", query=query, language=kind, own_lines=lines))
         advice = reply.get("data", {}).get("advice") or {}
         entry = self.engine.by_id.get(advice.get("id")) if advice.get("id") else None
         if advice.get("do") not in ("use", "check") or entry is None:
@@ -550,7 +562,8 @@ def main(argv: list[str] | None = None) -> None:
                               "maintenance": report.totals(PHASES["maintenance"])["saved_priced_pct"],
                               "everything": report.totals()["saved_priced_pct"]}), flush=True)
         summary = summarise(reports, bench, {"tokenizer": tokenizer, "output_price_ratio": OUTPUT_PRICE_RATIO,
-                                             "min_lines": MIN_LINES, "edit_tasks": EDIT_TASKS,
+                                             "min_lines": MIN_LINES, "config_min_lines": CONFIG_MIN_LINES,
+                                             "edit_tasks": EDIT_TASKS,
                                              "small_file_lines": small, "seconds": round(time.time() - started)})
         tag = f"small{small}"
         (out / f"summary_{tag}.json").write_text(json.dumps(summary, indent=2))
