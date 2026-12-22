@@ -3,10 +3,11 @@ Input: naming.js loaded through module.exports
 Output: exit code 0 and "naming.js ok" when every check passes (node:assert throws otherwise)
 Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plural folding, and group names
   chosen by tf-idf against sibling groups: the words that set a group apart, acronyms in capitals, the common
-  folder when nothing stands out, and repeated names widened so siblings differ.
+  folder when nothing stands out, and repeated names widened so siblings differ; no redundant words, path words
+  before summary words, whole file names before parts, no mid-word breaks, acronym plurals, no parent repeats.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude
-Date: 2026-12-21
+Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
 const { words, stem, pathWords, commonFolder, nameGroups, groupName } = require('../naming.js');
@@ -27,7 +28,7 @@ const names = nameGroups([
   { paths: ['backend/billing/invoice.py', 'backend/billing/stripe_webhook.py', 'backend/billing/invoiceTemplates.py'] },
   { paths: ['backend/whiteboard/ops/readable.py', 'backend/whiteboard/ops/english.py', 'backend/whiteboard/tests/test_readable_rules.py'] },
 ]);
-assert.deepEqual(names, ['Auth & session', 'Invoice & billing', 'Readable & whiteboard']);
+assert.deepEqual(names, ['Auth', 'Billing', 'Whiteboard']);   // one word that every file carries is enough
 assert.ok(names.every(n => !/backend/i.test(n)), 'the shared parent folder never names a group');
 
 // Siblings in one folder: file-name words decide; at most three words.
@@ -71,5 +72,38 @@ const sets = [['explorer.js', 'explorer.css', 'markdown.js'], ['memory-3d.js', '
   ['code-view.js', 'code-view.css', 'open-view.js', 'live-view.js', 'arrows.js']];
 nameGroups(sets.map(g => ({ paths: g.map(x => F2 + x) }))).forEach((name, i) =>
   assert.ok(carries(name, sets[i]) * 2 > sets[i].length, `"${name}" covers most of ${sets[i].join(', ')}`));
+
+// Rule: a second or third word must speak for a file the earlier words miss (no "Agent, chat & studio").
+const panels = nameGroups([{ paths: ['agent-chat.js', 'agent-chat.css', 'agent-studio.js', 'agent-studio.css', 'explorer.js', 'explorer.css'] },
+  { paths: ['memory-board.js', 'memory-3d.js'] }]);
+assert.equal(panels[0], 'Agent');   // chat and studio add no file agent misses
+
+// Rule: words only summaries carry never beat the words in the file names.
+assert.equal(groupName(['ops/english.py', 'ops/library.py', 'ops/english_rules.py'], [['ops/arrows.py']],
+  ['Writes plain sentences', 'Plain library lookups', 'Plain rules']), 'English');
+
+// Rule: a whole file name (zlib) outranks a word that is only part of one (decoder in string_decoder).
+assert.match(groupName(['zlib.d.ts', 'v8.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), /^V8, zlib & /);
+assert.equal(groupName(['zlib.d.ts', 'v8.d.ts', 'stream.d.ts', 'string_decoder.d.ts', 'worker_threads.d.ts'], [['fs.d.ts', 'os.d.ts']]), 'Stream, v8 & zlib');
+
+// Rule: no mid-word breaks: run-together names split at a code noun, real words stay whole, versions are no words.
+assert.equal(groupName(['ops/boardfile.py', 'ops/boardfile_io.py'], [['ops/view.py']]), 'Board file');
+assert.equal(groupName(['Makefile', 'make_rules.py'], [['ops/view.py']]).toLowerCase().includes('make file'), false);
+assert.equal(groupName(['tools/preview.js', 'tools/preview.css'], [['ops/view.py']]), 'Preview');
+assert.deepEqual(pathWords('types/ts5.6/index.d.ts').folders, ['types']);
+assert.ok(!/ts5|\d/.test(groupName(['ts5.6', 'ts5.7', 'repl.d.ts'], [['fs.d.ts']])));
+
+// Rule: plain English: acronyms in capitals keep a lower-case plural (APIs, not Apis or APIS).
+assert.equal(groupName(['outside_apis.py', 'apis.py'], [['logs.py']]), 'APIs');
+
+// Rule: no repeats: a name already used above (the parent group) or beside the level is widened, never repeated.
+const consoleFiles = ['console.py', 'screen.py', 'pager.py', 'region.py', 'protocol.py'];
+const prettyFiles = ['pretty.py', 'repr.py', 'scope.py', 'abc.py', 'traceback.py'];
+const level2 = (avoid) => nameGroups([{ paths: consoleFiles, hub: 'console.py' }, { paths: prettyFiles, hub: 'pretty.py' }], avoid);
+assert.deepEqual(level2(), ['Console', 'Pretty']);
+const inner = level2(['Console']);
+assert.match(inner[0], /^Console & \w+$/);
+assert.equal(inner[1], 'Pretty');
+assert.deepEqual(nameGroups([{ paths: ['console.py', 'screen.py'] }, { paths: ['pretty.py'] }]), nameGroups([{ paths: ['console.py', 'screen.py'] }, { paths: ['pretty.py'] }], []));
 
 console.log('naming.js ok');

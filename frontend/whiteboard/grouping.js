@@ -256,8 +256,11 @@ Date: 2026-12-22
         // ...and without a first word every file shares (test_ in a tests folder).
         const files = all.flat().map(p => p.split('/').pop()), lead = (/^[a-z0-9]+[_-]/i.exec(files[0] || '') || [''])[0];
         const trim = p => { const parts = p.split('/').slice(k), last = parts.pop(); return [...parts, lead && files.every(f => f.startsWith(lead)) ? last.slice(lead.length) : last].join('/') };
-        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })));
-        const taken = new Set([...gs.filter(g => !/^(near|lang|range):/.test(g.key)).map(g => g.name), ...above]);
+        // Names in use above (the group this level sits in) or beside it (Tests, Settings) are passed on, so naming.js
+        // widens a repeat ("Console & screen" inside "Console") instead of the group falling back to its file list.
+        const fixed = [...gs.filter(g => !/^(near|lang|range):/.test(g.key)).map(g => g.name), ...above];
+        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })), fixed);
+        const taken = new Set(fixed);
         gs.forEach((g, i) => {
           if (!/^(near|lang|range):/.test(g.key) || !names[i]) return;
           // A name a group inside already has: list what is inside instead ("Agent, code & explorer").

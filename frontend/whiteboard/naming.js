@@ -6,7 +6,10 @@ Processing: Every path is cut into words (folders, then the file name without it
   Each word is scored tf-idf: how many of the group's files carry it, times how rare it is among the sibling
   groups, with file-name words worth more than folder words and summary words less. The one to three best words
   become the name, with words added until more than half the files carry one; when none do, the group's common
-  folder, the file it gathers round, or (two or three files) the files themselves name it. Pure functions, no DOM.
+  folder, the file it gathers round, or (two or three files) the files themselves name it. Each added word must speak
+  for a file the earlier ones miss; path words outrank summary-only words and whole file names outrank parts of them;
+  run-together names split (boardfile -> Board file), versions are no words, and a name used above is widened.
+  Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -17,6 +20,7 @@ Date: 2026-12-22
   const MAX_WORDS = 3;           // a name longer than this stops being a name
   const KEEP_RATIO = 0.75;       // a second or third word must score at least this share of the best one
   const FILE_WEIGHT = 1, FOLDER_WEIGHT = 0.6, SUMMARY_WEIGHT = 0.35;
+  const PART_WEIGHT = 0.7;       // a word only part of a file name (worker in worker_threads) never sits beside a whole one (zlib) that speaks for as many files
   const STOPWORDS = new Set((
     'a an and are as at be by for from in into is it its of on or the to with without this that these those via ' +
     'src lib libs source sources app apps pkg pkgs packages package internal common core shared misc base main ' +
@@ -43,7 +47,8 @@ Date: 2026-12-22
 
   // Input: path (string)  Output: {folders: string[], file: string[]}  Processing: The words of a path's folders and of its file name (extensions dropped).
   function pathWords(path) {
-    const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    // A version is not a word: ts5.6 and python3.11 are named by their letters, never "ts5" cut from "ts5.6".
+    const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean).map(p => p.replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1'));
     const name = (parts.pop() || '').replace(/^\.+/, '');
     const bare = name.includes('.') ? name.slice(0, name.indexOf('.')) || name : name;
     return { folders: parts.flatMap(words).filter(meaningful), file: words(bare).filter(meaningful) };
@@ -61,8 +66,19 @@ Date: 2026-12-22
     return shared.join('/');
   }
 
-  // Input: word (string)  Output: string  Processing: How a word is shown: acronyms in capitals (api -> API), the rest as is.
-  const display = word => UPPER.has(word) ? word.toUpperCase() : word;
+  // Run-together file names split where a common code noun ends them (boardfile -> board file); real words stay whole.
+  const COMPOUND_TAIL = /^([a-z]{3,}?)(file|files|view|views|list|map|path|name|names)$/;
+  const WHOLE = new Set(['makefile', 'dockerfile', 'procfile', 'gemfile', 'jenkinsfile', 'rakefile', 'profile', 'profiles',
+    'preview', 'previews', 'overview', 'review', 'reviews', 'interview', 'playlist', 'checklist', 'wishlist', 'bitmap',
+    'sitemap', 'roadmap', 'heatmap', 'mindmap', 'classpath', 'xpath', 'filename', 'filenames', 'pathname', 'surname',
+    'username', 'usernames', 'nickname', 'hostname', 'dirname', 'basename', 'rename', 'codename', 'webview', 'listview']);
+  // Input: word (string)  Output: string  Processing: How a word is shown: acronyms in capitals (api -> API, apis -> APIs), run-together names split (boardfile -> board file), the rest as is.
+  const display = word => {
+    if (UPPER.has(word)) return word.toUpperCase();
+    if (/s$/.test(word) && UPPER.has(word.slice(0, -1))) return word.slice(0, -1).toUpperCase() + 's';
+    const m = !WHOLE.has(word) && COMPOUND_TAIL.exec(word);
+    return m ? `${m[1]} ${m[2]}` : word;
+  };
 
   // Input: list (string[])  Output: string  Processing: "A", "A & b" or "A, b & c", capitalised once at the start.
   function join(list) {
@@ -92,7 +108,7 @@ Date: 2026-12-22
       };
       const { folders, file } = pathWords(path);
       folders.forEach(w => add(w, FOLDER_WEIGHT));
-      file.forEach(w => add(w, FILE_WEIGHT));
+      file.forEach(w => add(w, file.length > 1 ? FILE_WEIGHT * PART_WEIGHT : FILE_WEIGHT));
       carried.push(new Set(best.keys()));   // a name speaks for a file when its path says so (summaries only rank words)
       words(summaries[i]).filter(w => w.length >= 4 && meaningful(w)).forEach(w => add(w, SUMMARY_WEIGHT));
       best.forEach((weight, key) => weights.set(key, (weights.get(key) || 0) + weight / size));
@@ -105,15 +121,17 @@ Date: 2026-12-22
 
   /*
    * Input: groups ({paths: string[], summaries?: string[], hub?: string}[])  (siblings: the groups shown side by side;
-   *   hub is the file the group's files gather round, when there is one)
+   *   hub is the file the group's files gather round, when there is one), avoid (string[], optional: names already
+   *   used above or beside the level)
    * Output: string[]
    * Processing: One name per group. tf-idf over the sibling groups: tf is the group's term weight, idf is
    *   log(1 + groups / groups carrying the word), so a word every sibling shares counts for little. The best
-   *   word, plus up to two more scoring at least KEEP_RATIO of it, make the name; ties break alphabetically so the
+   *   word, plus up to two more scoring at least KEEP_RATIO of it that each speak for a file the others miss, make
+   *   the name; path words come before summary-only words, whole file names before parts of them; ties break alphabetically so the
    *   same groups always get the same names. A group no word sets apart is named after its common folder, then
-   *   "Files". Names that would repeat among siblings get the next distinctive word added.
+   *   "Files". Names that would repeat among siblings, or repeat a name in avoid, get the next distinctive word added.
    */
-  function nameGroups(groups) {
+  function nameGroups(groups, avoid) {
     const list = (groups || []).map(termWeights);
     const df = new Map();
     list.forEach(g => g.weights.forEach((w, key) => { if (w > 0) df.set(key, (df.get(key) || 0) + 1) }));
@@ -122,20 +140,31 @@ Date: 2026-12-22
       const idf = n > 1 ? Math.log(1 + n / df.get(key)) / Math.log(1 + n) : 1;   // 1 for a word only this group has
       // A word every one of three or more siblings carries (test in a tests folder) sets none of them apart.
       return [key, n >= 3 && df.get(key) === n ? 0 : tf * idf];
-    }).filter(([, score]) => score > 0.05).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+    }).filter(([, score]) => score > 0.05).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
+      // Words a file's path carries name the group; words only summaries carry ("plain English") rank below them all,
+      // and name it only when no path word sets it apart.
+      .map((r, i) => { const onPath = ([key]) => list[i].carried.some(c => c.has(key)); return [...r.filter(onPath), ...r.filter(x => !onPath(x))] });
     const surface = (g, key) => [...g.forms.get(key)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
     const pick = (i, count) => {
       const r = ranked[i];
       if (!r.length) return [];
-      return r.slice(0, count).filter(([, s], j) => j === 0 || s >= r[0][1] * KEEP_RATIO).map(([key]) => surface(list[i], key));
+      const keys = [];   // as for names: a later word must speak for a file the earlier ones miss
+      r.slice(0, count + 3).filter(([, s], j) => j === 0 || s >= r[0][1] * KEEP_RATIO).forEach(([key]) => {
+        if (keys.length < count && (!keys.length || covered(list[i], [...keys, key]) > covered(list[i], keys))) keys.push(key);
+      });
+      return keys.map(key => surface(list[i], key));
     };
     // A name must speak for most of the group's files: words are added (up to three) until more than half the
     // files carry one of them. When no words do: the group's common folder, else (two or three files) the files
     // themselves ("App & theme"), else the words that cover the most.
     const majority = g => Math.floor(g.size / 2) + 1;
-    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p).file; return f.length ? f.join(' ') : String(p).split('/').pop().split('.')[0] });
+    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
     const names = list.map((g, i) => {
-      const keys = ranked[i].slice(0, MAX_WORDS).filter(([, s], j) => j === 0 || s >= ranked[i][0][1] * KEEP_RATIO).map(([key]) => key);
+      // A second or third word must also speak for a file the words before it miss: agent-chat.js and agent-studio.js
+      // make "Agent", never "Agent, chat & studio".
+      const keys = [];
+      ranked[i].slice(0, MAX_WORDS).filter(([, s], j) => j === 0 || s >= ranked[i][0][1] * KEEP_RATIO)
+        .forEach(([key]) => { if (!keys.length || covered(g, [...keys, key]) > covered(g, keys)) keys.push(key) });
       while (keys.length && keys.length < MAX_WORDS && covered(g, keys) < majority(g)) {
         const gain = k => covered(g, [...keys, k]) - covered(g, keys);
         // Only words that set the group apart: one every sibling carries (test_ in a tests folder) names none of them.
@@ -168,6 +197,16 @@ Date: 2026-12-22
         const extra = ranked[i].find(([key]) => !used.has(key) && indexes.some(j => j !== i && !list[j].weights.has(key)));
         if (extra) names[i] = join([...pick(i, MAX_WORDS - 1), surface(list[i], extra[0])]);
       });
+    });
+    // A name already in use above or beside the level (a group inside "Console" also gathered round console.py) gets
+    // the next word that speaks for files its name misses: "Console & screen", never a second "Console".
+    const taken = new Set((avoid || []).map(a => String(a).toLowerCase()));
+    names.forEach((name, i) => {
+      if (!taken.has(name.toLowerCase())) return;
+      const shown = new Set(words(name).map(stem));
+      const g = list[i], have = [...shown].filter(k => g.weights.has(k));
+      const extra = ranked[i].find(([key]) => !shown.has(key) && g.carried.some(c => c.has(key)) && covered(g, [...have, key]) > covered(g, have));
+      if (extra) names[i] = join([...words(name).length <= 2 ? words(name) : words(name).slice(0, 2), surface(g, extra[0])]);
     });
     return names;
   }
