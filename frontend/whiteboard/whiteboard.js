@@ -172,7 +172,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function boardBlocks(){const raw=rawBlocks();return ensureGroups(raw).merged||raw}
+  function boardBlocks(){const raw=rawBlocks(),all=ensureGroups(raw).merged||raw;return window.PlovaneFunctions?.mergeInto?.(all)||all}
   /**
    * Input: none
    * Output: object
@@ -232,14 +232,16 @@ Date: 2026-11-14
   /**
    * Input: id (string | null)
    * Output: object[]
-   * Processing: The blocks drawn inside a block (or at the top of the project), AI outline first.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The blocks drawn inside a block (or at the top of the project), AI outline first; a file with no
+   *   blocks inside shows its functions and classes once functions-view.js has them.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function childrenOf(id){const raw=rawBlocks(),cache=ensureGroups(raw),all=cache.merged||raw,grouped=cache.kids.get(id==null?'':id);
+  function childrenOf(id){const raw=rawBlocks(),cache=ensureGroups(raw),all=boardBlocks(),grouped=cache.kids.get(id==null?'':id),FN=window.PlovaneFunctions;
     if(grouped)return grouped.map(k=>all[k]).filter(Boolean);
-    if(all[id]?.meta?.virtual)return [];
-    return sortLevel(outlineFilter(Object.values(raw).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))))}
+    if(all[id]?.meta?.virtual)return FN?.childrenOf?.(all[id])||[];
+    const own=sortLevel(outlineFilter(Object.values(raw).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))));
+    return own.length||all[id]?.kind!=='file'?own:FN?.childrenOf?.(all[id])||own}
   /**
    * Input: list (object[])
    * Output: object[]
@@ -472,11 +474,13 @@ Date: 2026-11-14
    * Date: 2026-12-14
    */
   function render(){if(!state.data)return;const top=focusEntry(),all=boardBlocks(),focus=top.id?all[top.id]:null,kids=childrenOf(top.id);nest.items=new Map();nest.sectionHeaders=[];
-    let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&focus&&codeSource(focus);
+    // A file with nothing inside shows its functions (functions-view.js) once they arrive, its code only when it has none.
+    const fnWait=!kids.length&&!!window.PlovaneFunctions?.pending?.(focus);
+    let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&!fnWait&&focus&&codeSource(focus);
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
     else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
     else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
-    else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
+    else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
     top.leaf=!!leafCode;
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
@@ -493,7 +497,7 @@ Date: 2026-11-14
    */
   function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,A=window.PlovaneArrows;
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
-    const arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{});
+    const arrows=(state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{})).concat(window.PlovaneFunctions?.arrows?.()||[]);  // + calls inside files (functions-view.js)
     // Each end climbs to the card drawn at this level; same-pair arrows merge into one counted arrow.
     const merged=A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>!!all[id]&&nest.items.get(id)?.level===1);
     const groups=new Map(merged.map(g=>[g.s+'>'+g.t,{...g,ids:g.arrows.map(a=>a.id),detail:[...new Set(g.arrows.flatMap(a=>a.meta?.detail||[]))]}]));
@@ -512,7 +516,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function bindCards(){$$('#blocks .nest-card').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();if(e.detail>1)return;state.selected=n.dataset.block;$$('#blocks .nest-card').forEach(x=>x.classList.toggle('selected',x===n));showSelection(n);if(!boardBlocks()[n.dataset.block]?.meta?.virtual)openPanelSoon(n.dataset.block)});n.addEventListener('dblclick',e=>{e.stopPropagation();clearTimeout(openPanelSoon.timer);if(enterable(n.dataset.block))window.PlovaneOpen?.close?.();flyInto(n.dataset.block)})});
-    $$('#blocks .nest-tile').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();if(e.detail>1)return;const parent=nest.items.get(n.dataset.tile)?.parent;state.selected=n.dataset.tile;const card=parent&&$(`#blocks .nest-card[data-block="${CSS.escape(parent)}"]`);if(card)showSelection(card,n.dataset.tile);openPanelSoon(n.dataset.tile)});n.addEventListener('dblclick',e=>{e.stopPropagation();clearTimeout(openPanelSoon.timer);if(enterable(n.dataset.tile))window.PlovaneOpen?.close?.();flyTo(n.dataset.tile)})})}
+    $$('#blocks .nest-tile').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();if(e.detail>1)return;const parent=nest.items.get(n.dataset.tile)?.parent;state.selected=n.dataset.tile;const card=parent&&$(`#blocks .nest-card[data-block="${CSS.escape(parent)}"]`);if(card)showSelection(card,n.dataset.tile);openPanelSoon(n.dataset.tile)});n.addEventListener('dblclick',e=>{e.stopPropagation();clearTimeout(openPanelSoon.timer);if(openFunction(n.dataset.tile))return;if(enterable(n.dataset.tile))window.PlovaneOpen?.close?.();flyTo(n.dataset.tile)})})}
   /**
    * Input: id (string)
    * Output: void
@@ -675,12 +679,21 @@ Date: 2026-11-14
   function topRoom(){return $('#canvas-viewport')?.classList.contains('ex-has-bar')?150:104}
   /**
    * Input: id (string)
-   * Output: void
-   * Processing: Zoom smoothly into a card in view until it becomes the focus.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Output: boolean
+   * Processing: A function or method card from functions-view.js opens the code reader at its first line; true when it did.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=topRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function openFunction(id){const b=boardBlocks()[id],at=window.PlovaneFunctions?.codeTarget?.(b);if(!at||childrenOf(id).length||!window.PlovaneCodeView?.open)return false;state.selected=id;window.PlovaneCodeView.open(at.path,'code',{line:at.line});return true}
+  /**
+   * Input: id (string)
+   * Output: void
+   * Processing: Zoom smoothly into a card in view until it becomes the focus; a function card (functions-view.js)
+   *   opens the code reader at its first line instead, and a file starts fetching its functions on the way in.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=topRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void

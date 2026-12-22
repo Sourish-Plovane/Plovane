@@ -885,6 +885,20 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
+    # Processing: One file's functions and classes (?path=api/routes.py) with line ranges, methods and the calls between them.
+    # Changed by: Claude
+    # Date: 2026-12-22
+    @app.get("/api/v1/whiteboard/code/functions")
+    def code_functions():
+        from backend.whiteboard.functions import file_functions
+
+        reply = file_functions(workspace.root, str(request.args.get("path") or ""))
+        if reply.get("error"):
+            return fail(reply["error"], reply["message"])
+        return send({"ok": True, "data": reply, "error": None})
+
+    # Input: none
+    # Output: tuple
     # Processing: Take requests the app handled (one, or {"requests": [...]}) for live API status and attack checks.
     # Changed by: Claude Code
     # Date: 2026-11-18
