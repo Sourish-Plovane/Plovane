@@ -287,9 +287,10 @@ class Engine:
                 cross_encoder=CROSS_ENCODER_VERSION if self.cross_encoder is not None else "none"
             ),
         )
-        from ml.ranking.name_match import word_counts
+        from ml.ranking.name_match import template_word_shares, word_counts
 
         self.pipeline.name_counts = word_counts(self.entries)
+        self.pipeline.part_shares = template_word_shares(self.entries)
         self.library_index = LibraryIndex(self.entries)
         # Scoring flips the cross-encoder's train/eval mode, so calls must not
         # overlap (ml/serving/API.md).

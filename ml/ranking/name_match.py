@@ -251,3 +251,53 @@ def ecosystem_fit(query: str, name: str, description: str) -> int:
 def is_file_name(name: str) -> bool:
     base = name.rsplit("/", 1)[-1].lower()
     return "/" in name or base in {"dockerfile", "containerfile"} or base.endswith((".yml", ".yaml", ".toml", ".json"))
+
+
+RARE_PART_SHARE = 0.06
+"""A query word carried by more than this share of config templates (build, test, push, version, web, backend) is
+not a part the request names: nearly every template has it, so finding it says nothing about fit."""
+MIN_PARTS = 2
+"""A request naming fewer parts than this is not scored for coverage: one rare word ("several Node versions") is
+as likely filler as a service, and one word cannot tell a full template from a partial one."""
+
+
+# Input: entries (Iterable[Entry])
+# Output: dict[str, float]
+# Processing: The share of config templates (yaml, dockerfile, toml) whose name, description or code uses each stemmed word.
+# Changed by: Claude
+# Date: 2026-12-21
+def template_word_shares(entries) -> dict[str, float]:
+    import collections
+
+    counts: collections.Counter[str] = collections.Counter()
+    total = 0
+    for entry in entries:
+        if (entry.language or "").lower() in {"yaml", "dockerfile", "toml"}:
+            total += 1
+            counts.update(query_words(f"{entry.name} {entry.description or ''} {entry.code or ''}"))
+    return {word: n / total for word, n in counts.items()} if total else {}
+
+
+# Input: query (str), shares (dict[str, float] | None)
+# Output: set[str]
+# Processing: The parts a config request names (services, tools, steps: postgres, adminer, pytest), stemmed, without file-kind, generic or common template words.
+# Changed by: Claude
+# Date: 2026-12-21
+def requested_parts(query: str, shares: dict | None = None) -> set[str]:
+    return {w for w in query_words(query) if len(w) >= 3 and w not in GENERIC and w not in FILE_KIND_WORDS
+            and (shares is None or shares.get(w, 0.0) <= RARE_PART_SHARE)}
+
+
+# Input: query (str), text (str), shares (dict[str, float] | None)
+# Output: float
+# Processing: Share of the parts a config request names that appear in a template's text (name, description and code); 0 when it names fewer than MIN_PARTS.
+# Changed by: Claude
+# Date: 2026-12-21
+def parts_covered(query: str, text: str, shares: dict | None = None) -> float:
+    """"docker compose with postgres, adminer and a backend service": a compose file with postgres and adminer covers
+    1.0, a postgres-only one 1/2 (backend and service are in too many templates to count). Words are stemmed the same
+    way on both sides; a request naming no part covers 0."""
+    wanted = requested_parts(query, shares)
+    if len(wanted) < MIN_PARTS:
+        return 0.0
+    return len(wanted & query_words(text or "")) / len(wanted)

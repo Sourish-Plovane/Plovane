@@ -83,7 +83,13 @@ ECOSYSTEM_SHIFT = 0.15
 """Moved off a config template's score when it is built for another ecosystem than the query names (clojure.yml
 for a Python CI). Template scores sit near 0.62 (Stage 1 alone orders them), so this drops the template below the
 0.5 cutoff: a workflow for the wrong toolchain is not shown at all. There is no bonus for the right ecosystem: it
-would lift a Django CI workflow over the compose file a "docker-compose ... for a Django app" asks for."""
+would lift a Django CI workflow over the compose file a "docker-compose ... for a Django app" asks for. Scores are
+not calibrated yet, so the cutoff is not enforced: recommend drops these templates outright (drop_other_ecosystems)."""
+COVERAGE_WEIGHT = 0.05
+"""Added to a config template's score per share of the parts the request names (services, tools, steps) found in it:
+a compose file with postgres, adminer and a backend beats a postgres-only one for a request naming all three. Light
+by design: Stage 1 spreads templates by about 1e-4 uncalibrated, so this reorders them, but it is a third of the
+ecosystem shift and cannot carry a template for another toolchain back in."""
 
 
 # Input: request (Request)
@@ -157,6 +163,9 @@ class RecommendationPipeline:
     """Entries named for the query that join the cross-encoder's shortlist even below its cut."""
     name_counts: dict | None = None
     """How many library entries use each word (name_match.word_counts); set by the engine. None turns off promote_rare_names."""
+    part_shares: dict | None = None
+    """Share of config templates using each word (name_match.template_word_shares); set by the engine. A query word
+    most templates carry (build, test, push, version) is not a part the request names; None counts every word."""
 
     # Input: none
     # Output: None
@@ -269,6 +278,43 @@ class RecommendationPipeline:
                 moved = True
         return sorted(ordered, key=lambda c: (-(c.calibrated_score or 0.0), c.id)) if moved else ordered
 
+    # Input: query (str), ordered (list[Candidate])
+    # Output: list[Candidate]
+    # Processing: Raise config templates by the share of the parts the query names (services, tools) they contain, and re-sort.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def cover_parts(self, query: str, ordered: list[Candidate]) -> list[Candidate]:
+        """"docker compose with postgres, adminer and a backend service": the full compose file over a postgres-only one."""
+        from ml.ranking.name_match import MIN_PARTS, parts_covered, requested_parts
+
+        if len(requested_parts(query, self.part_shares)) < MIN_PARTS:
+            return ordered
+        shares = {c.id: parts_covered(query, f"{c.entry.name} {c.entry.description or ''} {getattr(c.entry, 'code', '') or ''}",
+                                      self.part_shares)
+                  for c in ordered if (c.entry.language or "").lower() in CONFIG_LANGUAGES}
+        if len(set(shares.values())) < 2:
+            return ordered  # every template covers as much: nothing to tell them apart by
+        for c in ordered:
+            if c.id in shares:
+                c.calibrated_score = min(1.0, (c.calibrated_score or 0.0) + COVERAGE_WEIGHT * shares[c.id])
+        return sorted(ordered, key=lambda c: (-(c.calibrated_score or 0.0), c.id))
+
+    # Input: query (str), ordered (list[Candidate])
+    # Output: list[Candidate]
+    # Processing: Leave out config templates built for another ecosystem than the query names: never shown to the agent.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @staticmethod
+    def drop_other_ecosystems(query: str, ordered: list[Candidate]) -> list[Candidate]:
+        """A PHP Dockerfile for "Dockerfile for a Node.js web server" sat third at 0.47, below the 0.5 cutoff that
+        uncalibrated scores do not enforce: its tokens were paid for and it could only mislead."""
+        from ml.ranking.name_match import ecosystem_fit, ecosystems
+
+        if not ecosystems(query):
+            return ordered
+        return [c for c in ordered if (c.entry.language or "").lower() not in CONFIG_LANGUAGES
+                or ecosystem_fit(query, c.entry.name, c.entry.description or "") >= 0]
+
     # Input: ordered (list[Candidate])
     # Output: list[Candidate]
     # Processing: Put first an entry whose whole name is a rare word of the query, unless the cross-encoder rejects it.
@@ -314,9 +360,9 @@ class RecommendationPipeline:
 
     # Input: request (Request), filters (FilterSpec | None), project_embedding (np.ndarray | None)
     # Output: tuple[Response, RecommendationLog]
-    # Processing: Recommend
-    # Changed by: Claude Code
-    # Date: 2026-12-16
+    # Processing: Recommend: retrieve, rank, weigh config templates by parts covered and ecosystem, apply the cutoff and MMR.
+    # Changed by: Claude
+    # Date: 2026-12-21
     def recommend(
         self,
         request: Request,
@@ -336,7 +382,8 @@ class RecommendationPipeline:
             self.cross_encoder.score_candidates(retrieved.query.cross_encoder_text, shortlist)
 
         ordered = self.promote_rare_names(self.fit_ecosystems(
-            request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx))))
+            request.query, self.cover_parts(request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx)))))
+        ordered = self.drop_other_ecosystems(request.query, ordered)
 
         # The cutoff is only meaningful once the scores are calibrated. Before
         # then it is applied to a sigmoid whose range never reaches it, so it
@@ -384,8 +431,8 @@ class RecommendationPipeline:
     # Input: request (Request), candidates (Sequence[Candidate]), project_embedding (np.ndarray | None)
     # Output: list[Candidate]
     # Processing: Run the ranking stages over a fixed candidate set.
-    # Changed by: Sourish
-    # Date: 2026-10-12
+    # Changed by: Claude
+    # Date: 2026-12-21
     def rank_only(
         self,
         request: Request,
@@ -407,4 +454,4 @@ class RecommendationPipeline:
 
             self.cross_encoder.score_candidates(build_query(request).cross_encoder_text, shortlist)
         return self.promote_rare_names(self.fit_ecosystems(
-            request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx))))
+            request.query, self.cover_parts(request.query, self.boost_names(self.final_ranker.rank(shortlist, ctx)))))
