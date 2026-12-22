@@ -42,7 +42,7 @@ def language_for_path(path: str) -> str | None:
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv", ".next", "vendor"}
 BRACED = re.compile(
     r"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:"
-    r"(?:async\s+)?function\s*\*?\s*(?P<fn>[A-Za-z_$][\w$]*)\s*(?P<fargs>\([^)]*\))"
+    r"(?:async\s+)?function(?:\s*\*\s*|\s+)(?P<fn>[A-Za-z_$][\w$]*)\s*(?P<fargs>\([^)]*\))"
     r"|class\s+(?P<cls>[A-Za-z_$][\w$]*)"
     r"|(?:const|let|var)\s+(?P<arrow>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?P<aargs>\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
     r"|(?:interface|type)\s+(?P<type>[A-Za-z_$][\w$]*)"
@@ -197,26 +197,44 @@ def outline_python(source: str) -> list[dict[str, Any]]:
     return walk(tree.body, 0)
 
 
+# Input: source (str), i (int), quote (str)
+# Output: int
+# Processing: The index just past the string opened at i, or -1 when it does not close before the line ends.
+# Changed by: Claude
+# Date: 2026-12-21
+def string_end(source: str, i: int, quote: str) -> int:
+    j, n = i + 1, len(source)
+    while j < n:
+        c = source[j]
+        if c == "\\":
+            j += 2  # an escape, so '\\' is one backslash and the quote after it closes the string
+            continue
+        if c == quote:
+            return j + 1
+        if c == "\n":
+            return -1
+        j += 1
+    return -1
+
+
 # Input: source (str), start (int)
 # Output: int
-# Processing: The line where the brace block opening at or after `start` closes.
-# Changed by: Claude Code
-# Date: 2026-12-15
+# Processing: The line where the brace block opening at or after `start` closes (C-like languages; JS/TS use js_end).
+# Changed by: Claude
+# Date: 2026-12-21
 def block_end(source: str, start: int) -> int:
     depth = parens = 0
     opened = False
     i, n = start, len(source)
     while i < n:
         ch = source[i]
-        if ch in "\"'`":
-            close = source.find(ch, i + 1)
-            while close > 0 and source[close - 1] == "\\":
-                close = source.find(ch, close + 1)
-            newline = source.find("\n", i)
-            if close < 0 or (ch != "`" and 0 <= newline < close):
-                i += 1  # a lone apostrophe in JSX text, not a string
-                continue
-            i = close + 1
+        if ch in "\"'":
+            close = string_end(source, i, ch)
+            i = close if close > 0 else i + 1  # unclosed: a lone apostrophe (Rust lifetime, JSX text), not a string
+            continue
+        if ch == "`":
+            close = source.find("`", i + 1)
+            i = n if close < 0 else close + 1
             continue
         if source.startswith("//", i):
             i = source.find("\n", i)
@@ -246,6 +264,172 @@ def block_end(source: str, start: int) -> int:
             break
         i += 1
     return source.count("\n", 0, start) + 1
+
+
+JS_LANGUAGES = {"javascript", "typescript"}
+"""Languages scanned by js_code and js_end: regex literals, template literals and brace-less arrows."""
+REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+"""After one of these characters a ``/`` starts a regex literal, not a division."""
+REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
+                  "instanceof", "yield", "await"}
+"""After one of these words a ``/`` starts a regex literal."""
+JS_CONTINUES_AFTER = set("=,(+-*/%&|?:.[{<>!")
+"""A JS line ending with one of these goes on to the next line."""
+JS_CONTINUES_BEFORE = (".", "?", ":", "&&", "||", "|", "&", "+", "-", "*", "=>", ")", "]", "}", ",", "as ",
+                       "satisfies ")
+"""A JS line starting with one of these continues the statement above it."""
+
+
+# Input: source (str)
+# Output: str
+# Processing: JS/TS source of the same length with strings, templates, comments and regexes blanked, brackets kept.
+# Changed by: Claude
+# Date: 2026-12-21
+def js_code(source: str) -> str:
+    out = list(source)
+    n = len(source)
+    holes: list[int] = []  # for each open template ${, the brace depth where it returns to the template
+    depth = 0
+    last = ""  # last significant character, to tell a regex from a division
+    word = ""  # last identifier, for `return /re/`
+
+    # Input: a (int), b (int)
+    # Output: None
+    # Processing: Blank source[a:b] to spaces, keeping newlines so line numbers hold.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def blank(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    # Input: i (int)
+    # Output: int
+    # Processing: Blank template text from i to its closing backtick or a ${ (pushing a hole), returning where to go on.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def template(i: int) -> int:
+        while i < n:
+            c = source[i]
+            if c == "\\":
+                blank(i, i + 2)
+                i += 2
+            elif c == "`":
+                blank(i, i + 1)
+                return i + 1
+            elif source.startswith("${", i):
+                blank(i, i + 2)
+                holes.append(depth)
+                return i + 2
+            else:
+                blank(i, i + 1)
+                i += 1
+        return n
+
+    i = 0
+    while i < n:
+        ch = source[i]
+        if ch == "}" and holes and depth == holes[-1]:
+            holes.pop()
+            blank(i, i + 1)
+            i, last, word = template(i + 1), "`", ""
+            continue
+        if ch == "`":
+            blank(i, i + 1)
+            i, last, word = template(i + 1), "`", ""
+            continue
+        if ch in "\"'":
+            close = string_end(source, i, ch)
+            if close > 0:
+                blank(i, close)
+                i, last, word = close, ch, ""
+                continue
+            i += 1  # a lone apostrophe in JSX text, not a string
+            continue
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+            blank(i, j)
+            i = j
+            continue
+        if source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blank(i, j)
+            i = j
+            continue
+        if ch == "/" and (last == "" or last in REGEX_AFTER or word in REGEX_KEYWORDS):
+            j, in_class = i + 1, False
+            while j < n and source[j] != "\n":
+                c = source[j]
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == "[":
+                    in_class = True
+                elif c == "]":
+                    in_class = False
+                elif c == "/" and not in_class:
+                    break
+                j += 1
+            if j < n and source[j] == "/":
+                j += 1
+                while j < n and (source[j].isalnum() or source[j] == "_"):
+                    j += 1  # flags
+                blank(i, j)
+                i, last, word = j, "/", ""
+                continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        if ch.isalnum() or ch in "_$":
+            word = word + ch if i and (source[i - 1].isalnum() or source[i - 1] in "_$") else ch
+            last = ch
+        elif not ch.isspace():
+            last, word = ch, ""
+        i += 1
+    return "".join(out)
+
+
+# Input: code (str), start (int), declaration (bool)
+# Output: int
+# Processing: The last line of the JS/TS definition at offset start of blanked code (a body's brace, or the statement's end).
+# Changed by: Claude
+# Date: 2026-12-21
+def js_end(code: str, start: int, declaration: bool) -> int:
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack: list[str] = []
+    seen = False
+    first = code.count("\n", 0, start)
+    lines = code[start:].split("\n")
+    for offset, text in enumerate(lines):
+        for col, ch in enumerate(text):
+            if ch in "([{":
+                stack.append(ch)
+                seen = True
+            elif ch in ")]}":
+                if stack and stack[-1] == pairs[ch]:
+                    stack.pop()
+                seen = True
+                if declaration and ch == "}" and not stack:
+                    rest = (text[col + 1:] + "\n" + "\n".join(lines[offset + 1:offset + 4])).lstrip()
+                    if not rest.startswith(("{", "=>", ">", "|", "&", "[", ",", "=")):
+                        return first + offset + 1  # the body closed; a `{` after it was a type literal
+            elif ch == ";" and not stack:
+                return first + offset + 1
+            elif not ch.isspace():
+                seen = True
+        if declaration or stack or not seen:
+            continue
+        bare = text.rstrip()
+        if bare and bare[-1] in JS_CONTINUES_AFTER:
+            continue
+        upcoming = next((l.strip() for l in lines[offset + 1:] if l.strip()), "")
+        if upcoming.startswith(JS_CONTINUES_BEFORE) and not upcoming.startswith(("++", "--", "+=", "-=")):
+            continue
+        return first + offset + 1
+    return first + len(lines)
 
 
 # Input: source (str), line (int)
@@ -281,6 +465,7 @@ def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
     pattern = (CPP if language in ("cpp", "cuda") else KEYWORD if language in KEYWORD_LANGUAGES
                else C_LIKE if language in C_LIKE_LANGUAGES else BRACED)
     items = []
+    code = js_code(source) if language in JS_LANGUAGES else ""
     for m in pattern.finditer(source):
         indent = m.group("indent") if m.group("indent") is not None else (m.groupdict().get("indent2") or "")
         if len(indent.replace("\t", "    ")) > INDENT_LIMIT.get(language, 4):
@@ -301,7 +486,15 @@ def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
         else:
             continue
         line = source.count("\n", 0, m.start()) + 1
-        end = end_block(source, line) if language in END_LANGUAGES else block_end(source, m.start())
+        if language in END_LANGUAGES:
+            end = end_block(source, line)
+        elif code:
+            at = m.start() + len(indent)
+            if code[at] == " " and not source[at].isspace():
+                continue  # the match is inside a string, template or comment
+            end = js_end(code, m.start(), declaration=not (g.get("arrow") or g.get("type")))
+        else:
+            end = block_end(source, m.start())
         item = {"sig": sig[:160], "lines": [line, end]}
         doc = leading_comment(source, m.start())
         if doc:
