@@ -42,14 +42,17 @@ Date: 2026-12-21
   }
 
   /**
-   * Input: w, h (numbers: the box the title sits in), chars (number: title length), font (number: its normal size)
+   * Input: w, h (numbers: the box the title sits in), chars (number: title length), font (number: its normal size),
+   *   word (number, optional: length of the title's longest word)
    * Output: number (font size, same units as w and h)
    * Processing: The biggest size at which the title fits on one line (at most a third of the height) or on two
-   *   (at most a quarter of the height each), counting at most 16 characters a line; never smaller than the normal size.
+   *   (at most a quarter of the height each), counting at most 16 characters a line, and at which its longest word
+   *   still fits the width (titles break between words, never inside one); never smaller than the normal size.
    */
-  function titleFit(w, h, chars, font) {
+  function titleFit(w, h, chars, font, word) {
     const n = Math.max(4, Math.min(chars || 0, 16)), n2 = Math.max(4, Math.min(Math.ceil((chars || 0) / 2) + 2, 16));
-    const one = Math.min(h * 0.34, (w * 0.86) / (n * 0.6)), two = Math.min(h * 0.25, (w * 0.86) / (n2 * 0.6));
+    const fitsWord = word ? (w * 0.86) / (word * 0.62) : Infinity;
+    const one = Math.min(h * 0.34, (w * 0.86) / (n * 0.6), fitsWord), two = Math.min(h * 0.25, (w * 0.86) / (n2 * 0.6), fitsWord);
     return Math.max(font || 0, one, two);
   }
 
@@ -75,7 +78,8 @@ Date: 2026-12-21
     if (body === Infinity) body = title;
     const head = el.querySelector(':scope > header[style*="height"]');
     const w = el.offsetWidth, h = head ? head.offsetHeight : el.offsetHeight;
-    const fit = titleFit(w, h, (name?.textContent || '').trim().length, title);
+    const text = (name?.textContent || '').trim(), word = Math.max(0, ...text.split(/\s+/).map(t => t.length));
+    const fit = titleFit(w, h, text.length, title, word);
     el.style.setProperty('--lod-fs', `${fit}px`);
     return { kind: 'card', body: Math.min(body, title), fit };
   }

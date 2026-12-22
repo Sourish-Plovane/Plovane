@@ -291,6 +291,28 @@ Date: 2026-11-14
     for(let cols=1;cols<=n;cols++){const rows=Math.ceil(n/cols),cw=(W-gap*(cols-1))/cols,ch=(H-gap*(rows-1))/rows;if(cw<=0||ch<=0)continue;const score=Math.abs(Math.log(cw/ch/1.6));if(!best||score<best.score)best={cols,cw,ch,score}}
     if(!best)return [];return Array.from({length:n},(_,i)=>({x:r.x+pad+(i%best.cols)*(best.cw+gap),y:r.y+pad+Math.floor(i/best.cols)*(best.ch+gap),w:best.cw,h:best.ch}))}
   /**
+   * Input: kids (object[]), r (object)
+   * Output: object[]
+   * Processing: Where a level's cards go: layered by their arrows (layout.js: importers above what they import, ordered to
+   *   cut crossings), else the plain grid; remembered per level, box size and arrow set, so redraws and zooms cost nothing.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  /**
+   * Input: ids (string[]: the cards drawn together)
+   * Output: Array<[string, string, number]> (source, target, how many arrows)
+   * Processing: The project's arrows lifted to these cards (an end climbs its drawn parents, arrows.js merge), same-pair arrows counted.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function levelEdges(ids){const A=window.PlovaneArrows;if(!A||!state.data)return [];const board=state.data.board||state.data,arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),all=boardBlocks(),set=new Set(ids);
+    return A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>set.has(id)).map(g=>[g.s,g.t,g.count])}
+  const cellsCache=new Map();
+  function cellsOf(kids,r){const L=window.PlovaneLayout;if(!L||!window.PlovaneArrows||kids.length<2)return grid(kids.length,r);
+    const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),ids=kids.map(k=>k.id),key=ids.join('\u0001')+`|${r.x},${r.y},${r.w},${r.h}`;
+    const hit=cellsCache.get(key);if(hit&&hit.arrows===arrows&&hit.raw===rawBlocks())return hit.cells;
+    const edges=levelEdges(ids),cells=edges.length?L.place(ids,edges,r):grid(kids.length,r);if(cellsCache.size>200)cellsCache.clear();cellsCache.set(key,{arrows,raw:rawBlocks(),cells});return cells}
+  /**
    * Input: inner (object)
    * Output: object
    * Processing: Font, line height and padding for code shown in a box, proportional to its width.
@@ -333,11 +355,24 @@ Date: 2026-11-14
   /**
    * Input: b (object)
    * Output: string
-   * Processing: The one-line description shown under a block's name.
+   * Processing: The one-line description shown under a block's name (a raw "Input: … Output: …" comment header
+   *   from an older board reads as its Output part; never the Input/Output labels).
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-22
    */
-  function summaryOf(b){if(['service','server'].includes(b.kind)){const eps=Object.values((state.data?.board||{}).endpoints||{}).filter(e=>e.service===b.id);if(eps.length)return eps.slice(0,4).map(e=>`${e.method} ${e.path}`).join(' · ')}
+  function summaryOf(b){return plainSummary(rawSummaryOf(b))}
+  /**
+   * Input: text (string)
+   * Output: string
+   * Processing: A file's five-line comment header ("Input: … Output: … Processing: …") as readable text: its Output
+   *   part, else its Processing part, else nothing; any other text as it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function plainSummary(text){const t=String(text||'');if(!/^\s*(Input|Output|Processing)\s*:/i.test(t))return t;
+    const part=k=>{const m=new RegExp(`\\b${k}\\s*:\\s*([\\s\\S]*?)(?=\\b(?:Input|Output|Processing|Changed by|Date|Run)\\s*:|$)`,'i').exec(t);return m?m[1].replace(/[\s…]+$/,'').trim():''};
+    const out=part('Output')||part('Processing');return out?out[0].toUpperCase()+out.slice(1):''}
+  function rawSummaryOf(b){if(['service','server'].includes(b.kind)){const eps=Object.values((state.data?.board||{}).endpoints||{}).filter(e=>e.service===b.id);if(eps.length)return eps.slice(0,4).map(e=>`${e.method} ${e.path}`).join(' · ')}
     const l=b.meta?.lines;return b.meta?.summary||b.meta?.description||(l?`lines ${l[0]}–${l[1]}${b.meta?.file?` of ${b.meta.file.split('/').pop()}`:''}`:'')||b.path||b.meta?.language||''}
   /**
    * Input: b (object)
@@ -414,11 +449,11 @@ Date: 2026-11-14
    * Date: 2026-12-14
    */
   function cardHTML(b,r){const inner=innerOf(r),font=inner.head*.34,kids=childrenOf(b.id);let inside='';
-    if(kids.length)grid(kids.length,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
+    if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(summaryOf(b)||b.kind)}</small>${summaryOf(b)?`<span class="nest-sum">${esc(summaryOf(b))}</span>`:''}</header>${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -438,8 +473,8 @@ Date: 2026-11-14
   function render(){if(!state.data)return;const top=focusEntry(),all=boardBlocks(),focus=top.id?all[top.id]:null,kids=childrenOf(top.id);nest.items=new Map();nest.sectionHeaders=[];
     let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&focus&&codeSource(focus);
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
-    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source,a.target]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
-    else if(kids.length)grid(kids.length,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
+    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
+    else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
     else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
     top.leaf=!!leafCode;
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
@@ -494,7 +529,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   // At the top of the main whiteboard the trail would only repeat the active tab, so it stays empty until you zoom in.
-  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);if(!chain.length&&nest.stack.length<=1&&!currentBoard().parent){$('#breadcrumbs').innerHTML='';return}const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep">/</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle();return `${i?'<span class="crumb-sep">/</span>':''}<button class="crumb ${i===nest.stack.length-1?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}">${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('')}
+  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);if(!chain.length&&nest.stack.length<=1&&!currentBoard().parent){$('#breadcrumbs').innerHTML='';return}const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep" aria-hidden="true">›</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle(),last=i===nest.stack.length-1;return `${i?'<span class="crumb-sep" aria-hidden="true">›</span>':''}<button class="crumb ${last?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}" title="${last?'Fit this level':`Fly back to ${esc(name)}`}"${last?' aria-current="location"':''}>${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('')}
   /**
    * Input: none
    * Output: void
@@ -563,6 +598,17 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function leave(){if(nest.stack.length<2){const cb=currentBoard();if(cb.parent){switchBoard(cb.parent);toast(`Back to ${currentBoard().name}.`);return true}return false}const child=nest.stack.pop();render();const it=nest.items.get(child.id);if(!it){fit();return true}const r=it.rect,f=child.w/r.w;for(const c of [state,nest.target]){if(!c)continue;c.scale*=f;c.x-=r.x*c.scale;c.y-=r.y*c.scale}hidePopup();render();fadeIn();return true}
+  /**
+   * Input: k (number: index in the zoom path)
+   * Output: void
+   * Processing: Fly back to a level of the zoom path (a breadcrumb): climb out level by level keeping the picture where it
+   *   is (as leave does), then zoom smoothly out to fit that level; the current level just fits again.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function flyBack(k){k=Math.max(0,Math.min(k,nest.stack.length-1));state.selected=null;hidePopup();nest.pendingEnter=null;
+    while(nest.stack.length>k+1){const child=nest.stack.pop();render();const it=nest.items.get(child.id);if(!it)continue;const r=it.rect,f=child.w/r.w;for(const c of [state,nest.target]){if(!c)continue;c.scale*=f;c.x-=r.x*c.scale;c.y-=r.y*c.scale}}
+    render();applyCamera();fadeIn();fit(true)}
   /**
    * Input: none
    * Output: void
@@ -633,7 +679,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=topRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=topRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void
@@ -642,7 +688,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function flyTo(id){const all=boardBlocks();if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[drawnParent(b)]}
-    nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=grid(kids.length,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
+    nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=cellsOf(kids,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
     if(nest.stack[nest.stack.length-1].id!==id)state.selected=id;render();fit();fadeIn()}
   /**
    * Input: none
@@ -651,7 +697,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function renderMinimap(){const mini=$('.mini-inner');if(!mini)return;const top=focusEntry(),rect=mini.getBoundingClientRect(),k=Math.min((rect.width-8)/top.w,(rect.height-8)/top.h)||0;nest.mini={k,ox:(rect.width-top.w*k)/2,oy:(rect.height-top.h*k)/2};
+  function renderMinimap(){const mini=$('.mini-inner');if(!mini)return;const top=focusEntry(),rect=mini.getBoundingClientRect(),k=Math.min((rect.width-8)/top.w,(rect.height-8)/top.h)||0;nest.mini={k,ox:(rect.width-top.w*k)/2,oy:(rect.height-top.h*k)/2,w:rect.width,h:rect.height};const label=$('#minimap .mini-label'),here=top.id?boardBlocks()[top.id]?.name:rootTitle();if(label)label.textContent=here?`OVERVIEW · ${here}`:'OVERVIEW';
     mini.innerHTML=[...nest.items].filter(([,it])=>it.level===1).map(([id,it])=>{const b=boardBlocks()[id]||{};return `<i class="mini-rect ${esc(b.kind||'')}" title="${esc(b.name||id)}" style="left:${nest.mini.ox+it.rect.x*k}px;top:${nest.mini.oy+it.rect.y*k}px;width:${Math.max(2,it.rect.w*k)}px;height:${Math.max(2,it.rect.h*k)}px"></i>`}).join('')+'<i class="mini-view"></i>';updateMiniView()}
   /**
    * Input: none
@@ -660,7 +706,18 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function updateMiniView(){const view=$('.mini-inner .mini-view'),m=nest.mini;if(!view||!m)return;const v=viewSize();view.style.cssText=`left:${m.ox+(-state.x/state.scale)*m.k}px;top:${m.oy+(-state.y/state.scale)*m.k}px;width:${v.w/state.scale*m.k}px;height:${v.h/state.scale*m.k}px`}
+  function updateMiniView(){const view=$('.mini-inner .mini-view'),m=nest.mini;if(!view||!m)return;const v=viewSize(),x0=m.ox+(-state.x/state.scale)*m.k,y0=m.oy+(-state.y/state.scale)*m.k,x1=x0+v.w/state.scale*m.k,y1=y0+v.h/state.scale*m.k,cl=(a,lo,hi)=>Math.max(lo,Math.min(hi,a));
+    // Kept inside the map (a window bigger than the level would cover the label); the whole level in view shows no window.
+    const l=cl(x0,0,m.w),t=cl(y0,0,m.h),r=cl(x1,0,m.w),b=cl(y1,0,m.h),all=x0<=m.ox+1&&y0<=m.oy+1&&x1>=m.w-m.ox-1&&y1>=m.h-m.oy-1;view.style.cssText=`left:${l}px;top:${t}px;width:${Math.max(4,r-l)}px;height:${Math.max(4,b-t)}px${all?';opacity:0':''}`}
+  /**
+   * Input: e (MouseEvent)
+   * Output: void
+   * Processing: A click on the minimap flies the camera there (kept on the level) at the same zoom, so you can jump around a level you are deep in.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function miniJump(e){const mini=$('.mini-inner'),m=nest.mini;if(!mini||!m||!m.k)return;const rect=mini.getBoundingClientRect(),top=focusEntry(),wx=Math.max(0,Math.min(top.w,(e.clientX-rect.left-m.ox)/m.k)),wy=Math.max(0,Math.min(top.h,(e.clientY-rect.top-m.oy)/m.k)),v=viewSize(),s=nest.target?.scale||state.scale;state.fitted=false;
+    const goal={scale:s,x:v.w/2-wx*s,y:v.h/2-wy*s};if(reducedMotion()){nest.target=null;Object.assign(state,goal);applyCamera();return}nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
    * Output: object | null
@@ -938,6 +995,7 @@ Date: 2026-11-14
   });
   const workspaceName=$('#workspace-name');workspaceName.addEventListener('blur',()=>{const value=workspaceName.textContent.trim()||'Payments API';workspaceName.textContent=value;localStorage.setItem('plovane-workspace-name',value)});workspaceName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();workspaceName.blur()}if(e.key==='Escape'){workspaceName.textContent=localStorage.getItem('plovane-workspace-name')||'Payments API';workspaceName.blur()}});
   $('#send-prompt').onclick=submitPrompt;$('#prompt-input').addEventListener('input',()=>{resizePrompt();autocomplete()});$('#prompt-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitPrompt()}if(e.key==='Escape')$('#autocomplete').hidden=true});$('#autocomplete').onclick=e=>{const b=e.target.closest('[data-example]');if(b){$('#prompt-input').value=b.dataset.example;$('#autocomplete').hidden=true;$('#prompt-input').focus()}};
+  $('#minimap')?.addEventListener('click',miniJump);
   const viewport=$('#canvas-viewport');viewport.addEventListener('wheel',e=>{e.preventDefault();state.fitted=false;const r=viewport.getBoundingClientRect(),top=focusEntry();if(top.leaf&&!e.ctrlKey&&!e.metaKey){nest.target=null;state.x-=e.deltaX;state.y-=e.deltaY;applyCamera();return}zoomAt(state.scale*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*preferences.zoomSensitivity),e.clientX-r.left,e.clientY-r.top)},{passive:false});
   viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.zoom-controls,.minimap,.selection-popup,.focus-bar,button,.code-editor')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
   viewport.addEventListener('pointermove',e=>{const d=state.drag;if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;if(!d.moved){d.moved=true;state.fitted=false;viewport.classList.add('panning');viewport.setPointerCapture(d.id);hidePopup()}state.x=d.sx+e.clientX-d.x;state.y=d.sy+e.clientY-d.y;applyTransform()});
@@ -1221,7 +1279,7 @@ Date: 2026-11-14
     if(a==='find-code'){const q=prompt('What code do you need? (searches the verified library)',$('#prompt-input').value.trim()||'retry a failed request');if(q&&q.trim())runCommand(`/rank ${quoteArg(q.trim())} --k 5`);return true}
     if(a==='zoom-into'){hidePopup();flyInto(d.block||state.selected);return true}
     if(a==='zoom-up'){if(leave())fit(true);return true}
-    if(a==='crumb'){nest.stack=nest.stack.slice(0,Number(d.crumb)+1);state.selected=null;render();fit();fadeIn();return true}
+    if(a==='crumb'){flyBack(Number(d.crumb));return true}
     if(a==='switch-board'){switchBoard(d.board);return true}
     if(a==='make-subboard'){const b=actionBlock();if(!b||b.kind!=='folder'){toast('Zoom into a folder first.',true);return true}const sub=createSubBoard(b);toast(`Made "${sub.name}" into a sub-whiteboard.`);switchBoard(sub.id);return true}
     if(a==='open-subboard'){switchBoard(d.board);return true}

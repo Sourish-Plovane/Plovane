@@ -46,6 +46,9 @@ assert.equal(flips, 0);
 assert.ok(titleFit(200, 100, 4, 10) > titleFit(200, 100, 16, 10));
 assert.ok(titleFit(200, 30, 4, 10) <= 30 * 0.34 + 1e-9 || titleFit(200, 30, 4, 10) === 10);
 assert.equal(titleFit(10, 10, 30, 12), 12);
+// A one-word title is never sized to need two lines (that broke it mid-word, "Whiteboar d"): its word fits the width.
+assert.ok(titleFit(100, 200, 10, 1, 10) * 10 * 0.62 <= 100 * 0.86 + 1e-9);
+assert.ok(titleFit(100, 200, 21, 1, 10) * 10 * 0.62 <= 100 * 0.86 + 1e-9);
 assert.equal(titleFit(200, 100, 40, 1), titleFit(200, 100, 32, 1)); // long names are cut at 16 characters a line
 // A long name ("Access, cloud & credits") is bigger on two lines than squeezed onto one.
 assert.ok(titleFit(200, 100, 23, 1) > Math.min(100 * 0.34, 200 * 0.86 / (16 * 0.6)));

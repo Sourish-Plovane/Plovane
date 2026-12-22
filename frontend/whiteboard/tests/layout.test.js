@@ -1,0 +1,99 @@
+/*
+Input: layout.js loaded through module.exports
+Output: exit code 0 and "layout.js ok" when every check passes (node:assert throws otherwise)
+Processing: On 200 seeded random DAGs (4-12 cards) the layered layout crosses fewer arrows in total than the old
+  grid in reading order (and loses on few levels); importers sit above what they import; the same input gives the
+  same rects; cycles (2-cycles, a ring, self-loops) still place every card inside the box without overlaps;
+  arrow order and repeated arrows change nothing, and a card with no arrows leaves the other cards' layers alone.
+Run: node frontend/whiteboard/tests/layout.test.js
+Changed by: Claude Code
+Date: 2026-12-21
+*/
+const assert = require('node:assert/strict');
+const { place, layers, rank, crossings } = require('../layout.js');
+
+// The old whiteboard.js grid: n cells filling a box, columns closest to 16:10, in reading order.
+function grid(n, r) {
+  const m = Math.min(r.w, r.h), pad = m * 0.05, gap = m * 0.035, W = r.w - 2 * pad, H = r.h - 2 * pad;
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols), cw = (W - gap * (cols - 1)) / cols, ch = (H - gap * (rows - 1)) / rows;
+    if (cw <= 0 || ch <= 0) continue;
+    const score = Math.abs(Math.log(cw / ch / 1.6));
+    if (!best || score < best.score) best = { cols, cw, ch, score };
+  }
+  return Array.from({ length: n }, (_, i) => ({ x: r.x + pad + (i % best.cols) * (best.cw + gap), y: r.y + pad + Math.floor(i / best.cols) * (best.ch + gap), w: best.cw, h: best.ch }));
+}
+
+let seed = 7;
+const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const box = { x: 0, y: 0, w: 1600, h: 1000 };
+
+function checkInside(rects, b) {
+  for (const r of rects) {
+    assert.ok(r.w > 0 && r.h > 0, 'cards have a size');
+    assert.ok(r.x >= b.x - 1e-6 && r.y >= b.y - 1e-6 && r.x + r.w <= b.x + b.w + 1e-6 && r.y + r.h <= b.y + b.h + 1e-6, 'cards stay in the box');
+  }
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const a = rects[i], c = rects[j];
+    assert.ok(a.x + a.w <= c.x + 1e-6 || c.x + c.w <= a.x + 1e-6 || a.y + a.h <= c.y + 1e-6 || c.y + c.h <= a.y + 1e-6, 'cards never overlap');
+  }
+}
+
+// Random DAGs: fewer crossings than the reading-order grid.
+let before = 0, after = 0, worse = 0, levels = 0, down = 0, arrows = 0;
+for (let k = 0; k < 200; k++) {
+  const n = 4 + Math.floor(rand() * 9), ids = Array.from({ length: n }, (_, i) => `c${i}`);
+  // A hidden order makes it a DAG; ids are shuffled so reading order is not the topological one.
+  const perm = ids.slice().sort(() => rand() - 0.5), edges = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (rand() < 0.3) edges.push([perm[i], perm[j]]);
+  const rects = place(ids, edges, box);
+  assert.equal(rects.length, n);
+  checkInside(rects, box);
+  const b = crossings(ids, grid(n, box), edges), a = crossings(ids, rects, edges);
+  before += b; after += a; levels++;
+  if (a > b) worse++;
+  const at = new Map(ids.map((id, i) => [id, rects[i]]));
+  for (const [s, t] of edges) { arrows++; if (at.get(s).y < at.get(t).y - 1e-6) down++; }
+}
+console.log(`random DAGs: crossings ${before} -> ${after} (${levels} levels, worse on ${worse}); ${down}/${arrows} arrows point down`);
+assert.ok(after < before * 0.5, `crossings fall by at least half (${before} -> ${after})`);
+assert.ok(worse <= levels * 0.1, `few levels get worse (${worse})`);
+assert.ok(down / arrows > 0.85, 'most arrows point down, from importer to imported');
+
+// Layers: importers above what they import.
+const r = rank(['a', 'b', 'c', 'd'], [['a', 'b'], ['b', 'c'], ['a', 'c']]);
+assert.ok(r[0] < r[1] && r[1] < r[2], 'a above b above c');
+assert.equal(r[3], Math.max(...r), 'a card with no arrows goes to the bottom layer');
+assert.deepEqual(layers(['x', 'y', 'z'], [['x', 'y'], ['x', 'z']]), [['x'], ['y', 'z']]);
+
+// Determinism: same input, same rects; and it does not depend on object identity.
+const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const edges = [['a', 'c'], ['b', 'd'], ['c', 'e'], ['d', 'e'], ['a', 'f'], ['f', 'g'], ['b', 'g'], ['h', 'a']];
+assert.deepEqual(place(ids, edges, box), place(ids.slice(), edges.map(e => e.slice()), { ...box }));
+
+// Cycles: a ring, 2-cycles and self-loops still place every card, without overlaps, deterministically.
+const ring = ['p', 'q', 'r', 's', 't'], ringEdges = [['p', 'q'], ['q', 'r'], ['r', 's'], ['s', 't'], ['t', 'p'], ['q', 'p'], ['r', 'r']];
+const placed = place(ring, ringEdges, box);
+checkInside(placed, box);
+assert.deepEqual(placed, place(ring, ringEdges, box));
+assert.equal(new Set(rank(ring, ringEdges)).size > 1, true, 'a ring still gets layers');
+// A heavy arrow wins the cycle: b imports a 5 times, a imports b once -> b above a.
+const heavy = rank(['a', 'b'], [['a', 'b', 1], ['b', 'a', 5]]);
+assert.ok(heavy[1] < heavy[0], 'the heavier direction is kept');
+
+// No arrows: same cells as the old grid (rows centred), in reading order.
+const plain = place(['a', 'b', 'c', 'd', 'e', 'f'], [], box), old = grid(6, box);
+plain.forEach((p, i) => { assert.ok(Math.abs(p.w - old[i].w) < 1e-6 && Math.abs(p.h - old[i].h) < 1e-6); assert.ok(Math.abs(p.y - old[i].y) < 1e-6); });
+
+// Stability: the order arrows come in and a repeated arrow change nothing; a new card with no arrows keeps every layer.
+const base = place(ids, edges, box);
+assert.deepEqual(place(ids, edges.slice().reverse(), box), base);
+assert.deepEqual(place(ids, [...edges, ['a', 'c']], box), base);
+assert.deepEqual(rank([...ids, 'new'], edges).slice(0, ids.length), rank(ids, edges));
+
+// Unknown ids, empty input and tiny boxes do not throw.
+assert.deepEqual(place([], [], box), []);
+assert.equal(place(['a'], [['a', 'zzz']], { x: 5, y: 5, w: 100, h: 60 }).length, 1);
+
+console.log('layout.js ok');

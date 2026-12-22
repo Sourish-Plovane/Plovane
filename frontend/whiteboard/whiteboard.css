@@ -967,8 +967,15 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     position:absolute;
     border:1px solid var(--accent);
     background:color-mix(in srgb,var(--accent) 8%,transparent);
+    border-radius:2px;
     z-index:2;
+    pointer-events:none;
+    transition:opacity .2s;
 }
+/* The minimap names the level it shows and jumps the camera where you click (whiteboard.js miniJump). */
+.minimap { cursor:pointer; }
+.mini-label { right:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-height:560px) { .minimap { display:none; } }
 .selection-popup {
     display:none;
     position:absolute;

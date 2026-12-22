@@ -12,20 +12,24 @@
   const OWN_SECTION = 6 // a top-level folder with at least this many files under it gets its own section
   const SPREAD_TO = 5   // a section with fewer cards opens its biggest folder card into the cards inside it
   const MAX_CARDS = 12  // ...but never into more cards than this
-  const MAX_PARTS = 24  // a "what each part does" section explains at most this many files
 
   // ---------------------------------------------------------------------------- layout -----
 
   /**
    * Input: blocks (object[]), edges (Array<[string, string]>)
    * Output: object[][]
-   * Processing: Columns for the architecture: each block one column right of what points at it (longest path), rows ordered to cut crossings.
+   * Processing: Columns for the architecture: each block one column right of what points at it (longest path), rows ordered to cut crossings
+   *   (layout.js when loaded: cycles broken, barycenter sweeps and swaps; else one barycenter pass).
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-21
    */
   function tiers(blocks, edges) {
     const ids = new Set(blocks.map(b => b.id)), rank = Object.fromEntries(blocks.map(b => [b.id, 0]))
     const inner = edges.filter(([s, t]) => ids.has(s) && ids.has(t) && s !== t)
+    if (window.PlovaneLayout && inner.length) {
+      const byId = new Map(blocks.map(b => [b.id, b]))
+      return window.PlovaneLayout.layers(blocks.map(b => b.id), inner).map(col => col.map(id => byId.get(id)))
+    }
     for (let i = 0; i < blocks.length; i++) {
       let changed = false
       for (const [s, t] of inner) if (rank[t] < rank[s] + 1 && rank[s] + 1 < blocks.length) { rank[t] = rank[s] + 1; changed = true }
@@ -74,7 +78,8 @@
     const folders = base.bottom === 'folders' ? kids.filter(b => b.kind === 'folder' && files(b) >= OWN_SECTION) : []
     const rest = base.bottom === 'folders' ? kids.filter(b => !ARCH.has(b.kind) && !folders.includes(b)) : []
     // The whole top shows at most MAX_CARDS cards: each section gets its share, and bigger ones are grouped (h.fit).
-    const share = Math.max(2, Math.floor(MAX_CARDS / Math.max(1, (arch.length ? 1 : 0) + folders.length + (rest.length ? 1 : 0))))
+    const nSections = base.bottom === 'parts' ? kids.filter(b => !ARCH.has(b.kind) && b.kind === 'folder').length + (kids.some(b => !ARCH.has(b.kind) && b.kind !== 'folder') ? 1 : 0) : folders.length + (rest.length ? 1 : 0)
+    const share = Math.max(2, Math.floor((arch.length ? Math.max(MAX_CARDS - arch.length, 2 * nSections) : MAX_CARDS) / Math.max(1, nSections)))
     const fit = (id, cards) => h.fit && cards.length > share ? h.fit(id, cards, share) : cards
     // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its share).
     const spread = f => {
@@ -92,17 +97,21 @@
     if (rest.length) code.push({ id: 'section-more', title: folders.length ? 'More' : 'Files', sub: 'Smaller folders and files', cards: fit('', rest) })
     if (base.bottom === 'parts') {
       // What each part does: every file under each top folder, each with the sentence that says what it is for.
+      // Grouped like the folders (h.fit, at most its share of MAX_CARDS), so the top never turns into a wall of tiny file cards.
       const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
       const tops = kids.filter(b => !ARCH.has(b.kind))
       for (const f of tops.filter(b => b.kind === 'folder')) {
         const all = filesUnder(f)
-        if (all.length) code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards: all.slice(0, MAX_PARTS), more: all.length - Math.min(all.length, MAX_PARTS), parts: true, folder: f })
+        if (all.length) { const cards = spread(f); code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards, more: Math.max(0, all.length - cards.length), parts: true, folder: f }) }
       }
       const loose = tops.filter(b => b.kind !== 'folder')
-      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: loose, parts: true })
+      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose), parts: true })
     }
 
     const sections = [...(archSection ? [archSection] : []), ...code]
+    // The architecture's arrows lifted to its cards (a group card stands for the services inside it).
+    const archEdges = arch.length && h.edgesAmong ? h.edgesAmong(arch.map(b => b.id)) : edges
+    const L = window.PlovaneLayout
     const cg = gap * 1.1
     // Input: s (object)
     // Output: number
@@ -110,7 +119,8 @@
     const partW = cardW * 1.4, partH = cardH * 1.7 // a part's card has room for the sentence saying what it does
     const archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3 // the diagram's cards list what each part does too
     const natural = s => {
-      if (s.arch) { const n = tiers(s.cards, edges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
+      if (s.arch && L) { const c = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2)))); return c * cardW * 1.2 + (c - 1) * cardW * 0.9 + 2 * pad }
+      if (s.arch) { const n = tiers(s.cards, archEdges).length; return n * cardW * 1.05 + (n - 1) * cardW * 0.7 + 2 * pad }
       const cw0 = s.parts ? partW : cardW
       const cols = Math.max(1, Math.min(s.cards.length, Math.ceil(Math.sqrt(s.cards.length * 2.2))))
       return cols * cw0 + (cols - 1) * cg + 2 * pad
@@ -120,8 +130,18 @@
     // Processing: Lay a section's cards out at a width: architecture in tiers, folders in a grid.
     const arrange = (s, width) => {
       const body = width - 2 * pad, top = headH + pad * 0.6, spots = []
+      if (s.arch && L) {
+        // Layered (layout.js): what calls sits above what it calls, ordered to cut crossings, in a box about half as tall as
+        // wide; cards keep a readable size inside their cells and the spare room becomes gaps for the arrows.
+        const ids = s.cards.map(b => b.id), boxH = Math.max(archH * 1.4, body * 0.5)
+        const cells = L.place(ids, archEdges, { x: pad, y: top, w: body, h: boxH }, { pad: 0, gap: cg * 2, ratio: 1.8 })
+        cells.forEach((c, i) => { const w = Math.min(c.w, cardW * 1.2), hh = Math.min(c.h, archH * 1.1); spots.push({ b: s.cards[i], x: c.x + (c.w - w) / 2, y: c.y + (c.h - hh) / 2, w, h: hh }) })
+        const ys = spots.map(sp => sp.y), lo = Math.min(...ys) - top
+        spots.forEach(sp => { sp.y -= lo })
+        return { spots, height: Math.max(...spots.map(sp => sp.y + sp.h)) + pad }
+      }
       if (s.arch) {
-        const cols = tiers(s.cards, edges), n = cols.length, rows = Math.max(...cols.map(c => c.length))
+        const cols = tiers(s.cards, archEdges), n = cols.length, rows = Math.max(...cols.map(c => c.length))
         const cw = Math.min(cardW * 1.05, body / (n + (n - 1) * 0.45)), colGap = n > 1 ? Math.min(cw * 0.9, (body - n * cw) / (n - 1)) : 0
         const ch = archH, rowGap = cg * 0.8, left = pad + (body - (n * cw + (n - 1) * colGap)) / 2
         cols.forEach((col, c) => col.forEach((b, r) => spots.push({ b, x: left + c * (cw + colGap), y: top + (rows - col.length) * (ch + rowGap) / 2 + r * (ch + rowGap), w: cw, h: ch })))
@@ -140,6 +160,7 @@
     let plan = null
     const n = sections.length
     for (let mask = 0; mask < (1 << Math.max(0, n - 1)); mask++) {
+      if (L && archSection && n > 1 && !(mask & 1)) continue // the diagram gets a row of its own: its arrows and labels need the room
       const rows = [[]]
       sections.forEach((sec, i) => { rows[rows.length - 1].push(sec); if (i < n - 1 && mask & (1 << i)) rows.push([]) })
       let total = y0
@@ -165,7 +186,7 @@
         o.spots.forEach(sp => {
           const rect = { x: x + sp.x, y: y + sp.y, w: sp.w, h: sp.h }
           cards.push({ id: sp.b.id, rect })
-          html += o.s.arch ? archCard(sp.b, rect, h) : o.s.parts ? partCard(sp.b, rect, h, o.s.folder) : sectionCard(sp.b, rect, h, o.s.folder)
+          html += o.s.arch ? archCard(sp.b, rect, h) : o.s.parts && !h.childrenOf(sp.b.id).length ? partCard(sp.b, rect, h, o.s.folder) : sectionCard(sp.b, rect, h, o.s.folder)
         })
         headers.push({ x, y, w: o.width, h: headH })
         frames.push({ s: o.s, x, top: y, width: o.width, height: o.height })

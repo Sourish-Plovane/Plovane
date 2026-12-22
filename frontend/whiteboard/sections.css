@@ -31,7 +31,19 @@
 /* Arrows above the cards (they run in the gaps, so they never cover one) and never hidden by them. */
 .canvas-world > .connections { z-index:3; }
 .connections path.routed { stroke-width:2; stroke-linejoin:round; transition:opacity .15s, stroke-width .15s; }
-.connections path.routed.import { stroke-width:1.4; stroke:#949bab; }
+.connections path.routed.import { stroke-width:1.4; stroke:#8b93a4; }
+/* Arrow lines keep the same width on screen at every zoom: --sw px (non-scaling-stroke ignores the CSS zoom on
+   #canvas-world, so at the fitted 20-30% a 1.4 line drew under half a pixel). Dashes scale the same way. */
+#canvas-world .connections > path { vector-effect:none; stroke-width:calc(var(--sw, 1.8) * 1px / var(--z, 1)); }
+#canvas-world .connections > path.routed { --sw:2; }
+#canvas-world .connections > path.import { --sw:1.7; stroke-dasharray:calc(6px / var(--z, 1)) calc(3.5px / var(--z, 1)); }
+#canvas-world .connections > path.planned { stroke-dasharray:calc(5px / var(--z, 1)) calc(5px / var(--z, 1)); }
+#canvas-world .connections > path.live-pass { --sw:2.4; }
+#canvas-world .connections > path.live-fail { --sw:2.6; stroke-dasharray:calc(6px / var(--z, 1)) calc(4px / var(--z, 1)); }
+#canvas-world .connections.wb-focus > path.wb-lit { --sw:3; }
+/* The arrowhead scales with the line (markerUnits strokeWidth): a solid head about 4x the line, tip on the card. */
+#canvas-world .connections marker path { fill:#8a82c4; stroke:none; transform-origin:5px 3px; transform:scale(.7); }
+body[data-theme="dark"] #canvas-world .connections marker path { fill:#a59ee0; }
 .connections text.wb-label, .connections text.wb-halo { font-family:var(--font-ui); font-weight:700; transition:opacity .15s; }
 .connections text.wb-label { fill:#3f4555; stroke:none; }
 .connections text.wb-halo { fill:#fff; stroke:#fff; stroke-width:4px; stroke-linejoin:round; pointer-events:none; }
