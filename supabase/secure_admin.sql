@@ -58,7 +58,8 @@ as $$
     );
 $$;
 
-revoke all on function public.is_admin() from public;
+-- Supabase grants new functions to anon directly, so revoking from public alone leaves anon able to call it.
+revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated;
 
 -- --------------------------------------------------------------------
