@@ -144,7 +144,7 @@ Date: 2026-11-14
   const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};const fitAsks=new Map();  // levelId|max -> the card ids last fitted there (ensureGroups)  // see ensureGroups
   const CODE_PX=14.5;  // the most a file's own code level is drawn on screen when fitted (codeHTML)
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
-  const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
+  const nest={stack:[],items:new Map(),code:{},target:null,anim:0,blend:null,blendSync:null};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
   // own zoom path and camera. Switching boards saves the current one's view and restores the next.
   const boardsStore=(()=>{try{return JSON.parse(localStorage.getItem('plovane-boards')||'')||{}}catch(_){return {}}})();
@@ -630,7 +630,7 @@ Date: 2026-11-14
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale);tileSummaries();updateGrid();updateMiniView()}
+  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale);tileSummaries();updateGrid();updateMiniView();nest.blendSync?.()}
   /**
    * Input: none
    * Output: void
@@ -692,9 +692,104 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-21
    */
-  function flyBack(k){k=Math.max(0,Math.min(k,nest.stack.length-1));state.selected=null;hidePopup();nest.pendingEnter=null;
+  function flyBack(k){k=Math.max(0,Math.min(k,nest.stack.length-1));if(k<nest.stack.length-1&&blendOK()&&blendOut(k))return;state.selected=null;hidePopup();nest.pendingEnter=null;
     while(nest.stack.length>k+1){const child=nest.stack.pop();render();const it=nest.items.get(child.id);if(!it)continue;const r=it.rect,f=child.w/r.w;for(const c of [state,nest.target]){if(!c)continue;c.scale*=f;c.x-=r.x*c.scale;c.y-=r.y*c.scale}}
     render();applyCamera();fadeIn();fit(true)}
+  /**
+   * Input: none
+   * Output: boolean
+   * Processing: Level changes blend (zoom-blend.js) unless the system asks for less motion.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendOK(){return !!window.PlovaneBlend&&!reducedMotion()}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Jump a running level blend to its end (new input comes first).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function endBlend(){const b=nest.blend;nest.blend=null;b?.finish()}
+  /**
+   * Input: above (boolean: drawn over the live board)
+   * Output: Element
+   * Processing: A still copy of the board as drawn now (the "ghost"), placed after the live world so the live #blocks is
+   *   still the one found by id; under it (going in) the live world is lifted above it for the blend.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function ghostWorld(above){const w=$('#canvas-world'),g=w.cloneNode(true);g.removeAttribute('id');g.classList.add('wb-ghost');g.setAttribute('aria-hidden','true');g.querySelector('#blocks')?.classList.remove('nest-fade');$('#blocks').classList.remove('nest-fade');if(!above){w.style.zIndex='1';g.style.zIndex='0'}w.after(g);return g}
+  const camCss=c=>`translate(${c.x}px,${c.y}px) scale(${c.scale})`,styleRect=el=>({x:parseFloat(el.style.left)||0,y:parseFloat(el.style.top)||0,w:parseFloat(el.style.width)||el.offsetWidth,h:parseFloat(el.style.height)||el.offsetHeight});
+  // Input: el (a tile), R (its card's rect)  Output: CSS transform-origin: the card's centre, so the tile moves with its card
+  const tileOrigin=(el,R)=>{const t=styleRect(el);return `${R.x+R.w/2-t.x}px ${R.y+R.h/2-t.y}px`};
+  /**
+   * Input: ghost (Element), m (map), parts (array), from, to (cameras; to null: the wheel drives it), anchor, progress
+   * Output: void
+   * Processing: Start the blend; at its end the ghost goes and the camera rests on the fitted level.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function runBlend(ghost,sync,spec){const world=$('#canvas-world');world.classList.add('wb-blending');nest.blendSync=()=>sync(ghost);
+    const b=window.PlovaneBlend.run({...spec,setCamera:c=>{state.x=c.x;state.y=c.y;state.scale=c.scale;applyCamera()},onEnd(){ghost.remove();world.style.zIndex='';world.classList.remove('wb-blending');nest.blendSync=null;if(nest.blend===b)nest.blend=null;if(spec.to){Object.assign(state,spec.to);state.fitted=true}applyCamera()}});
+    b.follow=!spec.to;nest.blend=b.active()?b:null;applyCamera()}
+  /**
+   * Input: id (string: a level-1 card), it (its item)
+   * Output: boolean (false: not blended, the caller enters as before)
+   * Processing: Double-click into a card as one zoom: the old board stays (ghost, underneath) while the new level, drawn
+   *   inside the card, grows to fill the screen; the card's title fades, its tiles become the new cards (each starts on its
+   *   tile), the rest of the old board fades as it leaves the screen (zoom-blend.js schedule 'in').
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendIn(id,it){const B=window.PlovaneBlend,sub=subboardFor(id);if(sub&&sub.id!==boards.active)return false;endBlend();
+    cancelAnimationFrame(nest.anim);nest.anim=0;nest.target=null;nest.pendingEnter=null;
+    const C0={x:state.x,y:state.y,scale:state.scale},r=it.rect,tiles=new Map();
+    for(const t of $$('#canvas-world > #blocks > .nest-tile')){if(nest.items.get(t.dataset.tile)?.parent!==id)continue;const b=t.getBoundingClientRect();if(b.width>1&&b.height>1)tiles.set(t.dataset.tile,b)}
+    const ghost=ghostWorld(false);nest.stack.push({id,w:FRAME_W,h:r.h*FRAME_W/r.w});state.selected=null;hidePopup();render();
+    const top=focusEntry(),m=B.containMap(r,{w:top.w,h:top.h},top.leaf),from=B.innerCam(C0,m),to=fitGoal(),S=B.schedule('in'),parts=[],vp=$('#canvas-viewport'),V=vp.getBoundingClientRect(),ox=V.left+vp.clientLeft,oy=V.top+vp.clientTop;
+    const gCard=ghost.querySelector(`#blocks > .nest-card[data-block="${CSS.escape(id)}"]`),gHead=gCard?.querySelector(':scope > header');
+    if(gHead)parts.push({el:gHead,w:S.ghostHead});if(gCard)parts.push({el:gCard,w:S.ghostCard});
+    for(const t of ghost.querySelectorAll('#blocks > .nest-tile'))if(tiles.has(t.dataset.tile))parts.push({el:t,w:S.ghostTiles});
+    parts.push({el:ghost,w:S.ghost});
+    const moves=new Map(),live=$$('#canvas-world > #blocks > *');
+    for(const el of live){const kid=el.classList.contains('nest-card')&&el.dataset.block,t=kid&&tiles.get(kid),R=kid&&nest.items.get(kid)?.rect;
+      if(el.classList.contains('nest-frame'))parts.push({el,w:S.liveFrame});
+      else if(t&&R)moves.set(kid,{el,R,w:S.liveTiled,flip:B.flipFrom({x:(t.left-ox-from.x)/from.scale,y:(t.top-oy-from.y)/from.scale,w:t.width/from.scale,h:t.height/from.scale},R)});  // starts on its tile
+      else if(kid&&R)moves.set(kid,{el,R,w:S.liveCard,flip:{dx:0,dy:0,s:.85}});
+      else if(!el.dataset.tile)parts.push({el,w:S.liveOther})}
+    for(const mv of moves.values())parts.push(mv);
+    for(const el of live){const mv=el.dataset.tile&&moves.get(nest.items.get(el.dataset.tile)?.parent);if(el.dataset.tile)parts.push(mv?{el,w:mv.w,flip:mv.flip,origin:tileOrigin(el,mv.R)}:{el,w:S.liveOther})}  // a card's tiles move with it
+    parts.push({el:$('#connections'),w:S.liveArrows});
+    state.fitted=true;runBlend(ghost,g=>{g.style.transform=camCss(B.outerCam(state,m))},{from,to,anchor:{x:top.w/2,y:top.leaf?0:top.h/2},parts});return true}
+  /**
+   * Input: k (number: the level to go back to), follow (boolean: the wheel zoomed out past the level)
+   * Output: boolean (false: not blended)
+   * Processing: Back out as one zoom: the level left stays drawn (ghost, on top) and shrinks into its card on the level
+   *   shown, its cards landing on that card's tiles while the card's title fades back in (zoom-blend.js schedule 'out').
+   *   A breadcrumb or "up" eases to the fitted level; the wheel keeps the camera and the blend follows the zoom.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendOut(k,follow=false){const B=window.PlovaneBlend;endBlend();if(k>=nest.stack.length-1)return false;
+    cancelAnimationFrame(nest.anim);nest.anim=0;nest.pendingEnter=null;if(!follow)nest.target=null;state.selected=null;hidePopup();
+    const C0={x:state.x,y:state.y,scale:state.scale},ghost=ghostWorld(true),deepest=nest.stack[nest.stack.length-1].id,owner=new Map([...nest.items].map(([tid,v])=>[tid,v.parent]));let m={k:1,ox:0,oy:0},card=null,popped=0;
+    while(nest.stack.length>k+1){const child=nest.stack.pop();popped++;render();const it=nest.items.get(child.id);if(!it){ghost.remove();applyCamera();fadeIn();fit(true);return true}m=B.compose(B.containMap(it.rect,{w:child.w,h:child.h},child.leaf),m);card=child.id}
+    const from=B.outerCam(C0,m),S=B.schedule('out'),parts=[];Object.assign(state,from);if(nest.target)nest.target=B.outerCam(nest.target,m);
+    const moves=new Map(),gEls=[...ghost.querySelectorAll('#blocks > *')];
+    for(const el of gEls){const kid=el.classList.contains('nest-card')&&el.dataset.block,t=popped===1&&kid&&nest.items.get(kid);
+      if(el.classList.contains('nest-frame'))parts.push({el,w:S.ghostFrame});
+      else if(t&&t.parent===deepest){const T=t.rect,R=styleRect(el);moves.set(kid,{el,R,w:S.ghostTiled,back:true,flipWin:[0,.9],flip:B.flipFrom({x:(T.x-m.ox)/m.k,y:(T.y-m.oy)/m.k,w:T.w/m.k,h:T.h/m.k},R)})}  // lands on its tile
+      else if(kid)parts.push({el,w:S.ghostCard});
+      else if(!el.dataset.tile)parts.push({el,w:S.ghostOther})}
+    for(const mv of moves.values())parts.push(mv);
+    for(const el of gEls){const mv=el.dataset.tile&&moves.get(owner.get(el.dataset.tile));if(el.dataset.tile)parts.push(mv?{el,w:mv.w,back:true,flipWin:mv.flipWin,flip:mv.flip,origin:tileOrigin(el,mv.R)}:{el,w:S.ghostCard})}
+    const gArrows=ghost.querySelector('#connections');if(gArrows)parts.push({el:gArrows,w:S.ghostArrows});
+    for(const el of $$('#canvas-world > #blocks > *')){if(el.dataset.block===card){const h=el.querySelector(':scope > header');if(h)parts.push({el:h,w:S.liveHead});continue}if(el.dataset.tile&&nest.items.get(el.dataset.tile)?.parent===card){parts.push({el,w:S.liveTiles});continue}parts.push({el,w:S.liveOther})}
+    parts.push({el:$('#connections'),w:S.liveArrows});
+    const top=focusEntry(),sAt=from.scale;state.fitted=!follow;
+    runBlend(ghost,g=>{g.style.transform=camCss(B.innerCam(state,m))},follow?{from,to:null,parts,progress:()=>B.zoomProgress(sAt,state.scale)}:{from,to:fitGoal(),anchor:{x:top.w/2,y:top.h/2},parts});
+    if(follow&&!nest.anim&&nest.target)nest.anim=requestAnimationFrame(stepCamera);return true}
   /**
    * Input: none
    * Output: void
@@ -712,7 +807,7 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   function checkDepth(dir){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
-    if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){leave();return}
+    if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){if(!(nest.stack.length>1&&blendOK()&&blendOut(nest.stack.length-2,true)))leave();return}
   }
   /**
    * Input: none
@@ -729,7 +824,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function zoomAt(next,cx,cy,smooth=!reducedMotion()){const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
+  function zoomAt(next,cx,cy,smooth=!reducedMotion()){if(nest.blend&&!nest.blend.follow)endBlend();const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
     nest.target={x:px-wx*s,y:py-wy*s,scale:s};if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale));return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
@@ -748,8 +843,16 @@ Date: 2026-11-14
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),R=freeRoom(),room={w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:R.l+(room.w-top.w*s)/2,y:R.t+(top.leaf?0:(room.h-top.h*s)/2)};
+  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const goal=fitGoal();
     if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
+  /**
+   * Input: none
+   * Output: {x, y, scale}
+   * Processing: The camera that fits the focus in the free area (fit).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function fitGoal(){const top=focusEntry(),v=viewSize(),R=freeRoom(),room={w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH);return {scale:s,x:R.l+(room.w-top.w*s)/2,y:R.t+(top.leaf?0:(room.h-top.h*s)/2)}}
   /**
    * Input: none
    * Output: number
@@ -794,12 +897,13 @@ Date: 2026-11-14
   /**
    * Input: id (string)
    * Output: void
-   * Processing: Zoom smoothly into a card in view until it becomes the focus; a function card (functions-view.js)
-   *   opens the code reader at its first line instead, and a file starts fetching its functions on the way in.
+   * Processing: Zoom into a card in view as one continuous zoom (blendIn: the card grows into its level, ~420 ms); a
+   *   function card (functions-view.js) opens the code reader at its first line instead, and a file starts fetching its
+   *   functions on the way in. With less motion asked for, the level just changes.
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,R=freeRoom(),rw=Math.max(120,v.w-R.l-R.r),rh=Math.max(120,v.h-R.t-R.b),s=clampScale(Math.min(rw/r.w,rh/r.h));nest.target={scale:s,x:R.l+rw/2-(r.x+r.w/2)*s,y:R.t+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(it&&it.level===1&&enterable(id)&&blendOK()&&blendIn(id,it))return;if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,R=freeRoom(),rw=Math.max(120,v.w-R.l-R.r),rh=Math.max(120,v.h-R.t-R.b),s=clampScale(Math.min(rw/r.w,rh/r.h));nest.target={scale:s,x:R.l+rw/2-(r.x+r.w/2)*s,y:R.t+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void
@@ -1410,7 +1514,7 @@ Date: 2026-11-14
     if(a==='use-entry'){if($('#modal').open)$('#modal').close();const input=$('#prompt-input');input.value=`/insert ${d.entry} --into `;document.getElementById('rv-quiet')?.setAttribute('hidden','');input.focus();return true}
     if(a==='find-code'){const q=prompt('What code do you need? (searches the verified library)',$('#prompt-input').value.trim()||'retry a failed request');if(q&&q.trim())runCommand(`/rank ${quoteArg(q.trim())} --k 5`);return true}
     if(a==='zoom-into'){hidePopup();flyInto(d.block||state.selected);return true}
-    if(a==='zoom-up'){if(leave())fit(true);return true}
+    if(a==='zoom-up'){if(nest.stack.length>1&&blendOK()){flyBack(nest.stack.length-2);return true}if(leave())fit(true);return true}
     if(a==='crumb'){flyBack(Number(d.crumb));return true}
     if(a==='switch-board'){switchBoard(d.board);return true}
     if(a==='make-subboard'){const b=actionBlock();if(!b||b.kind!=='folder'){toast('Zoom into a folder first.',true);return true}const sub=createSubBoard(b);toast(`Made "${sub.name}" into a sub-whiteboard.`);switchBoard(sub.id);return true}

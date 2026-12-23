@@ -337,7 +337,11 @@ Date: 2026-12-22
         const isCard = el.classList.contains('nest-card');
         if (isCard) s.legible = titleLegible(s.w * scale, fit * scale, s.chars, s.legible);
         const level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, s.level, isCard && s.legible);
-        if (level !== s.level) { el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level; }
+        if (level !== s.level) {
+          const more = s.level !== undefined && LEVELS.indexOf(`lod-${level}`) < LEVELS.indexOf(`lod-${s.level}`);
+          el.classList.remove(...LEVELS); el.classList.add(`lod-${level}`); s.level = level;
+          if (more) for (const c of el.children) fadeIn(c); // text that comes back blends in
+        }
         if (s.parent != null && level === 'block') hidden.set(s.parent, (hidden.get(s.parent) || 0) + 1);
       }
       // Titles too long for their card at the smallest size are cut in the middle (after every class above is set,
@@ -356,8 +360,10 @@ Date: 2026-12-22
       for (const card of host.querySelectorAll(':scope > .nest-card')) {
         const id = card.dataset.block, n = hidden.get(id) ? (tiles.get(id) || []).length : 0;
         if (String(n) !== (card.dataset.lodCount || '0')) {
+          const was = card.dataset.lodCount;
           card.dataset.lodCount = String(n); card.classList.toggle('lod-collapsed', n > 0);
-          for (const [el] of tiles.get(id) || []) el.classList.toggle('lod-gone', n > 0);
+          for (const [el] of tiles.get(id) || []) { el.classList.toggle('lod-gone', n > 0); if (was !== undefined && n === 0) fadeIn(el); }
+          if (was !== undefined && n > 0) fadeIn(card, '::after');
         }
       }
       for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale);
@@ -552,6 +558,19 @@ Date: 2026-12-22
       }
       if (!l.crowded && l.hid === r.shown) { l.hid = !r.shown; l.rect.classList.toggle('wb-crowded', l.hid); l.text.classList.toggle('wb-crowded', l.hid); }
     });
+  }
+
+  /**
+   * Input: el (Element), pseudo (string, optional: '::after')
+   * Output: void
+   * Processing: Semantic zoom without a cut: what a zoom step brings into view (a card's tiles, its full text, the
+   *   "N inside" line) fades in over 200 ms (opacity only) instead of appearing at once (also during a level blend,
+   *   zoom-blend.js). Not when the system asks for less motion.
+   */
+  function fadeIn(el, pseudo) {
+    if (!el || !el.animate || typeof document === 'undefined') return;
+    if (root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    try { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out', ...(pseudo ? { pseudoElement: pseudo } : {}) }); } catch (e) { /* no pseudo-element animation: it just shows */ }
   }
 
   // Input: el (Element), fs (number | null: its font size, read once when null), scale (number)  Output: void
