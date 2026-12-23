@@ -4,7 +4,7 @@ Output: Styled semantic code view and file detail panel
 Processing: Defines the layout and colors for code shown on the canvas and for the code reader (folds, sticky
   function header, jump list); syntax colours keep at least 4.5:1 contrast
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 
 /* Code view (issue #64): a file's plain-English blocks and code on the canvas, and the code panel. */
@@ -258,7 +258,7 @@ body[data-theme="dark"] .fd-file-icon.badge { color:#15171c; }
     --fd-band:#f6f4ff;
     --fd-band-2:#fbfaff;
     position:absolute;
-    z-index:6;
+    z-index:75; /* above the Atlas invite (z 70), which covered the file name of the Plain English panel */
     top:56px;
     right:12px;
     bottom:12px;
@@ -508,6 +508,16 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 }
 .code-panel.reading .cp-head { padding:10px 18px; }
 .code-panel.reading .cp-tools { padding:8px 18px; }
+/* Wide screens: the tabs and buttons move up beside the title, one header row instead of two (48px more code:
+   about two more lines at 1280 x 720). The close button stays at the right end of the row. */
+@media (min-width:1240px) { /* narrower, the centred "Working…" toast would sit on the tabs */
+    .code-panel.reading { --cp-head-h:56px; }
+    .code-panel.reading .cp-head { box-sizing:border-box; height:var(--cp-head-h); }
+    .code-panel.reading .cp-head .fd-title { flex:0 1 auto; max-width:calc(100% - 560px); }
+    .code-panel.reading .cp-head .cp-close { margin-left:auto; }
+    .code-panel.reading .cp-tools { position:absolute; top:0; right:60px; height:var(--cp-head-h); box-sizing:border-box; padding:0; border:0; max-width:calc(100% - 340px); }
+    .code-panel.reading .cp-tools .cp-spacer { flex:0 0 12px; }
+}
 .cp-body.code:has(.cv-reader) { padding:0; overflow:hidden; display:flex; }
 .cv-reader { flex:1; display:grid; grid-template-columns:220px minmax(0, 1fr); min-height:0; }
 .cv-reader.no-outline { grid-template-columns:minmax(0, 1fr); }
@@ -515,14 +525,15 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 
 /* Find in file (⌘F): top right of the code, over the sticky header */
 .cv-find {
-    position:absolute; top:6px; right:18px; z-index:4; display:flex; align-items:center; gap:4px;
-    padding:4px 4px 4px 8px; border:1px solid var(--fd-line); border-radius:8px; background:var(--fd-bg);
+    /* 28px tall at top 3px: it sits inside the 34px sticky header, never over the matched line just under it */
+    position:absolute; top:3px; right:18px; z-index:4; display:flex; align-items:center; gap:2px; box-sizing:border-box; height:28px;
+    padding:2px 2px 2px 8px; border:1px solid var(--fd-line); border-radius:8px; background:var(--fd-bg);
     box-shadow:0 6px 20px #26324a1f; font:12px/1.4 var(--cv-ui);
 }
 .cv-find[hidden] { display:none; }
 .cv-find-input { width:200px; border:0; outline:none; background:transparent; color:var(--fd-ink); font:13px/1.4 var(--cv-mono); }
 .cv-find-count { min-width:64px; color:var(--fd-muted); font-size:11.5px; text-align:right; font-variant-numeric:tabular-nums; }
-.cv-find-btn { width:24px; height:24px; border:0; border-radius:5px; background:transparent; color:var(--cv-label); font:13px/1 var(--cv-ui); cursor:pointer; }
+.cv-find-btn { width:22px; height:22px; border:0; border-radius:5px; background:transparent; color:var(--cv-label); font:13px/1 var(--cv-ui); cursor:pointer; }
 .cv-find-btn:hover { background:var(--cv-soft); color:var(--fd-ink); }
 
 /* Jump list */
@@ -584,6 +595,13 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-line code { font:inherit; white-space:pre; tab-size:4; padding-left:calc(var(--i, 0) * 1ch); padding-right:18px; }
 .cv-line:hover, .cv-line:hover .cv-ln { background:#f7f8fa; }
 .cv-line.cv-hit, .cv-line.cv-hit .cv-ln { background:#fff4c2; }
+/* Find matches in the drawn lines; the current line's are stronger */
+.cv-match { background:#fde68a; color:inherit; border-radius:2px; box-shadow:0 0 0 1px #fde68a; }
+.cv-hit .cv-match { background:#f5b938; box-shadow:0 0 0 1px #f5b938; }
+/* The function a card opened the reader at: a soft band and an accent bar beside its line numbers */
+.cv-line.cv-target, .cv-line.cv-target .cv-ln { background:#f6f4ff; }
+.cv-line.cv-target .cv-ln { box-shadow:inset 3px 0 0 var(--accent, #7357e8); }
+.cv-line.cv-target.cv-hit, .cv-line.cv-target.cv-hit .cv-ln { background:#fff4c2; }
 .cv-more {
     margin-left:8px; padding:1px 8px; border:1px solid var(--fd-line); border-radius:6px; background:var(--cv-soft);
     color:var(--cv-label); font:500 12px/1.5 var(--cv-ui); text-indent:0; white-space:nowrap; cursor:pointer;
@@ -623,6 +641,9 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 body[data-theme="dark"] .code-panel.reading { --cv-soft:#1d2027; --cv-label:#b5bac6; }
 body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover, body[data-theme="dark"] .cv-line:hover .cv-ln { background:#2a2e37; }
 body[data-theme="dark"] .cv-line.cv-hit, body[data-theme="dark"] .cv-line.cv-hit .cv-ln { background:#4a4120; }
+body[data-theme="dark"] .cv-line.cv-target, body[data-theme="dark"] .cv-line.cv-target .cv-ln { background:#29273a; }
+body[data-theme="dark"] .cv-match { background:#7a5d12; box-shadow:0 0 0 1px #7a5d12; }
+body[data-theme="dark"] .cv-hit .cv-match { background:#b07d0c; box-shadow:0 0 0 1px #b07d0c; }
 body[data-theme="dark"] .cv-jump.current { background:#323743; }
 body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
 body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }

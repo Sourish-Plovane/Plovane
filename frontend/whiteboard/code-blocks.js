@@ -101,7 +101,7 @@ Date: 2026-12-22
       if (mode === 'line') mode = null;
       for (let j = 0; j < line.length; j++) {
         const c = line[j], n = line[j + 1];
-        if (mode === 'block') { if (c === '*' && n === '/') { mode = null; j++; } continue; }
+        if (mode === 'block') { const e = line.indexOf('*/', j); if (e < 0) break; mode = null; j = e + 1; continue; } // jump to the comment's end
         if (mode === 'string') { if (c === '\\') j++; else if (c === quote) { mode = null; prev = 'x'; } continue; }
         if (mode === 'regex') { if (c === '\\') j++; else if (c === '[') mode = 'class'; else if (c === '/') { mode = null; prev = 'x'; } continue; }
         if (mode === 'class') { if (c === '\\') j++; else if (c === ']') mode = 'regex'; continue; }
@@ -125,7 +125,7 @@ Date: 2026-12-22
         }
         else if (c === '(') paren++;
         else if (c === ')') paren = Math.max(0, paren - 1);
-        if (!/\s/.test(c)) prev = c;
+        if (c !== ' ' && c !== '\t' && c !== '\r') prev = c; // a char test, not /\s/ per character (a third of the scan on a 61,000-line file)
       }
       if (mode === 'string') mode = null; // unterminated quote: don't run on
     }
@@ -268,6 +268,7 @@ Date: 2026-12-22
     return nest(items);
   }
 
+  const QUOTED_CALL = /^[\w$.]+\s*\(\s*['"`]/; // cheap test before the two callback patterns, which backtrack on long lines
   function outlineBraced(lines, language) {
     const { depth, parens, braces } = scanBraces(lines, language), items = [];
     const byLine = new Map();
@@ -291,10 +292,10 @@ Date: 2026-12-22
       else if (inClassBody && (m = /^(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set|virtual|inline)\s+)*\*?(#?[A-Za-z_$][\w$]*)\s*(?:<[^>()]*>)?\s*(?:=\s*(?:async\s+)?)?\(/.exec(t)) && !NOT_METHOD.has(m[1])) { name = m[1]; kind = 'method'; }
       else if (language === 'cpp' && !t.endsWith(';') && (m = /^(?:[\w:<>,*&~]+\s+)+\**&?([A-Za-z_~][\w:~]*)\s*\([^;]*$/.exec(t)) && !NOT_METHOD.has(m[1])) name = m[1].split('::').pop();
       // A named callback whose body opens on this line: el.addEventListener('click', e => {  /  app.get('/users', (req, res) => {
-      else if (language !== 'cpp' && (m = /^(?:[\w$]+\.)*([\w$]+)\s*\(\s*['"`]([^'"`]{1,40})['"`]\s*,\s*(?:async\s+)?(?:function\s*\w*\s*\([^)]*\)|\([^)]*\)|[\w$]+)\s*=>?\s*\{\s*$/.exec(t))) {
+      else if (language !== 'cpp' && QUOTED_CALL.test(t) && (m = /^(?:[\w$]+\.)*([\w$]+)\s*\(\s*['"`]([^'"`]{1,40})['"`]\s*,\s*(?:async\s+)?(?:function\s*\w*\s*\([^)]*\)|\([^)]*\)|[\w$]+)\s*=>?\s*\{\s*$/.exec(t))) {
         name = /^(add|on|once)?EventListener$|^on(ce)?$/i.test(m[1]) || m[1] === 'addEventListener' ? `on ${m[2]}` : `${m[1]} ${m[2]}`; callback = true;
       }
-      else if (language !== 'cpp' && (m = /^(?:[\w$]+\.)*([\w$]+)\s*\(\s*['"`]([^'"`]{1,40})['"`]\s*,\s*(?:async\s+)?function\s*\*?\s*\(/.exec(t))) { name = `${m[1]} ${m[2]}`; callback = true; }
+      else if (language !== 'cpp' && QUOTED_CALL.test(t) && (m = /^(?:[\w$]+\.)*([\w$]+)\s*\(\s*['"`]([^'"`]{1,40})['"`]\s*,\s*(?:async\s+)?function\s*\*?\s*\(/.exec(t))) { name = `${m[1]} ${m[2]}`; callback = true; }
       if (!name) continue;
       // Header text up to the body brace: the first brace at this depth outside parentheses (inside the call's for a callback).
       const parenAt = parens[i] + (callback ? 1 : 0);
@@ -622,11 +623,14 @@ Date: 2026-12-22
   function analyse(lines, language, long = LONG) {
     const imports = importRange(lines, language), header = headerRange(lines, language), items = outline(lines, language), blocks = [];
     // A long function inside a split one is split too: its blocks nest inside one block of its parent.
+    let open = []; // blocks that may still hold a later item (items come in start order, so ended ones never do)
     for (const item of items) {
       if (!CODE_KINDS.has(item.kind)) continue;
       const parts = splitBlocks(lines, item, language, long);
-      const inside = blocks.filter(b => b.start <= item.start && item.end <= b.end);
-      if (parts.length && inside.every(b => parts.every(p => b.start <= p.start && p.end <= b.end))) parts.forEach(p => blocks.push({ ...p, fn: item.name }));
+      if (!parts.length) continue;
+      open = open.filter(b => b.end >= item.start);
+      const inside = open.filter(b => b.start <= item.start && item.end <= b.end);
+      if (inside.every(b => parts.every(p => b.start <= p.start && p.end <= b.end))) parts.forEach(p => { const b = { ...p, fn: item.name }; blocks.push(b); open.push(b) });
     }
     blocks.sort((a, b) => a.start - b.start || b.end - a.end);
     return { imports, header, items, blocks, docs: docComments(lines, language, items) };

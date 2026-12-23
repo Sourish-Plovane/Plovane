@@ -237,7 +237,7 @@ Date: 2026-12-22
   const KIND_MARK = { class: 'C', function: 'ƒ', method: 'm', interface: 'I', enum: 'E', namespace: 'N', type: 'T' }
   const KIND_WORD = { class: 'class', function: 'function', method: 'method', interface: 'interface', enum: 'enum', namespace: 'namespace', type: 'type' }
   const kindIcon = item => `<i class="cv-kind ${esc(item.kind)}" title="${KIND_WORD[item.kind] || 'function'}">${KIND_MARK[item.kind] || 'ƒ'}</i>`
-  const reader = { folds: new Map(), info: null, frame: 0, view: null, current: 0, flash: 0, find: null }   // folds: path -> Map(start line -> open?)
+  const reader = { folds: new Map(), info: null, frame: 0, view: null, current: 0, flash: 0, find: null, target: null }   // folds: path -> Map(start line -> open?)
 
   // Fixed row heights (px) so the reader can draw only the rows in view: a 60,000-line file is about a hundred rows in
   // the page instead of 230,000 elements. code-view.css sets the same heights; lines don't wrap (the code scrolls sideways).
@@ -380,7 +380,8 @@ Date: 2026-12-22
       const n = rows.line[r], fold = rows.head[r]
       if (fold) { html += headRow(v, v.folds[fold - 1]); continue }
       if (n !== last + 1 || !state) state = CB.lineStates(v.states, v.lines, v.language, n - 1, v.colour) // after a closed fold
-      const extra = (n === reader.flash ? ' cv-flash' : '') + (reader.find?.path === v.path && reader.find.line === n ? ' cv-hit' : '')
+      const t = reader.target, extra = (n === reader.flash ? ' cv-flash' : '') + (reader.find?.path === v.path && reader.find.line === n ? ' cv-hit' : '')
+        + (t?.path === v.path && t.start <= n && n <= t.end ? ` cv-target${n === t.start ? ' first' : n === t.end ? ' last' : ''}` : '')
       const text = v.lines[n - 1]
       html += readerLine(v, n, v.colour(text) && !v.expanded.has(n) ? state : { block: false, triple: null }, extra)
       last = n
@@ -390,6 +391,7 @@ Date: 2026-12-22
     win.style.transform = `translateY(${TOP_PAD + rows.top[from]}px)`
     win.innerHTML = html
     v.from = from; v.to = to
+    markMatches(win)
   }
 
   // Draw the jump-list entries around the list's view, the current one marked.
@@ -468,7 +470,12 @@ Date: 2026-12-22
     reader.resize?.disconnect()
     reader.resize = new ResizeObserver(() => { fit(); renderWindow(true); renderJumps(true) })
     reader.resize.observe(scroller)
-    if (panel.jump) { const line = panel.jump; panel.jump = 0; jump(line, false) }
+    if (panel.jump) { // opened at a function (a card's "Read code", a double-click): mark its lines, flash its first
+      const line = panel.jump, item = reader.view.items.filter(i => i.start === line).pop()
+      panel.jump = 0
+      reader.target = { path: panel.path, start: line, end: item ? item.end : line }
+      jump(line, true)
+    }
     updateSticky()
     bindFind()
     warmStates(reader.view)
@@ -559,6 +566,46 @@ Date: 2026-12-22
     for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) if (lines[i].toLowerCase().includes(q)) hits.push(i + 1)
     return hits
   }
+  // Wrap each match of the find text in the drawn lines in <mark> (the current line's stronger); a match may span
+  // several colour spans, so the text nodes are split where it starts and ends.
+  function markMatches(win) {
+    const f = reader.find, q = f?.path === panel.path ? f.query.toLowerCase() : ''
+    if (!q || !f.hits.length) return
+    for (const code of win.querySelectorAll('.cv-line > code')) {
+      const text = code.textContent.toLowerCase()
+      if (!text.includes(q)) continue
+      const spans = []
+      for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) spans.push([i, i + q.length])
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT), nodes = []
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement.closest('.cv-more')) nodes.push(n)
+      let at = 0
+      for (const node of nodes) {
+        const a = at, b = at + node.data.length
+        at = b
+        const parts = spans.filter(([s, e]) => s < b && e > a)
+        if (!parts.length) continue
+        const frag = document.createDocumentFragment()
+        let k = 0
+        for (const [s, e] of parts) {
+          const from = Math.max(s, a) - a, to = Math.min(e, b) - a
+          if (from > k) frag.append(node.data.slice(k, from))
+          const mark = document.createElement('mark')
+          mark.className = 'cv-match'; mark.textContent = node.data.slice(from, to)
+          frag.append(mark); k = to
+        }
+        if (k < node.data.length) frag.append(node.data.slice(k))
+        node.replaceWith(frag)
+      }
+    }
+  }
+  // Scroll sideways so the current line's first match is in view (a long line's match can sit past the right edge).
+  function showMatch() {
+    const scroller = panel.el?.querySelector('.cv-scroll'), mark = scroller?.querySelector('.cv-hit .cv-match')
+    if (!mark) return
+    const box = scroller.getBoundingClientRect(), r = mark.getBoundingClientRect(), gutter = scroller.querySelector('.cv-hit .cv-ln')?.offsetWidth || 0
+    if (r.right > box.right - 24) scroller.scrollLeft += r.right - box.right + box.width / 3
+    else if (r.left < box.left + gutter) scroller.scrollLeft -= box.left + gutter - r.left + 24
+  }
   function openFind() {
     const bar = panel.el?.querySelector('.cv-find'), input = bar?.querySelector('input')
     if (!bar || !reader.view) return
@@ -581,6 +628,7 @@ Date: 2026-12-22
       f.index = (i + f.hits.length) % f.hits.length
       f.line = f.hits[f.index]
       jump(f.line, false)
+      showMatch()
     } else f.line = 0
     const count = panel.el?.querySelector('.cv-find-count')
     if (count) count.textContent = findCount(f)
@@ -619,6 +667,7 @@ Date: 2026-12-22
     panel.path = path
     if (tab) panel.tab = tab
     panel.jump = Number(opts.line) || 0
+    if (panel.jump || reader.target?.path !== path) reader.target = null
     if (!panel.el) {
       panel.el = document.createElement('aside')
       panel.el.className = 'code-panel'
@@ -806,8 +855,17 @@ Date: 2026-12-22
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) { e.preventDefault(); quickOpen() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && panel.path && panel.el && !panel.el.hidden && !panel.editing && panel.tab === 'code' && reader.view?.rows) { e.preventDefault(); openFind() }
     else if (e.key === 'Escape' && quick.el && !quick.el.hidden) closeQuick()
-    else if (e.key === 'Escape' && panel.path && !panel.editing && !document.querySelector('dialog[open]')) close()
   })
+  // Esc closes the reader. Caught on window before anything else: open-view.js's capture listener used to take it to
+  // close the card panel hidden behind the reader, so the first Esc after "Read code" did nothing you could see.
+  // Esc in the find bar closes the find bar (its own listener); typing elsewhere (the Atlas prompt) keeps its Esc.
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !panel.path || !panel.el || panel.el.hidden || panel.editing || document.querySelector('dialog[open]')) return
+    if ((quick.el && !quick.el.hidden) || e.target.closest?.('.cv-find')) return
+    if (e.target.matches?.('input, textarea, select, [contenteditable="true"]') && !panel.el.contains(e.target)) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    close()
+  }, true)
   window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = '' } })
 
   // -- Quick open (#66) ------------------------------------------------------------------------
