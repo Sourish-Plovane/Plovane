@@ -63,3 +63,6 @@
 - New: "Working…" pill for slow calls, plain-English errors, library searches no longer freeze the board, free explanation when the AI key is missing or refused, provider picker chooses one that has a key.
 - Zoom/pan frame time halved (grid moved to its own layer).
 - Blocked: the saved DeepSeek key is refused by DeepSeek (HTTP 401), so real AI calls could not be tested.
+[2026-12-22 22:34] Claude Code — opened issue, set In progress — issue #90 — whiteboard frontend friction fixes; labels Frontend, bug
+[2026-12-22 22:34] Claude Code — zooming into a tile opens it again — issue #90 — frontend/whiteboard/whiteboard.js; 11 browser zoom checks pass; not committed
+[2026-12-22 23:07] Claude Code — committed the landing page redesign and the whiteboard frontend fixes to aarav — issue #90 — frontend/landing-film (no issue), frontend/whiteboard

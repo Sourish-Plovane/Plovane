@@ -18606,7 +18606,7 @@
     "language": "css",
     "summary": "Input: The bottom chat's elements and whiteboard theme tokens Output: A tabbed chat with a roster\u2026",
     "summary_by": "parser",
-    "summary_hash": "c49810a52769"
+    "summary_hash": "1e38fa9e2a1b"
    },
    "name": "agent-chat.css",
    "parent": "frontend-whiteboard",
@@ -18628,7 +18628,7 @@
     "language": "javascript",
     "summary": "Input: Prompts typed in the bottom panel, the board's agents, and server chat updates Output: One\u2026",
     "summary_by": "parser",
-    "summary_hash": "d78356ab3169"
+    "summary_hash": "9af4ba809952"
    },
    "name": "agent-chat.js",
    "parent": "frontend-whiteboard",
@@ -18706,7 +18706,7 @@
     "language": "css",
     "summary": "Agent studio: palette, agent bubbles, link arrow, and the setup and permissions sheets.",
     "summary_by": "parser",
-    "summary_hash": "317c7c38a6dc"
+    "summary_hash": "4da2dad70de3"
    },
    "name": "agent-studio.css",
    "parent": "frontend-whiteboard",
@@ -18728,7 +18728,7 @@
     "language": "javascript",
     "summary": "Agent studio: an icon palette you drag onto the board, AI agents as bubbles above the\u2026",
     "summary_by": "parser",
-    "summary_hash": "71f11d752ea2"
+    "summary_hash": "d5278e7d8fb1"
    },
    "name": "agent-studio.js",
    "parent": "frontend-whiteboard",
@@ -20034,9 +20034,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "Input: Current whiteboard view and selected file Output: Plain-English file blocks and code panel Processing: Draws\u2026",
+    "summary": "Input: Current whiteboard view and selected file Output: Plain-English file blocks and code panel Processing: Colours\u2026",
     "summary_by": "parser",
-    "summary_hash": "cfd6344216d9"
+    "summary_hash": "5afa1e15b1e2"
    },
    "name": "code-view.js",
    "parent": "frontend-whiteboard",
@@ -20822,7 +20822,7 @@
     "language": "css",
     "summary": "Input: The overlay bar, the start card and the arrow overlay layer from explorer.js Output: Their\u2026",
     "summary_by": "parser",
-    "summary_hash": "bcfd60c42afb"
+    "summary_hash": "e29aef63fdd0"
    },
    "name": "explorer.css",
    "parent": "frontend-whiteboard",
@@ -20844,7 +20844,7 @@
     "language": "javascript",
     "summary": "Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's overlay state Output: The overlay bar under\u2026",
     "summary_by": "parser",
-    "summary_hash": "3dc4cefd8cee"
+    "summary_hash": "d31bc9f50d2b"
    },
    "name": "explorer.js",
    "parent": "frontend-whiteboard",
@@ -21547,7 +21547,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Whiteboard",
     "summary_by": "parser",
-    "summary_hash": "39badec95b37"
+    "summary_hash": "07e0d5f231fe"
    },
    "name": "index.html",
    "parent": "frontend-whiteboard",
@@ -21635,7 +21635,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Code with AI, confidently.",
     "summary_by": "parser",
-    "summary_hash": "1cd653f17694"
+    "summary_hash": "5139e493ecd5"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -22463,9 +22463,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Input: The landing page and the legal pages Output: The look of the Plovane site Processing\u2026",
+    "summary": "Input: The landing page, the About, demo and legal pages Output: The look of the Plovane\u2026",
     "summary_by": "parser",
-    "summary_hash": "e4d03b9b1ff8"
+    "summary_hash": "c49faf07b5cb"
    },
    "name": "landing.css",
    "parent": "frontend-landing-film",
@@ -22507,9 +22507,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "Input: Scrolling, resizing, menu, carousel and play clicks, and the beta application form Output: The drawn\u2026",
+    "summary": "Input: Scrolling, resizing, the pointer, menu, layer and play clicks, and the beta application form Output\u2026",
     "summary_by": "parser",
-    "summary_hash": "c31dbef76757"
+    "summary_hash": "7c403da7cc0b"
    },
    "name": "landing.js",
    "parent": "frontend-landing-film",
@@ -22619,7 +22619,7 @@
     "language": "javascript",
     "summary": "Input: The verified library (/library, /library show, /rank) and the whiteboard's focus Output: A searchable browser\u2026",
     "summary_by": "parser",
-    "summary_hash": "d12a1e554bc3"
+    "summary_hash": "db5304d4fce4"
    },
    "name": "library.js",
    "parent": "frontend-whiteboard",
@@ -22751,7 +22751,7 @@
     "language": "javascript",
     "summary": "Live view for the whiteboard: what agents are doing, how requests are going, and readable code.",
     "summary_by": "parser",
-    "summary_hash": "6e661dbdcdba"
+    "summary_hash": "9986b79887da"
    },
    "name": "live-view.js",
    "parent": "frontend-whiteboard",
@@ -23480,7 +23480,7 @@
     "language": "javascript",
     "summary": "Input: The whiteboard API (/board, code.translate, code.explain, security.scan) and the person token in the page Output\u2026",
     "summary_by": "parser",
-    "summary_hash": "adab9f3b3193"
+    "summary_hash": "37e7f5d9c810"
    },
    "name": "next.js",
    "parent": "frontend-whiteboard-next",
@@ -23502,7 +23502,7 @@
     "language": "css",
     "summary": "Input: The open panel, the API diagram toggle and its overlay (open-view.js), in the whiteboard theme\u2026",
     "summary_by": "parser",
-    "summary_hash": "ca6d86f446a8"
+    "summary_hash": "c8c3ceac02d8"
    },
    "name": "open-view.css",
    "parent": "frontend-whiteboard",
@@ -23524,7 +23524,7 @@
     "language": "javascript",
     "summary": "Input: The whiteboard API (window.PlovaneWhiteboard), the board reply, and code.explain, code.translate and security.scan Output: The open\u2026",
     "summary_by": "parser",
-    "summary_hash": "eb0c0078e0c7"
+    "summary_hash": "4330e1da4f15"
    },
    "name": "open-view.js",
    "parent": "frontend-whiteboard",
@@ -25082,7 +25082,7 @@
     "language": "javascript",
     "summary": "Temporary display: long-running tasks (a GPU training run, the whiteboard AI building the board, a test\u2026",
     "summary_by": "parser",
-    "summary_hash": "63a304f2508c"
+    "summary_hash": "6ee7c4f0f5bc"
    },
    "name": "tasks.js",
    "parent": "frontend-whiteboard",
@@ -27103,7 +27103,7 @@
     "language": "css",
     "summary": "Input: Whiteboard elements, theme, and viewport size Output: Styled canvas, side panel, and prompt panel Processing\u2026",
     "summary_by": "parser",
-    "summary_hash": "512a0847dbbc"
+    "summary_hash": "c8b1a7ff7593"
    },
    "name": "whiteboard.css",
    "parent": "frontend-whiteboard",
@@ -27147,7 +27147,7 @@
     "language": "javascript",
     "summary": "Input: Whiteboard actions and server project state Output: Updated canvas, panels, and command results Processing: Loads\u2026",
     "summary_by": "parser",
-    "summary_hash": "331dcf66da40"
+    "summary_hash": "7f76d68cd293"
    },
    "name": "whiteboard.js",
    "parent": "frontend-whiteboard",
@@ -27213,7 +27213,7 @@
     "language": "css",
     "summary": "Workbench: Explorer in the Files tab, and a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "8a117a5a7849"
+    "summary_hash": "def8ae606198"
    },
    "name": "workbench.css",
    "parent": "frontend-whiteboard",
@@ -27235,7 +27235,7 @@
     "language": "javascript",
     "summary": "Workbench: a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "2f265155259a"
+    "summary_hash": "b4f789fc47f1"
    },
    "name": "workbench.js",
    "parent": "frontend-whiteboard",
@@ -27264,6 +27264,28 @@
    "w": 220,
    "x": 4292.0,
    "y": 3020.0
+  },
+  "zz-harness-html": {
+   "h": 60,
+   "id": "zz-harness-html",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "1 lines of html",
+    "summary_by": "parser",
+    "summary_hash": "6764033e63b3"
+   },
+   "name": "zz-harness.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/zz-harness.html",
+   "preset": "file",
+   "status": "missing",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 572.0,
+   "y": 384.0
   }
  },
  "compiles": {},
