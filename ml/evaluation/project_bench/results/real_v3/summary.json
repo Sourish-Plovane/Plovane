@@ -1,0 +1,2802 @@
+{
+  "repos": [
+    "debug",
+    "fs-extra",
+    "semver",
+    "click",
+    "jinja2",
+    "requests",
+    "graceful-fs",
+    "http-cache-semantics",
+    "http2-wrapper",
+    "flask",
+    "rich",
+    "urllib3"
+  ],
+  "split": {
+    "dev": [
+      "debug",
+      "fs-extra",
+      "semver",
+      "click",
+      "jinja2",
+      "requests"
+    ],
+    "held-out": [
+      "graceful-fs",
+      "http-cache-semantics",
+      "http2-wrapper",
+      "flask",
+      "rich",
+      "urllib3"
+    ]
+  },
+  "split_seed": "realbench-split-2026-12-22",
+  "seeds": [
+    1,
+    2
+  ],
+  "tasks_per_repo": 30,
+  "tokenizer": "Qwen2.5-Coder BPE",
+  "output_price_ratio": 5.0,
+  "small_file_lines": 80,
+  "caller_context": 10,
+  "flag_sets": {
+    "none": {},
+    "grep_t3": {
+      "scratch": "grep",
+      "turns": 3
+    },
+    "grep_t3_symbol": {
+      "scratch": "grep",
+      "turns": 3,
+      "symbol": true
+    },
+    "grep_t3_miss20": {
+      "scratch": "grep",
+      "turns": 3,
+      "miss_rate": 0.2
+    },
+    "grep_t3_symbol_miss20": {
+      "scratch": "grep",
+      "turns": 3,
+      "symbol": true,
+      "miss_rate": 0.2
+    },
+    "grep_t3_symbol_miss5": {
+      "scratch": "grep",
+      "turns": 3,
+      "symbol": true,
+      "miss_rate": 0.05
+    }
+  },
+  "plovane_callers": true,
+  "sources": {
+    "debug": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/debug",
+    "fs-extra": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/fs-extra",
+    "semver": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/semver",
+    "click": "/opt/miniconda3/lib/python3.11/site-packages/click",
+    "jinja2": "/opt/miniconda3/lib/python3.11/site-packages/jinja2",
+    "requests": "/opt/miniconda3/lib/python3.11/site-packages/requests",
+    "graceful-fs": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/graceful-fs",
+    "http-cache-semantics": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/http-cache-semantics",
+    "http2-wrapper": "/Users/sourishmishra/Plovane/frontend/desktop/node_modules/http2-wrapper",
+    "flask": "/opt/miniconda3/lib/python3.11/site-packages/flask",
+    "rich": "/opt/miniconda3/lib/python3.11/site-packages/rich",
+    "urllib3": "/opt/miniconda3/lib/python3.11/site-packages/urllib3"
+  },
+  "files": {
+    "debug": 4,
+    "fs-extra": 32,
+    "semver": 2,
+    "click": 16,
+    "jinja2": 25,
+    "requests": 18,
+    "graceful-fs": 4,
+    "http-cache-semantics": 1,
+    "http2-wrapper": 10,
+    "flask": 24,
+    "rich": 78,
+    "urllib3": 39
+  },
+  "lines": {
+    "debug": 837,
+    "fs-extra": 1888,
+    "semver": 2022,
+    "click": 10703,
+    "jinja2": 14425,
+    "requests": 5469,
+    "graceful-fs": 944,
+    "http-cache-semantics": 951,
+    "http2-wrapper": 1467,
+    "flask": 9199,
+    "rich": 26607,
+    "urllib3": 11708
+  },
+  "functions": {
+    "debug": 24,
+    "fs-extra": 87,
+    "semver": 64,
+    "click": 370,
+    "jinja2": 540,
+    "requests": 178,
+    "graceful-fs": 54,
+    "http-cache-semantics": 26,
+    "http2-wrapper": 49,
+    "flask": 286,
+    "rich": 631,
+    "urllib3": 324
+  },
+  "results": {
+    "none": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188502,
+            "plovane_priced": 105872,
+            "saved_priced_pct": 43.8
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 45092,
+            "plovane_priced": 21655,
+            "saved_priced_pct": 52.0
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 80991,
+            "plovane_priced": 39133,
+            "saved_priced_pct": 51.7
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 62419,
+            "plovane_priced": 45084,
+            "saved_priced_pct": 27.8
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 137282,
+            "plovane_priced": 93631,
+            "saved_priced_pct": 31.8
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 36537,
+            "plovane_priced": 22359,
+            "saved_priced_pct": 38.8
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 49712,
+            "plovane_priced": 36434,
+            "saved_priced_pct": 26.7
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 51033,
+            "plovane_priced": 34838,
+            "saved_priced_pct": 31.7
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 874730,
+            "plovane_priced": 199050,
+            "saved_priced_pct": 77.2
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 326375,
+            "plovane_priced": 66417,
+            "saved_priced_pct": 79.7
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 274698,
+            "plovane_priced": 80609,
+            "saved_priced_pct": 70.7
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 273657,
+            "plovane_priced": 52024,
+            "saved_priced_pct": 81.0
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 639373,
+            "plovane_priced": 144228,
+            "saved_priced_pct": 77.4
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 135022,
+            "plovane_priced": 33804,
+            "saved_priced_pct": 75.0
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 310140,
+            "plovane_priced": 55257,
+            "saved_priced_pct": 82.2
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 194211,
+            "plovane_priced": 55167,
+            "saved_priced_pct": 71.6
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 709496,
+            "plovane_priced": 140723,
+            "saved_priced_pct": 80.2
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 239441,
+            "plovane_priced": 44344,
+            "saved_priced_pct": 81.5
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 254977,
+            "plovane_priced": 41941,
+            "saved_priced_pct": 83.6
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 215078,
+            "plovane_priced": 54438,
+            "saved_priced_pct": 74.7
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 375597,
+            "plovane_priced": 123688,
+            "saved_priced_pct": 67.1
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 92329,
+            "plovane_priced": 31396,
+            "saved_priced_pct": 66.0
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 130353,
+            "plovane_priced": 33766,
+            "saved_priced_pct": 74.1
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 152915,
+            "plovane_priced": 58526,
+            "saved_priced_pct": 61.7
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253963,
+            "plovane_priced": 114895,
+            "saved_priced_pct": 54.8
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 50711,
+            "plovane_priced": 19157,
+            "saved_priced_pct": 62.2
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 85818,
+            "plovane_priced": 39768,
+            "saved_priced_pct": 53.7
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 117434,
+            "plovane_priced": 55970,
+            "saved_priced_pct": 52.3
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 552601,
+            "plovane_priced": 125343,
+            "saved_priced_pct": 77.3
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 203720,
+            "plovane_priced": 37371,
+            "saved_priced_pct": 81.7
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 179631,
+            "plovane_priced": 48754,
+            "saved_priced_pct": 72.9
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 169250,
+            "plovane_priced": 39218,
+            "saved_priced_pct": 76.8
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 225900,
+            "plovane_priced": 88013,
+            "saved_priced_pct": 61.0
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 85180,
+            "plovane_priced": 32796,
+            "saved_priced_pct": 61.5
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 75680,
+            "plovane_priced": 28971,
+            "saved_priced_pct": 61.7
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 65040,
+            "plovane_priced": 26246,
+            "saved_priced_pct": 59.6
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 506363,
+            "plovane_priced": 116519,
+            "saved_priced_pct": 77.0
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 111250,
+            "plovane_priced": 22780,
+            "saved_priced_pct": 79.5
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 224702,
+            "plovane_priced": 48992,
+            "saved_priced_pct": 78.2
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 170411,
+            "plovane_priced": 44747,
+            "saved_priced_pct": 73.7
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 572196,
+            "plovane_priced": 137401,
+            "saved_priced_pct": 76.0
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 199878,
+            "plovane_priced": 44949,
+            "saved_priced_pct": 77.5
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 254798,
+            "plovane_priced": 50059,
+            "saved_priced_pct": 80.4
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 117520,
+            "plovane_priced": 42393,
+            "saved_priced_pct": 63.9
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 379557,
+            "plovane_priced": 111648,
+            "saved_priced_pct": 70.6
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 144470,
+            "plovane_priced": 38350,
+            "saved_priced_pct": 73.5
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 157085,
+            "plovane_priced": 43490,
+            "saved_priced_pct": 72.3
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 78002,
+            "plovane_priced": 29808,
+            "saved_priced_pct": 61.8
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": 72.4,
+            "edit": 74.9,
+            "add-param": 73.9,
+            "add-function": 68.4
+          },
+          "mean": {
+            "all": 62.9,
+            "edit": 65.5,
+            "add-param": 64.8,
+            "add-function": 58.1
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 72.1,
+            "edit": 75.4,
+            "add-param": 73.4,
+            "add-function": 66.8
+          },
+          "mean": {
+            "all": 69.5,
+            "edit": 72.7,
+            "add-param": 69.9,
+            "add-function": 64.7
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 72.3,
+            "edit": 75.1,
+            "add-param": 73.7,
+            "add-function": 67.7
+          },
+          "mean": {
+            "all": 66.2,
+            "edit": 69.1,
+            "add-param": 67.3,
+            "add-function": 61.4
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 0
+    },
+    "grep_t3": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 212611,
+            "plovane_priced": 166406,
+            "saved_priced_pct": 21.7
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 39781,
+            "plovane_priced": 33415,
+            "saved_priced_pct": 16.0
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 86341,
+            "plovane_priced": 70949,
+            "saved_priced_pct": 17.8
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 86489,
+            "plovane_priced": 62042,
+            "saved_priced_pct": 28.3
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188649,
+            "plovane_priced": 149303,
+            "saved_priced_pct": 20.9
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 48111,
+            "plovane_priced": 37127,
+            "saved_priced_pct": 22.8
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 62006,
+            "plovane_priced": 58102,
+            "saved_priced_pct": 6.3
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 78532,
+            "plovane_priced": 54074,
+            "saved_priced_pct": 31.1
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 334548,
+            "plovane_priced": 389980,
+            "saved_priced_pct": -16.6
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 88053,
+            "plovane_priced": 137981,
+            "saved_priced_pct": -56.7
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 112024,
+            "plovane_priced": 146917,
+            "saved_priced_pct": -31.1
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 134471,
+            "plovane_priced": 105082,
+            "saved_priced_pct": 21.9
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 290291,
+            "plovane_priced": 272014,
+            "saved_priced_pct": 6.3
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 54777,
+            "plovane_priced": 66262,
+            "saved_priced_pct": -21.0
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 96916,
+            "plovane_priced": 107991,
+            "saved_priced_pct": -11.4
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 138598,
+            "plovane_priced": 97761,
+            "saved_priced_pct": 29.5
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 269949,
+            "plovane_priced": 282999,
+            "saved_priced_pct": -4.8
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 58346,
+            "plovane_priced": 99012,
+            "saved_priced_pct": -69.7
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 67241,
+            "plovane_priced": 79293,
+            "saved_priced_pct": -17.9
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 144362,
+            "plovane_priced": 104694,
+            "saved_priced_pct": 27.5
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 246638,
+            "plovane_priced": 211914,
+            "saved_priced_pct": 14.1
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 59288,
+            "plovane_priced": 57128,
+            "saved_priced_pct": 3.6
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 63555,
+            "plovane_priced": 61848,
+            "saved_priced_pct": 2.7
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 123795,
+            "plovane_priced": 92938,
+            "saved_priced_pct": 24.9
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253654,
+            "plovane_priced": 191705,
+            "saved_priced_pct": 24.4
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 38415,
+            "plovane_priced": 35061,
+            "saved_priced_pct": 8.7
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 78006,
+            "plovane_priced": 66634,
+            "saved_priced_pct": 14.6
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 137233,
+            "plovane_priced": 90010,
+            "saved_priced_pct": 34.4
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275202,
+            "plovane_priced": 215049,
+            "saved_priced_pct": 21.9
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 76111,
+            "plovane_priced": 69453,
+            "saved_priced_pct": 8.7
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 105854,
+            "plovane_priced": 80962,
+            "saved_priced_pct": 23.5
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 93237,
+            "plovane_priced": 64634,
+            "saved_priced_pct": 30.7
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 170975,
+            "plovane_priced": 142349,
+            "saved_priced_pct": 16.7
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 59440,
+            "plovane_priced": 53858,
+            "saved_priced_pct": 9.4
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 56338,
+            "plovane_priced": 47273,
+            "saved_priced_pct": 16.1
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 55197,
+            "plovane_priced": 41218,
+            "saved_priced_pct": 25.3
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 270478,
+            "plovane_priced": 194417,
+            "saved_priced_pct": 28.1
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 51291,
+            "plovane_priced": 42720,
+            "saved_priced_pct": 16.7
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 106310,
+            "plovane_priced": 80356,
+            "saved_priced_pct": 24.4
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 112877,
+            "plovane_priced": 71341,
+            "saved_priced_pct": 36.8
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275334,
+            "plovane_priced": 251803,
+            "saved_priced_pct": 8.5
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 79984,
+            "plovane_priced": 93367,
+            "saved_priced_pct": -16.7
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 106530,
+            "plovane_priced": 88577,
+            "saved_priced_pct": 16.9
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 88820,
+            "plovane_priced": 69859,
+            "saved_priced_pct": 21.3
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 208325,
+            "plovane_priced": 187154,
+            "saved_priced_pct": 10.2
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 62245,
+            "plovane_priced": 69290,
+            "saved_priced_pct": -11.3
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 76415,
+            "plovane_priced": 69540,
+            "saved_priced_pct": 9.0
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 69665,
+            "plovane_priced": 48324,
+            "saved_priced_pct": 30.6
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": 4.5,
+            "edit": -23.7,
+            "add-param": -7.6,
+            "add-function": 26.9
+          },
+          "mean": {
+            "all": 6.9,
+            "edit": -17.5,
+            "add-param": -5.6,
+            "add-function": 27.2
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 18.7,
+            "edit": 1.0,
+            "add-param": 18.2,
+            "add-function": 30.8
+          },
+          "mean": {
+            "all": 18.3,
+            "edit": 2.6,
+            "add-param": 17.4,
+            "add-function": 29.9
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 11.4,
+            "edit": -11.0,
+            "add-param": 5.8,
+            "add-function": 28.6
+          },
+          "mean": {
+            "all": 12.6,
+            "edit": -7.5,
+            "add-param": 5.9,
+            "add-function": 28.5
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 0
+    },
+    "grep_t3_symbol": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 212611,
+            "plovane_priced": 144129,
+            "saved_priced_pct": 32.2
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 39781,
+            "plovane_priced": 24792,
+            "saved_priced_pct": 37.7
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 86341,
+            "plovane_priced": 58005,
+            "saved_priced_pct": 32.8
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 86489,
+            "plovane_priced": 61332,
+            "saved_priced_pct": 29.1
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188649,
+            "plovane_priced": 130802,
+            "saved_priced_pct": 30.7
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 48111,
+            "plovane_priced": 27223,
+            "saved_priced_pct": 43.4
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 62006,
+            "plovane_priced": 50035,
+            "saved_priced_pct": 19.3
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 78532,
+            "plovane_priced": 53544,
+            "saved_priced_pct": 31.8
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 334548,
+            "plovane_priced": 251267,
+            "saved_priced_pct": 24.9
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 88053,
+            "plovane_priced": 58481,
+            "saved_priced_pct": 33.6
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 112024,
+            "plovane_priced": 84718,
+            "saved_priced_pct": 24.4
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 134471,
+            "plovane_priced": 108068,
+            "saved_priced_pct": 19.6
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 290291,
+            "plovane_priced": 174933,
+            "saved_priced_pct": 39.7
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 54777,
+            "plovane_priced": 30638,
+            "saved_priced_pct": 44.1
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 96916,
+            "plovane_priced": 47374,
+            "saved_priced_pct": 51.1
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 138598,
+            "plovane_priced": 96921,
+            "saved_priced_pct": 30.1
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 269949,
+            "plovane_priced": 169615,
+            "saved_priced_pct": 37.2
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 58346,
+            "plovane_priced": 27453,
+            "saved_priced_pct": 52.9
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 67241,
+            "plovane_priced": 38211,
+            "saved_priced_pct": 43.2
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 144362,
+            "plovane_priced": 103951,
+            "saved_priced_pct": 28.0
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 246638,
+            "plovane_priced": 158939,
+            "saved_priced_pct": 35.6
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 59288,
+            "plovane_priced": 33094,
+            "saved_priced_pct": 44.2
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 63555,
+            "plovane_priced": 33772,
+            "saved_priced_pct": 46.9
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 123795,
+            "plovane_priced": 92073,
+            "saved_priced_pct": 25.6
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253654,
+            "plovane_priced": 153278,
+            "saved_priced_pct": 39.6
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 38415,
+            "plovane_priced": 17564,
+            "saved_priced_pct": 54.3
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 78006,
+            "plovane_priced": 42627,
+            "saved_priced_pct": 45.4
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 137233,
+            "plovane_priced": 93087,
+            "saved_priced_pct": 32.2
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275202,
+            "plovane_priced": 150680,
+            "saved_priced_pct": 45.2
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 76111,
+            "plovane_priced": 34597,
+            "saved_priced_pct": 54.5
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 105854,
+            "plovane_priced": 52134,
+            "saved_priced_pct": 50.7
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 93237,
+            "plovane_priced": 63949,
+            "saved_priced_pct": 31.4
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 170975,
+            "plovane_priced": 112786,
+            "saved_priced_pct": 34.0
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 59440,
+            "plovane_priced": 37788,
+            "saved_priced_pct": 36.4
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 56338,
+            "plovane_priced": 33991,
+            "saved_priced_pct": 39.7
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 55197,
+            "plovane_priced": 41007,
+            "saved_priced_pct": 25.7
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 270478,
+            "plovane_priced": 147275,
+            "saved_priced_pct": 45.6
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 51291,
+            "plovane_priced": 20067,
+            "saved_priced_pct": 60.9
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 106310,
+            "plovane_priced": 56567,
+            "saved_priced_pct": 46.8
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 112877,
+            "plovane_priced": 70641,
+            "saved_priced_pct": 37.4
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275334,
+            "plovane_priced": 148308,
+            "saved_priced_pct": 46.1
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 79984,
+            "plovane_priced": 33049,
+            "saved_priced_pct": 58.7
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 106530,
+            "plovane_priced": 45890,
+            "saved_priced_pct": 56.9
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 88820,
+            "plovane_priced": 69369,
+            "saved_priced_pct": 21.9
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 208325,
+            "plovane_priced": 138573,
+            "saved_priced_pct": 33.5
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 62245,
+            "plovane_priced": 37175,
+            "saved_priced_pct": 40.3
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 76415,
+            "plovane_priced": 53515,
+            "saved_priced_pct": 30.0
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 69665,
+            "plovane_priced": 47883,
+            "saved_priced_pct": 31.3
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": 33.3,
+            "edit": 42.1,
+            "add-param": 36.1,
+            "add-function": 27.0
+          },
+          "mean": {
+            "all": 33.4,
+            "edit": 42.6,
+            "add-param": 36.3,
+            "add-function": 27.4
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 41.5,
+            "edit": 51.0,
+            "add-param": 46.2,
+            "add-function": 30.7
+          },
+          "mean": {
+            "all": 40.7,
+            "edit": 50.9,
+            "add-param": 44.9,
+            "add-function": 30.0
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 37.2,
+            "edit": 46.6,
+            "add-param": 41.3,
+            "add-function": 28.6
+          },
+          "mean": {
+            "all": 37.0,
+            "edit": 46.8,
+            "add-param": 40.6,
+            "add-function": 28.7
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 0
+    },
+    "grep_t3_miss20": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 212611,
+            "plovane_priced": 251150,
+            "saved_priced_pct": -18.1
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 39781,
+            "plovane_priced": 71695,
+            "saved_priced_pct": -80.2
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 86341,
+            "plovane_priced": 101639,
+            "saved_priced_pct": -17.7
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 86489,
+            "plovane_priced": 77816,
+            "saved_priced_pct": 10.0
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188649,
+            "plovane_priced": 183304,
+            "saved_priced_pct": 2.8
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 48111,
+            "plovane_priced": 46375,
+            "saved_priced_pct": 3.6
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 62006,
+            "plovane_priced": 62859,
+            "saved_priced_pct": -1.4
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 78532,
+            "plovane_priced": 74070,
+            "saved_priced_pct": 5.7
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 334548,
+            "plovane_priced": 758264,
+            "saved_priced_pct": -126.7
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 88053,
+            "plovane_priced": 369959,
+            "saved_priced_pct": -320.2
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 112024,
+            "plovane_priced": 194753,
+            "saved_priced_pct": -73.8
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 134471,
+            "plovane_priced": 193552,
+            "saved_priced_pct": -43.9
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 290291,
+            "plovane_priced": 555126,
+            "saved_priced_pct": -91.2
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 54777,
+            "plovane_priced": 103226,
+            "saved_priced_pct": -88.4
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 96916,
+            "plovane_priced": 270906,
+            "saved_priced_pct": -179.5
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 138598,
+            "plovane_priced": 180994,
+            "saved_priced_pct": -30.6
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 269949,
+            "plovane_priced": 647784,
+            "saved_priced_pct": -140.0
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 58346,
+            "plovane_priced": 178202,
+            "saved_priced_pct": -205.4
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 67241,
+            "plovane_priced": 261227,
+            "saved_priced_pct": -288.5
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 144362,
+            "plovane_priced": 208355,
+            "saved_priced_pct": -44.3
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 246638,
+            "plovane_priced": 369187,
+            "saved_priced_pct": -49.7
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 59288,
+            "plovane_priced": 69321,
+            "saved_priced_pct": -16.9
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 63555,
+            "plovane_priced": 151390,
+            "saved_priced_pct": -138.2
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 123795,
+            "plovane_priced": 148476,
+            "saved_priced_pct": -19.9
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253654,
+            "plovane_priced": 312199,
+            "saved_priced_pct": -23.1
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 38415,
+            "plovane_priced": 63843,
+            "saved_priced_pct": -66.2
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 78006,
+            "plovane_priced": 97027,
+            "saved_priced_pct": -24.4
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 137233,
+            "plovane_priced": 151329,
+            "saved_priced_pct": -10.3
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275202,
+            "plovane_priced": 458749,
+            "saved_priced_pct": -66.7
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 76111,
+            "plovane_priced": 191303,
+            "saved_priced_pct": -151.3
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 105854,
+            "plovane_priced": 105332,
+            "saved_priced_pct": 0.5
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 93237,
+            "plovane_priced": 162114,
+            "saved_priced_pct": -73.9
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 170975,
+            "plovane_priced": 271981,
+            "saved_priced_pct": -59.1
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 59440,
+            "plovane_priced": 120105,
+            "saved_priced_pct": -102.1
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 56338,
+            "plovane_priced": 88256,
+            "saved_priced_pct": -56.7
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 55197,
+            "plovane_priced": 63620,
+            "saved_priced_pct": -15.3
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 270478,
+            "plovane_priced": 385786,
+            "saved_priced_pct": -42.6
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 51291,
+            "plovane_priced": 103555,
+            "saved_priced_pct": -101.9
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 106310,
+            "plovane_priced": 142289,
+            "saved_priced_pct": -33.8
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 112877,
+            "plovane_priced": 139942,
+            "saved_priced_pct": -24.0
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275334,
+            "plovane_priced": 584666,
+            "saved_priced_pct": -112.3
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 79984,
+            "plovane_priced": 166372,
+            "saved_priced_pct": -108.0
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 106530,
+            "plovane_priced": 202347,
+            "saved_priced_pct": -89.9
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 88820,
+            "plovane_priced": 215947,
+            "saved_priced_pct": -143.1
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 208325,
+            "plovane_priced": 316805,
+            "saved_priced_pct": -52.1
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 62245,
+            "plovane_priced": 195914,
+            "saved_priced_pct": -214.7
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 76415,
+            "plovane_priced": 72567,
+            "saved_priced_pct": 5.0
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 69665,
+            "plovane_priced": 48324,
+            "saved_priced_pct": 30.6
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": -79.2,
+            "edit": -140.8,
+            "add-param": -113.6,
+            "add-function": -25.1
+          },
+          "mean": {
+            "all": -70.5,
+            "edit": -117.9,
+            "add-param": -116.5,
+            "add-function": -20.5
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": -60.3,
+            "edit": -128.9,
+            "add-param": -33.7,
+            "add-function": -40.3
+          },
+          "mean": {
+            "all": -59.3,
+            "edit": -124.0,
+            "add-param": -33.2,
+            "add-function": -39.3
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": -70.0,
+            "edit": -134.7,
+            "add-param": -72.0,
+            "add-function": -31.8
+          },
+          "mean": {
+            "all": -64.9,
+            "edit": -121.0,
+            "add-param": -74.9,
+            "add-function": -29.9
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 137
+    },
+    "grep_t3_symbol_miss20": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 212611,
+            "plovane_priced": 228873,
+            "saved_priced_pct": -7.6
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 39781,
+            "plovane_priced": 63072,
+            "saved_priced_pct": -58.5
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 86341,
+            "plovane_priced": 88695,
+            "saved_priced_pct": -2.7
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 86489,
+            "plovane_priced": 77106,
+            "saved_priced_pct": 10.8
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188649,
+            "plovane_priced": 164803,
+            "saved_priced_pct": 12.6
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 48111,
+            "plovane_priced": 36471,
+            "saved_priced_pct": 24.2
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 62006,
+            "plovane_priced": 54792,
+            "saved_priced_pct": 11.6
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 78532,
+            "plovane_priced": 73540,
+            "saved_priced_pct": 6.4
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 334548,
+            "plovane_priced": 619551,
+            "saved_priced_pct": -85.2
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 88053,
+            "plovane_priced": 290459,
+            "saved_priced_pct": -229.9
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 112024,
+            "plovane_priced": 132554,
+            "saved_priced_pct": -18.3
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 134471,
+            "plovane_priced": 196538,
+            "saved_priced_pct": -46.2
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 290291,
+            "plovane_priced": 458045,
+            "saved_priced_pct": -57.8
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 54777,
+            "plovane_priced": 67602,
+            "saved_priced_pct": -23.4
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 96916,
+            "plovane_priced": 210289,
+            "saved_priced_pct": -117.0
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 138598,
+            "plovane_priced": 180154,
+            "saved_priced_pct": -30.0
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 269949,
+            "plovane_priced": 534400,
+            "saved_priced_pct": -98.0
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 58346,
+            "plovane_priced": 106643,
+            "saved_priced_pct": -82.8
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 67241,
+            "plovane_priced": 220145,
+            "saved_priced_pct": -227.4
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 144362,
+            "plovane_priced": 207612,
+            "saved_priced_pct": -43.8
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 246638,
+            "plovane_priced": 316212,
+            "saved_priced_pct": -28.2
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 59288,
+            "plovane_priced": 45287,
+            "saved_priced_pct": 23.6
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 63555,
+            "plovane_priced": 123314,
+            "saved_priced_pct": -94.0
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 123795,
+            "plovane_priced": 147611,
+            "saved_priced_pct": -19.2
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253654,
+            "plovane_priced": 273772,
+            "saved_priced_pct": -7.9
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 38415,
+            "plovane_priced": 46346,
+            "saved_priced_pct": -20.6
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 78006,
+            "plovane_priced": 73020,
+            "saved_priced_pct": 6.4
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 137233,
+            "plovane_priced": 154406,
+            "saved_priced_pct": -12.5
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275202,
+            "plovane_priced": 394380,
+            "saved_priced_pct": -43.3
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 76111,
+            "plovane_priced": 156447,
+            "saved_priced_pct": -105.6
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 105854,
+            "plovane_priced": 76504,
+            "saved_priced_pct": 27.7
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 93237,
+            "plovane_priced": 161429,
+            "saved_priced_pct": -73.1
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 170975,
+            "plovane_priced": 242418,
+            "saved_priced_pct": -41.8
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 59440,
+            "plovane_priced": 104035,
+            "saved_priced_pct": -75.0
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 56338,
+            "plovane_priced": 74974,
+            "saved_priced_pct": -33.1
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 55197,
+            "plovane_priced": 63409,
+            "saved_priced_pct": -14.9
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 270478,
+            "plovane_priced": 338644,
+            "saved_priced_pct": -25.2
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 51291,
+            "plovane_priced": 80902,
+            "saved_priced_pct": -57.7
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 106310,
+            "plovane_priced": 118500,
+            "saved_priced_pct": -11.5
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 112877,
+            "plovane_priced": 139242,
+            "saved_priced_pct": -23.4
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275334,
+            "plovane_priced": 481171,
+            "saved_priced_pct": -74.8
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 79984,
+            "plovane_priced": 106054,
+            "saved_priced_pct": -32.6
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 106530,
+            "plovane_priced": 159660,
+            "saved_priced_pct": -49.9
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 88820,
+            "plovane_priced": 215457,
+            "saved_priced_pct": -142.6
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 208325,
+            "plovane_priced": 268224,
+            "saved_priced_pct": -28.8
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 62245,
+            "plovane_priced": 163799,
+            "saved_priced_pct": -163.2
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 76415,
+            "plovane_priced": 56542,
+            "saved_priced_pct": 26.0
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 69665,
+            "plovane_priced": 47883,
+            "saved_priced_pct": 31.3
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": -50.5,
+            "edit": -75.0,
+            "add-param": -70.0,
+            "add-function": -25.0
+          },
+          "mean": {
+            "all": -44.0,
+            "edit": -57.8,
+            "add-param": -74.6,
+            "add-function": -20.3
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": -37.5,
+            "edit": -78.9,
+            "add-param": -5.6,
+            "add-function": -40.4
+          },
+          "mean": {
+            "all": -37.0,
+            "edit": -75.8,
+            "add-param": -5.7,
+            "add-function": -39.2
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": -44.2,
+            "edit": -77.0,
+            "add-param": -36.5,
+            "add-function": -31.8
+          },
+          "mean": {
+            "all": -40.5,
+            "edit": -66.8,
+            "add-param": -40.2,
+            "add-function": -29.8
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 137
+    },
+    "grep_t3_symbol_miss5": {
+      "repos": {
+        "debug": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 20,
+          "plovane_call_sites": 18,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 212611,
+            "plovane_priced": 180363,
+            "saved_priced_pct": 15.2
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 39781,
+            "plovane_priced": 40566,
+            "saved_priced_pct": -2.0
+          },
+          "add-param": {
+            "tasks": 26,
+            "scratch_priced": 86341,
+            "plovane_priced": 68235,
+            "saved_priced_pct": 21.0
+          },
+          "add-function": {
+            "tasks": 16,
+            "scratch_priced": 86489,
+            "plovane_priced": 71562,
+            "saved_priced_pct": 17.3
+          }
+        },
+        "fs-extra": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 24,
+          "plovane_call_sites": 42,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 188649,
+            "plovane_priced": 140050,
+            "saved_priced_pct": 25.8
+          },
+          "edit": {
+            "tasks": 19,
+            "scratch_priced": 48111,
+            "plovane_priced": 27223,
+            "saved_priced_pct": 43.4
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 62006,
+            "plovane_priced": 50035,
+            "saved_priced_pct": 19.3
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 78532,
+            "plovane_priced": 62792,
+            "saved_priced_pct": 20.0
+          }
+        },
+        "semver": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 84,
+          "plovane_call_sites": 83,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 334548,
+            "plovane_priced": 346939,
+            "saved_priced_pct": -3.7
+          },
+          "edit": {
+            "tasks": 25,
+            "scratch_priced": 88053,
+            "plovane_priced": 154153,
+            "saved_priced_pct": -75.1
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 112024,
+            "plovane_priced": 84718,
+            "saved_priced_pct": 24.4
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 134471,
+            "plovane_priced": 108068,
+            "saved_priced_pct": 19.6
+          }
+        },
+        "click": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 42,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 290291,
+            "plovane_priced": 201845,
+            "saved_priced_pct": 30.5
+          },
+          "edit": {
+            "tasks": 18,
+            "scratch_priced": 54777,
+            "plovane_priced": 30638,
+            "saved_priced_pct": 44.1
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 96916,
+            "plovane_priced": 60857,
+            "saved_priced_pct": 37.2
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 138598,
+            "plovane_priced": 110350,
+            "saved_priced_pct": 20.4
+          }
+        },
+        "jinja2": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 33,
+          "plovane_call_sites": 32,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 269949,
+            "plovane_priced": 257196,
+            "saved_priced_pct": 4.7
+          },
+          "edit": {
+            "tasks": 21,
+            "scratch_priced": 58346,
+            "plovane_priced": 67048,
+            "saved_priced_pct": -14.9
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 67241,
+            "plovane_priced": 86197,
+            "saved_priced_pct": -28.2
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 144362,
+            "plovane_priced": 103951,
+            "saved_priced_pct": 28.0
+          }
+        },
+        "requests": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 25,
+          "plovane_call_sites": 22,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 246638,
+            "plovane_priced": 201505,
+            "saved_priced_pct": 18.3
+          },
+          "edit": {
+            "tasks": 20,
+            "scratch_priced": 59288,
+            "plovane_priced": 33094,
+            "saved_priced_pct": 44.2
+          },
+          "add-param": {
+            "tasks": 16,
+            "scratch_priced": 63555,
+            "plovane_priced": 57260,
+            "saved_priced_pct": 9.9
+          },
+          "add-function": {
+            "tasks": 24,
+            "scratch_priced": 123795,
+            "plovane_priced": 111151,
+            "saved_priced_pct": 10.2
+          }
+        },
+        "graceful-fs": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 34,
+          "plovane_call_sites": 30,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 253654,
+            "plovane_priced": 173540,
+            "saved_priced_pct": 31.6
+          },
+          "edit": {
+            "tasks": 14,
+            "scratch_priced": 38415,
+            "plovane_priced": 27695,
+            "saved_priced_pct": 27.9
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 78006,
+            "plovane_priced": 42627,
+            "saved_priced_pct": 45.4
+          },
+          "add-function": {
+            "tasks": 27,
+            "scratch_priced": 137233,
+            "plovane_priced": 103218,
+            "saved_priced_pct": 24.8
+          }
+        },
+        "http-cache-semantics": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 47,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275202,
+            "plovane_priced": 150680,
+            "saved_priced_pct": 45.2
+          },
+          "edit": {
+            "tasks": 23,
+            "scratch_priced": 76111,
+            "plovane_priced": 34597,
+            "saved_priced_pct": 54.5
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 105854,
+            "plovane_priced": 52134,
+            "saved_priced_pct": 50.7
+          },
+          "add-function": {
+            "tasks": 18,
+            "scratch_priced": 93237,
+            "plovane_priced": 63949,
+            "saved_priced_pct": 31.4
+          }
+        },
+        "http2-wrapper": {
+          "language": "javascript",
+          "unlocated": 0,
+          "call_sites": 23,
+          "plovane_call_sites": 17,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 170975,
+            "plovane_priced": 184912,
+            "saved_priced_pct": -8.2
+          },
+          "edit": {
+            "tasks": 24,
+            "scratch_priced": 59440,
+            "plovane_priced": 73851,
+            "saved_priced_pct": -24.2
+          },
+          "add-param": {
+            "tasks": 19,
+            "scratch_priced": 56338,
+            "plovane_priced": 61313,
+            "saved_priced_pct": -8.8
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 55197,
+            "plovane_priced": 49748,
+            "saved_priced_pct": 9.9
+          }
+        },
+        "flask": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 49,
+          "plovane_call_sites": 37,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 270478,
+            "plovane_priced": 187643,
+            "saved_priced_pct": 30.6
+          },
+          "edit": {
+            "tasks": 17,
+            "scratch_priced": 51291,
+            "plovane_priced": 45239,
+            "saved_priced_pct": 11.8
+          },
+          "add-param": {
+            "tasks": 20,
+            "scratch_priced": 106310,
+            "plovane_priced": 61811,
+            "saved_priced_pct": 41.9
+          },
+          "add-function": {
+            "tasks": 23,
+            "scratch_priced": 112877,
+            "plovane_priced": 80593,
+            "saved_priced_pct": 28.6
+          }
+        },
+        "rich": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 52,
+          "plovane_call_sites": 38,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 275334,
+            "plovane_priced": 275893,
+            "saved_priced_pct": -0.2
+          },
+          "edit": {
+            "tasks": 28,
+            "scratch_priced": 79984,
+            "plovane_priced": 70465,
+            "saved_priced_pct": 11.9
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 106530,
+            "plovane_priced": 108562,
+            "saved_priced_pct": -1.9
+          },
+          "add-function": {
+            "tasks": 15,
+            "scratch_priced": 88820,
+            "plovane_priced": 96866,
+            "saved_priced_pct": -9.1
+          }
+        },
+        "urllib3": {
+          "language": "python",
+          "unlocated": 0,
+          "call_sites": 48,
+          "plovane_call_sites": 46,
+          "all": {
+            "tasks": 60,
+            "scratch_priced": 208325,
+            "plovane_priced": 179827,
+            "saved_priced_pct": 13.7
+          },
+          "edit": {
+            "tasks": 26,
+            "scratch_priced": 62245,
+            "plovane_priced": 75402,
+            "saved_priced_pct": -21.1
+          },
+          "add-param": {
+            "tasks": 17,
+            "scratch_priced": 76415,
+            "plovane_priced": 56542,
+            "saved_priced_pct": 26.0
+          },
+          "add-function": {
+            "tasks": 17,
+            "scratch_priced": 69665,
+            "plovane_priced": 47883,
+            "saved_priced_pct": 31.3
+          }
+        }
+      },
+      "groups": {
+        "dev": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests"
+          ],
+          "pooled": {
+            "all": 13.9,
+            "edit": -1.3,
+            "add-param": 16.6,
+            "add-function": 19.6
+          },
+          "mean": {
+            "all": 15.1,
+            "edit": 6.6,
+            "add-param": 13.9,
+            "add-function": 19.2
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "held-out": {
+          "repos": [
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 20.7,
+            "edit": 10.9,
+            "add-param": 27.7,
+            "add-function": 20.6
+          },
+          "mean": {
+            "all": 18.8,
+            "edit": 10.1,
+            "add-param": 25.6,
+            "add-function": 19.5
+          },
+          "unlocated": 0,
+          "tasks": 360
+        },
+        "all": {
+          "repos": [
+            "debug",
+            "fs-extra",
+            "semver",
+            "click",
+            "jinja2",
+            "requests",
+            "graceful-fs",
+            "http-cache-semantics",
+            "http2-wrapper",
+            "flask",
+            "rich",
+            "urllib3"
+          ],
+          "pooled": {
+            "all": 17.2,
+            "edit": 5.0,
+            "add-param": 22.3,
+            "add-function": 20.0
+          },
+          "mean": {
+            "all": 17.0,
+            "edit": 8.4,
+            "add-param": 19.7,
+            "add-function": 19.4
+          },
+          "unlocated": 0,
+          "tasks": 720
+        }
+      },
+      "plovane_misses": 40
+    }
+  }
+}

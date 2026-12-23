@@ -14,13 +14,17 @@ response is the ``{"ok", "data", "error"}`` envelope.
     POST /api/v1/whiteboard/traffic     requests the app handled ({"method","path","status",...} or
                                         {"requests": [...]}): arrows go green/red, attacks are flagged
     GET  /api/v1/whiteboard/log         ?actor=NAME&last=N
+    GET  /api/v1/whiteboard/diagram/nested             the nested diagram's top level (see ops/nested_draw.py)
+    GET  /api/v1/whiteboard/diagram/nested/zoom        ?where=api/routes, one group opened (drawn once, cached)
+    POST /api/v1/whiteboard/diagram/nested/apply       {"where": ""}: draw that level as blocks and arrows
 
 board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: the
 .plo file named by an X-Plovane-Board header or ?board= (default whiteboard.plo).
 
     GET  /api/v1/whiteboard/board/file   person only: the board as a .plo file of commands (#72)
     GET  /api/v1/whiteboard/boards       every whiteboard (.plo file) in the project, for the tabs
-    GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (?token= for EventSource)
+    GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (httpOnly events cookie set with the
+                                        page; ?token= still works for pages on another origin, and is never logged)
     GET  /api/v1/whiteboard/events/recent  ?after=SEQ, the same events as JSON
     GET  /api/v1/whiteboard/agents/presence       which outside agents are online right now
     POST /api/v1/whiteboard/agents/<name>/token   person only: make an agent and its API token
@@ -28,11 +32,19 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     GET  /api/v1/whiteboard/providers   Claude / DeepSeek / OpenAI: configured or not
     POST /api/v1/whiteboard/explorer    person only: open the File explorer whiteboard and keep it in step with disk
     POST /api/v1/whiteboard/providers/<name>/key  person only: save an API key
+    GET  /api/v1/whiteboard/secrets     every provider's key state, masked (…last 4); see secret_store.py
+    PUT  /api/v1/whiteboard/secrets/<provider>    person only: {"key"} from the secure key box; DELETE removes it
+    POST /api/v1/whiteboard/secrets/<provider>/test  person only: {"confirm": true}, one real request to the provider
+    POST /api/v1/whiteboard/atlas/setup  person only: {"message"} or {"provider"}; Atlas's setup answer and card
     POST /api/v1/whiteboard/agent/run   person only: let Claude or DeepSeek work on the board
     GET  /api/v1/whiteboard/agent/runs[/<id>]     run status;  POST .../<id>/stop stops one
     GET  /api/v1/whiteboard/agents/<name>/chat     ?since=N, the chat with one agent
     POST /api/v1/whiteboard/agents/<name>/chat     {"message": "..."}, see agent_chat.py
     DELETE /api/v1/whiteboard/agents/<name>/chat   forget that chat
+    POST /api/v1/whiteboard/autopilot   person only: {"task": "..."}; Atlas plans, splits and coordinates agents
+    GET  /api/v1/whiteboard/autopilot[/<id>]       the latest job, or one job: plan, workers, Atlas's messages
+    POST /api/v1/whiteboard/autopilot/<id>/answer  person only: {"text": "..."}, answer Atlas's question
+    POST /api/v1/whiteboard/autopilot/<id>/stop    person only: stop the job
 
 Every /api/v1/ request carries ``Authorization: Bearer <token>`` (see
 auth.py): the person's token from .plovane/server.json or the served page,
@@ -45,7 +57,10 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import hashlib
+import hmac
 import json
+import logging
 import re
 import sys
 import threading
@@ -56,11 +71,12 @@ from typing import Any
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
-from backend.whiteboard import board_ai, llm_agent
+from backend.whiteboard import board_ai, llm_agent, secret_store
 from backend.whiteboard.ops import legibility
 from backend.whiteboard.ops.agents import instructions_for
 from backend.whiteboard.agent_chat import AgentChat
 from backend.whiteboard.auth import Auth, new_token, remove_server_file, write_server_file
+from backend.whiteboard.auth_bridge import EVENTS_COOKIE, EVENTS_PATH
 from backend.whiteboard import explorer
 from backend.whiteboard.engine import BOARD_AI, USER, Workspace, board_name
 from backend.whiteboard.registry import OpError
@@ -74,6 +90,57 @@ STATUS = {"INVALID_ARGS": 400, "INVALID_COMMAND": 400, "UNKNOWN_COMMAND": 400, "
           "UNAUTHENTICATED": 401, "INVALID_PLAN": 422, "LLM_UNAVAILABLE": 503, "MODEL_UNAVAILABLE": 503}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 """Host headers the API answers to; anything else is a DNS-rebinding attempt from a web page."""
+SECRET_IN_URL = re.compile(r"([?&](?:token|access_token|refresh_token|key)=)[^&\s\"#]*|(/reset-password/)[^\s?\"#]+",
+                           re.IGNORECASE)
+"""A token in a query string (?token=, &access_token=...) or a reset link's path: what the request log must not show."""
+
+
+# Input: text (str)
+# Output: str
+# Processing: The text with every query token and reset-link token replaced by [redacted].
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def redact_url_secrets(text: str) -> str:
+    return SECRET_IN_URL.sub(lambda m: (m.group(1) or m.group(2)) + "[redacted]", text)
+
+
+class RedactTokens(logging.Filter):
+    """Removes tokens from the werkzeug request log ("GET /events?token=... HTTP/1.1" 200)."""
+
+    # Input: record (logging.LogRecord)
+    # Output: bool
+    # Processing: Format the record once, redact URL tokens in it and keep it (always True).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a malformed record is left to logging's own error path
+            return True
+        clean = redact_url_secrets(message)
+        if clean != message:
+            record.msg, record.args = clean, ()
+        return True
+
+
+# Input: none
+# Output: None
+# Processing: Put one RedactTokens filter on the werkzeug logger (the dev server's access log); calling again adds none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def install_log_redaction() -> None:
+    logger = logging.getLogger("werkzeug")
+    if not any(isinstance(f, RedactTokens) for f in logger.filters):
+        logger.addFilter(RedactTokens())
+
+
+# Input: person_token (str)
+# Output: str
+# Processing: The events cookie's value: an HMAC of the person token, so the cookie only opens the event stream and is never a bearer token.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def events_key(person_token: str) -> str:
+    return hmac.new(person_token.encode(), b"plovane-events-cookie", hashlib.sha256).hexdigest()
 
 
 # Input: text (str)
@@ -151,14 +218,15 @@ def check_plan(text: str) -> tuple[str, list[str], str]:
     return summary, commands, ""
 
 
-# Input: workspace (Workspace), chat (AgentChat | None), person_token (str | None), lock (threading.RLock | None)
+# Input: workspace (Workspace), chat (AgentChat | None), person_token (str | None), lock (threading.RLock | None), autopilot (Autopilot | None)
 # Output: Flask
-# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; tests inject chat.
-# Changed by: Claude Code
-# Date: 2026-11-14
+# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; accounts mode adds a sign-in page; tests inject chat and autopilot.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_token: str | None = None,
-               lock: threading.RLock | None = None) -> Flask:
+               lock: threading.RLock | None = None, autopilot: Any = None) -> Flask:
     app = Flask("plovane-whiteboard")
+    install_log_redaction()  # the access log never shows ?token= (EventSource from another origin still sends it)
     lock = lock or threading.RLock()  # one operation at a time: the board is shared state
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "whiteboard"
     cli_frontend = frontend.parent / "cli"
@@ -167,7 +235,13 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     """Prompts whose commands stopped to ask for confirmation, by run id."""
     chat = chat or AgentChat(workspace, lock)
     chat.lock = lock  # agent turns and HTTP requests must take the same board lock
+    from backend.whiteboard.autopilot import Autopilot
+
+    pilot = autopilot or Autopilot(workspace, lock, chat)
     auth = Auth(workspace.store.dir, person_token) if person_token else None
+    from backend.whiteboard import auth_bridge
+
+    auth_bridge.install(app, frontend, workspace.store.dir)  # sign-in page, /auth routes, /me (accounts mode only)
     bus = EventBus()
     workspace.listeners.append(bus.publish)
     from backend.whiteboard import tasks as task_display
@@ -175,6 +249,10 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Task events reach browsers only for this project (several apps may run in one test process).
     task_file = workspace.root / ".plovane" / task_display.FILE
     task_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == task_file else None)
+    from backend.whiteboard import widgets as widget_display
+
+    widget_file = workspace.root.resolve() / ".plovane" / widget_display.FILE  # live widget values and agent lights
+    widget_display.LISTENERS.append(lambda event, path: bus.publish(event) if path == widget_file else None)
     from backend.whiteboard.presence import ACTIVE_SECONDS, Presence, describe
 
     presence = Presence()
@@ -201,6 +279,30 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     bus.listeners.append(note_event)
 
+    board_versions: dict[str | None, int] = {}
+    last_boards: dict[tuple[str, str], tuple[tuple[int, int, int], dict[str, Any]]] = {}
+
+    # Input: event (dict[str, Any])
+    # Output: None
+    # Processing: Count each whiteboard's change events (None: events of no whiteboard that a board reply shows, such as tasks and widgets), so /board knows when the answer it last sent is still current; agents' chatter counts for none.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def note_board_change(event: dict[str, Any]) -> None:
+        if event.get("board"):
+            board_versions[event["board"]] = board_versions.get(event["board"], 0) + 1
+        elif event.get("kind") != "agent":
+            board_versions[None] = board_versions.get(None, 0) + 1
+
+    bus.listeners.append(note_board_change)
+
+    # Input: name (str)
+    # Output: tuple[int, int, int]
+    # Processing: What a board reply for this whiteboard depends on, as change counts: the whiteboard, the main one (agents and the project's about line are shared) and the events of no whiteboard.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def board_version(name: str) -> tuple[int, int, int]:
+        return board_versions.get(name, 0), board_versions.get(MAIN_BOARD, 0), board_versions.get(None, 0)
+
     # Input: none
     # Output: dict[str, dict[str, Any]]
     # Processing: Presence of outside agents, plus the whiteboard AI itself while jobs are in its line.
@@ -224,9 +326,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: page (Path)
     # Output: Response
-    # Processing: An HTML page with the person token in a meta tag, so the page can call the API.
-    # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Processing: An HTML page with the person token in a meta tag, plus the httpOnly events cookie so EventSource needs no ?token=.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def page_with_token(page: Path) -> Response:
         html = page.read_text(encoding="utf-8")
         if auth:
@@ -234,13 +336,32 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             html = html.replace("<head>", "<head>\n  " + meta, 1)
         response = Response(html, mimetype="text/html")
         response.headers["Cache-Control"] = "no-store"
+        if auth:
+            response.set_cookie(EVENTS_COOKIE, events_key(auth.person_token), httponly=True, samesite="Strict",
+                                path=EVENTS_PATH)
         return response
 
     # Input: none
+    # Output: bool
+    # Processing: True for a GET of the event stream carrying this server's events cookie (and, with accounts on, a live sign-in session).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def events_cookie_ok() -> bool:
+        if not auth or request.method != "GET" or request.path not in (EVENTS_PATH, EVENTS_PATH + "/recent"):
+            return False
+        cookie = request.cookies.get(EVENTS_COOKIE) or ""
+        if not hmac.compare_digest(cookie, events_key(auth.person_token)):
+            return False
+        accounts = app.config.get("plovane_accounts")
+        if accounts is not None and accounts.enabled:
+            return accounts.session(request.cookies.get(auth_bridge.COOKIE)) is not None
+        return True
+
+    # Input: none
     # Output: Response | None
-    # Processing: Refuse API calls from a non-local Host or without a valid token; record who is calling.
-    # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Processing: Refuse API calls from a non-local Host or without a valid token or events cookie (sign-in routes excepted); record who is calling.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     @app.before_request
     def authenticate():
         g.actor = None
@@ -250,10 +371,13 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         if host not in LOCAL_HOSTS:
             return send({"ok": False, "data": None, "error": {"code": "FORBIDDEN",
                          "message": f"the whiteboard API only answers on 127.0.0.1, not {host!r}"}})
-        if auth is None:
-            return None
+        if auth is None or auth_bridge.open_path(request.path):
+            return None  # the sign-in routes answer before the person has a token
         header = request.headers.get("Authorization", "")
         token = header[7:].strip() if header.lower().startswith("bearer ") else request.args.get("token")
+        if not token and events_cookie_ok():
+            g.actor = USER  # the page's own event stream, by its httpOnly cookie: no token in the URL
+            return None
         kind, name = auth.identify(token)
         if kind == "none":
             return send({"ok": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message":
@@ -457,9 +581,12 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Input: name (str)
     # Output: Workspace
     # Processing: An open whiteboard by file name, opening it on first use.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def open_board(name: str) -> Workspace:
+        opened = boards.get(name)
+        if opened is not None:
+            return opened  # already open: no need to wait for the board lock (a long import may hold it)
         with lock:
             if name not in boards:
                 if not (workspace.root / name).is_file():
@@ -474,30 +601,59 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: dict[str, Any]
-    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing).
-    # Changed by: Claude Code
-    # Date: 2026-12-10
+    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing), skipping the import (and its board lock) when neither the files nor that whiteboard changed since the last one; then redraw the main whiteboard from the code if the import ran or a redraw is still owed.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def sync_explorer() -> dict[str, Any]:
         target = open_board(explorer.FILE_EXPLORER)
+        tree = explorer.tree_fingerprint(workspace.root)  # before the import: a file changed during it counts next time
+        saved = explorer.unchanged_since_sync(workspace.store.dir, workspace.root, tree)
+        if saved is not None:
+            if redraw.get("owed"):
+                redraw_from_code()
+            return {"ok": True, "error": None, "data": {"result": {
+                "files_found": int(saved.get("files_found") or 0), "blocks_added": [], "routes_found": 0,
+                "unchanged": True}}}
         with lock:
             reply = target.execute("project.import", {}, actor=USER)
+            if reply["ok"]:
+                found = (reply.get("data") or {}).get("result", {}).get("files_found", 0)
+                explorer.save_sync(workspace.store.dir, workspace.root, tree, found)
         redraw_from_code()
         return reply
 
-    redraw: dict[str, Any] = {"running": False}
+    redraw: dict[str, Any] = {"running": False, "owed": False}
 
     # Input: none
     # Output: None
-    # Processing: Redraw the main whiteboard from the code in the background when the code changed, if it was drawn that way (or holds only agents and the file boxes code writes leave) and the last redraw was long enough ago; without a working AI, draw the import arrows between the files instead.
-    # Changed by: Claude Code
-    # Date: 2026-12-12
+    # Processing: Redraw the main whiteboard from the code in the background when the code changed (its fingerprint differs from the drawing's), if it was drawn that way (or holds only agents and the file boxes code writes leave), the last redraw was long enough ago and the person is not part-way through undoing (a redraw would wipe what they can redo); without a working AI, draw the import arrows between the files instead.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def redraw_from_code() -> None:
         drawn = workspace.board.view.get("diagram")
         # File and folder boxes appear when an agent writes code; they are not a drawing the person made.
         empty = all(b.kind in CODE_MIRRORS for b in workspace.board.blocks.values())
-        if (not drawn and not empty) or redraw["running"] or \
-                time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
+        if not drawn and not empty:
+            redraw["owed"] = False
             return  # drawn by hand (or by an agent's own sketches): leave it to them
+        if redraw["running"] or \
+                time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
+            redraw["owed"] = True  # too soon: the next sync tries again even if no file changed by then
+            return
+        redraw["owed"] = False
+        if workspace.store.load_history()["redo"]:
+            return  # the person just undid something: redrawing now would take away their redo
+        if drawn:
+            # Each redraw is a paid AI call: only when the code is not what the drawing was made from.
+            from backend.whiteboard.ops.diagram import code_signature
+            now_code = code_signature(workspace.root)
+            known = drawn.get("code") or redraw.get("code")
+            if known is None:
+                redraw["code"] = now_code  # drawn before fingerprints: take the drawing as up to date
+                return
+            if known == now_code:
+                return
+            redraw["code"] = now_code
         redraw["tried"] = time.time()
         redraw["running"] = True
 
@@ -532,13 +688,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: target (Workspace)
     # Output: dict[str, Any]
-    # Processing: One whiteboard's board envelope, after picking up changes other processes made.
+    # Processing: One whiteboard's board envelope (with overlays and what each widget shows), after picking up changes other processes made.
     # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Date: 2026-12-14
     def board_reply(target: Workspace) -> dict[str, Any]:
         from backend.whiteboard.ops import live
         from backend.whiteboard.ops.arrows import arrow_record
         from backend.whiteboard.overlays import overlay_state
+        from backend.whiteboard.widgets import view as widget_view
+        from backend.whiteboard.bases import state as bases_state
 
         with lock:
             target.sync()
@@ -556,9 +714,14 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "live": live.snapshot(target),  # agents working, API pass/fail, attacks (ops/live.py)
                 "about": target.main.board.view.get("about", ""),  # what the whole project is
                 "overlays": overlay_state(target, current, actor()),  # overlay definitions, view and results
+                "widgets": widget_view(target, current),  # what each widget shows now, and agents' lights
+                "bases": bases_state(target, current, actor()),  # the bases, setups and links, and which ones this person uses
                 "presence": presence_now(),  # agents online now (presence.py) and the whiteboard AI's line
                 "seq": bus.seq,
             }
+        from backend.whiteboard.explorer import hidden_build_output
+
+        data["hidden_build"] = hidden_build_output(target.root)  # dist/ and build/ folders left out, for a note on the board
         return {"ok": True, "data": data, "error": None}
 
     # Input: none
@@ -577,12 +740,28 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
-    # Processing: The board plus each block's and arrow's resolved style.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: The board plus each block's and arrow's resolved style; while a long operation holds the board lock past BOARD_WAIT, the answer last sent (marked stale) if this board has not changed since, instead of waiting.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     @app.get("/api/v1/whiteboard/board")
     def board():
-        return send(board_reply(current()))
+        target = current()
+        key = (target.board_file, actor())
+        if lock.acquire(timeout=BOARD_WAIT):
+            try:
+                version = board_version(target.board_file)
+                reply = board_reply(target)
+            finally:
+                lock.release()
+            if reply.get("ok"):
+                last_boards[key] = (version, reply)
+            return send(reply)
+        kept = last_boards.get(key)
+        if kept and kept[0] == board_version(target.board_file):
+            # A long operation (a project import, a redraw) holds the board lock but has not changed this board
+            # yet: answer with the board as last sent; its change event makes the page ask again when it lands.
+            return send({**kept[1], "data": {**kept[1]["data"], "stale": True}})
+        return send(board_reply(target))
 
     # Input: none
     # Output: tuple
@@ -833,6 +1012,94 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                                    confirm=bool(raw.get("confirm")), dry_run=bool(raw.get("dry_run")))
         return send(reply)
 
+    # Input: where (str), apply (bool)
+    # Output: tuple
+    # Processing: One level of the nested diagram: drawn (AI or folders) outside the board lock, then answered or applied by diagram.nested.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    def nested_reply(where: str, apply: bool = False):
+        from backend.whiteboard.engine import Context
+        from backend.whiteboard.ops import nested_draw
+        from backend.whiteboard.store import FileJournal
+
+        target = current()
+        reading = Context(target, FileJournal(target.root), actor(), True, False)
+        try:
+            reading.require(None, "read")
+            nested_draw.nested_level(reading, where)  # a slow model call holds no board lock; the op reuses it
+        except OpError:
+            pass  # the operation below reports the same problem
+        with lock:
+            return send(target.execute("diagram.nested", {"where": where, "apply": apply}, actor=actor()))
+
+    # Input: none
+    # Output: tuple
+    # Processing: The nested diagram's top level (groups, import counts, /sketch lines); AI only when nested_ai_drawing is on.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.get("/api/v1/whiteboard/diagram/nested")
+    def nested_top():
+        return nested_reply("")
+
+    # Input: none
+    # Output: tuple
+    # Processing: Open one group of the nested diagram (?where=api/routes); drawn on first open, then cached.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.get("/api/v1/whiteboard/diagram/nested/zoom")
+    def nested_zoom():
+        where = str(request.args.get("where") or "").strip()
+        if not where:
+            return fail("INVALID_ARGS", "where (a group path such as api or api/routes) is required")
+        return nested_reply(where)
+
+    # Input: none
+    # Output: tuple
+    # Processing: Draw one level ({"where": ""} for the top) on this whiteboard as blocks and arrows, one undo step.
+    # Changed by: Claude
+    # Date: 2026-12-21
+    @app.post("/api/v1/whiteboard/diagram/nested/apply")
+    def nested_apply():
+        return nested_reply(str(body().get("where") or "").strip(), True)
+
+    # Input: none
+    # Output: tuple
+    # Processing: One file's functions and classes (?path=api/routes.py) with line ranges, methods and the calls between them.
+    # Changed by: Claude
+    # Date: 2026-12-22
+    @app.get("/api/v1/whiteboard/code/functions")
+    def code_functions():
+        from backend.whiteboard.functions import file_functions
+
+        reply = file_functions(workspace.root, str(request.args.get("path") or ""))
+        if reply.get("error"):
+            return fail(reply["error"], reply["message"])
+        return send({"ok": True, "data": reply, "error": None})
+
+    # Input: none (?path=src/app.py)
+    # Output: tuple
+    # Processing: One file's text for the person's code reader (as code.open answers), read without the board lock so a big file opens without waiting behind /board.
+    # Changed by: Claude Code
+    # Date: 2026-12-22
+    @app.get("/api/v1/whiteboard/code/text")
+    def code_text():
+        from backend.whiteboard.ops.code import version_of
+        from backend.whiteboard.store import FileJournal
+
+        refused = person_only()
+        if refused:
+            return refused
+        rel = str(request.args.get("path") or "").strip().strip("/")
+        files = FileJournal(workspace.root)
+        try:
+            if not rel or files.is_dir(rel):
+                return fail("INVALID_ARGS", f"{rel!r} is not a file in the project")
+            content = files.read(rel)
+        except OpError as exc:
+            return fail(exc.code, exc.message)
+        return send({"ok": True, "data": {"result": {"path": rel, "line": 1, "content": content, "version": version_of(content)}},
+                     "error": None})
+
     # Input: none
     # Output: tuple
     # Processing: Take requests the app handled (one, or {"requests": [...]}) for live API status and attack checks.
@@ -1010,7 +1277,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: name (str)
     # Output: tuple
-    # Processing: Person only: save a provider's API key to ~/.plovane/keys.json and use it now.
+    # Processing: Person only: save a provider's API key in the secret store and use it now.
     # Changed by: Claude Code
     # Date: 2026-11-09
     @app.post("/api/v1/whiteboard/providers/<name>/key")
@@ -1026,6 +1293,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         except llm_agent.AgentError as exc:
             return fail("INVALID_ARGS", str(exc))
         return send({"ok": True, "data": {"provider": provider, "configured": True}, "error": None})
+
+    # The secure key box and Atlas's "set up my agents" answer (keys stay in the keychain or a private file).
+    secret_store.register(app, send=send, body=body, fail=fail, person_only=person_only)
 
     # Input: none
     # Output: tuple
@@ -1246,6 +1516,60 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
+    # Processing: Start an autopilot job: Atlas plans the task, splits it across agents and coordinates them; person only.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/api/v1/whiteboard/autopilot")
+    def autopilot_start():
+        denied = person_only()
+        if denied:
+            return denied
+        try:
+            return send({"ok": True, "data": pilot.start(str(body().get("task") or "")), "error": None})
+        except ValueError as exc:
+            return fail("INVALID_ARGS", str(exc))
+        except RuntimeError as exc:
+            return fail("CONFLICT", str(exc))
+
+    # Input: job_id (str | None)
+    # Output: tuple
+    # Processing: One autopilot job's view, or the latest job's when no id is given.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.get("/api/v1/whiteboard/autopilot")
+    @app.get("/api/v1/whiteboard/autopilot/<job_id>")
+    def autopilot_status(job_id: str | None = None):
+        try:
+            return send({"ok": True, "data": pilot.status(job_id) if job_id else pilot.latest(), "error": None})
+        except LookupError as exc:
+            return fail("NOT_FOUND", str(exc))
+
+    # Input: job_id (str), action (str)
+    # Output: tuple
+    # Processing: Answer Atlas's question or stop a job; person only.
+    # Changed by: Claude Code
+    # Date: 2026-12-16
+    @app.post("/api/v1/whiteboard/autopilot/<job_id>/<action>")
+    def autopilot_act(job_id: str, action: str):
+        denied = person_only()
+        if denied:
+            return denied
+        try:
+            if action == "answer":
+                text = body().get("text")
+                if not isinstance(text, str) or not text.strip():
+                    return fail("INVALID_ARGS", "text is required")
+                return send({"ok": True, "data": pilot.answer(job_id, text), "error": None})
+            if action == "stop":
+                return send({"ok": True, "data": pilot.stop(job_id), "error": None})
+            return fail("NOT_FOUND", f"no autopilot action {action!r}")
+        except LookupError as exc:
+            return fail("NOT_FOUND", str(exc))
+        except RuntimeError as exc:
+            return fail("CONFLICT", str(exc))
+
+    # Input: none
+    # Output: tuple
     # Processing: Liveness.
     # Changed by: Sourish
     # Date: 2026-10-22
@@ -1254,6 +1578,10 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return send({"ok": True, "data": {"project": str(workspace.root), "auth": auth is not None},
                      "error": None})
 
+    from backend.whiteboard.collab import register as register_collab  # shared boards: /api/v1/whiteboard/collab/*
+
+    register_collab(app, workspace=workspace, lock=lock, open_board=open_board, current=current, send=send,
+                    person_only=person_only)
     return app
 
 
@@ -1311,10 +1639,12 @@ def start_parent_watch(pid: int, state_dir: Path) -> threading.Thread:
     return thread
 
 
+BOARD_WAIT = 0.25
+"""Seconds GET /board waits for the board lock before answering with the board as last sent, when that is unchanged."""
 CODE_MIRRORS = frozenset({"agent", "file", "folder"})
 """Block kinds that are not a hand-made drawing: agents, and the boxes written code leaves on the board."""
 
-LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save",
+LIBRARY_OPS = frozenset({"library.rank", "library.discover", "library.insert", "library.palette", "library.suggest", "library.save", "library.publish",
                          "library.cite", "block.replace", "template.fill"})
 """Operations that need the code library's models loaded."""
 
@@ -1417,12 +1747,24 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--exit-with", type=int, default=None, metavar="PID",
                         help="stop when this process (the desktop app) is gone")
     args = parser.parse_args(argv)
+    try:  # `kill -USR1 <pid>` prints every thread's stack to the terminal, to see what a frozen server waits on
+        import faulthandler
+        import signal
+
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (AttributeError, ImportError, ValueError):  # Windows has no SIGUSR1
+        pass
     llm_agent.load_saved_keys()
     workspace = Workspace(args.project)
     token = new_token()
     lock = threading.RLock()
     app = create_app(workspace, person_token=token, lock=lock)
     workspace.store.ensure()
+    try:
+        from backend.whiteboard.widgets import WidgetStore
+        WidgetStore(workspace.root).settle()  # turns don't survive a restart: no agent is still working
+    except Exception:  # noqa: BLE001 - a bad widgets file must not stop the server
+        pass
     write_server_file(workspace.store.dir, args.port, workspace.root, token)
     atexit.register(remove_server_file, workspace.store.dir)
     start_watcher(workspace, lock, boards=app.config["plovane_boards"])

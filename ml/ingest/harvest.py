@@ -273,7 +273,7 @@ def harvest_repository(
 
         # Ask for a whole-file template only while template budget remains;
         # otherwise slice functions out of the same file.
-        for unit in extract(source, path, want_template=templates_left > 0):
+        for unit in extract(source, path, want_template=templates_left > 0, bundle=True):
             if unit.is_template:
                 if templates_left <= 0:
                     continue

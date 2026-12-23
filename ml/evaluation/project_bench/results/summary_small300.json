@@ -1,0 +1,1571 @@
+{
+  "tokenizer": "Qwen2.5-Coder BPE",
+  "output_price_ratio": 5.0,
+  "min_lines": 5,
+  "edit_tasks": 30,
+  "small_file_lines": 300,
+  "seconds": 19,
+  "projects": [
+    {
+      "name": "fleet-small-py1",
+      "language": "python",
+      "size": "small",
+      "files": 49,
+      "lines": 1065,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2660,
+        "plovane_priced": 3465,
+        "scratch_tokens": 532,
+        "plovane_tokens": 945,
+        "saved_priced_pct": -30.3
+      },
+      "helpers": {
+        "steps": 20,
+        "scratch_priced": 6485,
+        "plovane_priced": 9461,
+        "scratch_tokens": 1297,
+        "plovane_tokens": 2597,
+        "saved_priced_pct": -45.9
+      },
+      "writing code": {
+        "steps": 25,
+        "scratch_priced": 49164,
+        "plovane_priced": 49164,
+        "scratch_tokens": 20176,
+        "plovane_tokens": 20176,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 49,
+        "scratch_priced": 58309,
+        "plovane_priced": 62090,
+        "scratch_tokens": 22005,
+        "plovane_tokens": 23718,
+        "saved_priced_pct": -6.5
+      },
+      "maintenance": {
+        "steps": 26,
+        "scratch_priced": 36402,
+        "plovane_priced": 36402,
+        "scratch_tokens": 19038,
+        "plovane_tokens": 19038,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 75,
+        "scratch_priced": 94711,
+        "plovane_priced": 98492,
+        "scratch_tokens": 41043,
+        "plovane_tokens": 42756,
+        "saved_priced_pct": -4.0
+      }
+    },
+    {
+      "name": "fleet-small-py2",
+      "language": "python",
+      "size": "small",
+      "files": 52,
+      "lines": 1084,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2660,
+        "plovane_priced": 3465,
+        "scratch_tokens": 532,
+        "plovane_tokens": 945,
+        "saved_priced_pct": -30.3
+      },
+      "helpers": {
+        "steps": 23,
+        "scratch_priced": 6930,
+        "plovane_priced": 9222,
+        "scratch_tokens": 1386,
+        "plovane_tokens": 2538,
+        "saved_priced_pct": -33.1
+      },
+      "writing code": {
+        "steps": 25,
+        "scratch_priced": 49472,
+        "plovane_priced": 49472,
+        "scratch_tokens": 20408,
+        "plovane_tokens": 20408,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 52,
+        "scratch_priced": 59062,
+        "plovane_priced": 62159,
+        "scratch_tokens": 22326,
+        "plovane_tokens": 23891,
+        "saved_priced_pct": -5.2
+      },
+      "maintenance": {
+        "steps": 28,
+        "scratch_priced": 37172,
+        "plovane_priced": 37172,
+        "scratch_tokens": 20316,
+        "plovane_tokens": 20316,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 80,
+        "scratch_priced": 96234,
+        "plovane_priced": 99331,
+        "scratch_tokens": 42642,
+        "plovane_tokens": 44207,
+        "saved_priced_pct": -3.2
+      }
+    },
+    {
+      "name": "bookstore-small-ja1",
+      "language": "javascript",
+      "size": "small",
+      "files": 50,
+      "lines": 919,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2205,
+        "plovane_priced": 2909,
+        "scratch_tokens": 441,
+        "plovane_tokens": 757,
+        "saved_priced_pct": -31.9
+      },
+      "helpers": {
+        "steps": 23,
+        "scratch_priced": 7700,
+        "plovane_priced": 8647,
+        "scratch_tokens": 1540,
+        "plovane_tokens": 2511,
+        "saved_priced_pct": -12.3
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 48895,
+        "plovane_priced": 48895,
+        "scratch_tokens": 20027,
+        "plovane_tokens": 20027,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 50,
+        "scratch_priced": 58800,
+        "plovane_priced": 60451,
+        "scratch_tokens": 22008,
+        "plovane_tokens": 23295,
+        "saved_priced_pct": -2.8
+      },
+      "maintenance": {
+        "steps": 28,
+        "scratch_priced": 36458,
+        "plovane_priced": 36458,
+        "scratch_tokens": 20930,
+        "plovane_tokens": 20930,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 78,
+        "scratch_priced": 95258,
+        "plovane_priced": 96909,
+        "scratch_tokens": 42938,
+        "plovane_tokens": 44225,
+        "saved_priced_pct": -1.7
+      }
+    },
+    {
+      "name": "events-small-ja2",
+      "language": "javascript",
+      "size": "small",
+      "files": 49,
+      "lines": 899,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2195,
+        "plovane_priced": 2899,
+        "scratch_tokens": 439,
+        "plovane_tokens": 755,
+        "saved_priced_pct": -32.1
+      },
+      "helpers": {
+        "steps": 22,
+        "scratch_priced": 7315,
+        "plovane_priced": 8693,
+        "scratch_tokens": 1463,
+        "plovane_tokens": 2501,
+        "saved_priced_pct": -18.8
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 47078,
+        "plovane_priced": 47078,
+        "scratch_tokens": 19226,
+        "plovane_tokens": 19226,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 49,
+        "scratch_priced": 56588,
+        "plovane_priced": 58670,
+        "scratch_tokens": 21128,
+        "plovane_tokens": 22482,
+        "saved_priced_pct": -3.7
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 34879,
+        "plovane_priced": 34879,
+        "scratch_tokens": 18859,
+        "plovane_tokens": 18859,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 79,
+        "scratch_priced": 91467,
+        "plovane_priced": 93549,
+        "scratch_tokens": 39987,
+        "plovane_tokens": 41341,
+        "saved_priced_pct": -2.3
+      }
+    },
+    {
+      "name": "events-small-ty1",
+      "language": "typescript",
+      "size": "small",
+      "files": 53,
+      "lines": 958,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2770,
+        "plovane_priced": 3474,
+        "scratch_tokens": 554,
+        "plovane_tokens": 870,
+        "saved_priced_pct": -25.4
+      },
+      "helpers": {
+        "steps": 25,
+        "scratch_priced": 8570,
+        "plovane_priced": 10261,
+        "scratch_tokens": 1714,
+        "plovane_tokens": 3025,
+        "saved_priced_pct": -19.7
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 52246,
+        "plovane_priced": 52246,
+        "scratch_tokens": 21770,
+        "plovane_tokens": 21770,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 53,
+        "scratch_priced": 63586,
+        "plovane_priced": 65981,
+        "scratch_tokens": 24038,
+        "plovane_tokens": 25665,
+        "saved_priced_pct": -3.8
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 39809,
+        "plovane_priced": 39809,
+        "scratch_tokens": 23149,
+        "plovane_tokens": 23149,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 82,
+        "scratch_priced": 103395,
+        "plovane_priced": 105790,
+        "scratch_tokens": 47187,
+        "plovane_tokens": 48814,
+        "saved_priced_pct": -2.3
+      }
+    },
+    {
+      "name": "clinic-small-ty2",
+      "language": "typescript",
+      "size": "small",
+      "files": 48,
+      "lines": 927,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2775,
+        "plovane_priced": 3479,
+        "scratch_tokens": 555,
+        "plovane_tokens": 871,
+        "saved_priced_pct": -25.4
+      },
+      "helpers": {
+        "steps": 20,
+        "scratch_priced": 6345,
+        "plovane_priced": 6788,
+        "scratch_tokens": 1269,
+        "plovane_tokens": 1924,
+        "saved_priced_pct": -7.0
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 52721,
+        "plovane_priced": 52721,
+        "scratch_tokens": 21781,
+        "plovane_tokens": 21781,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 48,
+        "scratch_priced": 61841,
+        "plovane_priced": 62988,
+        "scratch_tokens": 23605,
+        "plovane_tokens": 24576,
+        "saved_priced_pct": -1.9
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 50122,
+        "plovane_priced": 50122,
+        "scratch_tokens": 28982,
+        "plovane_tokens": 28982,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 78,
+        "scratch_priced": 111963,
+        "plovane_priced": 113110,
+        "scratch_tokens": 52587,
+        "plovane_tokens": 53558,
+        "saved_priced_pct": -1.0
+      }
+    },
+    {
+      "name": "events-medium-py1",
+      "language": "python",
+      "size": "medium",
+      "files": 79,
+      "lines": 1933,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2655,
+        "plovane_priced": 3460,
+        "scratch_tokens": 531,
+        "plovane_tokens": 944,
+        "saved_priced_pct": -30.3
+      },
+      "helpers": {
+        "steps": 30,
+        "scratch_priced": 9240,
+        "plovane_priced": 14599,
+        "scratch_tokens": 1848,
+        "plovane_tokens": 4387,
+        "saved_priced_pct": -58.0
+      },
+      "writing code": {
+        "steps": 45,
+        "scratch_priced": 100211,
+        "plovane_priced": 100211,
+        "scratch_tokens": 43323,
+        "plovane_tokens": 43323,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 79,
+        "scratch_priced": 112106,
+        "plovane_priced": 118270,
+        "scratch_tokens": 45702,
+        "plovane_tokens": 48654,
+        "saved_priced_pct": -5.5
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 39330,
+        "plovane_priced": 39330,
+        "scratch_tokens": 20250,
+        "plovane_tokens": 20250,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 108,
+        "scratch_priced": 151436,
+        "plovane_priced": 157600,
+        "scratch_tokens": 65952,
+        "plovane_tokens": 68904,
+        "saved_priced_pct": -4.1
+      }
+    },
+    {
+      "name": "events-medium-py2",
+      "language": "python",
+      "size": "medium",
+      "files": 79,
+      "lines": 1933,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2655,
+        "plovane_priced": 3460,
+        "scratch_tokens": 531,
+        "plovane_tokens": 944,
+        "saved_priced_pct": -30.3
+      },
+      "helpers": {
+        "steps": 30,
+        "scratch_priced": 9240,
+        "plovane_priced": 14599,
+        "scratch_tokens": 1848,
+        "plovane_tokens": 4387,
+        "saved_priced_pct": -58.0
+      },
+      "writing code": {
+        "steps": 45,
+        "scratch_priced": 100211,
+        "plovane_priced": 100211,
+        "scratch_tokens": 43323,
+        "plovane_tokens": 43323,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 79,
+        "scratch_priced": 112106,
+        "plovane_priced": 118270,
+        "scratch_tokens": 45702,
+        "plovane_tokens": 48654,
+        "saved_priced_pct": -5.5
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 39411,
+        "plovane_priced": 39411,
+        "scratch_tokens": 21503,
+        "plovane_tokens": 21503,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 108,
+        "scratch_priced": 151517,
+        "plovane_priced": 157681,
+        "scratch_tokens": 67205,
+        "plovane_tokens": 70157,
+        "saved_priced_pct": -4.1
+      }
+    },
+    {
+      "name": "fleet-medium-ja1",
+      "language": "javascript",
+      "size": "medium",
+      "files": 80,
+      "lines": 1642,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2200,
+        "plovane_priced": 2904,
+        "scratch_tokens": 440,
+        "plovane_tokens": 756,
+        "saved_priced_pct": -32.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 11645,
+        "plovane_priced": 14802,
+        "scratch_tokens": 2329,
+        "plovane_tokens": 4206,
+        "saved_priced_pct": -27.1
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 93551,
+        "plovane_priced": 93551,
+        "scratch_tokens": 39611,
+        "plovane_tokens": 39611,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 80,
+        "scratch_priced": 107396,
+        "plovane_priced": 111257,
+        "scratch_tokens": 42380,
+        "plovane_tokens": 44573,
+        "saved_priced_pct": -3.6
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 36325,
+        "plovane_priced": 36325,
+        "scratch_tokens": 19749,
+        "plovane_tokens": 19749,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 110,
+        "scratch_priced": 143721,
+        "plovane_priced": 147582,
+        "scratch_tokens": 62129,
+        "plovane_tokens": 64322,
+        "saved_priced_pct": -2.7
+      }
+    },
+    {
+      "name": "events-medium-ja2",
+      "language": "javascript",
+      "size": "medium",
+      "files": 77,
+      "lines": 1608,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2195,
+        "plovane_priced": 2899,
+        "scratch_tokens": 439,
+        "plovane_tokens": 755,
+        "saved_priced_pct": -32.1
+      },
+      "helpers": {
+        "steps": 30,
+        "scratch_priced": 10010,
+        "plovane_priced": 12653,
+        "scratch_tokens": 2002,
+        "plovane_tokens": 3701,
+        "saved_priced_pct": -26.4
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 93801,
+        "plovane_priced": 93801,
+        "scratch_tokens": 39953,
+        "plovane_tokens": 39953,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 77,
+        "scratch_priced": 106006,
+        "plovane_priced": 109353,
+        "scratch_tokens": 42394,
+        "plovane_tokens": 44409,
+        "saved_priced_pct": -3.2
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 39958,
+        "plovane_priced": 39958,
+        "scratch_tokens": 22074,
+        "plovane_tokens": 22074,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 106,
+        "scratch_priced": 145964,
+        "plovane_priced": 149311,
+        "scratch_tokens": 64468,
+        "plovane_tokens": 66483,
+        "saved_priced_pct": -2.3
+      }
+    },
+    {
+      "name": "bookstore-medium-ty1",
+      "language": "typescript",
+      "size": "medium",
+      "files": 79,
+      "lines": 1724,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2780,
+        "plovane_priced": 3484,
+        "scratch_tokens": 556,
+        "plovane_tokens": 872,
+        "saved_priced_pct": -25.3
+      },
+      "helpers": {
+        "steps": 31,
+        "scratch_priced": 11280,
+        "plovane_priced": 14059,
+        "scratch_tokens": 2256,
+        "plovane_tokens": 4019,
+        "saved_priced_pct": -24.6
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 107259,
+        "plovane_priced": 107259,
+        "scratch_tokens": 46347,
+        "plovane_tokens": 46347,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 79,
+        "scratch_priced": 121319,
+        "plovane_priced": 124802,
+        "scratch_tokens": 49159,
+        "plovane_tokens": 51238,
+        "saved_priced_pct": -2.9
+      },
+      "maintenance": {
+        "steps": 27,
+        "scratch_priced": 39080,
+        "plovane_priced": 39080,
+        "scratch_tokens": 22148,
+        "plovane_tokens": 22148,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 106,
+        "scratch_priced": 160399,
+        "plovane_priced": 163882,
+        "scratch_tokens": 71307,
+        "plovane_tokens": 73386,
+        "saved_priced_pct": -2.2
+      }
+    },
+    {
+      "name": "fleet-medium-ty2",
+      "language": "typescript",
+      "size": "medium",
+      "files": 81,
+      "lines": 1711,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2775,
+        "plovane_priced": 3479,
+        "scratch_tokens": 555,
+        "plovane_tokens": 871,
+        "saved_priced_pct": -25.4
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 12305,
+        "plovane_priced": 15361,
+        "scratch_tokens": 2461,
+        "plovane_tokens": 4317,
+        "saved_priced_pct": -24.8
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 103190,
+        "plovane_priced": 103190,
+        "scratch_tokens": 44298,
+        "plovane_tokens": 44298,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 81,
+        "scratch_priced": 118270,
+        "plovane_priced": 122030,
+        "scratch_tokens": 47314,
+        "plovane_tokens": 49486,
+        "saved_priced_pct": -3.2
+      },
+      "maintenance": {
+        "steps": 27,
+        "scratch_priced": 34775,
+        "plovane_priced": 34775,
+        "scratch_tokens": 19347,
+        "plovane_tokens": 19347,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 108,
+        "scratch_priced": 153045,
+        "plovane_priced": 156805,
+        "scratch_tokens": 66661,
+        "plovane_tokens": 68833,
+        "saved_priced_pct": -2.5
+      }
+    },
+    {
+      "name": "fleet-bookstore-events-large-py1",
+      "language": "python",
+      "size": "large",
+      "files": 154,
+      "lines": 4831,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2705,
+        "plovane_priced": 3510,
+        "scratch_tokens": 541,
+        "plovane_tokens": 954,
+        "saved_priced_pct": -29.8
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 12000,
+        "plovane_priced": 18690,
+        "scratch_tokens": 2400,
+        "plovane_tokens": 5486,
+        "saved_priced_pct": -55.8
+      },
+      "writing code": {
+        "steps": 115,
+        "scratch_priced": 282248,
+        "plovane_priced": 282248,
+        "scratch_tokens": 124948,
+        "plovane_tokens": 124948,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 154,
+        "scratch_priced": 296953,
+        "plovane_priced": 304448,
+        "scratch_tokens": 127889,
+        "plovane_tokens": 131388,
+        "saved_priced_pct": -2.5
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 42690,
+        "plovane_priced": 42690,
+        "scratch_tokens": 23834,
+        "plovane_tokens": 23834,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 183,
+        "scratch_priced": 339643,
+        "plovane_priced": 347138,
+        "scratch_tokens": 151723,
+        "plovane_tokens": 155222,
+        "saved_priced_pct": -2.2
+      }
+    },
+    {
+      "name": "clinic-fleet-events-large-py2",
+      "language": "python",
+      "size": "large",
+      "files": 153,
+      "lines": 4807,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2705,
+        "plovane_priced": 3510,
+        "scratch_tokens": 541,
+        "plovane_tokens": 954,
+        "saved_priced_pct": -29.8
+      },
+      "helpers": {
+        "steps": 34,
+        "scratch_priced": 11280,
+        "plovane_priced": 17732,
+        "scratch_tokens": 2256,
+        "plovane_tokens": 5256,
+        "saved_priced_pct": -57.2
+      },
+      "writing code": {
+        "steps": 115,
+        "scratch_priced": 282495,
+        "plovane_priced": 282495,
+        "scratch_tokens": 124831,
+        "plovane_tokens": 124831,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 153,
+        "scratch_priced": 296480,
+        "plovane_priced": 303737,
+        "scratch_tokens": 127628,
+        "plovane_tokens": 131041,
+        "saved_priced_pct": -2.4
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 39835,
+        "plovane_priced": 39835,
+        "scratch_tokens": 21043,
+        "plovane_tokens": 21043,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 182,
+        "scratch_priced": 336315,
+        "plovane_priced": 343572,
+        "scratch_tokens": 148671,
+        "plovane_tokens": 152084,
+        "saved_priced_pct": -2.2
+      }
+    },
+    {
+      "name": "events-bookstore-fleet-large-ja1",
+      "language": "javascript",
+      "size": "large",
+      "files": 152,
+      "lines": 4020,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2255,
+        "plovane_priced": 2959,
+        "scratch_tokens": 451,
+        "plovane_tokens": 767,
+        "saved_priced_pct": -31.2
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 12965,
+        "plovane_priced": 16623,
+        "scratch_tokens": 2593,
+        "plovane_tokens": 4647,
+        "saved_priced_pct": -28.2
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 263689,
+        "plovane_priced": 263689,
+        "scratch_tokens": 114773,
+        "plovane_tokens": 114773,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 152,
+        "scratch_priced": 278909,
+        "plovane_priced": 283271,
+        "scratch_tokens": 117817,
+        "plovane_tokens": 120187,
+        "saved_priced_pct": -1.6
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 40627,
+        "plovane_priced": 40627,
+        "scratch_tokens": 22991,
+        "plovane_tokens": 22991,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 182,
+        "scratch_priced": 319536,
+        "plovane_priced": 323898,
+        "scratch_tokens": 140808,
+        "plovane_tokens": 143178,
+        "saved_priced_pct": -1.4
+      }
+    },
+    {
+      "name": "events-clinic-bookstore-large-ja2",
+      "language": "javascript",
+      "size": "large",
+      "files": 150,
+      "lines": 4015,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2255,
+        "plovane_priced": 2959,
+        "scratch_tokens": 451,
+        "plovane_tokens": 767,
+        "saved_priced_pct": -31.2
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 11625,
+        "plovane_priced": 14789,
+        "scratch_tokens": 2325,
+        "plovane_tokens": 4205,
+        "saved_priced_pct": -27.2
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 266651,
+        "plovane_priced": 266651,
+        "scratch_tokens": 116143,
+        "plovane_tokens": 116143,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 150,
+        "scratch_priced": 280531,
+        "plovane_priced": 284399,
+        "scratch_tokens": 118919,
+        "plovane_tokens": 121115,
+        "saved_priced_pct": -1.4
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 41730,
+        "plovane_priced": 41730,
+        "scratch_tokens": 23826,
+        "plovane_tokens": 23826,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 180,
+        "scratch_priced": 322261,
+        "plovane_priced": 326129,
+        "scratch_tokens": 142745,
+        "plovane_tokens": 144941,
+        "saved_priced_pct": -1.2
+      }
+    },
+    {
+      "name": "fleet-clinic-bookstore-large-ty1",
+      "language": "typescript",
+      "size": "large",
+      "files": 153,
+      "lines": 4217,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2835,
+        "plovane_priced": 3539,
+        "scratch_tokens": 567,
+        "plovane_tokens": 883,
+        "saved_priced_pct": -24.8
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 13655,
+        "plovane_priced": 17211,
+        "scratch_tokens": 2731,
+        "plovane_tokens": 4763,
+        "saved_priced_pct": -26.0
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 293721,
+        "plovane_priced": 293721,
+        "scratch_tokens": 129441,
+        "plovane_tokens": 129441,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 153,
+        "scratch_priced": 310211,
+        "plovane_priced": 314471,
+        "scratch_tokens": 132739,
+        "plovane_tokens": 135087,
+        "saved_priced_pct": -1.4
+      },
+      "maintenance": {
+        "steps": 29,
+        "scratch_priced": 34803,
+        "plovane_priced": 34803,
+        "scratch_tokens": 18575,
+        "plovane_tokens": 18575,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 182,
+        "scratch_priced": 345014,
+        "plovane_priced": 349274,
+        "scratch_tokens": 151314,
+        "plovane_tokens": 153662,
+        "saved_priced_pct": -1.2
+      }
+    },
+    {
+      "name": "bookstore-clinic-events-large-ty2",
+      "language": "typescript",
+      "size": "large",
+      "files": 151,
+      "lines": 4191,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2825,
+        "plovane_priced": 3529,
+        "scratch_tokens": 565,
+        "plovane_tokens": 881,
+        "saved_priced_pct": -24.9
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 12275,
+        "plovane_priced": 15337,
+        "scratch_tokens": 2455,
+        "plovane_tokens": 4313,
+        "saved_priced_pct": -24.9
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 293904,
+        "plovane_priced": 293904,
+        "scratch_tokens": 129764,
+        "plovane_tokens": 129764,
+        "saved_priced_pct": 0.0
+      },
+      "build total": {
+        "steps": 151,
+        "scratch_priced": 309004,
+        "plovane_priced": 312770,
+        "scratch_tokens": 132784,
+        "plovane_tokens": 134958,
+        "saved_priced_pct": -1.2
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 38485,
+        "plovane_priced": 38485,
+        "scratch_tokens": 21677,
+        "plovane_tokens": 21677,
+        "saved_priced_pct": 0.0
+      },
+      "everything": {
+        "steps": 181,
+        "scratch_priced": 347489,
+        "plovane_priced": 351255,
+        "scratch_tokens": 154461,
+        "plovane_tokens": 156635,
+        "saved_priced_pct": -1.1
+      }
+    }
+  ],
+  "by_size": {
+    "large": {
+      "projects": 6,
+      "mean_lines": 4347,
+      "configs": -28.6,
+      "helpers": -36.5,
+      "writing code": 0.0,
+      "build total": -1.8,
+      "maintenance": 0.0,
+      "everything": -1.6
+    },
+    "medium": {
+      "projects": 6,
+      "mean_lines": 1758,
+      "configs": -29.2,
+      "helpers": -36.5,
+      "writing code": 0.0,
+      "build total": -4.0,
+      "maintenance": 0.0,
+      "everything": -3.0
+    },
+    "small": {
+      "projects": 6,
+      "mean_lines": 975,
+      "configs": -29.2,
+      "helpers": -22.8,
+      "writing code": 0.0,
+      "build total": -4.0,
+      "maintenance": 0.0,
+      "everything": -2.4
+    }
+  },
+  "by_language": {
+    "javascript": {
+      "projects": 6,
+      "mean_lines": 2184,
+      "configs": -31.8,
+      "helpers": -23.3,
+      "writing code": 0.0,
+      "build total": -2.7,
+      "maintenance": 0.0,
+      "everything": -1.9
+    },
+    "python": {
+      "projects": 6,
+      "mean_lines": 2609,
+      "configs": -30.1,
+      "helpers": -51.3,
+      "writing code": 0.0,
+      "build total": -4.6,
+      "maintenance": 0.0,
+      "everything": -3.3
+    },
+    "typescript": {
+      "projects": 6,
+      "mean_lines": 2288,
+      "configs": -25.2,
+      "helpers": -21.2,
+      "writing code": 0.0,
+      "build total": -2.4,
+      "maintenance": 0.0,
+      "everything": -1.7
+    }
+  },
+  "overall": {
+    "configs": -29.0,
+    "helpers": -31.9,
+    "writing code": 0.0,
+    "build total": -3.2,
+    "maintenance": 0.0,
+    "everything": -2.3
+  },
+  "helper_reuse": {
+    "searched": 238,
+    "top_strong": 100,
+    "top_passes_tests": 51,
+    "strong_and_passes": 51,
+    "strong_but_fails": 49,
+    "any_top3_passes": 51,
+    "advice_use": 100,
+    "advice_use_passes": 51,
+    "advice_check": 0,
+    "advice_check_passes": 0,
+    "advice_write": 138
+  },
+  "helper_reuse_distinct": [
+    {
+      "helper": "chunk",
+      "language": "javascript",
+      "top": "giuseppe99barchetta_SuggestArr:chunkIds",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "count_by",
+      "language": "javascript",
+      "top": "selfrefactor_rambda:countBy",
+      "fit": "strong",
+      "passes": false,
+      "why": "SyntaxError: \"undefined\" is not valid JSON",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "deep_get",
+      "language": "javascript",
+      "top": "mholzi_beatify:getNestedValue",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "deep_merge",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "flatten_dict",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "format_duration",
+      "language": "javascript",
+      "top": "duo-labs_cloudmapper:delay",
+      "fit": "strong",
+      "passes": false,
+      "why": "TypeError: callback.call is not a function",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "group_by",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "hex_to_rgb",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "human_size",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "levenshtein",
+      "language": "javascript",
+      "top": "stylelint_stylelint:levenshteinDistance",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "luhn",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "mask_email",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "median",
+      "language": "javascript",
+      "top": "career-ops-hq_career-ops:median",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "parse_csv_line",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_duration",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "roman",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "semver_compare",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "count_by",
+      "language": "python",
+      "top": "pytoolz_toolz:count",
+      "fit": "strong",
+      "passes": false,
+      "why": "TypeError: count() takes 1 positional argument but 2 were given",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "deep_get",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "deep_merge",
+      "language": "python",
+      "top": "pytoolz_toolz:merge",
+      "fit": "strong",
+      "passes": false,
+      "why": "[{'a': 1, 'b': {'c': 2, 'd': 3}}, {'b': {'c': 9}, 'e': 5}] gave {'a': 1, 'b': {'c': 9}, 'e': 5}, want {'a': 1, 'b': {'c': 9, 'd': 3}, 'e': 5}",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "flatten_dict",
+      "language": "python",
+      "top": "simonw_sqlite-utils:flatten",
+      "fit": "strong",
+      "passes": false,
+      "why": "[{'a': 1, 'b': {'c': 2, 'd': {'e': 3}}}] gave {'a': 1, 'b_c': 2, 'b_d_e': 3}, want {'a': 1, 'b.c': 2, 'b.d.e': 3}",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "format_duration",
+      "language": "python",
+      "top": "qu8n_focusbeacon:format_seconds",
+      "fit": "strong",
+      "passes": false,
+      "why": "[3900] gave '65m 0s late', want '1h 5m'",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "group_by",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "hex_to_rgb",
+      "language": "python",
+      "top": "Textualize_rich:parse_rgb_hex",
+      "fit": "strong",
+      "passes": false,
+      "why": "ImportError: attempted relative import with no known parent package",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "human_size",
+      "language": "python",
+      "top": "NVIDIA_cuda-samples:format_bytes",
+      "fit": "strong",
+      "passes": false,
+      "why": "[512] gave '512.00 B', want '512 B'",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "is_ipv4",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "levenshtein",
+      "language": "python",
+      "top": "mholzi_beatify:levenshtein",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "luhn",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "mask_email",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "median",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_csv_line",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_duration",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "roman",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "semver_compare",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "slugify",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "unique",
+      "language": "python",
+      "top": "more-itertools_more-itertools:unique_justseen",
+      "fit": "strong",
+      "passes": false,
+      "why": "[[3, 1, 3, 2, 1]] gave [3, 1, 3, 2, 1], want [3, 1, 2]",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "chunk",
+      "language": "typescript",
+      "top": "giuseppe99barchetta_SuggestArr:chunkIds",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "count_by",
+      "language": "typescript",
+      "top": "selfrefactor_rambda:countBy",
+      "fit": "strong",
+      "passes": false,
+      "why": "SyntaxError: \"undefined\" is not valid JSON",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "deep_get",
+      "language": "typescript",
+      "top": "mholzi_beatify:getNestedValue",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "deep_merge",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "flatten_dict",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "format_duration",
+      "language": "typescript",
+      "top": "duo-labs_cloudmapper:delay",
+      "fit": "strong",
+      "passes": false,
+      "why": "TypeError: callback.call is not a function",
+      "any_top3_passes": false,
+      "advice": "use",
+      "advised_passes": false
+    },
+    {
+      "helper": "group_by",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "hex_to_rgb",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "human_size",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "levenshtein",
+      "language": "typescript",
+      "top": "stylelint_stylelint:levenshteinDistance",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "luhn",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "mask_email",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "median",
+      "language": "typescript",
+      "top": "career-ops-hq_career-ops:median",
+      "fit": "strong",
+      "passes": true,
+      "why": "",
+      "any_top3_passes": true,
+      "advice": "use",
+      "advised_passes": true
+    },
+    {
+      "helper": "parse_csv_line",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_duration",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "roman",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "semver_compare",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    }
+  ]
+}

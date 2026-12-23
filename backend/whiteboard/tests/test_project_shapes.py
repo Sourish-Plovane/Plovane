@@ -105,3 +105,22 @@ def test_build_takes_the_ai_about_line(tmp_path: Path, monkeypatch: pytest.Monke
     assert ws.command('/project describe "Our shop"')["ok"]
     board_ai.build(ws)
     assert ws.board.view["about"] == "Our shop"
+
+
+# Input: tmp_path
+# Output: None
+# Processing: A file that goes missing is marked so, and loses the mark when it is back on disk.
+# Changed by: Claude Code
+# Date: 2026-12-20
+def test_a_file_back_on_disk_loses_its_missing_badge(tmp_path):
+    from whiteboard_helpers import ok, project
+
+    ws = project(tmp_path, {"app/backoff.py": "def retry_call(f):\n    return f()\n"})
+    ok(ws, "/project import")
+    block = ws.board.block_for_path("app/backoff.py")
+    (tmp_path / "app" / "backoff.py").unlink()
+    assert block.id in ok(ws, "/project import")["missing_on_disk"]
+    assert ws.board.block_for_path("app/backoff.py").status == "missing"
+    (tmp_path / "app" / "backoff.py").write_text("def retry_call(f):\n    return f()\n")
+    assert block.id in ok(ws, "/project import")["back_on_disk"]
+    assert ws.board.block_for_path("app/backoff.py").status == "built"

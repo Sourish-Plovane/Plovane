@@ -1,30 +1,30 @@
 <!doctype html>
 <!--
-Input: An allow-listed admin signing in, and the beta_applications table
-Output: A private dashboard of beta applications with status actions and CSV export
+Input: An allow-listed admin signing in, the beta_applications and email_unsubscribes tables
+Output: A private dashboard: applications with status actions, the unsubscribe list, CSV export
 Processing: Signs in with Supabase Auth (email + password), checks is_admin, then
-  reads and updates beta_applications. Row level security enforces access server-side.
+  reads beta_applications and email_unsubscribes; marks testers who unsubscribed
 Changed by: Claude Code
-Date: 2026-12-10
+Date: 2026-12-21
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Beta applications — Plovane admin</title>
+  <title>Admin | Plovane</title>
   <link rel="icon" type="image/png" href="../img/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Newsreader:opsz,wght@6..72,400..500&display=swap">
   <link rel="stylesheet" href="admin.css">
 </head>
 <body>
   <!-- Sign in -->
   <main class="login" id="login">
     <form class="card" id="login-form" autocomplete="on">
-      <img class="logo" src="../img/logo.png" alt="" width="40" height="40">
-      <h1>Plovane admin</h1>
-      <p class="sub">Sign in to review beta applications.</p>
+      <div class="login-brand"><img src="../img/logo.png" alt="" width="22" height="22"><span>Plovane</span></div>
+      <h1>Admin sign in</h1>
+      <p class="sub">Review beta applications and the unsubscribe list.</p>
       <label class="field"><span>Email</span>
         <input id="email" name="email" type="email" autocomplete="username" required>
       </label>
@@ -40,14 +40,22 @@ Date: 2026-12-10
   <!-- Dashboard -->
   <div id="app" hidden>
     <header class="topbar">
-      <div class="brand"><img src="../img/logo.png" alt="" width="24" height="24"><span>Plovane admin</span></div>
+      <div class="brand"><img src="../img/logo.png" alt="" width="22" height="22"><span>Plovane</span><span class="brand-tag">Admin</span></div>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button class="tab" role="tab" id="tab-apps" aria-selected="true" aria-controls="view-apps" type="button">Applications <span class="count" id="count-apps"></span></button>
+        <button class="tab" role="tab" id="tab-unsubs" aria-selected="false" aria-controls="view-unsubs" type="button">Unsubscribes <span class="count" id="count-unsubs"></span></button>
+      </nav>
       <div class="who">
         <span id="who" class="who-email"></span>
         <button class="ghost" id="signout" type="button">Sign out</button>
       </div>
     </header>
 
-    <main class="wrap">
+    <main class="wrap" id="view-apps" role="tabpanel" aria-labelledby="tab-apps">
+      <header class="page-head">
+        <h1>Beta applications</h1>
+        <p class="sub">Everyone who applied through plovane.com. Change a status here; invited testers get the update emails.</p>
+      </header>
       <section class="stats" id="stats" aria-label="Summary"></section>
 
       <section class="toolbar" aria-label="Filters">
@@ -58,6 +66,8 @@ Date: 2026-12-10
           <option value="invited">Invited</option>
           <option value="declined">Declined</option>
         </select>
+        <span class="spacer"></span>
+        <button class="ghost" id="copy-emails" type="button" title="Emails of the testers shown, leaving out anyone who unsubscribed">Copy emails</button>
         <button class="ghost" id="export" type="button">Export CSV</button>
         <button class="ghost" id="refresh" type="button">Refresh</button>
       </section>
@@ -81,6 +91,25 @@ Date: 2026-12-10
           <tbody id="rows"></tbody>
         </table>
         <p class="empty" id="empty" hidden>No applications match.</p>
+      </section>
+      <p class="toast" id="toast" role="status" hidden></p>
+    </main>
+
+    <main class="wrap" id="view-unsubs" role="tabpanel" aria-labelledby="tab-unsubs" hidden>
+      <header class="page-head">
+        <h1>Unsubscribes</h1>
+        <p class="sub">People who asked to stop getting update emails at plovane.com/unsubscribe. Leave them out of every send.</p>
+      </header>
+      <section class="notice" id="unsub-setup" hidden>
+        <h2>The unsubscribe list is not switched on yet.</h2>
+        <p>Until it is, unsubscribe requests arrive as emails to <a href="mailto:info@plovane.com">info@plovane.com</a> with the subject “Unsubscribe”. To list them here instead, the owner of the Supabase project runs <code>supabase/email_unsubscribes.sql</code> once in the SQL Editor.</p>
+      </section>
+      <section class="table-wrap" id="unsub-table-wrap">
+        <table>
+          <thead><tr><th>Unsubscribed</th><th>Email</th><th>Name</th><th>Reason</th></tr></thead>
+          <tbody id="unsub-rows"></tbody>
+        </table>
+        <p class="empty" id="unsub-empty" hidden>Nobody has unsubscribed.</p>
       </section>
     </main>
   </div>

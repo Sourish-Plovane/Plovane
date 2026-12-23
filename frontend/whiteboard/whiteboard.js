@@ -13,12 +13,17 @@ Date: 2026-11-14
   // The server writes the person's token into this page; every API call sends it.
   const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || '';
   const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  // Never the still copy of the old level drawn during a zoom (ghostWorld keeps its #blocks id: lod.css, sections.css and
+  // whiteboard.css style cards through #blocks, so without it the copy would redraw differently mid-blend).
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)].filter(e => !e.closest('.wb-ghost'));
   document.body.append($('#autocomplete'));
   // Whiteboards (#72): every .plo file in the project is one. The page always opens on the main one,
   // whiteboard.plo; the arrow beside its tab shows the others.
   const MAIN_BOARD='whiteboard.plo',FILE_EXPLORER='whiteboards/files.plo';
   const tabs={all:[MAIN_BOARD],active:MAIN_BOARD,expanded:false};
+  // The tab open last (a shared board you joined included) opens again after a reload; loadBoards falls back to the main one if it is gone.
+  const ACTIVE_TAB_KEY=`plovane-active-board:${API}`;try{const last=localStorage.getItem(ACTIVE_TAB_KEY);if(last&&last!==MAIN_BOARD&&/\.plo$/.test(last)){tabs.active=last;tabs.all.push(last)}}catch(_){}
+  const SHARED_PREFIX='shared/';  // boards joined from an invite (collab.py join) live under shared/
   const state = { data:null, commands:[], scale:.86, x:170, y:105, selected:null, tab:'files', online:false, lastPrompt:'', log:[], viewLevel:1, demo:false, drag:null, history:JSON.parse(localStorage.getItem('plovane-prompt-history')||'[]') };
   const layout = { sideWidth:240, bottomHeight:190, overlap:0, sideOpen:false, bottomOpen:true, ...JSON.parse(localStorage.getItem('plovane-whiteboard-layout')||'{}'), sideOpen:false };
   // The prompt panel needs room for its header, the box and its footer; older builds let a drag shut it
@@ -31,7 +36,7 @@ Date: 2026-11-14
   // Live activity feed, AI runs by id, blocks to highlight after the next redraw, providers with keys.
   const activity=[];const runs={};let flashIds=new Set(),refreshTimer=null,providerList=[];
   const kinds = {agent:'🤖',service:'⚙️',server:'🖥️',external:'🌐',database:'🗄️',queue:'📬',endpoint:'🔌',folder:'📁',group:'🗂️',file:'📄',function:'🔧',class:'🧩',step:'👣',code:'💻',scan:'🔍',note:'📝',slot:'⬜'};
-  const LANG_ICONS = {python:['Py','#9CC8FF'],javascript:['JS','#FFF07A'],typescript:['TS','#8EC5FF'],css:['#','#D3BCFF'],html:['<>','#FFB899'],markdown:['¶','#E4E4EA'],json:['{}','#B8F2C8'],cpp:['C+','#A9C7FF'],shell:['$','#C8F5A0']};
+  const LANG_ICONS = {python:['Py','#9CC8FF'],javascript:['JS','#FFF07A'],typescript:['TS','#8EC5FF'],css:['#','#D3BCFF'],html:['<>','#FFB899'],markdown:['¶','#E4E4EA'],json:['{}','#B8F2C8'],cpp:['C+','#A9C7FF'],shell:['$','#C8F5A0'],java:['Jv','#FFC79A'],kotlin:['Kt','#D9C2FF'],swift:['Sw','#FFB3A3'],objc:['M','#B5D3FF']};
   /**
    * Input: b (object)
    * Output: string
@@ -85,23 +90,32 @@ Date: 2026-11-14
   /**
    * Input: path (string), options (object)
    * Output: string|null
-   * Processing: What a slow call is doing, in words, or null for calls that never need a busy pill.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: What a slow call is doing, in words, or null for calls that never need a busy pill; the project sync
+   *   (POST explorer) reads "Reading your project's files…" (the pill is hidden while the board's loading card is up).
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
    */
-  function busyLabel(path,options){if(!options.method||options.method==='GET')return path.startsWith('library')?'Loading the code library…':null;let body={};try{body=JSON.parse(options.body||'{}')}catch(_){}
-    const text=String(body.command||body.op||'');const words=[[/^\/project import|project\.import/,'Importing your project…'],[/--provider|ask|explain|ai /,'Asking the AI…'],[/^\/summary|code\.summary/,'Writing file summaries…'],[/^\/translate|code\.translate/,'Turning code into English…'],[/^\/board make/,'Building the whiteboard…'],[/^\/frontend start/,'Starting your app…'],[/^\/(security scan|endpoint scan)/,'Scanning the code…'],[/^\/(find|search|library)|library\./,'Searching the code library (the first search loads it, about 10 s)…'],[/^\/blocks|code\.blocks|generate/,'Breaking the code into blocks…']];
+  function busyLabel(path,options){if(!options.method||options.method==='GET')return path.startsWith('library')?'Loading the code library…':null;if(path==='explorer')return 'Reading your project’s files…';let body={};try{body=JSON.parse(options.body||'{}')}catch(_){}
+    const text=String(body.command||body.op||'');const words=[[/^\/project import|project\.import/,'Importing your project…'],[/--provider|\bask\b|explain|\bai /,'Asking the AI…'],[/^\/summary|code\.summary/,'Writing file summaries…'],[/^\/translate|code\.translate/,'Turning code into English…'],[/^\/board make/,'Building the whiteboard…'],[/^\/frontend start/,'Starting your app…'],[/^\/(security scan|endpoint scan)/,'Scanning the code…'],[/^\/(find|search|library)|library\./,'Searching the code library (the first search loads it, about 10 s)…'],[/^\/blocks|code\.blocks|generate/,'Breaking the code into blocks…']];
     for(const [re,label] of words)if(re.test(text))return label;return 'Working…'}
   /**
    * Input: label (string), delta (number)
    * Output: void
-   * Processing: Show or hide the busy pill; several slow calls at once show the newest.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: Show or hide the busy pill; several slow calls at once show the newest that says what it does (a plain
+   *   "Working…" only when none does: calls queued behind the project sync must not hide "Reading your project's files…").
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
    */
   function busy(label,delta){busyNow.set(label,(busyNow.get(label)||0)+delta);if(busyNow.get(label)<=0)busyNow.delete(label);let pill=$('#busy');if(!pill){pill=document.createElement('div');pill.id='busy';pill.className='busy-pill';pill.setAttribute('role','status');document.body.append(pill)}
-    const labels=[...busyNow.keys()];pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc(labels[labels.length-1])}`}
-  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3200)}
+    const labels=[...busyNow.keys()],said=labels.filter(l=>l!=='Working…');pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc((said.length?said:labels).pop())}`}
+  /**
+   * Input: text (string), error (boolean)
+   * Output: void
+   * Processing: A short message under the toolbars, kept up long enough to read: longer messages and errors stay longer.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),Math.min(error?10000:7000,(error?3500:2600)+String(text).length*(error?45:30)))}
   function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function styleFor(b){return state.data?.block_styles?.[b.id]||{}}
   function savePreferences(){localStorage.setItem('plovane-whiteboard-preferences',JSON.stringify(preferences))}
@@ -116,8 +130,8 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   function updateGrid(){const v=$('#canvas-viewport');$('#zoom-label').textContent=`${Math.round(state.scale*100)}%`;let layer=$('#grid-layer');if(!layer){layer=document.createElement('div');layer.id='grid-layer';layer.setAttribute('aria-hidden','true');v.prepend(layer)}v.style.backgroundImage='none';
-    if(!preferences.gridVisible){layer.hidden=true;return}layer.hidden=false;const dark=document.body.dataset.theme==='dark',key=`${dark}|${preferences.gridSpacing}|${preferences.gridContrast}`;let k=state.scale/(gridPaint.anchor||state.scale);
-    if(!gridPaint.anchor||k<.85||k>1.25||gridPaint.key!==key){const z=state.scale,base=Math.max(8,Math.min(48,preferences.gridSpacing*z)),major=base*5,fade=Math.max(.25,Math.min(1,preferences.gridContrast)),minorColor=dark?`rgba(120,128,145,${.34*fade})`:`rgba(140,148,162,${.28*fade})`,majorColor=dark?`rgba(95,103,120,${.34*fade})`:`rgba(160,168,182,${.28*fade})`;
+    if(!preferences.gridVisible){layer.hidden=true;return}layer.hidden=false;const dark=document.body.dataset.theme==='dark',key=`${document.body.dataset.theme}|${preferences.gridSpacing}|${preferences.gridContrast}`;let k=state.scale/(gridPaint.anchor||state.scale);
+    if(!gridPaint.anchor||k<.85||k>1.25||gridPaint.key!==key){const z=state.scale,base=Math.max(8,Math.min(48,preferences.gridSpacing*z)),major=base*5,fade=Math.max(.25,Math.min(1,preferences.gridContrast)),warm=document.body.dataset.theme==='plovane',minorColor=dark?`rgba(120,128,145,${.34*fade})`:warm?`rgba(176,146,98,${.32*fade})`:`rgba(140,148,162,${.28*fade})`,majorColor=dark?`rgba(95,103,120,${.34*fade})`:warm?`rgba(196,170,126,${.30*fade})`:`rgba(160,168,182,${.28*fade})`;
       layer.style.backgroundImage=`radial-gradient(circle, ${minorColor} ${Math.max(.55,z*.8)}px, transparent ${Math.max(.8,z*.95)}px),linear-gradient(to right, transparent ${major-1}px,${majorColor} ${major-1}px,${majorColor} ${major}px,transparent ${major}px),linear-gradient(to bottom, transparent ${major-1}px,${majorColor} ${major-1}px,${majorColor} ${major}px,transparent ${major}px)`;layer.style.backgroundSize=`${base}px ${base}px,${major}px ${major}px,${major}px ${major}px`;
       Object.assign(gridPaint,{anchor:z,period:major,key});k=1}
     const P=gridPaint.period*k,tx=((state.x%P)+P)%P-P,ty=((state.y%P)+P)%P-P;layer.style.transform=`translate(${tx}px,${ty}px) scale(${k})`}
@@ -129,8 +143,15 @@ Date: 2026-11-14
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
   const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
-  const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,slot:2,file:3,class:4,function:4,group:4,step:4,code:5,note:6};
-  const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
+  // Input: b (object)  Output: boolean  Processing: Whether a block is left off the drawing: an agent or scan, or a file or
+  //   folder no longer on disk (the project sync marks it status "missing"; a board file committed with a folder the
+  //   checkout lacks drew it as if it were there).
+  const unseen=b=>HIDDEN.has(b.kind)||(b.status==='missing'&&(b.kind==='file'||b.kind==='folder'));
+  const chainCache={src:null,out:null,absorbed:new Map()};  // rawBlocks: the board's blocks with runs of one-folder folders folded
+  const groupsCache={src:null,merged:null,kids:new Map(),parentOf:new Map()};const fitAsks=new Map();  // levelId|max -> the card ids last fitted there (ensureGroups)  // see ensureGroups
+  const CODE_PX=14.5;  // the most a file's own code level is drawn on screen when fitted (codeHTML)
+  const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,group:2,slot:2,file:3,class:4,function:4,step:4,code:5,note:6};
+  const nest={stack:[],items:new Map(),code:{},target:null,anim:0,blend:null,blendSync:null};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
   // own zoom path and camera. Switching boards saves the current one's view and restores the next.
   const boardsStore=(()=>{try{return JSON.parse(localStorage.getItem('plovane-boards')||'')||{}}catch(_){return {}}})();
@@ -142,7 +163,7 @@ Date: 2026-11-14
   function rootTitle(){const b=currentBoard();return tabs.active===MAIN_BOARD?(b.parent?b.name:'Whiteboard'):boardLabel(tabs.active).replace(/^▤ /,'')}
   function subboardFor(folderId){return boards.list.find(b=>b.root===folderId)}
   function captureView(){return {stack:nest.stack.map(e=>({...e})),scale:state.scale,x:state.x,y:state.y}}
-  function switchBoard(id,{animate=true}={}){if(!boards.list.find(b=>b.id===id))return;boards.views[boards.active]=captureView();boards.active=id;const target=currentBoard(),saved=boards.views[id],all=boardBlocks(),v=$('#canvas-viewport');state.selected=null;hidePopup();
+  function switchBoard(id,{animate=true}={}){if(!boards.list.find(b=>b.id===id))return;if(id!==boards.active)forgetGroups();boards.views[boards.active]=captureView();boards.active=id;const target=currentBoard(),saved=boards.views[id],all=boardBlocks(),v=$('#canvas-viewport');state.selected=null;hidePopup();
     if(saved&&saved.stack&&saved.stack.length){nest.stack=saved.stack.map(e=>({...e}));state.scale=saved.scale;state.x=saved.x;state.y=saved.y;render()}
     else{const ratio=Math.max(.45,Math.min(1,(v.clientHeight||600)/(v.clientWidth||1000)));nest.stack=target.root&&all[target.root]?[{id:target.root,w:FRAME_W,h:FRAME_W*ratio}]:[];focusEntry();render();fit(animate)}
     saveBoards();fadeIn()}
@@ -164,7 +185,70 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function boardBlocks(){return (state.data?.board||state.data||{}).blocks||{}}
+  function boardBlocks(){const raw=rawBlocks(),all=ensureGroups(raw).merged||raw;return window.PlovaneFunctions?.mergeInto?.(all)||all}
+  /**
+   * Input: none
+   * Output: object
+   * Processing: The board's own blocks by id, without the groups drawn for crowded levels; a run of folders that each
+   *   hold only the next one is folded into one ("src/main/java/expo › notifications", sections.js collapseChains), so no
+   *   click shows a level of one folder. Cached per board version.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Drop every remembered grouping (grouping.js keeps each level's groups so adding a card moves little);
+   *   called when another whiteboard, project or sub-board opens, so a near copy of the last board groups afresh.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function forgetGroups(){window.PlovaneGrouping?.forget?.();groupsCache.src=null;fitAsks.clear()}
+  function rawBlocks(){const src=(state.data?.board||state.data||{}).blocks||{};const C=window.PlovaneSections?.collapseChains;if(!C)return src;if(chainCache.src!==src){const r=C(src,unseen);chainCache.src=src;chainCache.out=r.blocks;chainCache.absorbed=r.absorbed}return chainCache.out}
+  /* ---- Groups for crowded levels (grouping.js) ----
+   * A level with more than PlovaneGrouping.MAX_CARDS blocks shows them gathered into named groups (tests, settings,
+   * files that share a name or import each other, ...), nested where needed. Groups are drawn only: they are
+   * never sent to the server, so commands, files and undo see the real blocks. Recomputed when the board changes. */
+  /**
+   * Input: raw (object)
+   * Output: object
+   * Processing: The groups for every crowded level of the board (cached per board version): merged (real and group
+   *   blocks by id), kids (level id or '' for the top -> the ids it shows) and parentOf (block id -> its group).
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function ensureGroups(raw){if(groupsCache.src===raw)return groupsCache;groupsCache.src=raw;groupsCache.merged=null;groupsCache.kids=new Map();groupsCache.parentOf=new Map();
+    const G=window.PlovaneGrouping;if(!G)return groupsCache;const virtual={},byParent=new Map();
+    Object.values(raw).forEach(b=>{if(unseen(b))return;const key=b.parent&&raw[b.parent]?b.parent:'';if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(b)});
+    const arrows=state.data?.arrows?.length?state.data.arrows:Object.values((state.data?.board||state.data||{}).arrows||{});
+    // Input: list (object[])  Output: [string,string][]  Processing: The arrows between these blocks, counting arrows to anything inside them.
+    const edgesAmong=list=>{const inList=new Map(list.map(b=>[b.id,b]));const holder=id=>{let cur=raw[id],guard=0;while(cur&&guard++<40){if(inList.has(cur.id))return cur.id;cur=raw[cur.parent]}return null};
+      const out=[];arrows.forEach(a=>{const s=holder(a.source||a.from),t=holder(a.target||a.to);if(s&&t&&s!==t)out.push([s,t])});return out};
+    // Input: levelId (string), list (object[]), edges (array), depth (number)  Output: void  Processing: Group one level and, inside each big group, its members.
+    const place=(levelId,list,edges,depth)=>{const units=depth>3?null:G.group(sortLevel(list),edges);if(!units)return;
+      groupsCache.kids.set(levelId,units.map(u=>u.isGroup?register(u,levelId,edges,depth):u.id))};
+    const register=(g,parentId,edges,depth,tag='')=>{const id=`group:${parentId||'top'}:${tag}${g.key}`;virtual[id]={id,kind:'group',name:g.name,parent:parentId||null,meta:{summary:g.summary,virtual:true,count:g.members.length}};
+      const members=g.members.map(m=>m.isGroup?register(m,id,edges,depth+1,tag):m.id);groupsCache.kids.set(id,members);if(!tag)members.forEach(m=>groupsCache.parentOf.set(m,id));
+      const real=g.members.filter(m=>!m.isGroup);if(real.length===g.members.length&&real.length>G.MAX_CARDS)place(id,real,edges,depth+1);return id};
+    for(const [key,list] of byParent){const shown=outlineFilter(list);if(shown.length>G.MAX_CARDS)place(key,shown,edgesAmong(shown),0)}
+    // fit(levelId, cards, max): the cards gathered into at most max groups, for a view that shows several levels at
+    // once (sections.js puts each top folder's cards side by side). Its groups are extra: zooming in still shows the level.
+    const fitMemo=new Map();groupsCache.fit=(levelId,list,max)=>{const key=`${levelId}|${max}|${list.map(b=>b.id).join(',')}`;if(fitMemo.has(key))return fitMemo.get(key);fitAsks.set(`${levelId}|${max}`,list.map(b=>b.id));
+      const units=list.length>max?G.group(list,edgesAmong(list.filter(b=>raw[b.id])),max):null,tag=`fit${max}-`;
+      const out=units?units.map(u=>u.isGroup?virtual[register(u,levelId||'',[],0,tag)]:u):list;if(units)groupsCache.merged=Object.assign(groupsCache.merged||{},raw,virtual);fitMemo.set(key,out);return out};
+    groupsCache.merged=Object.keys(virtual).length?Object.assign({},raw,virtual):null;
+    // A board refresh rebuilds the groups, but the overview's fitted groups are only made while the overview draws: make
+    // the ones asked for before again, so a view zoomed into one (a click that refreshes the board) stays where it is.
+    for(const [k,ids] of fitAsks){const at=k.lastIndexOf('|'),list=ids.map(id=>raw[id]||virtual[id]).filter(Boolean);if(list.length===ids.length)groupsCache.fit(k.slice(0,at),list,Number(k.slice(at+1)))}
+    return groupsCache}
+  /**
+   * Input: b (object)
+   * Output: string | null
+   * Processing: The block a block is drawn inside: its group on a crowded level, else its parent.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function drawnParent(b){if(!b)return null;ensureGroups(rawBlocks());return groupsCache.parentOf.get(b.id)||b.parent||null}
   /**
    * Input: b (object)
    * Output: number
@@ -176,13 +260,32 @@ Date: 2026-11-14
   /**
    * Input: id (string | null)
    * Output: object[]
-   * Processing: The blocks drawn inside a block (or at the top of the project), AI outline first.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The blocks drawn inside a block (or at the top of the project), AI outline first; a file with no
+   *   blocks inside shows its functions and classes once functions-view.js has them.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function childrenOf(id){const all=boardBlocks();let list=Object.values(all).filter(b=>!HIDDEN.has(b.kind)&&(id==null?(!b.parent||!all[b.parent]):b.parent===id));
-    if(list.some(b=>b.meta?.source==='ai'))list=list.filter(b=>b.meta?.source==='ai'||!['function','class','step'].includes(b.kind));
-    return list.sort((a,b)=>(KIND_ORDER[a.kind]??7)-(KIND_ORDER[b.kind]??7)||lineOf(a)-lineOf(b)||String(a.name).localeCompare(String(b.name)))}
+  function childrenOf(id){const raw=rawBlocks(),cache=ensureGroups(raw),all=boardBlocks(),grouped=cache.kids.get(id==null?'':id),FN=window.PlovaneFunctions;
+    if(grouped)return grouped.map(k=>all[k]).filter(Boolean);
+    if(all[id]?.meta?.virtual)return FN?.childrenOf?.(all[id])||[];
+    const own=sortLevel(outlineFilter(Object.values(raw).filter(b=>!unseen(b)&&(id==null?(!b.parent||!raw[b.parent]):b.parent===id))));
+    return own.length||all[id]?.kind!=='file'?own:FN?.childrenOf?.(all[id])||own}
+  /**
+   * Input: list (object[])
+   * Output: object[]
+   * Processing: A level's blocks without the parser's function blocks once the AI has outlined that code.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function outlineFilter(list){return list.some(b=>b.meta?.source==='ai')?list.filter(b=>b.meta?.source==='ai'||!['function','class','step'].includes(b.kind)):list}
+  /**
+   * Input: list (object[])
+   * Output: object[]
+   * Processing: A level's blocks in reading order: services, then folders, then files, then code; by line; by name.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function sortLevel(list){return list.slice().sort((a,b)=>(KIND_ORDER[a.kind]??7)-(KIND_ORDER[b.kind]??7)||lineOf(a)-lineOf(b)||String(a.name).localeCompare(String(b.name)))}
   /**
    * Input: b (object)
    * Output: object | null
@@ -218,13 +321,72 @@ Date: 2026-11-14
     for(let cols=1;cols<=n;cols++){const rows=Math.ceil(n/cols),cw=(W-gap*(cols-1))/cols,ch=(H-gap*(rows-1))/rows;if(cw<=0||ch<=0)continue;const score=Math.abs(Math.log(cw/ch/1.6));if(!best||score<best.score)best={cols,cw,ch,score}}
     if(!best)return [];return Array.from({length:n},(_,i)=>({x:r.x+pad+(i%best.cols)*(best.cw+gap),y:r.y+pad+Math.floor(i/best.cols)*(best.ch+gap),w:best.cw,h:best.ch}))}
   /**
+   * Input: kids (object[]), r (object)
+   * Output: object[]
+   * Processing: Where a level's cards go: layered by their arrows (layout.js: importers above what they import, ordered to
+   *   cut crossings; function calls count too), else the plain grid; remembered per level, box size and arrow set
+   *   (and how many function calls are known), so redraws and zooms cost nothing.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  /**
+   * Input: ids (string[]: the cards drawn together)
+   * Output: Array<[string, string, number]> (source, target, how many arrows)
+   * Processing: The project's arrows and the calls between functions (levelArrows) lifted to these cards (an end climbs
+   *   its drawn parents, arrows.js merge), same-pair arrows counted.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function levelEdges(ids){const A=window.PlovaneArrows;if(!A||!state.data)return [];const all=boardBlocks(),set=new Set(ids);
+    return A.merge(levelArrows(),id=>all[id]?drawnParent(all[id]):null,id=>set.has(id)).map(g=>[g.s,g.t,g.count])}
+  /**
+   * Input: none
+   * Output: object[] (arrows)
+   * Processing: Every arrow a level is laid out by and drawn with: the project's, plus the calls between functions
+   *   inside files (functions-view.js), so a function level is ordered by its calls as its arrows are drawn.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function levelArrows(){const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),fn=window.PlovaneFunctions?.arrows?.()||[];return fn.length?arrows.concat(fn):arrows}
+  const cellsCache=new Map();
+  function cellsOf(kids,r){const L=window.PlovaneLayout;if(!L||!window.PlovaneArrows||kids.length<2)return grid(kids.length,r);
+    const board=state.data?.board||state.data||{},arrows=state.data?.arrows?.length?state.data.arrows:Object.values(board.arrows||{}),fns=window.PlovaneFunctions?.arrows?.().length||0,ids=kids.map(k=>k.id),key=ids.join('\u0001')+`|${r.x},${r.y},${r.w},${r.h}`;
+    const hit=cellsCache.get(key);if(hit&&hit.arrows===arrows&&hit.fns===fns&&hit.raw===rawBlocks())return hit.cells;
+    const edges=levelEdges(ids),cells=edges.length?L.place(ids,edges,r):grid(kids.length,r);if(cellsCache.size>200)cellsCache.clear();cellsCache.set(key,{arrows,fns,raw:rawBlocks(),cells});return cells}
+  /**
+   * Input: b (object)
+   * Output: boolean
+   * Processing: A function or method card from functions-view.js with nothing inside it (shown as a short card).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function fnLeaf(b){return !!b?.meta?.fnview&&b.kind==='function'&&!childrenOf(b.id).length}
+  /**
+   * Input: kids (object[]: function cards), w (number: frame width)
+   * Output: {cells: object[], h: number (the frame's height)}
+   * Processing: Short cards sized to a title and two summary lines, at most 4 a row in balanced rows (5 cards: 3+2),
+   *   with wide gaps so call arrows run between cards (more a row and tighter gaps when that would not fit a short wide
+   *   window at 70%: layout.js compactGrid); layout.js orders them by their calls. The frame is as tall as
+   *   its title band plus the rows.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function compactCells(kids,w){const n=kids.length,G=window.PlovaneLayout?.compactGrid?window.PlovaneLayout.compactGrid(n,w,roomOf()):null,rows=G?G.rows:Math.ceil(n/4),cols=G?G.cols:Math.ceil(n/rows),gap=G?G.gap:w*.06,rowGap=G?G.rowGap:w*.07,pad=G?G.pad:w*.035,ch=G?G.ch:w*.08,cw=G?G.cw:Math.min(w*.3,(w-2*pad-gap*(cols-1))/cols);
+    const H=2*pad+rows*ch+(rows-1)*rowGap,head=Math.min(w*.12,H*3/7),bw=cols*cw+(cols-1)*gap+2*pad,box={x:(w-bw)/2,y:head,w:bw,h:H},L=window.PlovaneLayout,ids=kids.map(k=>k.id),edges=L&&window.PlovaneArrows&&n>1?levelEdges(ids):[];
+    let cells=null;if(edges.length){try{cells=L.place(ids,edges,box,{ratio:cw/ch,pad,gap})}catch(_){cells=null}}
+    if(!cells||cells.some(c=>!(c.w>0)))cells=ids.map((_,i)=>{const r=Math.floor(i/cols),inRow=r<rows-1?cols:n-r*cols,x0=box.x+pad+(cols-inRow)*(cw+gap)/2;return {x:x0+(i%cols)*(cw+gap),y:head+pad+r*(ch+rowGap),w:cw,h:ch}});
+    else cells=cells.map(c=>{const h=Math.min(c.h,ch),cw2=Math.min(c.w,cw);return {x:c.x+(c.w-cw2)/2,y:c.y+(c.h-h)/2,w:cw2,h}});
+    return {cells,h:head+H}}
+  /**
    * Input: inner (object)
    * Output: object
-   * Processing: Font, line height and padding for code shown in a box, proportional to its width.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: Font, line height and padding for code shown in a box, proportional to its width; a few lines grow to
+   *   fill the box, but never past most (board units) when given: a file's own code level passes about 14.5px on screen at
+   *   the zoom it is fitted at, so a short file is not drawn at 30px.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function codeMetrics(inner,n=0){const pad=inner.w*.03,fill=n?(inner.h-2*pad)/(n*1.55):0,font=Math.max(inner.w/95,Math.min(inner.w/42,fill||inner.w/95)),line=font*1.55;return {font,line,pad}}
+  function codeMetrics(inner,n=0,most=Infinity){const pad=inner.w*.03,fill=n?(inner.h-2*pad)/(n*1.55):0,font=Math.max(inner.w/95,Math.min(inner.w/42,most,fill||inner.w/95)),line=font*1.55;return {font,line,pad}}
   /**
    * Input: source (object)
    * Output: string[] | null
@@ -235,7 +397,7 @@ Date: 2026-11-14
   function codeLines(source){if(!source)return null;if(source.inline!=null)return String(source.inline).split('\n');const entry=nest.code[source.path];
     if(!entry){nest.code[source.path]={loading:true};request('command',{method:'POST',body:JSON.stringify({command:`/open ${quoteArg(source.path)}`})}).then(d=>{nest.code[source.path]={text:d.result?.content??''};render()}).catch(e=>{nest.code[source.path]={error:e.message};render()});return null}
     if(entry.error)return ['// '+entry.error];if(entry.text==null)return null;const all=entry.text.split('\n');return all.slice(source.from-1,Math.min(all.length,source.to))}
-  const KW=new Set('def class return if elif else for while try except finally with as import from raise yield lambda pass break continue and or not in is None True False async await function const let var new this export default switch case throw catch typeof interface type extends implements public private static void null undefined true false self'.split(' '));
+  const KW=new Set('def class return if elif else for while try except finally with as import from raise yield lambda pass break continue and or not in is None True False async await function const let var new this export default switch case throw catch typeof interface type extends implements public private static void null undefined true false self package fun val override final abstract protected internal companion func guard nil struct enum protocol extension super'.split(' '));
   /**
    * Input: line (string)
    * Output: string
@@ -247,11 +409,12 @@ Date: 2026-11-14
   /**
    * Input: source (object), inner (object), all (boolean)
    * Output: object
-   * Processing: The code panel for a box (every line, or only the ones that fit) and the height it needs.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The code panel for a box (every line, or only the ones that fit) and the height it needs; every line
+   *   (a file's own code level, fitted to the window's width) is drawn at most CODE_PX on screen at that fit.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function codeHTML(source,inner,all,sizing=inner){const lines=codeLines(source),{font,line,pad}=codeMetrics(sizing,lines?lines.length:0);
+  function codeHTML(source,inner,all,sizing=inner){const lines=codeLines(source),{font,line,pad}=codeMetrics(sizing,lines?lines.length:0,all?CODE_PX*sizing.w/roomOf().w:Infinity);
     if(!lines)return {html:`<div class="nest-code loading" style="left:${inner.x+pad}px;top:${inner.y+pad}px;width:${inner.w-2*pad}px;font-size:${font}px">Loading code…</div>`,height:0};
     const fit=all?Math.min(lines.length,4000):Math.max(1,Math.floor((inner.h-2*pad)/line)),shown=lines.slice(0,fit),first=source.from||1;
     const rows=shown.map((l,i)=>`<div><i>${first+i}</i>${highlight(l)||' '}</div>`).join('');
@@ -260,20 +423,45 @@ Date: 2026-11-14
   /**
    * Input: b (object)
    * Output: string
-   * Processing: The one-line description shown under a block's name.
+   * Processing: The one-line description shown under a block's name (a raw "Input: … Output: …" comment header
+   *   from an older board reads as its Output part; never the Input/Output labels). A nested AI group with no
+   *   summary shows its file count, so its card is not drawn empty.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-22
    */
-  function summaryOf(b){if(['service','server'].includes(b.kind)){const eps=Object.values((state.data?.board||{}).endpoints||{}).filter(e=>e.service===b.id);if(eps.length)return eps.slice(0,4).map(e=>`${e.method} ${e.path}`).join(' · ')}
-    const l=b.meta?.lines;return b.meta?.summary||b.meta?.description||(l?`lines ${l[0]}–${l[1]}${b.meta?.file?` of ${b.meta.file.split('/').pop()}`:''}`:'')||b.path||b.meta?.language||''}
+  function summaryOf(b){return plainSummary(rawSummaryOf(b))}
   /**
    * Input: b (object)
    * Output: string
-   * Processing: The status badge for a block: AI-made, generated code, or verified.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The summary line on a card: summaryOf, except that a bare path (no summary known) shows only its last
+   *   two parts (naming.js pathTail), so a deep folder's path is not cut at the card's edge; a folded run of folders
+   *   with no summary says where it is ("in src/main/java/expo"), its title being only its last folder.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
    */
-  function badgeOf(b){if(b.meta?.source==='ai')return `<span class="nest-badge ai">✦ ${esc({anthropic:'claude',user:'you'}[b.meta.by]||b.meta.by||'AI')}</span>`;if(['generated','new','unverified'].includes(b.status))return '<span class="nest-badge gen">Generated</span>';if(b.status==='missing')return '<span class="nest-badge gen">Missing</span>';return ''}
+  function cardSum(b){const c=b.meta?.chain;if(c&&!b.meta.summary&&!b.meta.description)return `in ${window.PlovaneSections.slashBreaks(c.prefix)}`;const s=summaryOf(b),t=window.PlovaneNaming?.pathTail?window.PlovaneNaming.pathTail(s,b.path):s;return window.PlovaneSections?.wordBreaks?window.PlovaneSections.wordBreaks(t):t}
+  /**
+   * Input: text (string)
+   * Output: string
+   * Processing: A file's five-line comment header ("Input: … Output: … Processing: …") as readable text: its Output
+   *   part, else its Processing part, else what it takes in (the first of three words or more), else nothing; any
+   *   other text as it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function plainSummary(text){const t=String(text||'');if(!/^\s*(Input|Output|Processing)\s*:/i.test(t))return t;
+    const part=k=>{const m=new RegExp(`\\b${k}\\s*:\\s*([\\s\\S]*?)(?=\\b(?:Input|Output|Processing|Changed by|Date|Run)\\s*:|$)`,'i').exec(t);return m?m[1].replace(/[\s…]+$/,'').trim():''};
+    const enough=x=>x.split(/\s+/).length>=3,out=[part('Output'),part('Processing'),part('Input')].find(enough)||'';return out?out[0].toUpperCase()+out.slice(1):''}
+  function rawSummaryOf(b){if(['service','server'].includes(b.kind)){const eps=Object.values((state.data?.board||{}).endpoints||{}).filter(e=>e.service===b.id);if(eps.length)return eps.slice(0,4).map(e=>`${e.method} ${e.path}`).join(' · ')}
+    const l=b.meta?.lines,nf=b.meta?.nested?.files;return b.meta?.summary||b.meta?.description||(nf?`${nf} file${nf===1?'':'s'}`:'')||(l?`lines ${l[0]}–${l[1]}${b.meta?.file?` of ${b.meta.file.split('/').pop()}`:''}`:'')||b.path||b.meta?.language||''}
+  /**
+   * Input: b (object)
+   * Output: string
+   * Processing: The status badge for a block: AI-made (Atlas for the whiteboard AI), generated code, or verified.
+   * Changed by: Claude Code
+   * Date: 2026-12-14
+   */
+  function badgeOf(b){if(b.meta?.source==='ai')return `<span class="nest-badge ai">✦ ${esc({anthropic:'claude',user:'you',plovane:'Atlas'}[b.meta.by]||b.meta.by||'AI')}</span>`;if(['generated','new','unverified'].includes(b.status))return '<span class="nest-badge gen">Generated</span>';if(b.status==='missing')return '<span class="nest-badge gen">Missing</span>';return ''}
   /**
    * Input: name (string)
    * Output: number
@@ -296,15 +484,17 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: The top bar's list of agents connected to this whiteboard, with where each may work.
+   * Processing: The top bar's agents connected to this whiteboard: one small face each, in the colour of its bubble, marked with what it may do.
    * Changed by: Claude Code
-   * Date: 2026-11-14
+   * Date: 2026-12-16
    */
   function renderAgentStrip(){const host=$('#agent-strip');if(!host)return;const agents=(state.data?.board||state.data||{}).agents||{},names=Object.keys(agents).sort();
     if(!names.length){host.innerHTML='<span class="agent-strip-empty" title="Add one with: plovane agent add claude --access read-write">No agents</span>';return}
     host.innerHTML=names.map(name=>{const a=agents[name],grants=(a.grants||[]).filter(g=>g.mode!=='none'),rw=grants.some(g=>g.mode==='read-write')||(a.regions||[]).some(r=>r.mode==='read-write'),any=grants.length||(a.regions||[]).length;
       const where=[...grants.map(g=>`${g.mode} ${g.path==='.'||!g.path?'whole project':g.path}`),...(a.regions||[]).map(r=>`${r.mode} region on layer ${r.layer??'any'}`)].join('\n')||'no access yet';
-      return `<button class="agent-chip ${any?(rw?'rw':'ro'):'none'}" style="--hue:${agentHue(name)}" data-action="agent-access" data-agent="${esc(name)}" title="${esc(name)}\n${esc(where)}">${any?(rw?'✎':'👁'):'○'} ${esc(name)}</button>`}).join('')}
+      const studio=window.PlovaneStudio,hue=studio?.hueOf?studio.hueOf(name):agentHue(name),ini=studio?.initials?studio.initials(name):name.slice(0,2).toUpperCase();
+      const access=any?(rw?'can read and change files':'can read files'):'has no access yet';
+      return `<button class="agent-face ${any?(rw?'rw':'ro'):'none'}" style="--hue:${hue}" data-action="agent-access" data-agent="${esc(name)}" title="${esc(name)} ${access}\n${esc(where)}\nClick to change" aria-label="${esc(name)}: ${access}">${esc(ini)}<i aria-hidden="true">${any?(rw?'✎':'👁'):''}</i></button>`}).join('')}
   /**
    * Input: b (object), r (object)
    * Output: string
@@ -313,7 +503,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function tileHTML(b,r){const font=Math.min(r.w*.075,r.h*.24),n=childrenOf(b.id).length,hint=n?`${n} inside`:codeSource(b)?'{ } code':'',o=overlayOf(b);
-    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(b.name||b.id)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
+    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(b):b.name||b.id)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
   /**
    * Input: b (object)
    * Output: object
@@ -323,18 +513,139 @@ Date: 2026-11-14
    */
   function overlayOf(b){return window.PlovaneOverlays?.decorate(b)||{cls:'',style:'',html:'',tip:''}}
   /**
+   * Input: actor (string)
+   * Output: string
+   * Processing: Who did something, as people read it: the whiteboard AI (id plovane) is Atlas.
+   * Changed by: Claude Code
+   * Date: 2026-12-14
+   */
+  function actorName(actor){return actor==='plovane'?'Atlas':actor}
+  let cardZoom=0;  // the zoom an inner level is fitted at (render sets it while drawing one): cardHTML sizes titles and briefs for it
+  /**
+   * Input: name (string: a card's title), w (number: the card's width), z (number: the level's fitted zoom)
+   * Output: number (font size, board units)
+   * Processing: A title drawn about 14.5px on screen at the fitted zoom, but no bigger than lets its longest piece (split
+   *   at "_", "-", "." and camelCase, as lod.js breaks titles) fit the card's width, so a word is never cut.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function titleFont(name,w,z){const piece=Math.max(4,...String(name||'').split(/\s+|(?<=[_\-])|(?=\.)|(?<=[a-z0-9])(?=[A-Z])/).map(p=>p.length));return Math.min(14.5/z,w*.86/(Math.min(piece,18)*.62))}
+  /**
+   * Input: lines (string[]: a file's code)
+   * Output: string[] (names)
+   * Processing: The file's outermost definitions (def, class, function, fn, func, fun, struct…, or a const bound to an
+   *   arrow function), each once, public names before _private ones; text inside Python docstrings is skipped.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function topDefs(lines){const DEF=/^(\s*)(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:(?:public|private|protected|internal|static|abstract|final|open|override|suspend|inline|data|sealed)\s+)*(?:async\s+)?(?:def|class|function\*?|fn|func|fun|interface|struct|enum|trait|object)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/,ARROW=/^(\s*)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/;
+    const found=[];let doc=false;for(const l of lines||[]){const q=(l.match(/"""|'''/g)||[]).length%2;if(doc){if(q)doc=false;continue}if(q){doc=true;continue}const m=DEF.exec(l)||ARROW.exec(l);if(m)found.push([m[1].replace(/\t/g,'    ').length,m[2]])}
+    if(!found.length)return [];const min=Math.min(...found.map(f=>f[0])),seen=new Set(),names=found.filter(f=>f[0]===min&&!seen.has(f[1])&&seen.add(f[1])).map(f=>f[1]);return names.filter(n=>!n.startsWith('_')).concat(names.filter(n=>n.startsWith('_')))}
+  /**
+   * Input: b (object), r (object: the card), font (number: its title size), z (number: the level's fitted zoom),
+   *   lines (string[] | null: its code, once fetched), kids (object[] | null: its children, for a folder or group)
+   * Output: {head: number (the title band's height), style: string (CSS variables for the card), html: string}
+   * Processing: What a file or function card on an inner level shows instead of a code preview too small to read: its
+   *   whole summary (up to 4 lines, 5 above a signature) and, for a file, its top-level functions and classes as name chips, as many as fit
+   *   ("+N more" after), or for a function its signature, or for a card whose preview tiles would be too small (kids
+   *   given) the names of what it holds; all text about 12.5px on screen at the fitted zoom.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  /**
+   * Input: name (string), font (number), w (number: the title line's width, same units)
+   * Output: number (1 to 3)
+   * Processing: How many lines a card title takes beside its icon (about 1.8em), broken as the page breaks it: a name
+   *   with spaces at its spaces, a one-word name between its pieces (lod.js breakPieces); about 0.56em a bold letter.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function titleLines(name,font,w){const t=String(name||''),pieces=/\s/.test(t)?t.split(/(?<=\s)/):(window.PlovaneLod?.breakPieces?window.PlovaneLod.breakPieces(t):[t]);let lines=1,x=1.8*font;
+    for(const p of pieces){const pw=p.trimEnd().length*.56*font;if(x+pw>w&&x>1.8*font+1e-6){lines++;x=0}x+=p.length*.56*font}return Math.min(3,lines)}
+  /**
+   * Input: lines (string[]: a function's code)
+   * Output: string
+   * Processing: Its parameters and return type as written, "(message: str, secret=False) -> str": the definition line
+   *   (decorators and comments skipped) joined with the lines it runs on to until its brackets close, from its first "(";
+   *   the trailing ":" or "{" goes.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function signatureOf(lines){const at=lines.findIndex(l=>l.trim()&&!/^\s*(@|#|\/\/|\/\*|\*)/.test(l));if(at<0)return '';let text='',depth=0;
+    for(const l of lines.slice(at,at+8)){text+=(text?' ':'')+l.trim();for(const c of l){if('(['.includes(c))depth++;else if(')]'.includes(c))depth--}if(depth<=0&&text.includes('('))break}
+    const open=text.indexOf('(');return (open<0?text:text.slice(open)).replace(/\s+/g,' ').replace(/\s*(=>)?\s*[:{]?\s*$/,'').replace(/\(\s+/g,'(').replace(/,?\s*\)/g,')')}
+  /**
+   * Input: kids (object[]: a card's children), inner (object: the box below its title), z (number: the level's fitted zoom)
+   * Output: boolean
+   * Processing: Whether every preview tile's title would be drawn at least 11.5px on screen at that zoom (lod.js
+   *   titleFit, as lod.js sizes tiles); one too small and lod.js hides them all, so the card shows a brief instead.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function tilesReadable(kids,inner,z){const T=window.PlovaneLod?.titleFit;if(!T)return true;const cells=cellsOf(kids,inner);
+    return cells.length===kids.length&&cells.every((c,i)=>{const name=String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(kids[i]):kids[i].name||kids[i].id),word=Math.max(0,...name.split(/\s+/).map(t=>t.length));return T(c.w,c.h,name.length,Math.min(c.w*.075,c.h*.24),word)*z>=11.5})}
+  /**
+   * Input: name (string), max (number: the most characters a chip on a row of its own holds)
+   * Output: string (the name, a shorter form with "…" in its middle, or '' when not even 8 characters fit)
+   * Processing: A definition name too long for its chip is cut in the middle at its camelCase, snake_case or space
+   *   boundaries: as many leading pieces and its last piece as fit ("cancelScheduled…Async"), then more trailing
+   *   pieces if they fit, or '' when not even its first piece fits; a name of one piece is cut between letters. Names
+   *   of 14 characters or fewer are never cut.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
+   */
+  function cutName(name,max){const t=String(name||'');if(t.length<=max||t.length<=14)return t;if(max<8)return '';
+    const parts=t.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[_\s-])/),last=parts.length-1,trim=h=>h.replace(/[_\s&,+-]+$/,'');
+    const build=lastFirst=>{let head='',tail='',i=0,j=last;if(lastFirst&&j>0&&parts[j].length+5<=max)tail=parts[j--];
+      while(i<=j&&trim(head+parts[i]).length+1+tail.length<=max)head+=parts[i++];
+      while(j>=i&&head&&trim(head).length+1+tail.length+parts[j].length<=max)tail=parts[j--]+tail;return head?trim(head)+'…'+tail:''};
+    const a=build(true),b=build(false),best=a&&a.length>=b.length*.75?a:b;if(best||last)return best;  // its last piece (Async, .kt) kept unless that loses a quarter of what shows; a name of pieces is never cut inside one
+    const tail=t.slice(-Math.max(1,Math.floor((max-1)/3)));return t.slice(0,max-1-tail.length)+'…'+tail}
+  function briefHTML(b,r,font,z,lines,kids=null){const S=12.5/z,pad=font*.8,title=b.meta?.chain?b.meta.chain.name:b.name||b.id,inW=r.w-2*pad,head=font*(.55+1.22*titleLines(title,font,inW)),H=r.h-head-S*.6-pad*.6,lineH=S*1.4;
+    const sum=String(cardSum(b)||'').replace(/``?/g,''),isFile=b.kind==='file'&&!kids,defs=kids?kids.map(k=>String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(k):k.name||k.id)):isFile?topDefs(lines):[],sig=!isFile&&!kids&&lines?signatureOf(lines):'';
+    const perLine=Math.max(8,inW/(S*.5)),sumNeed=sum?Math.ceil(sum.length/perLine):0,sumLines=Math.max(0,Math.min(sumNeed,kids?2:defs.length?3:Math.max(sig?2:1,Math.floor((H-(sig?2*lineH+S*.5:0))/lineH)),sig?5:4,Math.floor(H/lineH)));
+    let out=sum&&sumLines?`<p style="-webkit-line-clamp:${sumLines}">${esc(sum)}</p>`:'';const room=H-sumLines*lineH-(sum&&sumLines?S*.5:0);
+    if(sig&&room>=lineH)out+=`<pre style="-webkit-line-clamp:${Math.min(3,Math.floor(room/lineH))}">${esc(sig)}</pre>`;
+    if(defs.length&&room>=S*1.75+2){const chipH=S*1.75+2,gap=S*.35,rows=Math.floor((room+gap)/(chipH+gap)),label=kids?`${defs.length} inside`:`${defs.length} definition${defs.length===1?'':'s'}`,cw=n=>(String(n).length*.6+1.1)*S,more=k=>`+${k} more`;
+      const fitChars=Math.floor((inW/S-1.1)/.6),shownAs=defs.map(n=>cutName(n,fitChars));  // a name wider than the card is cut in its middle, not dropped
+      let row=0,x=cw(label)/1.15+gap,shown=0,noLabel=false;  // the label is drawn in the UI font, a little narrower than the chips
+      for(const n of shownAs){if(rows<1||!n)break;const w=cw(n),left=defs.length-shown-1,tail=left?cw(more(left))+gap:0;
+        if(x+w+tail<=inW){x+=w+gap;shown++;continue}
+        if(row+1<rows&&w<=inW){row++;x=w+gap;shown++;continue}
+        // no row left and nothing shown yet: rather than the count alone, cut the first name to what is left beside the
+        // label, or, when that keeps under 10 characters or much less than the row would, drop the label (its count stays
+        // in "+N more" and the tooltip) and give the name the whole row
+        if(!shown){const chars=px=>Math.floor((px/S-1.1)/.6),beside=chars(inW-x-tail)>=12?cutName(defs[0],chars(inW-x-tail)):'',alone=cutName(defs[0],chars(inW-tail));
+          if(beside.length>=10&&beside.length>=alone.length*.75&&x+cw(beside)+tail<=inW){shownAs[0]=beside;x+=cw(beside)+gap;shown=1}
+          else if(alone.length>=10&&cw(alone)+tail<=inW){shownAs[0]=alone;x=cw(alone)+gap;shown=1;noLabel=true}}
+        break}
+      // the last row must still hold "+N more": take chips back until it does
+      while(shown<defs.length&&shown>0&&x+cw(more(defs.length-shown))>inW){shown--;x-=cw(shownAs[shown])+gap}
+      out+=`<div class="nb-fns" style="max-height:${Math.max(chipH,room)}px"${noLabel?` title="${label}"`:''}>${noLabel?'':`<span class="nb-label">${label}</span>`}${defs.slice(0,shown).map((n,k)=>shownAs[k]===n?`<code>${esc(n)}</code>`:`<code title="${esc(n)}">${esc(shownAs[k])}</code>`).join('')}${shown&&shown<defs.length?`<span class="nb-more">${more(defs.length-shown)}</span>`:''}</div>`}
+    else if(isFile&&lines&&!defs.length&&room>=lineH)out+=`<div class="nb-fns"><span class="nb-label">${lines.length} line${lines.length===1?'':'s'}, no functions</span></div>`;
+    if(!out)out=`<p class="nb-muted">${lines?`${lines.length} lines`:'Loading…'}</p>`;
+    return {head,style:`--nb-min:${12.2/z}px;`,html:`<div class="nest-brief" style="margin:${S*.6}px ${pad}px ${pad*.6}px;font-size:${S}px">${out}</div>`}}
+  /**
    * Input: b (object), r (object)
    * Output: string
-   * Processing: A card for a block inside the focus, with its own children (or code) previewed inside it.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: A card for a block inside the focus, with its own children (or code) previewed inside it, and its
+   *             widgets (widgets.js) on it; a folded run of folders is titled by its last folder, the run said under it
+   *             (cardSum).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function cardHTML(b,r){const inner=innerOf(r),font=inner.head*.34,kids=childrenOf(b.id);let inside='';
-    if(kids.length)grid(kids.length,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
+  function cardHTML(b,r){let leafFn=fnLeaf(b);const kids=childrenOf(b.id),title=b.meta?.chain?b.meta.chain.name:b.name||b.id;let inner=leafFn?{...innerOf(r),head:r.h}:innerOf(r),font=leafFn?Math.min(r.w*.06,r.h*.16):inner.head*.34,inside='',brief=null;
+    if(cardZoom&&leafFn&&codeSource(b)){leafFn=false;inner=innerOf(r);font=inner.head*.34}  // a function card in a grid cell shows its summary and signature (briefHTML), not a lone title
+    if(cardZoom&&!leafFn){font=Math.max(font,titleFont(title,r.w,cardZoom));const src=!kids.length&&codeSource(b),lines=src?codeLines(src):null;
+      if(src&&codeMetrics(inner,lines?lines.length:0).font*cardZoom<11)brief=briefHTML(b,r,font,cardZoom,lines);
+      else if(kids.length&&!tilesReadable(kids,{...inner,y:r.y+Math.max(inner.head,font*2.9),h:r.h-Math.max(inner.head,font*2.9)},cardZoom))brief=briefHTML(b,r,font,cardZoom,null,kids);
+      const head=brief?brief.head:Math.max(inner.head,font*(kids.length?2.9:1.9));if(head!==inner.head)inner={x:r.x,y:r.y+head,w:r.w,h:r.h-head,head}}
+    if(leafFn||brief);
+    else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
-    const o=overlayOf(b);
-    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header></article>${inside}`}
+    const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn&&!brief?' has-tiles':''}${brief?' has-brief':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}${brief?brief.style:''}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="${brief?'':`height:${inner.head}px;`}font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(title)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}${brief?'':`<small>${esc(cardSum(b)||b.kind)}</small>`}${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${brief?brief.html:''}${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -342,47 +653,57 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function focusEntry(){const all=boardBlocks(),v=$('#canvas-viewport');if(!nest.stack.length)nest.stack=[{id:null,w:FRAME_W,h:FRAME_W*Math.max(.45,Math.min(1,(v.clientHeight||600)/(v.clientWidth||1000)))}];
+  function focusEntry(){const all=boardBlocks(),v=$('#canvas-viewport');if(!nest.stack.length){const R=v?roomOf():{w:1000,h:600};nest.stack=[{id:null,w:FRAME_W,h:FRAME_W*Math.max(.3,Math.min(1,R.h/R.w))}]}  // shaped like the free room, so the top fits it edge to edge
     const bad=nest.stack.findIndex((e,i)=>i>0&&!all[e.id]);if(bad>0)nest.stack=nest.stack.slice(0,bad);return nest.stack[nest.stack.length-1]}
   /**
    * Input: none
    * Output: void
-   * Processing: Redraw the focus frame, its cards, their tiles and the arrows between cards (the top of a project is split into sections by sections.js); an empty board says what to do first.
+   * Processing: Redraw the focus frame, its cards, their tiles and the arrows between cards (the top of a project is split into sections by sections.js), then the widget strip; an empty board says what to do first.
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-14
    */
   function render(){if(!state.data)return;const top=focusEntry(),all=boardBlocks(),focus=top.id?all[top.id]:null,kids=childrenOf(top.id);nest.items=new Map();nest.sectionHeaders=[];
-    let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&focus&&codeSource(focus);
+    // A file with nothing inside shows its functions (functions-view.js) once they arrive, its code only when it has none.
+    const fnWait=!kids.length&&!!window.PlovaneFunctions?.pending?.(focus);
+    let frame={x:0,y:0,w:top.w,h:top.h},inner=innerOf(frame),html='',leafCode=!kids.length&&!fnWait&&focus&&codeSource(focus);
     if(leafCode){if(top.h0==null)top.h0=top.h;const code=codeHTML(codeSource(focus),inner,true,innerOf({x:0,y:0,w:top.w,h:top.h0}));if(code.height){top.h=Math.max(top.h,inner.head+code.height+inner.w*.03);frame.h=top.h}html+=code.html}
-    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source,a.target]),s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf},edges);if(top.base==null)top.base=top.h;top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
-    else if(kids.length)grid(kids.length,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)});
-    else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
-    top.leaf=!!leafCode;
-    const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Scroll over a block to zoom into it';
+    else if(kids.length&&!focus&&window.PlovaneSections){const board=state.data.board||state.data,edges=Object.values(board.arrows||{}).map(a=>[a.source??a.from,a.target??a.to]),R=roomOf();top.base=Math.round(FRAME_W*Math.max(.3,Math.min(1,R.h/R.w)));const rootHead=Math.min(frame.w*.065,top.base*.2);frame.h=top.base;inner={x:0,y:rootHead,w:frame.w,h:frame.h-rootHead,head:rootHead};  // the room-shaped frame sections.js fills; a slimmer title band than a zoomed-in level's
+      const s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
+    else if(kids.length&&kids.every(fnLeaf)){const c=compactCells(kids,top.w);top.h=frame.h=c.h;top.compact=true;inner=innerOf(frame);c.cells.forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
+    else if(kids.length){if(window.PlovaneLayout?.levelHeight){top.h=frame.h=window.PlovaneLayout.levelHeight(top.w,roomOf());inner=innerOf(frame)}  // shaped like the window, not the card clicked (layout.js)
+      const R=roomOf();cardZoom=Math.min(R.w/top.w,R.h/top.h);  // the zoom fit() draws this level at: cardHTML sizes titles and briefs for it
+      try{cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}finally{cardZoom=0}}
+    else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
+    top.leaf=!!leafCode;$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
+    const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Double-click a block to open it';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
-    drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();
+    drawArrows(frame);bindCards();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();window.PlovaneViewSetup?.afterRender?.();
     $('#change-count').textContent=state.log.length?`${state.log.length} recent ${state.log.length===1?'change':'changes'}`:'No changes yet'}
   /**
    * Input: frame (object)
    * Output: void
-   * Processing: Arrows between the cards in view; an arrow to a block deeper inside goes to the card holding it.
-   *   Arrows between the same two cards become one, labelled with its route or "N API routes"; a very short
-   *   arrow (cards side by side) curves up so it can be seen and clicked. With sections.js loaded, arrows are routed through the gaps instead.
-   * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Processing: Arrows between the cards in view; an arrow to a block deeper inside goes to the card holding it
+   *   (arrows.js). Arrows between the same two cards become one, labelled with its route, "N API routes" or "N imports"; a very short
+   *   arrow (cards side by side) curves up so it can be seen and clicked; A->B and B->A are one line with a head at each end (arrows.js
+   *   pairUp). With sections.js loaded, arrows are routed through the gaps instead.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,holder=id=>{let b=all[id],guard=0;while(b&&guard++<20){const it=nest.items.get(b.id);if(it&&it.level===1)return b.id;b=all[b.parent]}return null};
+  function drawArrows(frame){const all=boardBlocks(),board=state.data.board||state.data,A=window.PlovaneArrows;
     const edge=(r,tx,ty)=>{const cx=r.x+r.w/2,cy=r.y+r.h/2,dx=tx-cx,dy=ty-cy,k=1/Math.max(Math.abs(dx)/(r.w/2)||0,Math.abs(dy)/(r.h/2)||0,1e-6);return [cx+dx*Math.min(k,1),cy+dy*Math.min(k,1)]};
-    const seen=new Set(),arrows=state.data.arrows?.length?state.data.arrows:Object.values(board.arrows||{});
-    const groups=new Map();arrows.forEach(a=>{const s=holder(a.source||a.from||a.source_node_id),t=holder(a.target||a.to||a.target_node_id);if(!s||!t||s===t)return;const key=s+'>'+t;if(!groups.has(key))groups.set(key,{s,t,first:a,endpoints:[],detail:[],ids:[]});const g=groups.get(key);g.ids.push(a.id);(a.meta?.detail||[]).forEach(d=>{if(!g.detail.includes(d))g.detail.push(d)});if(a.endpoint&&!g.endpoints.includes(a.endpoint))g.endpoints.push(a.endpoint)});
-    const short=ep=>String(ep).replace(/^[^:]*:/,'');
-    if(window.PlovaneSections){const list=[...groups.values()].map(({s,t,first:a,endpoints,detail,ids})=>({s,t,detail,ids,cls:`${a.type||'calls'} ${a.status||''}`,tag:`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`,label:endpoints.length>1?`${endpoints.length} API routes`:endpoints.length?short(endpoints[0]):(a.label||a.style?.label||(a.type==='api'?'API':''))}));
+    const arrows=levelArrows();  // + calls inside files (functions-view.js)
+    // Each end climbs to the card drawn at this level; same-pair arrows merge into one counted arrow.
+    const merged=A.merge(arrows,id=>all[id]?drawnParent(all[id]):null,id=>!!all[id]&&nest.items.get(id)?.level===1);
+    const groups=new Map(merged.map(g=>[g.s+'>'+g.t,{...g,ids:g.arrows.map(a=>a.id),detail:[...new Set(g.arrows.flatMap(a=>a.meta?.detail||[]))]}]));
+    if(window.PlovaneSections){const list=[...groups.values()].map(g=>{const {s,t,first:a,endpoints,detail,ids,count}=g;return {s,t,detail,ids,count,cls:`${a.type||'calls'} ${a.status||''}`,tag:`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`,label:A.label(g)}});
       $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
       $('#connections').innerHTML=window.PlovaneSections.arrows(list,id=>nest.items.get(id).rect,frame,nest.sectionHeaders||[])+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#8a82c4"/></marker></defs>`;return}
-    const paths=[...groups.values()].map(({s,t,first:a,endpoints})=>{const A=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(A,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,A.x+A.w/2,A.y+A.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge,label=endpoints.length>1?`${endpoints.length} API routes`:endpoints.length?short(endpoints[0]):(a.label||(a.type==='api'?'API':a.type||''));
-      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}" marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
+    // A->B and B->A become one line with a head at each end and one label ("14 imports · 8 back"), as sections.js draws them.
+    const pairs=A.pairUp?A.pairUp([...groups.values()].map(g=>({...g,label:A.label(g)}))):[...groups.values()].map(g=>({...g,label:A.label(g)}));
+    const paths=pairs.map(g=>{const {s,t,first:a,label}=g,endpoints=g.both&&g.back?[...g.endpoints,...g.back.endpoints]:g.endpoints,R=nest.items.get(s).rect,B=nest.items.get(t).rect,[x1,y1]=edge(R,B.x+B.w/2,B.y+B.h/2),[x2,y2]=edge(B,R.x+R.w/2,R.y+R.h/2),bulge=Math.hypot(x2-x1,y2-y1)<frame.w*.05?frame.w*.035:0,cx=(x1+x2)/2,cy=(y1+y2)/2-bulge;
+      const tag=`data-endpoint="${esc(endpoints.join('|'))}" data-source="${esc(s)}" data-target="${esc(t)}" data-count="${g.count}"`;return `<path class="${esc(a.type||'calls')} ${esc(a.status||'')}" ${tag} d="${bulge?`M ${x1} ${y1} Q ${cx} ${cy-bulge} ${x2} ${y2}`:`M ${x1} ${y1} L ${x2} ${y2}`}"${g.both?' marker-start="url(#arrowhead-start)"':''} marker-end="url(#arrowhead)"/><text ${tag} x="${cx}" y="${cy-frame.w/250}" text-anchor="middle" style="font-size:${frame.w/130}px">${esc(label)}</text>`}).join('');
     $('#connections').setAttribute('width',frame.w);$('#connections').setAttribute('height',frame.h);
-    $('#connections').innerHTML=paths+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker></defs>`}
+    $('#connections').innerHTML=paths+`<defs><marker id="arrowhead" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker><marker id="arrowhead-start" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M0,0 L0,6 L6,3 z" fill="#aaa3ca"/></marker></defs>`}
   /**
    * Input: none
    * Output: void
@@ -390,8 +711,17 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function bindCards(){$$('#blocks .nest-card').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();state.selected=n.dataset.block;$$('#blocks .nest-card').forEach(x=>x.classList.toggle('selected',x===n));showSelection(n);window.PlovaneOpen?.open(n.dataset.block)});n.addEventListener('dblclick',e=>{e.stopPropagation();flyInto(n.dataset.block)})});
-    $$('#blocks .nest-tile').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();const parent=nest.items.get(n.dataset.tile)?.parent;state.selected=n.dataset.tile;const card=parent&&$(`#blocks .nest-card[data-block="${CSS.escape(parent)}"]`);if(card)showSelection(card,n.dataset.tile);window.PlovaneOpen?.open(n.dataset.tile)});n.addEventListener('dblclick',e=>{e.stopPropagation();flyTo(n.dataset.tile)})})}
+  function bindCards(){$$('#blocks .nest-card').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();if(e.detail>1)return;state.selected=n.dataset.block;$$('#blocks .nest-card').forEach(x=>x.classList.toggle('selected',x===n));showSelection(n);if(!boardBlocks()[n.dataset.block]?.meta?.virtual)openPanelSoon(n.dataset.block)});n.addEventListener('dblclick',e=>{e.stopPropagation();clearTimeout(openPanelSoon.timer);if(enterable(n.dataset.block))window.PlovaneOpen?.close?.();flyInto(n.dataset.block)})});
+    $$('#blocks .nest-tile').forEach(n=>{n.addEventListener('click',e=>{e.stopPropagation();if(e.detail>1)return;const parent=nest.items.get(n.dataset.tile)?.parent;state.selected=n.dataset.tile;const card=parent&&$(`#blocks .nest-card[data-block="${CSS.escape(parent)}"]`);if(card)showSelection(card,n.dataset.tile);openPanelSoon(n.dataset.tile)});n.addEventListener('dblclick',e=>{e.stopPropagation();clearTimeout(openPanelSoon.timer);if(openFunction(n.dataset.tile))return;if(enterable(n.dataset.tile))window.PlovaneOpen?.close?.();flyTo(n.dataset.tile)})})}
+  /**
+   * Input: id (string)
+   * Output: void
+   * Processing: Open the detail panel for a clicked block. A block you can zoom into waits a moment first, so the
+   *   first click of a double-click (zoom in) never opens the panel over the board.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function openPanelSoon(id){clearTimeout(openPanelSoon.timer);if(!enterable(id)){window.PlovaneOpen?.open(id);return}openPanelSoon.timer=setTimeout(()=>{if(state.selected===id)window.PlovaneOpen?.open(id)},280)}
   /**
    * Input: none
    * Output: void
@@ -399,7 +729,8 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep">/</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle();return `${i?'<span class="crumb-sep">/</span>':''}<button class="crumb ${i===nest.stack.length-1?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}">${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('')}
+  // At the top of the main whiteboard the trail would only repeat the active tab, so it stays empty until you zoom in.
+  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);if(!chain.length&&nest.stack.length<=1&&!currentBoard().parent){$('#breadcrumbs').innerHTML='';return}const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep" aria-hidden="true">›</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle(),last=i===nest.stack.length-1;return `${i?'<span class="crumb-sep" aria-hidden="true">›</span>':''}<button class="crumb ${last?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}" title="${last?'Fit this level':`Fly back to ${esc(name)}`}"${last?' aria-current="location"':''}>${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('')}
   /**
    * Input: none
    * Output: void
@@ -408,7 +739,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function renderFocusBar(){const top=nest.stack[nest.stack.length-1],b=top?.id?boardBlocks()[top.id]:null,bar=$('#focus-bar');if(!bar)return;const src=b&&(b.path||b.meta?.file),code=b&&(codeSource(b)||b.kind==='file'),folderSub=b&&b.kind==='folder'&&subboardFor(b.id);const canLeave=nest.stack.length>1||!!currentBoard().parent;
-    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (creates a .plo marker). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b?'<button data-action="focus-info">ⓘ</button>':''}`}
+    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (creates a .plo marker). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b&&!b.meta?.virtual?'<button data-action="focus-info">ⓘ</button>':''}`}
   /**
    * Input: none
    * Output: object
@@ -421,11 +752,22 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Put the camera on screen: transform, fade level, grid and minimap window.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: Put the camera on screen: transform, fade level, which text is big enough to show (lod.js; a card's
+   *   summary only where its tiles are not shown, tileSummaries), grid and minimap window.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);updateGrid();updateMiniView()}
+  function applyCamera(){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale);tileSummaries();updateGrid();updateMiniView();nest.blendSync?.()}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: A card showing its preview tiles keeps its one-line summary (title-only mode, lod.css) out of the way:
+   *   centred under its name it was drawn under the tiles ("Helpers of main"); it comes back once the tiles give way to
+   *   "N inside" (lod-collapsed). Only cards whose state changed are touched.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function tileSummaries(){for(const card of document.querySelectorAll('#blocks > .nest-card.has-tiles')){const show=card.classList.contains('lod-collapsed')?'1':'0';if(card.dataset.sumShown===show)continue;card.dataset.sumShown=show;const sum=card.querySelector(':scope > header > .nest-sum');if(sum)sum.style.display=show==='1'?'':'none'}}
   /**
    * Input: none
    * Output: void
@@ -455,11 +797,12 @@ Date: 2026-11-14
    * Input: id (string), rect (object)
    * Output: void
    * Processing: Make a card the focus, keeping it exactly where it is on screen; a file, or a folder that
-   *   ends up partly off screen, then glides to fit the screen.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   *   ends up partly off screen (or a function level, drawn shorter than the card was, or one whose top, with its
+   *   big title, is under the bars and the focus bar), then glides to fit the screen.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5)fit(true)}
+  function enter(id,rect){const sub=subboardFor(id);if(sub&&sub.id!==boards.active){switchBoard(sub.id);toast(`Entered ${sub.name} whiteboard. Zoom out past the root to return.`);return}const f=FRAME_W/rect.w;remap(f,rect.x,rect.y);nest.stack.push({id,w:FRAME_W,h:rect.h*f});state.selected=null;hidePopup();render();fadeIn();const v=viewSize(),top=focusEntry(),x0=state.x,x1=state.x+top.w*state.scale;if(top.leaf||top.compact||Math.abs(top.h-rect.h*f)>rect.h*f*.08||x0<-v.w*.05||x1>v.w*1.05||state.y+top.h*state.scale<v.h*.3||state.y>v.h*.5||state.y<freeRoom().t-2)fit(true)}
   /**
    * Input: none
    * Output: boolean
@@ -468,6 +811,113 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function leave(){if(nest.stack.length<2){const cb=currentBoard();if(cb.parent){switchBoard(cb.parent);toast(`Back to ${currentBoard().name}.`);return true}return false}const child=nest.stack.pop();render();const it=nest.items.get(child.id);if(!it){fit();return true}const r=it.rect,f=child.w/r.w;for(const c of [state,nest.target]){if(!c)continue;c.scale*=f;c.x-=r.x*c.scale;c.y-=r.y*c.scale}hidePopup();render();fadeIn();return true}
+  /**
+   * Input: k (number: index in the zoom path)
+   * Output: void
+   * Processing: Fly back to a level of the zoom path (a breadcrumb): climb out level by level keeping the picture where it
+   *   is (as leave does), then zoom smoothly out to fit that level; the current level just fits again.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function flyBack(k){k=Math.max(0,Math.min(k,nest.stack.length-1));if(k<nest.stack.length-1&&blendOK()&&blendOut(k))return;state.selected=null;hidePopup();nest.pendingEnter=null;
+    while(nest.stack.length>k+1){const child=nest.stack.pop();render();const it=nest.items.get(child.id);if(!it)continue;const r=it.rect,f=child.w/r.w;for(const c of [state,nest.target]){if(!c)continue;c.scale*=f;c.x-=r.x*c.scale;c.y-=r.y*c.scale}}
+    render();applyCamera();fadeIn();fit(true)}
+  /**
+   * Input: none
+   * Output: boolean
+   * Processing: Level changes blend (zoom-blend.js) unless the system asks for less motion.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendOK(){return !!window.PlovaneBlend&&!reducedMotion()}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Jump a running level blend to its end (new input comes first).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function endBlend(){const b=nest.blend;nest.blend=null;b?.finish()}
+  /**
+   * Input: above (boolean: drawn over the live board)
+   * Output: Element
+   * Processing: A still copy of the board as drawn now (the "ghost"), placed after the live world so the live #blocks is
+   *   still the one found by id; under it (going in) the live world is lifted above it for the blend.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function ghostWorld(above){const w=$('#canvas-world'),g=w.cloneNode(true);g.removeAttribute('id');g.classList.add('wb-ghost');g.setAttribute('aria-hidden','true');g.querySelector('#blocks')?.classList.remove('nest-fade');$('#blocks').classList.remove('nest-fade');if(!above){w.style.zIndex='1';g.style.zIndex='0'}w.after(g);return g}
+  const camCss=c=>`translate(${c.x}px,${c.y}px) scale(${c.scale})`,styleRect=el=>({x:parseFloat(el.style.left)||0,y:parseFloat(el.style.top)||0,w:parseFloat(el.style.width)||el.offsetWidth,h:parseFloat(el.style.height)||el.offsetHeight});
+  // Input: el (a tile), R (its card's rect)  Output: CSS transform-origin: the card's centre, so the tile moves with its card
+  const tileOrigin=(el,R)=>{const t=styleRect(el);return `${R.x+R.w/2-t.x}px ${R.y+R.h/2-t.y}px`};
+  /**
+   * Input: ghost (Element), m (map), parts (array), from, to (cameras; to null: the wheel drives it), anchor, progress
+   * Output: void
+   * Processing: Start the blend; at its end the ghost goes and the camera rests on the level as fitted then (not as at
+   *   the start: a file's function cards arriving mid-blend change the level's height).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function runBlend(ghost,sync,spec){const world=$('#canvas-world');world.classList.add('wb-blending');nest.blendSync=()=>sync(ghost);
+    const b=window.PlovaneBlend.run({...spec,setCamera:c=>{state.x=c.x;state.y=c.y;state.scale=c.scale;applyCamera()},onEnd(){ghost.remove();world.style.zIndex='';world.classList.remove('wb-blending');nest.blendSync=null;if(nest.blend===b)nest.blend=null;if(spec.to){Object.assign(state,fitGoal());state.fitted=true}applyCamera()}});  // the fit as of now: a level whose cards came in mid-blend (a file's functions) is taller or shorter than when it began
+    b.follow=!spec.to;nest.blend=b.active()?b:null;applyCamera()}
+  /**
+   * Input: id (string: a level-1 card), it (its item)
+   * Output: boolean (false: not blended, the caller enters as before)
+   * Processing: Double-click into a card as one zoom: the old board stays (ghost, underneath) while the new level, drawn
+   *   inside the card, grows to fill the screen; the card's title fades, its tiles become the new cards (each starts on its
+   *   tile), the rest of the old board fades as it leaves the screen (zoom-blend.js schedule 'in').
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendIn(id,it){const B=window.PlovaneBlend,sub=subboardFor(id);if(sub&&sub.id!==boards.active)return false;endBlend();
+    cancelAnimationFrame(nest.anim);nest.anim=0;nest.target=null;nest.pendingEnter=null;
+    const C0={x:state.x,y:state.y,scale:state.scale},r=it.rect,tiles=new Map();
+    for(const t of $$('#canvas-world > #blocks > .nest-tile')){if(nest.items.get(t.dataset.tile)?.parent!==id)continue;const b=t.getBoundingClientRect();if(b.width>1&&b.height>1)tiles.set(t.dataset.tile,b)}
+    const ghost=ghostWorld(false);nest.stack.push({id,w:FRAME_W,h:r.h*FRAME_W/r.w});state.selected=null;hidePopup();render();
+    const top=focusEntry(),m=B.containMap(r,{w:top.w,h:top.h},top.leaf),from=B.innerCam(C0,m),to=fitGoal(),S=B.schedule('in'),parts=[],vp=$('#canvas-viewport'),V=vp.getBoundingClientRect(),ox=V.left+vp.clientLeft,oy=V.top+vp.clientTop;
+    const gCard=ghost.querySelector(`#blocks > .nest-card[data-block="${CSS.escape(id)}"]`),gHead=gCard?.querySelector(':scope > header');
+    if(gHead)parts.push({el:gHead,w:S.ghostHead});if(gCard)parts.push({el:gCard,w:S.ghostCard});
+    for(const t of ghost.querySelectorAll('#blocks > .nest-tile'))if(tiles.has(t.dataset.tile))parts.push({el:t,w:S.ghostTiles});
+    parts.push({el:ghost,w:S.ghost});
+    const moves=new Map(),live=$$('#canvas-world > #blocks > *');
+    for(const el of live){const kid=el.classList.contains('nest-card')&&el.dataset.block,t=kid&&tiles.get(kid),R=kid&&nest.items.get(kid)?.rect;
+      if(el.classList.contains('nest-frame'))parts.push({el,w:S.liveFrame});
+      else if(t&&R)moves.set(kid,{el,R,w:S.liveTiled,flip:B.flipFrom({x:(t.left-ox-from.x)/from.scale,y:(t.top-oy-from.y)/from.scale,w:t.width/from.scale,h:t.height/from.scale},R)});  // starts on its tile
+      else if(kid&&R)moves.set(kid,{el,R,w:S.liveCard,flip:{dx:0,dy:0,s:.85}});
+      else if(!el.dataset.tile)parts.push({el,w:S.liveOther})}
+    for(const mv of moves.values())parts.push(mv);
+    for(const el of live){const mv=el.dataset.tile&&moves.get(nest.items.get(el.dataset.tile)?.parent);if(el.dataset.tile)parts.push(mv?{el,w:mv.w,flip:mv.flip,origin:tileOrigin(el,mv.R)}:{el,w:S.liveOther})}  // a card's tiles move with it
+    parts.push({el:$('#connections'),w:S.liveArrows});
+    state.fitted=true;runBlend(ghost,g=>{g.style.transform=camCss(B.outerCam(state,m))},{from,to,anchor:{x:top.w/2,y:top.leaf?0:top.h/2},parts});return true}
+  /**
+   * Input: k (number: the level to go back to), follow (boolean: the wheel zoomed out past the level)
+   * Output: boolean (false: not blended)
+   * Processing: Back out as one zoom: the level left stays drawn (ghost, on top) and shrinks into its card on the level
+   *   shown, its cards landing on that card's tiles while the card's title fades back in (zoom-blend.js schedule 'out').
+   *   A breadcrumb or "up" eases to the fitted level; the wheel keeps the camera and the blend follows the zoom.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function blendOut(k,follow=false){const B=window.PlovaneBlend;endBlend();if(k>=nest.stack.length-1)return false;
+    cancelAnimationFrame(nest.anim);nest.anim=0;nest.pendingEnter=null;if(!follow)nest.target=null;state.selected=null;hidePopup();
+    const C0={x:state.x,y:state.y,scale:state.scale},ghost=ghostWorld(true),deepest=nest.stack[nest.stack.length-1].id,owner=new Map([...nest.items].map(([tid,v])=>[tid,v.parent]));let m={k:1,ox:0,oy:0},card=null,popped=0;
+    while(nest.stack.length>k+1){const child=nest.stack.pop();popped++;render();const it=nest.items.get(child.id);if(!it){ghost.remove();applyCamera();fadeIn();fit(true);return true}m=B.compose(B.containMap(it.rect,{w:child.w,h:child.h},child.leaf),m);card=child.id}
+    const from=B.outerCam(C0,m),S=B.schedule('out'),parts=[];Object.assign(state,from);if(nest.target)nest.target=B.outerCam(nest.target,m);
+    const moves=new Map(),gEls=[...ghost.querySelectorAll('#blocks > *')];
+    for(const el of gEls){const kid=el.classList.contains('nest-card')&&el.dataset.block,t=popped===1&&kid&&nest.items.get(kid);
+      if(el.classList.contains('nest-frame'))parts.push({el,w:S.ghostFrame});
+      else if(t&&t.parent===deepest){const T=t.rect,R=styleRect(el);moves.set(kid,{el,R,w:S.ghostTiled,back:true,flipWin:[0,.9],flip:B.flipFrom({x:(T.x-m.ox)/m.k,y:(T.y-m.oy)/m.k,w:T.w/m.k,h:T.h/m.k},R)})}  // lands on its tile
+      else if(kid)parts.push({el,w:S.ghostCard});
+      else if(!el.dataset.tile)parts.push({el,w:S.ghostOther})}
+    for(const mv of moves.values())parts.push(mv);
+    for(const el of gEls){const mv=el.dataset.tile&&moves.get(owner.get(el.dataset.tile));if(el.dataset.tile)parts.push(mv?{el,w:mv.w,back:true,flipWin:mv.flipWin,flip:mv.flip,origin:tileOrigin(el,mv.R)}:{el,w:S.ghostCard})}
+    const gArrows=ghost.querySelector('#connections');if(gArrows)parts.push({el:gArrows,w:S.ghostArrows});
+    for(const el of $$('#canvas-world > #blocks > *')){if(el.dataset.block===card){const h=el.querySelector(':scope > header');if(h)parts.push({el:h,w:S.liveHead});continue}if(el.dataset.tile&&nest.items.get(el.dataset.tile)?.parent===card){parts.push({el,w:S.liveTiles});continue}parts.push({el,w:S.liveOther})}
+    parts.push({el:$('#connections'),w:S.liveArrows});
+    const top=focusEntry(),sAt=from.scale;state.fitted=!follow;
+    runBlend(ghost,g=>{g.style.transform=camCss(B.innerCam(state,m))},follow?{from,to:null,parts,progress:()=>B.zoomProgress(sAt,state.scale)}:{from,to:fitGoal(),anchor:{x:top.w/2,y:top.h/2},parts});
+    if(follow&&!nest.anim&&nest.target)nest.anim=requestAnimationFrame(stepCamera);return true}
   /**
    * Input: none
    * Output: void
@@ -485,7 +935,7 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   function checkDepth(dir){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
-    if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){leave();return}
+    if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){if(!(nest.stack.length>1&&blendOK()&&blendOut(nest.stack.length-2,true)))leave();return}
   }
   /**
    * Input: none
@@ -502,7 +952,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function zoomAt(next,cx,cy,smooth=!reducedMotion()){const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
+  function zoomAt(next,cx,cy,smooth=!reducedMotion()){if(nest.blend&&!nest.blend.follow)endBlend();const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
     nest.target={x:px-wx*s,y:py-wy*s,scale:s};if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale));return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
@@ -516,39 +966,93 @@ Date: 2026-11-14
   /**
    * Input: animate (boolean)
    * Output: void
-   * Processing: Fit the focus in the canvas, clear of the tool palette on the left (code frames show from the top).
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: Fit the focus in the canvas's free area (freeRoom: clear of the bars, palette, tray and dock; code
+   *   frames show from the top).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),head=104,pal=$('.studio-palette'),vp=$('#canvas-viewport').getBoundingClientRect(),left=pal&&pal.offsetParent?Math.max(12,pal.getBoundingClientRect().right-vp.left+10):12,room={w:v.w-left-12,h:Math.max(120,v.h-head-16)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:left+(room.w-top.w*s)/2,y:head+(top.leaf?0:(room.h-top.h*s)/2)};
+  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const goal=fitGoal();
     if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
   /**
-   * Input: id (string)
-   * Output: void
-   * Processing: Zoom smoothly into a card in view until it becomes the focus.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Input: none
+   * Output: {x, y, scale}
+   * Processing: The camera that fits the focus in the free area (fit).
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=104,rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function fitGoal(){const top=focusEntry(),v=viewSize(),R=freeRoom(),room={w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH);return {scale:s,x:R.l+(room.w-top.w*s)/2,y:R.t+(top.leaf?0:(room.h-top.h*s)/2)}}
+  /**
+   * Input: none
+   * Output: number
+   * Processing: Pixels at the top of the canvas kept clear for the toolbars and the focus bar, so a zoomed-in level's
+   *   title is never drawn under them (the overlay bar pushes the focus bar down by 46 px): at least 104 (150 under the
+   *   overlay bar), more when the focus bar as drawn reaches lower (a long name, extra buttons), 6 px under its bottom.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  /**
+   * Input: none
+   * Output: {w, h} (pixels)
+   * Processing: The free part of the canvas a fitted level is drawn in (the viewport less freeRoom's margins).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function roomOf(){const v=viewSize(),R=freeRoom();return {w:Math.max(120,v.w-R.l-R.r),h:Math.max(120,v.h-R.t-R.b)}}
+  /**
+   * Input: none
+   * Output: {l, t, r, b} (pixels)
+   * Processing: The margins of the canvas that floating controls cover, so a fitted level is drawn in the free area
+   *   only: the bars at the top (topRoom), the tool palette on the left, the block tray, hint line, minimap and zoom
+   *   buttons at the bottom, and the chat dock where it overlaps the canvas (not while it shrinks to one line as you work); the sides also keep room for arrow lanes and labels
+   *   drawn just outside the cards.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function freeRoom(){const vp=$('#canvas-viewport'),relax=document.body.classList.contains('relax'),out={l:28,t:relax?28:topRoom(),r:28,b:16};if(!vp||relax)return out;const V=vp.getBoundingClientRect(),shown=e=>e&&e.offsetParent&&e.getBoundingClientRect().width>0;
+    const pal=$('.studio-palette');if(shown(pal))out.l=Math.max(out.l,pal.getBoundingClientRect().right-V.left+16);
+    const slimDock=document.body.classList.contains('dock-auto');  // the prompt panel opens over the board only while you type (agent-chat.js): fit for the board as you work on it
+    for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','#minimap',...(slimDock?[]:['.prompt-dock'])]){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
+    return out}
+  function topRoom(){const vp=$('#canvas-viewport'),base=vp?.classList.contains('ex-has-bar')?150:104,bar=$('#focus-bar');if(!vp||!bar||!bar.offsetParent)return base;const b=bar.getBoundingClientRect();return b.height?Math.max(base,Math.ceil(b.bottom-vp.getBoundingClientRect().top+6)):base}
+  /**
+   * Input: id (string)
+   * Output: boolean
+   * Processing: A function or method card from functions-view.js opens the code reader at its first line; true when it did.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function openFunction(id){const b=boardBlocks()[id],at=window.PlovaneFunctions?.codeTarget?.(b);if(!at||childrenOf(id).length||!window.PlovaneCodeView?.open)return false;state.selected=id;window.PlovaneCodeView.open(at.path,'code',{line:at.line});return true}
   /**
    * Input: id (string)
    * Output: void
-   * Processing: Jump straight to any block: rebuild the zoom path from the project down to it and fit it.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: Zoom into a card in view as one continuous zoom (blendIn: the card grows into its level, ~420 ms); a
+   *   function card (functions-view.js) opens the code reader at its first line instead, and a file starts fetching its
+   *   functions on the way in. With less motion asked for, the level just changes.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function flyTo(id){const all=boardBlocks();if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[b.parent]}
-    nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=grid(kids.length,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
+  function flyInto(id){if(window.PlovaneNested?.open?.(boardBlocks()[id]))return;if(openFunction(id))return;window.PlovaneFunctions?.pending?.(boardBlocks()[id]);const it=nest.items.get(id);if(it&&it.level===1&&enterable(id)&&blendOK()&&blendIn(id,it))return;if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,R=freeRoom(),rw=Math.max(120,v.w-R.l-R.r),rh=Math.max(120,v.h-R.t-R.b),s=clampScale(Math.min(rw/r.w,rh/r.h));nest.target={scale:s,x:R.l+rw/2-(r.x+r.w/2)*s,y:R.t+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  /**
+   * Input: id (string)
+   * Output: void
+   * Processing: Jump straight to any block: rebuild the zoom path from the project down to it and fit it (a folder
+   *   folded into a run of folders goes to the folder standing for the run).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function flyTo(id){const all=boardBlocks();if(!all[id])id=chainCache.absorbed.get(id)||id;if(!all[id])return;const chain=[];let b=all[id],guard=0;while(b&&guard++<40){chain.unshift(b.id);b=all[drawnParent(b)]}
+    nest.stack=nest.stack.slice(0,1);focusEntry();for(const next of chain){const top=nest.stack[nest.stack.length-1],kids=childrenOf(top.id),i=kids.findIndex(k=>k.id===next);if(i<0||!enterable(next))break;const r=cellsOf(kids,innerOf({x:0,y:0,w:top.w,h:top.h}))[i];nest.stack.push({id:next,w:FRAME_W,h:r.h*FRAME_W/r.w})}
     if(nest.stack[nest.stack.length-1].id!==id)state.selected=id;render();fit();fadeIn()}
   /**
    * Input: none
    * Output: void
-   * Processing: The overview map: the focus frame, its cards and the part of it on screen.
-   * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Processing: The overview map: the focus frame, its cards (each tagged with its block id, data-mini: two cards
+   *   may share a name) and the part of it on screen.
+   * Changed by: Claude
+   * Date: 2026-12-22
    */
-  function renderMinimap(){const mini=$('.mini-inner');if(!mini)return;const top=focusEntry(),rect=mini.getBoundingClientRect(),k=Math.min((rect.width-8)/top.w,(rect.height-8)/top.h)||0;nest.mini={k,ox:(rect.width-top.w*k)/2,oy:(rect.height-top.h*k)/2};
-    mini.innerHTML=[...nest.items].filter(([,it])=>it.level===1).map(([id,it])=>{const b=boardBlocks()[id]||{};return `<i class="mini-rect ${esc(b.kind||'')}" title="${esc(b.name||id)}" style="left:${nest.mini.ox+it.rect.x*k}px;top:${nest.mini.oy+it.rect.y*k}px;width:${Math.max(2,it.rect.w*k)}px;height:${Math.max(2,it.rect.h*k)}px"></i>`}).join('')+'<i class="mini-view"></i>';updateMiniView()}
+  function renderMinimap(){const mini=$('.mini-inner');if(!mini)return;const top=focusEntry(),rect=mini.getBoundingClientRect(),k=Math.min((rect.width-8)/top.w,(rect.height-8)/top.h)||0;nest.mini={k,ox:(rect.width-top.w*k)/2,oy:(rect.height-top.h*k)/2,w:rect.width,h:rect.height};const label=$('#minimap .mini-label'),here=top.id?boardBlocks()[top.id]?.name:rootTitle();if(label)label.textContent=here?`OVERVIEW · ${here}`:'OVERVIEW';
+    mini.innerHTML=[...nest.items].filter(([,it])=>it.level===1).map(([id,it])=>{const b=boardBlocks()[id]||{};return `<i class="mini-rect ${esc(b.kind||'')}" data-mini="${esc(id)}" title="${esc(b.name||id)}" style="left:${nest.mini.ox+it.rect.x*k}px;top:${nest.mini.oy+it.rect.y*k}px;width:${Math.max(2,it.rect.w*k)}px;height:${Math.max(2,it.rect.h*k)}px"></i>`}).join('')+'<i class="mini-view"></i>';updateMiniView()}
   /**
    * Input: none
    * Output: void
@@ -556,7 +1060,18 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
-  function updateMiniView(){const view=$('.mini-inner .mini-view'),m=nest.mini;if(!view||!m)return;const v=viewSize();view.style.cssText=`left:${m.ox+(-state.x/state.scale)*m.k}px;top:${m.oy+(-state.y/state.scale)*m.k}px;width:${v.w/state.scale*m.k}px;height:${v.h/state.scale*m.k}px`}
+  function updateMiniView(){const view=$('.mini-inner .mini-view'),m=nest.mini;if(!view||!m)return;const v=viewSize(),x0=m.ox+(-state.x/state.scale)*m.k,y0=m.oy+(-state.y/state.scale)*m.k,x1=x0+v.w/state.scale*m.k,y1=y0+v.h/state.scale*m.k,cl=(a,lo,hi)=>Math.max(lo,Math.min(hi,a));
+    // Kept inside the map (a window bigger than the level would cover the label); the whole level in view shows no window.
+    const l=cl(x0,0,m.w),t=cl(y0,0,m.h),r=cl(x1,0,m.w),b=cl(y1,0,m.h),all=x0<=m.ox+1&&y0<=m.oy+1&&x1>=m.w-m.ox-1&&y1>=m.h-m.oy-1;view.style.cssText=`left:${l}px;top:${t}px;width:${Math.max(4,r-l)}px;height:${Math.max(4,b-t)}px${all?';opacity:0':''}`}
+  /**
+   * Input: e (MouseEvent)
+   * Output: void
+   * Processing: A click on the minimap flies the camera there (kept on the level) at the same zoom, so you can jump around a level you are deep in.
+   * Changed by: Claude Code
+   * Date: 2026-12-21
+   */
+  function miniJump(e){const mini=$('.mini-inner'),m=nest.mini;if(!mini||!m||!m.k)return;const rect=mini.getBoundingClientRect(),top=focusEntry(),wx=Math.max(0,Math.min(top.w,(e.clientX-rect.left-m.ox)/m.k)),wy=Math.max(0,Math.min(top.h,(e.clientY-rect.top-m.oy)/m.k)),v=viewSize(),s=nest.target?.scale||state.scale;state.fitted=false;
+    const goal={scale:s,x:v.w/2-wx*s,y:v.h/2-wy*s};if(reducedMotion()){nest.target=null;Object.assign(state,goal);applyCamera();return}nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
    * Output: object | null
@@ -622,8 +1137,6 @@ Date: 2026-11-14
     if(state.tab==='files'&&window.PlovaneWorkbench){host.innerHTML=window.PlovaneWorkbench.explorerHTML()}else if(state.tab==='files'){
       const folders=blocks.filter(b=>b.kind==='folder'),files=blocks.filter(b=>b.kind==='file');
       host.innerHTML=`<div class="side-section-title">PROJECT FILES <button data-action="new-file">＋</button></div><div class="tree-row selected"><span class="tree-icon">⌄</span><span class="tree-icon">▰</span>${esc(projectName())}</div>${folders.map(f=>`<div class="tree-row tree-indent" data-open="${esc(f.id)}"><span class="tree-icon">⌄</span><span class="tree-icon">▰</span>${esc(f.name)}</div>${files.filter(x=>inFolder(x,f)).map(x=>`<div class="tree-row tree-indent" data-open="${esc(x.id)}"><span class="tree-icon file">▧</span>${esc(x.name)}<span class="tree-count">${x.status==='generated'?'●':''}</span></div>`).join('')}`).join('')}${files.filter(x=>!folders.some(f=>inFolder(x,f))).map(x=>`<div class="tree-row tree-indent" data-open="${esc(x.id)}"><span class="tree-icon file">▧</span>${esc(x.name)}</div>`).join('')}${folders.length||files.length?'':'<div class="empty-state">No files on the board yet. Use File › Import project, or ＋ to create one.</div>'}`;
-    }else if(state.tab==='overlays'&&window.PlovaneOverlays){
-      host.innerHTML=window.PlovaneOverlays.panelHTML();
     }else if(state.tab==='agents'){
       host.innerHTML=agentsPanel(board);
     }else if(state.tab==='activity'){
@@ -637,9 +1150,78 @@ Date: 2026-11-14
     }
     host.onclick=e=>{if(e.target.closest('[data-action],[data-command]'))return;const open=e.target.closest('[data-open]');if(open)flyTo(open.dataset.open)};
   }
-  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button><button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
+  /**
+   * Input: b (object: a group card)
+   * Output: string
+   * Processing: " · N inside" for a group card's zoom button: its own count, else the cards drawn inside it; empty when unknown.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function insideText(b){const n=b.meta?.count??childrenOf(b.id).length;return Number.isFinite(n)&&n>0?` · ${n} inside`:''}
+  /**
+   * Input: id (string)
+   * Output: object[]
+   * Processing: The arrows the board draws to or from this card: the same list drawArrows uses (calls inside files
+   *   included), an end anywhere inside the card counting as the card, arrows wholly inside it left out.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function arrowsOfBlock(id){const all=boardBlocks(),within=x=>{let cur=all[x],guard=0;while(cur&&guard++<60){if(cur.id===id)return true;cur=all[drawnParent(cur)]}return false};
+    return levelArrows().filter(a=>within(a.source??a.from??a.source_node_id)!==within(a.target??a.to??a.target_node_id))}
+  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;if(b.meta?.virtual){p.innerHTML=`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in${insideText(b)}</button>`;p.classList.add('show');return}
+    p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button><button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
+  /**
+   * Input: command (string), result (object)
+   * Output: string | null
+   * Processing: A readable view of a read-only command's result: /rank and /discover as code cards (fit, licence, from GitHub, Insert), /outline as a list of definitions, /symbol as its code; null for anything else (shown as JSON).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function resultView(command,result){
+    const verb=command.trim().split(/\s+/)[0];
+    if((verb==='/rank'||verb==='/discover')&&Array.isArray(result?.recommendations)){
+      const gh=result.github;
+      const head=gh?`<div class="rv-github">Nothing in the library fit, so Plovane searched GitHub${gh.added?.length?` and added ${gh.added.length} licence-checked file${gh.added.length>1?'s':''} to the library`:''}.${(gh.install_instead||[]).filter(Boolean).length?` A package already does this: <code>${esc(gh.install_instead.filter(Boolean)[0])}</code>`:''}</div>`:'';
+      const cards=result.recommendations.map(c=>{const fit=c.fit||'';const fromGh=c.new||c.from==='github';return `<article class="rv-card">
+        <div class="rv-top"><b>${esc(c.name||c.block_id)}</b><code>${esc((c.signature||'()').replace(/\s+/g,' ').slice(0,80))}</code>${fit?`<span class="rv-fit rv-${esc(fit)}">${esc(fit)} fit</span>`:''}${fromGh?'<span class="rv-gh">from GitHub</span>':''}</div>
+        <p>${esc((c.comments||c.description||'').split('\n')[0].slice(0,180))}</p>
+        <div class="rv-foot"><span>${esc(c.license||'')}</span>${c.source_url?`<a href="${esc(c.source_url)}" target="_blank" rel="noopener">source</a>`:''}<button data-action="use-entry" data-entry="${esc(c.block_id)}">Insert…</button></div></article>`}).join('');
+      const adv=result.advice;
+      const advice=adv?`<div class="rv-advice rv-do-${esc(adv.do)}"><b>${esc({use:'Use it',check:'Check it first',write:'Write it yourself'}[adv.do]||adv.do)}</b> — ${esc(adv.why||'')}</div>`:'';
+      return `${advice}${head}<div class="rv-cards">${cards||'<p class="muted">Nothing found. Write it yourself, or try other words.</p>'}</div>`;
+    }
+    if(verb==='/outline'&&typeof result?.outline==='string'){
+      const rows=result.outline.split('\n').filter(l=>l.trim()).map(line=>{
+        const m=line.match(/^(\s*)(\d+-\d+)\s+(.*?)(?:\s+#\s+(.*))?$/);
+        if(!m)return `<div class="rv-file">${esc(line.trim())}</div>`;
+        return `<div class="rv-def${m[1].length?' rv-member':''}"><span>${esc(m[2].replace('-','–'))}</span><code>${esc(m[3])}</code>${m[4]?`<small>${esc(m[4])}</small>`:''}</div>`});
+      return `<div class="rv-outline">${rows.join('')}</div>`;
+    }
+    if(verb==='/outline'&&result){
+      const items=result.files?result.files:[result];
+      const rows=items.flatMap(f=>[`<div class="rv-file">${esc(f.file||f.path||'')}</div>`,...(f.items||[]).flatMap(i=>[i,...(i.members||[]).map(m=>({...m,member:true}))]).map(i=>`<div class="rv-def${i.member?' rv-member':''}"><span>${esc((i.lines||[]).join('–'))}</span><code>${esc(i.sig)}</code>${i.doc?`<small>${esc(i.doc)}</small>`:''}</div>`)]);
+      return rows.length>1?`<div class="rv-outline">${rows.join('')}</div>`:null;
+    }
+    if(verb==='/symbol'&&result?.code)return `<div class="rv-file">${esc(result.file||'')} · lines ${esc((result.lines||[result.start,result.end]).join('–'))}</div><pre>${esc(result.code)}</pre>`;
+    return null;
+  }
+  /**
+   * Input: title (string), html (string)
+   * Output: void
+   * Processing: Show ranked code quietly in a corner card that asks nothing and closes itself after a while (not while hovered).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function quietCard(title,html){
+    let card=document.getElementById('rv-quiet');
+    if(!card){card=document.createElement('aside');card.id='rv-quiet';card.className='rv-quiet';card.setAttribute('aria-live','polite');document.body.append(card)
+      card.addEventListener('mouseenter',()=>clearTimeout(card.timer));card.addEventListener('mouseleave',()=>{card.timer=setTimeout(()=>card.hidden=true,6000)})
+      card.addEventListener('click',e=>{if(e.target.closest('[data-rv-close]'))card.hidden=true})}
+    card.innerHTML=`<header><b>${esc(title.replace(/\s--.*$/,''))}</b><button data-rv-close aria-label="Close">×</button></header>${html}`;
+    card.hidden=false;clearTimeout(card.timer);card.timer=setTimeout(()=>card.hidden=true,15000);
+  }
   function openModal(title,body,eyebrow='PLOVANE'){ $('#modal-title').textContent=title;$('#modal-eyebrow').textContent=eyebrow;$('#modal-body').innerHTML=body;$('#modal').showModal() }
-  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=(state.data.arrows||Object.values(board.arrows||{})).filter(a=>a.source===id||a.target===id);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${arrows.map(a=>`${esc(a.type)} · ${esc(a.endpoint||`${a.source} → ${a.target}`)} · ${esc(a.status)}`).join('<br>')||'No connections'}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':'Verified library code'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
+  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=arrowsOfBlock(id),nameOf=x=>boardBlocks()[x]?.name||x,shown=arrows.slice(0,40);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${shown.map(a=>`${esc(a.type||'calls')} · ${esc(a.endpoint||`${nameOf(a.source??a.from)} → ${nameOf(a.target??a.to)}`)}${a.status?` · ${esc(a.status)}`:''}`).join('<br>')||'No connections'}${arrows.length>shown.length?`<br><span class="muted">+${arrows.length-shown.length} more</span>`:''}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':'Verified library code'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
   function record(prompt,data){const entry={prompt,at:new Date().toISOString(),tokens:Math.max(1,Math.ceil(prompt.trim().split(/\s+/).length*1.35)),result:data?.result?.message||data?.result?.id||'Command completed',kind:'prompt'};state.log.unshift(entry);state.log=state.log.slice(0,100);state.lastPrompt=prompt;localStorage.setItem('plovane-prompt-history',JSON.stringify(state.log));$('#token-count').textContent=`${state.log.reduce((n,x)=>n+x.tokens,0)} tokens`;$('#change-count').textContent=`${state.log.length} recent ${state.log.length===1?'change':'changes'}`;render()}
   /**
    * Input: command (string), confirm (boolean), prompt (string)
@@ -649,8 +1231,64 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-20
    */
-  async function runCommand(command,confirm=false,prompt=command){if(/^\/history$/i.test(command.trim()))return showHistory();try{const data=await request('command',{method:'POST',body:JSON.stringify({command,confirm})});if(data.status==='needs_confirmation'){openModal('Review before applying',`<p>${esc(data.message||'This command needs confirmation.')}</p><pre>${esc(JSON.stringify(data.preview||{},null,2))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-command" data-command="${esc(command)}">Review & apply</button></div>`,'CONFIRMATION REQUIRED');return}record(prompt,data);await refresh();const changed=Object.keys(data.changes||{}).length>0;if(!changed&&data.result&&!(data.result.diff||data.diff)){openModal(command.split(' ').slice(0,2).join(' '),`${data.notes?`<div class="row">${esc([].concat(data.notes).join(' '))}</div>`:''}<pre>${esc(JSON.stringify(data.result,null,2))}</pre>`,'RESULT');return}toast(resultSentence(command,data.result));const result=data.result||{};if(result.diff||data.diff){const diff=result.diff||data.diff,next=result.next||'';openModal('Review generated changes',`<p>Review this generated diff before it changes project files. Affected tests run in the backend sandbox.</p><pre>${esc(diff)}</pre>${result.tests?`<div class="row">Tests · ${result.tests.passed===false?'failed':'passed'} · ${esc(JSON.stringify(result.tests))}</div>`:''}<div class="modal-actions"><button class="secondary" data-action="close-modal">Keep reviewing</button>${next.startsWith('/compile apply')?`<button data-action="apply-compile" data-command="${esc(next)}">Approve & apply</button>`:''}</div>`,'GENERATED CODE');}}catch(e){toast(e.message,true)}}
-  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}return false}}
+  async function runCommand(command,confirm=false,prompt=command){if(/^\/history$/i.test(command.trim()))return showHistory();try{const data=await request('command',{method:'POST',body:JSON.stringify({command,confirm})});if(data.status==='needs_confirmation'){openModal('Review before applying',`<p>${esc(data.message||'This command needs confirmation.')}</p><pre>${esc(JSON.stringify(data.preview||{},null,2))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-command" data-command="${esc(command)}">Review & apply</button></div>`,'CONFIRMATION REQUIRED');return}record(prompt,data);await refresh();const changed=Object.keys(data.changes||{}).length>0;if(!changed&&data.result&&!(data.result.diff||data.diff)){const view=resultView(command,data.result);if(view&&/^\/(rank|discover)\b/.test(command.trim())){quietCard(command,view);return}openModal(command.split(' ').slice(0,2).join(' '),`${data.notes?`<div class="row">${esc([].concat(data.notes).join(' '))}</div>`:''}${view?`${view}<details class="rv-raw"><summary>Raw result</summary><pre>${esc(JSON.stringify(data.result,null,2))}</pre></details>`:`<pre>${esc(JSON.stringify(data.result,null,2))}</pre>`}`,'RESULT');return}toast(resultSentence(command,data.result));const result=data.result||{};if(result.diff||data.diff){const diff=result.diff||data.diff,next=result.next||'';openModal('Review generated changes',`<p>Review this generated diff before it changes project files. Affected tests run in the backend sandbox.</p><pre>${esc(diff)}</pre>${result.tests?`<div class="row">Tests · ${result.tests.passed===false?'failed':'passed'} · ${esc(JSON.stringify(result.tests))}</div>`:''}<div class="modal-actions"><button class="secondary" data-action="close-modal">Keep reviewing</button>${next.startsWith('/compile apply')?`<button data-action="apply-compile" data-command="${esc(next)}">Approve & apply</button>`:''}</div>`,'GENERATED CODE');}}catch(e){toast(e.message,true)}}
+  /**
+   * Input: text (string | false)
+   * Output: void
+   * Processing: The card on the board while a project opens: what is happening, then it fades once the board is drawn.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function boardLoading(text){const card=$('#board-loading');if(!card)return;if(text===false){card.classList.add('done');setTimeout(()=>card.remove(),400);return}$('#board-loading-text').textContent=text}
+  // Input: none  Output: none  Processing: A small note on the board naming the build-output folders (dist/, build/) left out, so a package that only ships built code is not missing without a word.
+  function showHiddenNote(){const host=$('.canvas-hint');if(!host)return;let note=$('#hidden-build-note');const list=state.data?.hidden_build||[];
+    if(!list.length){note?.remove();return}if(!note){note=document.createElement('span');note.id='hidden-build-note';note.className='hidden-build-note';host.append(note)}
+    const total=list.reduce((n,r)=>n+r.files,0),first=list[0].folder,where=list.length===1?`${first}/`:`${first}/ and ${list.length-1} more folder${list.length>2?'s':''}`;
+    note.textContent=` · ${total} file${total===1?'':'s'} in ${where} hidden (build output)`;note.title=list.map(r=>`${r.folder}/: ${r.files} code file${r.files===1?'':'s'}`).join('\n')}
+  /**
+   * Input: none
+   * Output: Promise<object|null>
+   * Processing: The open whiteboard's data, or null when the tab changed while it was on its way: an answer asked for
+   *   before a tab switch (the first load's, a poll's, autoImport's) can land after the new tab's own answer, and drawn
+   *   then it put the main board under the File explorer tab, or the File explorer under the main board's rules. When
+   *   the first import finishes after a tab switch, the open tab is asked again (its first answer may predate the import);
+   *   a dropped answer still starts that import, so the open tab is drawn at once rather than after it.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  async function boardOfTab(){const asked=tabs.active,data=await request('board');return tabs.active===asked?data:null}
+  async function refresh(){const asked=tabs.active;try{const fresh=await boardOfTab();if(!fresh)return await autoImport()?refresh():true;const whose=`${fresh.project||''}|${asked}`;if(refresh.whose&&refresh.whose!==whose)forgetGroups();refresh.whose=whose;state.data=fresh;state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;const importing=autoImport.started?null:autoImport();try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();
+      // The board shows as soon as it is read; the project sync (POST explorer, seconds on a big project) runs behind it and
+      // redraws when done. Only a board with nothing on it yet keeps the loading card, saying what is happening.
+      const empty=!Object.keys(rawBlocks()).length;if(!(importing&&empty))boardLoading(false);  // autoImport words the card only when the sync is slow (not for an unchanged project); a stale reply (data.stale) is drawn like any other
+      if(importing)importing.then(async ok=>{if(ok&&tabs.active===asked){await refresh();if(empty)fit()}else boardLoading(false)});return true}catch(e){if(tabs.active!==asked)return false;const ofTab=d=>d&&(!d.file||d.file===tabs.active)?d:null;let cached=state.data&&!state.demo?ofTab(state.data):null;if(!cached){try{cached=ofTab(JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null'))}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
+  /**
+   * Input: on (boolean)
+   * Output: void
+   * Processing: Full screen view: only the whiteboard, filling the screen (the browser's full screen when it allows), fitted to the project, with the cursor and the exit button fading while the mouse rests. Esc, F or the button leave it.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function relax(on){const body=document.body;if(on===body.classList.contains('relax'))return;body.classList.toggle('relax',on);body.classList.toggle('relax-idle',false);$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));
+    if(on){const el=document.documentElement;if(el.requestFullscreen&&!document.fullscreenElement)el.requestFullscreen().catch(()=>{});relaxIdle()}
+    else{clearTimeout(relax.timer);if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}
+    viewCache=null;requestAnimationFrame(()=>{viewCache=null;render();fit(true)})}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: In full screen view, show the cursor and exit button on movement and fade them after three quiet seconds.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function relaxIdle(){if(!document.body.classList.contains('relax'))return;document.body.classList.toggle('relax-idle',false);clearTimeout(relax.timer);relax.timer=setTimeout(()=>document.body.classList.toggle('relax-idle',true),3000)}
+  /**
+   * Input: target (Element)
+   * Output: boolean
+   * Processing: True while the person is typing in a text box, where ⌘Z and ⇧⌘Z undo the typing instead of the board.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function typing(target){return !!target&&(['INPUT','TEXTAREA','SELECT'].includes(target.tagName)||target.isContentEditable)}
   /**
    * Input: action (string)
    * Output: Promise<void>
@@ -658,7 +1296,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-21
    */
-  async function history(action){try{const data=await request(action,{method:'POST',body:'{}'});await refresh();toast(resultSentence(`/${action}`,data?.result||data))}catch(e){toast(e.message,true)}}
+  async function history(action){if(history.busy)return;history.busy=true;try{const data=await request(action,{method:'POST',body:'{}'});await refresh();toast(resultSentence(`/${action}`,data?.result||data))}catch(e){toast(e.message,true)}finally{history.busy=false}}
   /**
    * Input: command (string), result (object)
    * Output: string
@@ -697,36 +1335,65 @@ Date: 2026-11-14
   function applyLayout(){const root=document.documentElement;root.style.setProperty('--sidebar-width',`${layout.sideWidth}px`);root.style.setProperty('--sidebar-visible-width',`${layout.sideOpen?layout.sideWidth:0}px`);root.style.setProperty('--prompt-height',`${layout.bottomOpen?layout.bottomHeight:0}px`);root.style.setProperty('--corner-overlap',`${layout.sideOpen&&layout.bottomOpen?layout.overlap:0}px`);$('#sidebar').classList.toggle('collapsed',!layout.sideOpen);$('.prompt-dock').classList.toggle('closed',!layout.bottomOpen);const reopen=$('#prompt-reopen');if(reopen)reopen.hidden=layout.bottomOpen;if(!layout.bottomOpen){$('#cli-panel').classList.remove('open');$('.prompt-dock').classList.remove('cli-open');document.body.classList.remove('cli-open');const button=$('[data-action="toggle-cli"]');button.classList.remove('active');button.setAttribute('aria-expanded','false')}localStorage.setItem('plovane-whiteboard-layout',JSON.stringify(layout))}
   function toggleSide(){layout.sideOpen=!layout.sideOpen;applyLayout()}
   function toggleBottom(){layout.bottomOpen=!layout.bottomOpen;applyLayout()}
-  function setTheme(theme){document.body.dataset.theme=theme;localStorage.setItem('plovane-theme',theme);updateGrid()}
-  const accents={red:['#D94A4A','#FCE8E6'],white:['#B7BDC8','#F2F3F5'],orange:['#E77928','#FFF0E3'],yellow:['#FCCE03','#FFF6CC'],green:['#25845F','#E7F5ED'],blue:['#397BD1','#E8F1FE'],purple:['#7357E8','#F0EDFF'],tan:['#A87845','#F5EBDD']};
+  // setTheme: Input theme name (light, dark or plovane). Output none. Processing marks the body, remembers the choice, gives the Plovane theme its gold accent and repaints the grid. Changed by: Claude Code. Date: 2026-12-16
+  function setTheme(theme){if(!['light','dark','plovane'].includes(theme))theme='light';document.body.dataset.theme=theme;localStorage.setItem('plovane-theme',theme);if(theme==='plovane')setAccent('gold');else if(localStorage.getItem('plovane-accent')==='gold')setAccent('purple');gridPaint.key='';updateGrid();$$('[data-theme-pick]').forEach(b=>{const on=b.dataset.themePick===theme;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))})}
+  const accents={red:['#D94A4A','#FCE8E6'],white:['#B7BDC8','#F2F3F5'],orange:['#E77928','#FFF0E3'],yellow:['#FCCE03','#FFF6CC'],green:['#25845F','#E7F5ED'],blue:['#397BD1','#E8F1FE'],purple:['#7357E8','#F0EDFF'],tan:['#A87845','#F5EBDD'],gold:['#B0852F','#F6EDD9']};
   function setAccent(name){const colors=accents[name]||accents.purple;document.documentElement.style.setProperty('--accent',colors[0]);document.documentElement.style.setProperty('--accent-soft',colors[1]);localStorage.setItem('plovane-accent',name)}
-  function openSettings(){const dark=document.body.dataset.theme==='dark',selected=localStorage.getItem('plovane-accent')||'purple';openModal('Settings',`<button class="library-link" data-action="connections">AI providers and API keys…</button><label class="settings-row" for="theme-toggle"><span><b>Dark mode</b><br><small>Use a darker whiteboard appearance.</small></span><input class="theme-switch" id="theme-toggle" type="checkbox" ${dark?'checked':''}></label><div class="settings-section"><b>Theme color</b><small>Choose your accent color.</small><div class="theme-colors">${Object.entries(accents).map(([name,colors])=>`<button class="theme-color ${selected===name?'selected':''}" type="button" data-theme-color="${name}" aria-pressed="${selected===name}" title="${name[0].toUpperCase()+name.slice(1)}"><span style="--swatch:${colors[0]}"></span>${name[0].toUpperCase()+name.slice(1)}</button>`).join('')}</div></div><div class="settings-section"><b>Grid</b><label class="settings-row" for="grid-toggle"><span>Show grid</span><input class="theme-switch" id="grid-toggle" type="checkbox" ${preferences.gridVisible?'checked':''}></label><label class="settings-control">Spacing <output>${preferences.gridSpacing}px</output><input id="grid-spacing" type="range" min="12" max="36" step="2" value="${preferences.gridSpacing}"></label><label class="settings-control">Contrast <output>${Math.round(preferences.gridContrast*100)}%</output><input id="grid-contrast" type="range" min="25" max="100" step="5" value="${Math.round(preferences.gridContrast*100)}"></label></div><div class="settings-section"><b>Canvas behavior</b><label class="settings-control">Zoom sensitivity <output>${Math.round(preferences.zoomSensitivity*100)}%</output><input id="zoom-sensitivity" type="range" min="50" max="200" step="10" value="${Math.round(preferences.zoomSensitivity*100)}"></label><label class="settings-control">Pan gesture<select id="pan-mode"><option value="drag" ${preferences.panMode==='drag'?'selected':''}>Drag canvas</option><option value="space" ${preferences.panMode==='space'?'selected':''}>Space + drag</option></select></label></div><div class="settings-section"><b>Code display</b><label class="settings-control">Font size <output>${preferences.codeFontSize}px</output><input id="code-font-size" type="range" min="10" max="20" step="1" value="${preferences.codeFontSize}"></label><label class="settings-control">Syntax theme<select id="code-theme"><option value="auto" ${preferences.codeTheme==='auto'?'selected':''}>Match appearance</option><option value="light" ${preferences.codeTheme==='light'?'selected':''}>Light</option><option value="dark" ${preferences.codeTheme==='dark'?'selected':''}>Dark</option></select></label></div>`,'')}
+  function openSettings(){const theme=document.body.dataset.theme||'light',selected=localStorage.getItem('plovane-accent')||'purple';openModal('Settings',`<button class="library-link" data-action="connections">AI providers and API keys…</button><div class="settings-section"><b>Appearance</b><small>Plovane is warm paper and gold, like the logo.</small><div class="theme-picks">${[['light','Light'],['dark','Dark'],['plovane','Plovane']].map(([k,l])=>`<button type="button" class="theme-pick ${theme===k?'selected':''}" data-theme-pick="${k}" aria-pressed="${theme===k}"><i class="tp-${k}"></i>${l}</button>`).join('')}</div></div><div class="settings-section"><b>Theme color</b><small>Choose your accent color.</small><div class="theme-colors">${Object.entries(accents).map(([name,colors])=>`<button class="theme-color ${selected===name?'selected':''}" type="button" data-theme-color="${name}" aria-pressed="${selected===name}" title="${name[0].toUpperCase()+name.slice(1)}"><span style="--swatch:${colors[0]}"></span>${name[0].toUpperCase()+name.slice(1)}</button>`).join('')}</div></div><div class="settings-section"><b>Grid</b><label class="settings-row" for="grid-toggle"><span>Show grid</span><input class="theme-switch" id="grid-toggle" type="checkbox" ${preferences.gridVisible?'checked':''}></label><label class="settings-control">Spacing <output>${preferences.gridSpacing}px</output><input id="grid-spacing" type="range" min="12" max="36" step="2" value="${preferences.gridSpacing}"></label><label class="settings-control">Contrast <output>${Math.round(preferences.gridContrast*100)}%</output><input id="grid-contrast" type="range" min="25" max="100" step="5" value="${Math.round(preferences.gridContrast*100)}"></label></div><div class="settings-section"><b>Canvas behavior</b><label class="settings-control">Zoom sensitivity <output>${Math.round(preferences.zoomSensitivity*100)}%</output><input id="zoom-sensitivity" type="range" min="50" max="200" step="10" value="${Math.round(preferences.zoomSensitivity*100)}"></label><label class="settings-control">Pan gesture<select id="pan-mode"><option value="drag" ${preferences.panMode==='drag'?'selected':''}>Drag canvas</option><option value="space" ${preferences.panMode==='space'?'selected':''}>Space + drag</option></select></label></div><div class="settings-section"><b>Code display</b><label class="settings-control">Font size <output>${preferences.codeFontSize}px</output><input id="code-font-size" type="range" min="10" max="20" step="1" value="${preferences.codeFontSize}"></label><label class="settings-control">Syntax theme<select id="code-theme"><option value="auto" ${preferences.codeTheme==='auto'?'selected':''}>Match appearance</option><option value="light" ${preferences.codeTheme==='light'?'selected':''}>Light</option><option value="dark" ${preferences.codeTheme==='dark'?'selected':''}>Dark</option></select></label></div>`,'')}
   function bottomResizeBounds(){const header=$('.topbar').getBoundingClientRect().height,chat=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chat-h'))||0,available=Math.max(0,innerHeight-header-chat),min=Math.min(PROMPT_MIN,Math.max(80,available*.45)),canvasMin=Math.min(220,Math.max(0,available-min));return{min,max:Math.max(min,available-canvasMin)}}
   function bindBottomResize(handle){let drag=null;const stop=e=>{if(!drag||(e?.pointerId!=null&&e.pointerId!==drag.id))return;drag=null;window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',stop,true);window.removeEventListener('pointercancel',stop,true);window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',onVisibility)};const move=e=>{if(!drag||e.pointerId!==drag.id)return;drag.lastY=e.clientY;const bounds=bottomResizeBounds();layout.bottomOpen=true;layout.bottomHeight=Math.max(bounds.min,Math.min(bounds.max,drag.height+drag.y-e.clientY));applyLayout()};const onVisibility=()=>{if(document.hidden)stop()};const resize=()=>{const height=bottomResizeBounds(),next=Math.max(height.min,Math.min(height.max,layout.bottomHeight));if(next!==layout.bottomHeight){layout.bottomHeight=next;if(drag){drag.height=next;drag.y=drag.lastY}applyLayout()}};handle.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();drag={id:e.pointerId,y:e.clientY,lastY:e.clientY,height:layout.bottomHeight};try{handle.setPointerCapture(e.pointerId)}catch(_){}window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',stop,true);window.addEventListener('pointercancel',stop,true);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',onVisibility)});window.addEventListener('resize',resize);new ResizeObserver(resize).observe($('.workspace'));resize()}
   function bindPanelResize(handle,kind){if(kind==='bottom'){bindBottomResize(handle);return}let start=null;handle.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();start={x:e.clientX,y:e.clientY,width:layout.sideWidth,height:layout.bottomHeight,overlap:layout.overlap};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!start)return;if(kind==='side'){const width=start.width+e.clientX-start.x;if(width<80){layout.sideOpen=false}else{layout.sideOpen=true;layout.sideWidth=Math.max(180,Math.min(440,width))}}else{layout.overlap=Math.max(0,Math.min(180,start.overlap+start.x-e.clientX))}applyLayout()});const stop=()=>{start=null};handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop)}
   bindPanelResize($('#side-resize'),'side');bindPanelResize($('#bottom-resize'),'bottom');bindPanelResize($('#corner-resize'),'corner');applyLayout();setTheme(localStorage.getItem('plovane-theme')||'light');setAccent(localStorage.getItem('plovane-accent')||'purple');applyCodePreferences();$('#workspace-name').textContent=localStorage.getItem('plovane-workspace-name')||'Payments API';
   function setTab(tab){state.tab=tab;$$('.side-tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));renderSidebar()}
-  function menuClick(action){if(action==='toggle-cli'){const panel=$('#cli-panel'),open=!panel.classList.contains('open'),button=$('[data-action="toggle-cli"]');panel.classList.toggle('open',open);$('.prompt-dock').classList.toggle('cli-open',open);document.body.classList.toggle('cli-open',open);button.classList.toggle('active',open);button.setAttribute('aria-expanded',String(open));if(open)$('#cli-panel iframe').contentWindow.postMessage({type:'plovane-cli-focus'},location.origin)}else if(action==='home'){if(window.plovaneDesktop?.goHome)window.plovaneDesktop.goHome().catch(error=>toast(error.message,true));else toast('Home page opens inside the Plovane desktop app.',true)}else if(action==='undo'||action==='redo')history(action);else if(action==='zoom-in')zoomAt(state.scale*1.18);else if(action==='zoom-out')zoomAt(state.scale/1.18);else if(action==='fit')fit(true);else if(action==='toggle-sidebar')toggleSide();else if(action==='toggle-bottom-bar')toggleBottom();else if(action==='settings')openSettings();else if(action==='edit-workspace-name'){const current=$('#workspace-name').textContent,name=prompt('Workspace name',current);if(name?.trim()){const value=name.trim();$('#workspace-name').textContent=value;localStorage.setItem('plovane-workspace-name',value)}}else if(action==='close-modal')$('#modal').close();else if(action==='snapshot')runCommand('/snapshot "whiteboard snapshot"');else if(action==='import')runCommand('/project import');else if(action==='new-file'){const path=prompt('New file path','src/new_module.py');if(path)runCommand(`/file create ${path}`)}else if(action==='save')runCommand('/snapshot "whiteboard snapshot"');else if(action==='github')showGit();else if(action==='human-edit'){const note=prompt('Describe the edit you made by hand','Manual edit');if(note!==null)runCommand(`/snapshot "human edit: ${(note||'manual edit').replaceAll('"','\'')}"`)}else if(action==='commands'||action==='command-list')showCommands();else if(action==='history')showHistory();else if(action==='shortcuts')openModal('Keyboard shortcuts','<div class="row">Enter · Run prompt</div><div class="row">/ · Browse slash commands</div><div class="row">/filetree · Toggle the file tree sidebar (closed by default)</div><div class="row">/whiteboards · Open Mission Control</div><div class="row">⌃⇧ Space · Toggle Mission Control (all whiteboards)</div><div class="row">⌘ Z · Undo</div><div class="row">⇧ ⌘ Z · Redo</div><div class="row">Scroll · Zoom canvas</div><div class="row">Drag canvas · Pan</div><div class="row">Drag a block\'s title bar · Move it into a folder or service (moves the file too)</div><div class="row">Drag a block\'s edge dot · Connect it to another block</div>','HELP');else if(action==='about')openModal('Plovane Whiteboard','<p>An agentic coding workspace. Verified library code, the project graph, and your prompts meet on one infinite canvas.</p>','ABOUT');else if(action==='attach')showAttach();else if(action==='sidebar-menu')openModal('Workspace options','<button data-command="/project import">Import existing project</button> &nbsp; <button data-command="/history">View project history</button>','WORKSPACE');else if(action==='approve-change'){$('#modal').close();toast('Approval flow requires a previewed compile. Use /compile then /compile apply.')}else if(action==='connect'&&state.selected){const from=state.selected,to=prompt('Connect to block (name or id):');if(to)runCommand(`/connect ${from} -> ${to} --type api`)}else if(action==='edit'&&state.selected){const b=state.data.board.blocks[state.selected],name=prompt('New block name',b?.name||'');if(name)runCommand(`/block rename ${state.selected} "${name}"`)}else if(action==='info'&&state.selected)openBlock(state.selected);else if(action==='open-code'&&state.selected)showCode(state.selected)}
+  function menuClick(action){if(action==='toggle-cli'){const panel=$('#cli-panel'),open=!panel.classList.contains('open'),button=$('[data-action="toggle-cli"]');panel.classList.toggle('open',open);$('.prompt-dock').classList.toggle('cli-open',open);document.body.classList.toggle('cli-open',open);button.classList.toggle('active',open);button.setAttribute('aria-expanded',String(open));if(open)$('#cli-panel iframe').contentWindow.postMessage({type:'plovane-cli-focus'},location.origin)}else if(action==='home'){if(window.plovaneDesktop?.goHome)window.plovaneDesktop.goHome().catch(error=>toast(error.message,true));else toast('Home page opens inside the Plovane desktop app.',true)}else if(action==='relax')relax(!document.body.classList.contains('relax'));else if(action==='undo'||action==='redo')history(action);else if(action==='zoom-in')zoomAt(state.scale*1.18);else if(action==='zoom-out')zoomAt(state.scale/1.18);else if(action==='fit')fit(true);else if(action==='toggle-sidebar')toggleSide();else if(action==='toggle-bottom-bar')toggleBottom();else if(action==='settings')openSettings();else if(action==='edit-workspace-name'){const current=$('#workspace-name').textContent,name=prompt('Workspace name',current);if(name?.trim()){const value=name.trim();$('#workspace-name').textContent=value;localStorage.setItem('plovane-workspace-name',value)}}else if(action==='close-modal')$('#modal').close();else if(action==='snapshot')runCommand('/snapshot "whiteboard snapshot"');else if(action==='import')runCommand('/project import');else if(action==='new-file'){const path=prompt('New file path','src/new_module.py');if(path)runCommand(`/file create ${path}`)}else if(action==='save')runCommand('/snapshot "whiteboard snapshot"');else if(action==='github')showGit();else if(action==='human-edit'){const note=prompt('Describe the edit you made by hand','Manual edit');if(note!==null)runCommand(`/snapshot "human edit: ${(note||'manual edit').replaceAll('"','\'')}"`)}else if(action==='commands'||action==='command-list')showCommands();else if(action==='history')showHistory();else if(action==='shortcuts')openModal('Keyboard shortcuts','<div class="row">Enter · Run prompt</div><div class="row">/ · Browse slash commands</div><div class="row">/filetree · Toggle the file tree sidebar (closed by default)</div><div class="row">/whiteboards · Open Mission Control</div><div class="row">⌃⇧ Space · Toggle Mission Control (all whiteboards)</div><div class="row">⌘ Z · Undo</div><div class="row">⇧ ⌘ Z or ⌘ Y · Redo</div><div class="row">In a text box, ⌘ Z undoes your typing</div><div class="row">Scroll · Zoom canvas</div><div class="row">Drag canvas · Pan</div><div class="row">Drag a block\'s title bar · Move it into a folder or service (moves the file too)</div><div class="row">Drag a block\'s edge dot · Connect it to another block</div>','HELP');else if(action==='about')openModal('Plovane Whiteboard','<p>An agentic coding workspace. Verified library code, the project graph, and your prompts meet on one infinite canvas.</p>','ABOUT');else if(action==='attach')showAttach();else if(action==='sidebar-menu')openModal('Workspace options','<button data-command="/project import">Import existing project</button> &nbsp; <button data-command="/history">View project history</button>','WORKSPACE');else if(action==='approve-change'){$('#modal').close();toast('Approval flow requires a previewed compile. Use /compile then /compile apply.')}else if(action==='connect'&&state.selected){const from=state.selected,to=prompt('Connect to block (name or id):');if(to)runCommand(`/connect ${from} -> ${to} --type api`)}else if(action==='edit'&&state.selected){const b=state.data.board.blocks[state.selected],name=prompt('New block name',b?.name||'');if(name)runCommand(`/block rename ${state.selected} "${name}"`)}else if(action==='info'&&state.selected)openBlock(state.selected);else if(action==='open-code'&&state.selected)showCode(state.selected)}
   function showCommands(){const list=state.commands;openModal('Slash commands',list.length?list.map(c=>`<div class="row"><code>${esc(c.command)}</code> <span class="muted">${esc(c.summary||'')}</span><br><button data-run-example="${esc(c.example||c.command)}">${esc(c.example||c.command)}</button></div>`).join(''):'<p>Connect to the whiteboard backend to load its full command reference.</p>','COMMAND REFERENCE')}
   async function showHistory(){try{const result=await request('log?last=100'),entries=result.entries||[];const rows=entries.map(x=>({prompt:x.args?.prompt||x.op||'Operation',tokens:x.args?.token_usage?.input_tokens||0,at:x.at,kind:x.op==='prompt.provenance'?'Prompt':'operation'}));const all=[...state.log,...rows].sort((a,b)=>new Date(b.at||0)-new Date(a.at||0));openModal('Project history',all.map(x=>`<div class="row"><b>${x.kind==='human'?'Human edit':x.kind==='operation'?'Backend operation':'Prompt'}</b> · ${esc(x.tokens||0)} tokens<br>${esc(x.prompt||'')}<br><span class="muted">${x.at?new Date(x.at).toLocaleString():''}</span></div>`).join('')||'<p>No project changes recorded yet.</p>','SERVER HISTORY')}catch(error){toast(error.message,true)}}
   function handleAction(node){if(extraAction(node))return;if(node.dataset.action==='confirm-prompt-plan')applyPromptPlan(node.dataset.planId,true);else if(node.dataset.action==='confirm-command'||node.dataset.action==='apply-compile')runCommand(node.dataset.command,node.dataset.action==='confirm-command'||node.dataset.action==='apply-compile');else if(node.dataset.command)runCommand(node.dataset.command);else if(node.dataset.action)menuClick(node.dataset.action);else if(node.dataset.runExample)runCommand(node.dataset.runExample)}
   function resizePrompt(){const t=$('#prompt-input');t.style.height='auto';t.style.height=`${Math.min(78,t.scrollHeight)}px`}
-  function autocomplete(){const input=$('#prompt-input'),box=$('#autocomplete'),v=input.value;if(!v.startsWith('/')){box.hidden=true;return}const groupAliases={blocks:'block',endpoints:'endpoint',layers:'layer',agents:'agent',services:'service',files:'file',folders:'folder',arrows:'arrow',templates:'template',connections:'connection'};const normalize=value=>{const [head,...tail]=value.toLowerCase().split(/\s+/);return [`/${groupAliases[head.slice(1)]||head.slice(1)}`,...tail].join(' ')};const q=normalize(v);const isGroupQuery=[...Object.keys(groupAliases),...Object.values(groupAliases)].includes(q.slice(1));const limit=isGroupQuery?30:9;const list=state.commands.filter(c=>normalize(c.command).startsWith(q)||c.command.toLowerCase().includes(v.toLowerCase())||c.summary?.toLowerCase().includes(v.toLowerCase())).slice(0,limit);box.innerHTML=(list.length?list.map(c=>`<button data-example="${esc(c.example||c.command)}"><span>${esc(c.command)} <small>${esc(c.summary||'')}</small></span><small>↵</small></button>`):[`/rank "${esc(v.slice(1))}" --k 5`].map(c=>`<button data-example="${esc(c)}"><span>${esc(c)} <small>Search verified library</small></span><small>↵</small></button>`)).join('');box.hidden=false;$$('button',box).forEach(b=>b.onclick=()=>{input.value=b.dataset.example;box.hidden=true;input.focus()})}
+  /**
+   * Input: typed (string), limit (number)
+   * Output: object[]
+   * Processing: Commands close to a mistyped one ("/blok" finds /block ...): the first word within two letters of a command's.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function nearCommands(typed,limit){const head=typed.slice(1).toLowerCase().split(/\s+/)[0];if(head.length<2)return[];
+    const dist=(a,b)=>{const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]};
+    return state.commands.map(c=>({c,d:dist(head,c.command.slice(1).split(' ')[0].toLowerCase())})).filter(x=>x.d<=Math.min(2,Math.floor(head.length/2))).sort((x,y)=>x.d-y.d).slice(0,limit).map(x=>x.c)}
+  /**
+   * Input: box (HTMLElement)
+   * Output: void
+   * Processing: Sit the command menu right above the prompt box, lined up with it.
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  function placeMenu(box){const r=document.querySelector('.prompt-box')?.getBoundingClientRect();if(!r||!r.width)return;box.style.left=`${r.left}px`;box.style.bottom=`${innerHeight-r.top+6}px`;box.style.width=`${Math.min(620,r.width)}px`}
+  function autocomplete(){const input=$('#prompt-input'),box=$('#autocomplete'),v=input.value;if(!v.startsWith('/')){box.hidden=true;return}const groupAliases={blocks:'block',endpoints:'endpoint',layers:'layer',agents:'agent',services:'service',files:'file',folders:'folder',arrows:'arrow',templates:'template',connections:'connection'};const normalize=value=>{const [head,...tail]=value.toLowerCase().split(/\s+/);return [`/${groupAliases[head.slice(1)]||head.slice(1)}`,...tail].join(' ')};const q=normalize(v);const isGroupQuery=[...Object.keys(groupAliases),...Object.values(groupAliases)].includes(q.slice(1));const limit=isGroupQuery?30:9;const list=state.commands.filter(c=>normalize(c.command).startsWith(q)||c.command.toLowerCase().includes(v.toLowerCase())||c.summary?.toLowerCase().includes(v.toLowerCase())).slice(0,limit);const shown=list.length?list:nearCommands(v,limit);box.innerHTML=(shown.length?shown.map(c=>`<button data-example="${esc(c.example||c.command)}"><span>${esc(c.command)} <small>${esc(c.summary||'')}</small></span><small>↵</small></button>`):[`/rank "${esc(v.slice(1))}" --k 5`].map(c=>`<button data-example="${esc(c)}"><span>${esc(c)} <small>Search verified library</small></span><small>↵</small></button>`)).join('');box.hidden=false;placeMenu(box);$$('button',box).forEach(b=>b.onclick=()=>{input.value=b.dataset.example;box.hidden=true;input.focus()})}
   function closeMenus(){ $$('.menu-wrap').forEach(w=>{w.classList.remove('open');$('.menu-trigger',w).setAttribute('aria-expanded','false')}) }
   function openMenu(wrap){closeMenus();wrap.classList.add('open');$('.menu-trigger',wrap).setAttribute('aria-expanded','true')}
   document.addEventListener('click',e=>{const trigger=e.target.closest('.menu-trigger');if(trigger){const wrap=trigger.closest('.menu-wrap');if(wrap.classList.contains('open'))closeMenus();else openMenu(wrap);return}if(!e.target.closest('.menu-wrap'))closeMenus();const tab=e.target.closest('.side-tab');if(tab)setTab(tab.dataset.tab);const action=e.target.closest('[data-action],[data-command],[data-run-example]');if(action)handleAction(action);if(e.target.id==='canvas-viewport'||e.target.id==='connections'||e.target.id==='blocks'){hidePopup();state.selected=null;render()}});
+
+  // Tools under the prompt stay folded behind "More": most things are asked of Atlas. Input: click. Output: none.
+  // Processing: toggles the row open, remembering the choice. Changed by: Claude Code. Date: 2026-12-16
+  (()=>{const row=$('.prompt-tools'),more=$('[data-tools-more]');if(!row||!more)return;const set=open=>{row.classList.toggle('open',open);more.setAttribute('aria-expanded',String(open));more.querySelector('span').textContent=open?'Less':'More';localStorage.setItem('plovane-tools-open',open?'1':'')};set(!!localStorage.getItem('plovane-tools-open'));more.addEventListener('click',()=>set(!row.classList.contains('open')))})();
   document.addEventListener('change',e=>{if(e.target.id==='theme-toggle')setTheme(e.target.checked?'dark':'light')});
   $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))$('#modal').close()});
   $('#modal-body').addEventListener('input',e=>{const id=e.target.id;if(id==='grid-spacing'){preferences.gridSpacing=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.gridSpacing}px`;updateGrid()}else if(id==='grid-contrast'){preferences.gridContrast=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`;updateGrid()}else if(id==='zoom-sensitivity'){preferences.zoomSensitivity=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`}else if(id==='code-font-size'){preferences.codeFontSize=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.codeFontSize}px`;applyCodePreferences()}if(['grid-spacing','grid-contrast','zoom-sensitivity','code-font-size'].includes(id))savePreferences()});
   $('#modal-body').addEventListener('change',e=>{const id=e.target.id;if(id==='grid-toggle'){preferences.gridVisible=e.target.checked;updateGrid()}else if(id==='pan-mode')preferences.panMode=e.target.value;else if(id==='code-theme'){preferences.codeTheme=e.target.value;applyCodePreferences()}if(['grid-toggle','pan-mode','code-theme'].includes(id))savePreferences()});
-  $('#modal-body').addEventListener('click',e=>{const button=e.target.closest('[data-theme-color]');if(!button)return;setAccent(button.dataset.themeColor);$$('[data-theme-color]',$('#modal-body')).forEach(item=>{const selected=item===button;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected))})});
+  $('#modal-body').addEventListener('click',e=>{const pick=e.target.closest('[data-theme-pick]');if(pick){setTheme(pick.dataset.themePick);const acc=localStorage.getItem('plovane-accent');$$('[data-theme-color]',$('#modal-body')).forEach(item=>{const on=item.dataset.themeColor===acc;item.classList.toggle('selected',on);item.setAttribute('aria-pressed',String(on))});return}const button=e.target.closest('[data-theme-color]');if(!button)return;setAccent(button.dataset.themeColor);$$('[data-theme-color]',$('#modal-body')).forEach(item=>{const selected=item===button;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected))})});
   $$('.menu-wrap').forEach(wrap=>wrap.addEventListener('pointerenter',()=>{
     if($$('.menu-wrap.open').length)openMenu(wrap)
   }));
   document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenus()});
   const workspaceName=$('#workspace-name');workspaceName.addEventListener('blur',()=>{const value=workspaceName.textContent.trim()||'Payments API';workspaceName.textContent=value;localStorage.setItem('plovane-workspace-name',value)});workspaceName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();workspaceName.blur()}if(e.key==='Escape'){workspaceName.textContent=localStorage.getItem('plovane-workspace-name')||'Payments API';workspaceName.blur()}});
   $('#send-prompt').onclick=submitPrompt;$('#prompt-input').addEventListener('input',()=>{resizePrompt();autocomplete()});$('#prompt-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitPrompt()}if(e.key==='Escape')$('#autocomplete').hidden=true});$('#autocomplete').onclick=e=>{const b=e.target.closest('[data-example]');if(b){$('#prompt-input').value=b.dataset.example;$('#autocomplete').hidden=true;$('#prompt-input').focus()}};
+  $('#minimap')?.addEventListener('click',miniJump);
   const viewport=$('#canvas-viewport');viewport.addEventListener('wheel',e=>{e.preventDefault();state.fitted=false;const r=viewport.getBoundingClientRect(),top=focusEntry();if(top.leaf&&!e.ctrlKey&&!e.metaKey){nest.target=null;state.x-=e.deltaX;state.y-=e.deltaY;applyCamera();return}zoomAt(state.scale*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*preferences.zoomSensitivity),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+  // A double-click zooms; it must not also select the words under it (or, after the redraw, the whole page). Text in
+  // the code reader, panels and inputs stays selectable.
+  const SELECTABLE='input,textarea,select,[contenteditable],.code-editor,.cv-root,.cv-line,.op-reader,pre,code';
+  viewport.addEventListener('mousedown',e=>{if(e.detail>1&&!e.target.closest(SELECTABLE))e.preventDefault()},true);
+  viewport.addEventListener('dblclick',e=>{if(e.target.closest(SELECTABLE))return;const s=getSelection();if(s&&!s.isCollapsed&&(viewport.contains(s.anchorNode)||viewport.contains(s.focusNode)))s.removeAllRanges()},true);
   viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.zoom-controls,.minimap,.selection-popup,.focus-bar,button,.code-editor')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
   viewport.addEventListener('pointermove',e=>{const d=state.drag;if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;if(!d.moved){d.moved=true;state.fitted=false;viewport.classList.add('panning');viewport.setPointerCapture(d.id);hidePopup()}state.x=d.sx+e.clientX-d.x;state.y=d.sy+e.clientY-d.y;applyTransform()});
   viewport.addEventListener('pointerup',()=>{if(state.drag?.moved){const stop=ev=>{ev.stopPropagation();ev.preventDefault()};window.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',stop,{capture:true}),0)}state.drag=null;viewport.classList.remove('panning')});
@@ -740,9 +1407,11 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   let lastViewport={w:0,h:0};new ResizeObserver(()=>{viewCache={w:viewport.clientWidth||1000,h:viewport.clientHeight||600};const v=viewCache;if(Math.abs(v.w-lastViewport.w)<2&&Math.abs(v.h-lastViewport.h)<2)return;lastViewport=v;if(!state.data||state.fitted===false)return;if(nest.stack.length===1)nest.stack=[];render();fit(false)}).observe(viewport);
-  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();history(e.shiftKey?'redo':'undo')}if(e.key==='/'&&document.activeElement!==$('#prompt-input')){$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});
+  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&document.activeElement!==$('#prompt-input')&&!typing(e.target)){e.preventDefault();$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}/* one key to type a command from the board; the key itself is not typed twice */if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){if(nest.stack.length>1&&blendOK())flyBack(nest.stack.length-2);else if(leave())fit(true)}}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
   const promptHistory=state.history;state.log=promptHistory.slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
-  (async()=>{try{state.commands=(await request('commands')).commands||[]}catch(_){}await loadBoards();await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
+  (async()=>{request('commands').then(d=>{state.commands=d.commands||[]},()=>{});await loadBoards();  // the command list loads beside the board, not before it
+  await refresh();fit();$('.ex-legend')?.setAttribute('tabindex','0');  // explorer.js's overlay legend is a one-line pill until pointed at or focused (whiteboard.css)
+  if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
 
   /* ---- Live updates, AI agents and connectors ---- */
   /**
@@ -804,33 +1473,34 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Subscribe to the server's live events; redraw on every change, whoever made it.
+   * Processing: Subscribe to the server's live events; redraw on every change, whoever made it, and when a widget's live value changes.
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
-  function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN?`?token=${encodeURIComponent(TOKEN)}`:''}`);
+  function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN&&API_ORIGIN!==window.location.origin?`?token=${encodeURIComponent(TOKEN)}`:''}`);  // same origin: the server's httpOnly events cookie signs the stream in, so no token in the URL (or the server log)
     const schedule=()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(refresh,120)};
     source.addEventListener('hello',()=>liveStatus('● Live','on'));
-    source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${e.actor} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${e.actor}: ${e.command||e.op}`);schedule()});
+    source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)}: ${e.command||e.op}`);schedule()});
     source.addEventListener('external',ev=>{const e=JSON.parse(ev.data);pushActivity(e);loadBoards();if(e.board&&e.board!==tabs.active&&e.board!==MAIN_BOARD)return;nest.code={};schedule()});
     source.addEventListener('agent',ev=>agentEvent(JSON.parse(ev.data)));
+    source.addEventListener('widget',()=>schedule());  // a widget's live value or an agent's light changed
     source.onerror=()=>liveStatus('○ Reconnecting…','off')}
   /**
    * Input: event (object)
    * Output: void
-   * Processing: Track an AI run's progress from its live events.
+   * Processing: Track an AI run's progress from its live events (the whiteboard AI shows as Atlas).
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
-  function agentEvent(e){if(e.run){const r=runs[e.run]||(runs[e.run]={id:e.run,agent:e.actor,status:'running',steps:0});if(e.type==='started')Object.assign(r,{provider:e.provider,model:e.model,prompt:e.prompt});if(e.type==='command')r.steps+=1;if(e.type==='finished'){r.status=e.status;toast(`${e.actor} ${e.status==='done'?'finished':e.status}${e.error?`: ${e.error}`:''}`,e.status==='error')}}if(e.type!=='tool')pushActivity(e);if(state.tab==='agents'&&state.data)renderSidebar()}
+  function agentEvent(e){if(e.run){const r=runs[e.run]||(runs[e.run]={id:e.run,agent:e.actor,status:'running',steps:0});if(e.type==='started')Object.assign(r,{provider:e.provider,model:e.model,prompt:e.prompt});if(e.type==='command')r.steps+=1;if(e.type==='finished'){r.status=e.status;toast(`${actorName(e.actor)} ${e.status==='done'?'finished':e.status}${e.error?`: ${e.error}`:''}`,e.status==='error')}}if(e.type!=='tool')pushActivity(e);if(state.tab==='agents'&&state.data)renderSidebar()}
   /**
    * Input: e (object)
    * Output: string
-   * Processing: One activity feed row.
+   * Processing: One activity feed row (the whiteboard AI shows as Atlas).
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-14
    */
-  function activityRow(e){const who=e.actor||'another process',time=e.at?new Date(e.at).toLocaleTimeString():'';let what;if(e.kind==='external')what='Board changed outside this window';else if(e.kind==='agent'){what=e.type==='started'?`Started (${esc(providerLabel(e.provider))}): ${esc(e.prompt||'')}`:e.type==='thought'?esc(e.text||''):e.type==='command'?`${e.ok?'✓':'✗'} <code>${esc(e.command||'')}</code>${e.error?` <span class="muted">${esc(e.error)}</span>`:''}`:e.type==='finished'?`Finished · ${esc(e.status)}${e.summary?` · ${esc(e.summary)}`:''}${e.error?` · ${esc(e.error)}`:''}`:e.type==='token'?`API token issued for ${esc(e.agent)}`:esc(e.type||'')}else what=`<code>${esc(e.command||e.op||'')}</code>`;return `<div class="activity-row ${e.actor&&e.actor!=='user'?'by-agent':''}"><div><b>${esc(who)}</b><span class="muted"> · ${esc(time)}</span></div><div>${what}</div></div>`}
+  function activityRow(e){const who=actorName(e.actor)||'another process',time=e.at?new Date(e.at).toLocaleTimeString():'';let what;if(e.kind==='external')what='Board changed outside this window';else if(e.kind==='agent'){what=e.type==='started'?`Started (${esc(providerLabel(e.provider))}): ${esc(e.prompt||'')}`:e.type==='thought'?esc(e.text||''):e.type==='command'?`${e.ok?'✓':'✗'} <code>${esc(e.command||'')}</code>${e.error?` <span class="muted">${esc(e.error)}</span>`:''}`:e.type==='finished'?`Finished · ${esc(e.status)}${e.summary?` · ${esc(e.summary)}`:''}${e.error?` · ${esc(e.error)}`:''}`:e.type==='token'?`API token issued for ${esc(e.agent)}`:esc(e.type||'')}else what=`<code>${esc(e.command||e.op||'')}</code>`;return `<div class="activity-row ${e.actor&&e.actor!=='user'?'by-agent':''}"><div><b>${esc(who)}</b><span class="muted"> · ${esc(time)}</span></div><div>${what}</div></div>`}
   /**
    * Input: none
    * Output: string
@@ -961,14 +1631,17 @@ Date: 2026-11-14
   // Whiteboards (#72): each is a .plo file (JSON full of commands) in its own tab; download, open, create.
   async function saveBoardFile(){try{const data=await request('board/file');const blob=new Blob([JSON.stringify(data.file,null,1)+'\n'],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=data.name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast(`Saved ${data.file.commands.length} commands to ${data.name}.`)}catch(e){toast(e.message,true)}}
   function boardLabel(file){return file===MAIN_BOARD?'Whiteboard':file===FILE_EXPLORER?'▤ File explorer':file.replace(/\.plo$/,'').split('/').pop()}
-  function renderTabs(){const box=$('#board-tabs');if(!box)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f));
+  function renderTabs(){const box=$('#board-tabs');if(!box)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f)),shared=others.filter(f=>f.startsWith(SHARED_PREFIX)),own=others.filter(f=>!f.startsWith(SHARED_PREFIX));
     const shown=tabs.expanded?[...fixed,...others]:[...fixed,...(fixed.includes(tabs.active)?[]:[tabs.active])];
     box.innerHTML=shown.map(f=>`<span class="board-tab ${f===tabs.active?'active':''} ${f===MAIN_BOARD?'main':''} ${f===FILE_EXPLORER?'explorer':''}" role="tab" aria-selected="${f===tabs.active}"><button data-action="board-tab" data-board="${esc(f)}" title="${esc(f)}">${esc(boardLabel(f))}</button></span>`).join('')
-      +(others.length?`<button class="board-tab-arrow ${tabs.expanded?'open':''}" data-action="board-arrow" aria-expanded="${tabs.expanded}" title="${tabs.expanded?'Hide the other whiteboards':`Show the other whiteboards (${others.length})`}" aria-label="${tabs.expanded?'Hide':'Show'} the other whiteboards">${tabs.expanded?'‹':'›'}${tabs.expanded?'':`<span>${others.length}</span>`}</button>`:'')
+      +(tabs.expanded?(others.length?'<button class="board-tab-arrow open" data-action="board-arrow" aria-expanded="true" title="Hide the other whiteboards" aria-label="Hide the other whiteboards">‹</button>':'')
+        :(own.length?`<button class="board-tab-arrow" data-action="board-arrow" aria-expanded="false" title="Show the other whiteboards (${own.length})" aria-label="Show the other whiteboards">›<span>${own.length}</span></button>`:'')
+        +(shared.length?`<button class="board-tab-arrow shared-chip" data-action="board-arrow" aria-expanded="false" title="Show the shared whiteboards you joined (${shared.length})" aria-label="Show the shared whiteboards (${shared.length})">Shared (${shared.length})</button>`:''))
       +(tabs.expanded?'<button class="board-tab-add" data-action="board-open" title="Open or create a whiteboard" aria-label="Open or create a whiteboard">+</button>':'')}
-  async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active))tabs.active=MAIN_BOARD;renderTabs()}
+  async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active)){tabs.active=MAIN_BOARD;rememberTab();forgetGroups()}renderTabs()}
   async function toggleBoards(){tabs.expanded=!tabs.expanded;if(tabs.expanded)await loadBoards();else renderTabs()}
-  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);if(file!==MAIN_BOARD)tabs.expanded=true;tabs.active=file;nest.stack=[];nest.code={};state.selected=null;renderTabs();await refresh();fit()}
+  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);if(file!==MAIN_BOARD)tabs.expanded=true;if(file!==tabs.active)forgetGroups();tabs.active=file;rememberTab();nest.stack=[];nest.code={};state.selected=null;renderTabs();await refresh();fit()}
+  function rememberTab(){try{localStorage.setItem(ACTIVE_TAB_KEY,tabs.active)}catch(_){}}
   async function openBoardMenu(){let known=[];try{known=(await request('boards')).boards||[]}catch(e){toast(e.message,true);return}tabs.all=known;const rows=known.map(f=>`<button class="board-pick ${f===tabs.active?'open':''}" data-action="board-tab" data-board="${esc(f)}"><b>${esc(boardLabel(f))}</b><small>${esc(f)}${f===MAIN_BOARD?' · main':''}${f===tabs.active?' · showing':''}</small></button>`).join('');openModal('Open a whiteboard',`<p>Each whiteboard is a .plo file in the project. The main one, whiteboard.plo, opens first; the arrow beside it shows the others. They share the project's code and agents.</p><div class="board-picks">${rows}</div><div class="modal-actions"><button class="secondary" data-action="board-import">Import a .plo file…</button><button data-action="board-new">New whiteboard…</button></div>`,'WHITEBOARDS')}
   async function newBoard(fromMission=false){const name=prompt('Name the new whiteboard (saved as NAME.plo in the project):','designs/new');if(!name?.trim())return;try{const data=await request('command',{method:'POST',body:JSON.stringify({command:`/board new ${JSON.stringify(name.trim())}`})});if(fromMission)closeMissionControl();await switchPlo(data.result.board);toast(`Created ${data.result.board}.`)}catch(e){toast(e.message,true)}}
   function importBoardFile(){const input=document.createElement('input');input.type='file';input.accept='.plo,.json';input.onchange=async()=>{const file=input.files[0];if(!file)return;try{const content=await file.text();const name=prompt('Save it in the project as:',file.name.replace(/\.(plo|json)$/,''));if(!name)return;const data=await request('op',{method:'POST',body:JSON.stringify({op:'board.new',args:{path:name.trim(),content}})});await switchPlo(data.result.board);toast(`Opened ${file.name} as ${data.result.board}.`)}catch(e){toast(e.message,true)}};input.click()}
@@ -1004,10 +1677,11 @@ Date: 2026-11-14
     if(a==='attach-path'){const input=$('#prompt-input');input.value=`${input.value.trim()} @${d.path}`.trim()+' ';$('#modal').close();input.focus();resizePrompt();return true}
     if(a==='open-code'&&d.block){showCode(d.block);return true}
     if(a==='scan'){const b=state.selected&&state.data?.board?.blocks?.[state.selected],path=b&&(b.path||b.meta?.file);runCommand(path?`/security scan ${quoteArg(path)}`:'/security scan');return true}  // weak spots show as ⚠ badges on the files
+    if(a==='use-entry'){if($('#modal').open)$('#modal').close();const input=$('#prompt-input');input.value=`/insert ${d.entry} --into `;document.getElementById('rv-quiet')?.setAttribute('hidden','');input.focus();return true}
     if(a==='find-code'){const q=prompt('What code do you need? (searches the verified library)',$('#prompt-input').value.trim()||'retry a failed request');if(q&&q.trim())runCommand(`/rank ${quoteArg(q.trim())} --k 5`);return true}
     if(a==='zoom-into'){hidePopup();flyInto(d.block||state.selected);return true}
-    if(a==='zoom-up'){if(leave())fit(true);return true}
-    if(a==='crumb'){nest.stack=nest.stack.slice(0,Number(d.crumb)+1);state.selected=null;render();fit();fadeIn();return true}
+    if(a==='zoom-up'){if(nest.stack.length>1&&blendOK()){flyBack(nest.stack.length-2);return true}if(leave())fit(true);return true}
+    if(a==='crumb'){flyBack(Number(d.crumb));return true}
     if(a==='switch-board'){switchBoard(d.board);return true}
     if(a==='make-subboard'){const b=actionBlock();if(!b||b.kind!=='folder'){toast('Zoom into a folder first.',true);return true}const sub=createSubBoard(b);toast(`Made "${sub.name}" into a sub-whiteboard.`);switchBoard(sub.id);return true}
     if(a==='open-subboard'){switchBoard(d.board);return true}
@@ -1046,16 +1720,21 @@ Date: 2026-11-14
   $('#mission-control').addEventListener('click',e=>{if(!e.target.closest('.mc-card'))closeMissionControl()})
   /**
    * Input: none
-   * Output: Promise<boolean>
+   * Output: Promise<boolean> (true: the boards changed, redraw)
    * Processing: Put the project's real folders and files on an empty board, once per project; an empty folder gets first-step help instead.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   *   The loading card says "Reading your project's files…" only once the sync has taken 700 ms, then "Laying out N
+   *   files…" (N from the reply) while the board is fetched and drawn; a reply with result.unchanged (no file changed)
+   *   draws nothing new: no loading card, no reload of the board list, false.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
    */
   // The main whiteboard starts empty: it shows what you and your AI build. The project's folders and files live on the
   // File explorer whiteboard, which the server fills from disk and keeps in step (POST explorer starts that, once).
-  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
+  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;const slow=setTimeout(()=>boardLoading('Reading your project’s files…'),700);try{const data=await request('explorer',{method:'POST'});clearTimeout(slow);if(data?.result?.unchanged){autoImport.failures=0;return false}
+    const found=+data?.files_found||0;if(found)boardLoading(`Laying out ${found.toLocaleString()} file${found===1?'':'s'}…`);  // the sync's reply counts the files; drawing them is the wait left
+    await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){clearTimeout(slow);autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
-  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
+  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),refit(){if(!state.data)return;render();if(state.fitted)fit(false)},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
   if(!window.plovaneDesktop?.goHome)$('[data-action="home"]')?.setAttribute('hidden','');  // the home page exists only in the desktop app
 })();

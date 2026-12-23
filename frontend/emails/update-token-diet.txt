@@ -1,0 +1,29 @@
+Subject: {{first_name}}, here is what Plovane saved in testing
+Preview: Thanks for testing Plovane. We measured how many tokens it saves, and wanted you to see the results first.
+
+Hi {{first_name}},
+
+Thank you for testing Plovane with us. Your time and feedback shape what we build, so we wanted you to hear this before anyone else.
+
+Coding agents often read a whole file to change a few lines, and every line they read costs tokens. We wanted to know how much of that Plovane removes, so we measured it on open-source code the system had never seen: 1,725 edit tasks across 44 projects in 17 languages.
+
+Here is what we found.
+
+- 41–75% fewer tokens when editing existing code
+- 66–76% fewer for CI workflows and Dockerfiles
+- About 20% fewer for new helper code in Python, JavaScript and TypeScript
+
+Our first version actually cost more tokens than it saved. The report covers what changed, how we tested it, and where the savings are still small.
+
+If the numbers match what you see in your own projects, or don't, we would like to know. Write to us at info@plovane.com.
+
+Read the results: https://plovane.com/research
+
+Thank you for being one of our first testers,
+The Plovane team
+
+--
+This email was sent from an address that does not accept replies. For questions, write to info@plovane.com.
+You are receiving this because you are a Plovane beta tester.
+Unsubscribe: https://plovane.com/unsubscribe?email={{email}}
+© 2026 Plovane · https://plovane.com

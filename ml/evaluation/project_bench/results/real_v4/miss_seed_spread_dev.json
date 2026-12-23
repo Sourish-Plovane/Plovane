@@ -1,0 +1,75 @@
+{
+  "what": "dev, grep_t3_symbol_miss20, --plovane-callers, --miss-draw task, miss seeds 0-4 (scratchpad spread.py); pooled saving %",
+  "rows": [
+    {
+      "recovery": "baseline",
+      "miss_seed": 0,
+      "misses": 76,
+      "pooled": 21.6
+    },
+    {
+      "recovery": "baseline",
+      "miss_seed": 1,
+      "misses": 70,
+      "pooled": 22.2
+    },
+    {
+      "recovery": "baseline",
+      "miss_seed": 2,
+      "misses": 62,
+      "pooled": 23.7
+    },
+    {
+      "recovery": "baseline",
+      "miss_seed": 3,
+      "misses": 75,
+      "pooled": 21.9
+    },
+    {
+      "recovery": "baseline",
+      "miss_seed": 4,
+      "misses": 71,
+      "pooled": 22.7
+    },
+    {
+      "recovery": "whole",
+      "miss_seed": 0,
+      "misses": 76,
+      "pooled": -65.7
+    },
+    {
+      "recovery": "whole",
+      "miss_seed": 1,
+      "misses": 70,
+      "pooled": -60.0
+    },
+    {
+      "recovery": "whole",
+      "miss_seed": 2,
+      "misses": 62,
+      "pooled": -47.4
+    },
+    {
+      "recovery": "whole",
+      "miss_seed": 3,
+      "misses": 75,
+      "pooled": -73.3
+    },
+    {
+      "recovery": "whole",
+      "miss_seed": 4,
+      "misses": 71,
+      "pooled": -53.1
+    }
+  ],
+  "whole": {
+    "min": -73.3,
+    "max": -47.4,
+    "mean": -59.9
+  },
+  "baseline": {
+    "min": 21.6,
+    "max": 23.7,
+    "mean": 22.4
+  }
+}

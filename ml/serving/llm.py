@@ -47,18 +47,18 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, 
         return json.loads(response.read())
 
 
-# Input: prompt (str), provider (str), model (str | None), system (str | None), max_tokens (int)
+# Input: prompt (str), provider (str), model (str | None), system (str | None), max_tokens (int), key (str | None)
 # Output: dict[str, Any]
-# Processing: Send one prompt to Claude, OpenAI or DeepSeek and return its text.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Send one prompt to Claude, OpenAI or DeepSeek and return its text, with the key given for this call or else the exported one.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def ask(
     prompt: str, *, provider: str = "anthropic", model: str | None = None,
-    system: str | None = None, max_tokens: int = 1024,
+    system: str | None = None, max_tokens: int = 1024, key: str | None = None,
 ) -> dict[str, Any]:
     if provider not in KEY_NAMES:
         return {"error": f"provider must be one of {sorted(KEY_NAMES)}"}
-    key = os.environ.get(KEY_NAMES[provider])
+    key = key or os.environ.get(KEY_NAMES[provider])
     if not key:
         return {"error": f"{KEY_NAMES[provider]} is not set in the MCP server's environment"}
     model = model or os.environ.get(f"PLOVANE_{provider.upper()}_MODEL") or DEFAULT_MODELS[provider]

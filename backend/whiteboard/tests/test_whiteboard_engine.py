@@ -21,9 +21,9 @@ from whiteboard_helpers import fails, ok, project
 def test_every_sheet_command_is_parsed_and_registered():
     import backend.whiteboard.ops  # noqa: F401
 
-    assert len(COMMANDS) == 175
+    assert len(COMMANDS) == 223
     assert {c.op for c in COMMANDS} == set(OPERATIONS)
-    assert len(OPERATIONS) == 171
+    assert len(OPERATIONS) == 219
     # No operation is offered to outside AI tools over MCP: only Plovane changes the whiteboard.
     assert not any(hasattr(spec, "tool") or hasattr(spec, "group") for spec in OPERATIONS.values())
 
@@ -235,10 +235,36 @@ def test_region_grants_cover_blocks_inside_the_rectangle(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check that unknown arguments are reported with the parameters.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Check that unknown arguments are reported, in plain words, with the parameters.
+# Changed by: Claude Code
+# Date: 2026-12-16
 def test_unknown_arguments_are_reported_with_the_parameters(tmp_path):
     ws = project(tmp_path)
     reply = ws.execute("layer.rename", {"number": 1, "label": "x"})
-    assert reply["error"]["code"] == "INVALID_ARGS" and "parameters" in reply["error"]["message"]
+    message = reply["error"]["message"]
+    assert reply["error"]["code"] == "INVALID_ARGS" and "no --label option" in message and "It takes --number" in message
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check /outline lists a project file's functions and /symbol returns one, refusing paths outside the project.
+# Changed by: Claude Code
+# Date: 2026-12-15
+def test_outline_and_symbol_commands(tmp_path):
+    import json
+
+    from backend.whiteboard.engine import Workspace
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "pay.py").write_text(
+        "class Charger:\n    def refund(self, amount):\n        return -amount\n\n\ndef total(xs):\n    return sum(xs)\n")
+    ws = Workspace(tmp_path)
+    reply = ws.execute("code.outline", {"path": "src"})["data"]["result"]
+    assert reply["root"] == "src" and "2-3 def refund(self, amount)" in reply["outline"]
+    assert str(tmp_path) not in json.dumps(reply)
+    part = ws.execute("code.symbol", {"path": "src/pay.py", "name": "Charger.refund"})["data"]["result"]
+    assert part["start"] == 2 and part["file"] == "src/pay.py" and "return -amount" in part["code"]
+    outside = ws.execute("code.symbol", {"path": "../etc/passwd", "name": "x"})
+    assert not outside["ok"] and outside["error"]["code"] == "INVALID_ARGS"
+    typo = ws.execute("code.symbol", {"path": "src/pay.py", "name": "totl"})
+    assert not typo["ok"] and "did you mean total" in typo["error"]["message"]

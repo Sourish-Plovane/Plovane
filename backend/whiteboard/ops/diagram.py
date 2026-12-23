@@ -15,12 +15,15 @@ longer in the code are removed.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
+import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
-from backend.whiteboard import codegen
+from backend.whiteboard import codegen, sketch_tidy
 from backend.whiteboard.engine import Context, default_provider
 from backend.whiteboard.registry import OpError, operation
 
@@ -141,6 +144,30 @@ def code_context(ctx: Context) -> dict[str, Any]:
     return context
 
 
+# Input: root (Path | str)
+# Output: str
+# Processing: A fingerprint of the project's code (each code file's path, size and modified time), so a redraw runs only when the code really changed.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def code_signature(root: Path | str) -> str:
+    from backend.whiteboard.store import SKIP_DIRS
+
+    digest = hashlib.sha1()
+    base = Path(root)
+    for folder, dirs, files in os.walk(base):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info"))
+        for name in sorted(files):
+            if not name.endswith(CODE):
+                continue
+            path = Path(folder) / name
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            digest.update(f"{path.relative_to(base).as_posix()}|{info.st_size}|{info.st_mtime_ns}\n".encode())
+    return digest.hexdigest()
+
+
 # Input: text (str)
 # Output: tuple[str, list[str]]
 # Processing: The summary and sketch lines in an AI reply (JSON, maybe inside a code fence or prose).
@@ -159,9 +186,9 @@ def read_reply(text: str) -> tuple[str, list[str]]:
 
 # Input: ctx (Context), focus (str | None), provider (str | None)
 # Output: dict[str, Any]
-# Processing: Read the code, ask Plovane's AI for the diagram, and sketch it on this whiteboard (one retry if a line is refused). Marks the whiteboard as drawn from the code, so it is redrawn as the code changes.
+# Processing: Read the code, ask Plovane's AI for the diagram, clean its lines (sketch_tidy) and sketch it on this whiteboard (one retry if a line is refused). Marks the whiteboard as drawn from the code, so it is redrawn as the code changes.
 # Changed by: Claude Code
-# Date: 2026-12-11
+# Date: 2026-12-14
 @operation("diagram.draw", command="/diagram")
 def draw(ctx: Context, focus: str | None = None, provider: str | None = None) -> dict[str, Any]:
     """Reads the code and lets Plovane's AI draw the whiteboard diagram with arrows (one AI call, one undo step)."""
@@ -187,15 +214,18 @@ def draw(ctx: Context, focus: str | None = None, provider: str | None = None) ->
         except OpError as exc:
             problem = exc.message
             continue
+        lines = sketch_tidy.for_board(ctx.board, ctx.root, lines)
         if not lines:
-            ctx.board.view[DRAWN] = {"at": time.time(), "files": len(context["files"]), "summary": summary}
+            ctx.board.view[DRAWN] = {"at": time.time(), "files": len(context["files"]), "summary": summary,
+                                     "code": code_signature(ctx.ws.root)}
             return {"summary": summary, "changes": [], "note": "the diagram already matches the code", "usage": usage}
         try:
             drawn = ctx.execute("sketch", {"script": lines})
         except OpError as exc:
             problem = f"{exc.message} (lines: {lines})"
             continue
-        ctx.board.view[DRAWN] = {"at": time.time(), "files": len(context["files"]), "summary": summary}
+        ctx.board.view[DRAWN] = {"at": time.time(), "files": len(context["files"]), "summary": summary,
+                                     "code": code_signature(ctx.ws.root)}
         return {"summary": summary, "lines": lines, "changes": drawn.get("changes", []), "usage": usage,
                 "files_read": len(context["files"])}
     raise OpError("LLM_BAD_REPLY", f"the AI's diagram could not be drawn ({problem}); try again")
@@ -217,9 +247,9 @@ def own_model(provider: str) -> bool:
 
 # Input: ctx (Context), files (int)
 # Output: dict[str, Any]
-# Processing: Draw with your own model in the format it was trained on (file tree and README in, /sketch lines out), and mark the board as drawn from the code.
+# Processing: Draw with your own model in the format it was trained on (file tree and README in, /sketch lines out), clean its lines (sketch_tidy), and mark the board as drawn from the code.
 # Changed by: Claude Code
-# Date: 2026-12-12
+# Date: 2026-12-14
 def draw_with_own_model(ctx: Context, files: int) -> dict[str, Any]:
     from backend.whiteboard import board_ai, llm_agent
 
@@ -232,10 +262,12 @@ def draw_with_own_model(ctx: Context, files: int) -> dict[str, Any]:
         raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
     lines = list(dict.fromkeys(line.strip() for line in text.splitlines()
                                if board_ai.SKETCH_LINE.match(line)))[:board_ai.MAX_DRAW_LINES]
+    lines = sketch_tidy.for_board(ctx.board, ctx.root, lines)
     if not lines:
         raise OpError("LLM_BAD_REPLY", "your model's reply had no drawing lines; try again")
     drawn = ctx.execute("sketch", {"script": lines})
-    ctx.board.view[DRAWN] = {"at": time.time(), "files": files, "summary": "", "by": llm_agent.OWN}
+    ctx.board.view[DRAWN] = {"at": time.time(), "files": files, "summary": "", "by": llm_agent.OWN,
+                             "code": code_signature(ctx.ws.root)}
     return {"summary": "Drawn by your Plovane model.", "lines": lines, "changes": drawn.get("changes", []),
             "usage": usage, "files_read": files, "provider": llm_agent.OWN}
 

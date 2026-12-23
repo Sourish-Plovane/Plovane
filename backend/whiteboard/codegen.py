@@ -21,15 +21,20 @@ from typing import Any
 from ml.ingest.extract import EXTENSION_LANGUAGE
 from backend.whiteboard.registry import OpError
 
-LINE_COMMENT = {"python": "#", "javascript": "//", "typescript": "//", "cpp": "//"}
+LINE_COMMENT = {"python": "#", "javascript": "//", "typescript": "//", "cpp": "//", "java": "//", "kotlin": "//",
+                "swift": "//", "objc": "//"}
+BOARD_EXTENSION_LANGUAGE = {".java": "java", ".kt": "kotlin", ".kts": "kotlin", ".swift": "swift", ".m": "objc",
+                            ".mm": "objc"}
+"""Languages the whiteboard shows on top of the library's EXTENSION_LANGUAGE (whose list decides what the library
+harvests and searches, so it stays as it is): an Expo or React Native module's android/ and ios/ code."""
 AUTHOR = "Plovane whiteboard"
 
 
 # Input: path (str)
 # Output: str | None
-# Processing: The language of a source file from its extension.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: The language of a source file from its extension: the library's languages, then the whiteboard-only ones (Java, Kotlin, Swift, Objective-C).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def language_of(path: str) -> str | None:
     """By extension only. The library's ``language_for_path`` also skips
     tests, docs, examples and vendored folders, which is right for harvesting
@@ -42,7 +47,7 @@ def language_of(path: str) -> str | None:
     for extension, language in EXTENSION_LANGUAGE.items():
         if lowered.endswith(extension):
             return language
-    return None
+    return BOARD_EXTENSION_LANGUAGE.get(os.path.splitext(lowered)[1])
 
 
 # Input: language (str | None)

@@ -126,11 +126,18 @@
 .ab-dot { position:absolute; right:-1px; bottom:-1px; width:11px; height:11px; border-radius:50%; background:#c4c8d1; border:2px solid #fff; }
 .ab-dot.on { background:#2fb57a; }
 .ab-dot.seen { background:#e0b54a; }
-.ab-dot.live { animation:ab-live 1.6s ease-out infinite; }
+/* Only a working agent moves: its face bobs and its dot pulses; an idle one stays still. */
+.agent-bubble.working .ab-dot.live { animation:ab-live 1.6s ease-out infinite; }
+.agent-bubble.working .ab-avatar { animation:ab-bob 1.1s ease-in-out infinite; }
+@keyframes ab-bob { 0%, 100% { translate:0 0; } 50% { translate:0 -4px; } }
+@media (prefers-reduced-motion:reduce) { .agent-bubble.working .ab-avatar, .agent-bubble.working .ab-dot.live { animation:none; } }
 @keyframes ab-live { 0% { box-shadow:0 0 0 0 #2fb57a88; } 100% { box-shadow:0 0 0 7px #2fb57a00; } }
 .ab-label { display:flex; flex-direction:column; line-height:1.25; }
-.ab-label b { font-size:13px; color:#20242c; }
-.ab-label small { font-size:11px; color:#8a919d; white-space:nowrap; }
+.ab-label b { font-size:13px; color:#20242c; white-space:nowrap; }
+.ab-label small { font-size:11px; color:#8a919d; white-space:nowrap; max-height:0; max-width:0; opacity:0; overflow:hidden; transition:max-height .18s ease, max-width .18s ease, opacity .18s ease; }
+.agent-bubble:hover .ab-label small, .agent-bubble.selected .ab-label small, .agent-bubble:focus-within .ab-label small { max-height:16px; max-width:260px; opacity:1; }
+.agent-bubble { transition:box-shadow .15s, border-color .15s; }
+.agent-bubble.dragging { transition:none; }
 .ab-plus, .ab-arrow {
     width:26px;
     height:26px;
@@ -212,7 +219,7 @@
 @keyframes ss-rise { from { transform:translateY(8px); opacity:.6; } to { transform:none; opacity:1; } }
 .ss-card header { display:flex; align-items:center; gap:12px; }
 .ss-card header > div { flex:1; min-width:0; }
-.ss-card h2 { margin:0; font-family:Manrope, sans-serif; font-size:18px; letter-spacing:-.3px; }
+.ss-card h2 { margin:0; font-family:var(--font-ui); font-size:18px; letter-spacing:-.3px; }
 .ss-card header p { margin:2px 0 0; color:#8a919d; font-size:13px; }
 .ss-badge, .ss-avatar {
     --hue:262;
@@ -312,3 +319,13 @@ body[data-theme="dark"] .ss-seg button.on { background:#2e323c; color:#e5e7ee; }
 body[data-theme="dark"] .ss-card footer, body[data-theme="dark"] .ss-section, body[data-theme="dark"] .ss-grants li, body[data-theme="dark"] .ss-radio label { border-color:#383c47; }
 body[data-theme="dark"] .ss-choice.on, body[data-theme="dark"] .ss-radio label:has(input:checked) { background:#2b2840; }
 body[data-theme="dark"] .ss-hello { background:#2b2840; color:#c9bfff; }
+
+/* A bubble is just its face, so it never covers the work; the name, status and actions slide out beside it. */
+.agent-bubble { padding:3px; gap:0; }
+.ab-more { position:absolute; left:calc(100% - 4px); top:50%; display:flex; align-items:center; gap:8px; padding:5px 8px 5px 12px; border-radius:999px; background:#fffffff5; border:1px solid hsl(var(--hue) 60% 88%); box-shadow:0 8px 24px #26324a1c; white-space:nowrap; opacity:0; pointer-events:none; transform:translate(-6px,-50%); transition:opacity .16s ease, transform .16s ease; }
+.agent-bubble.flip .ab-more { left:auto; right:calc(100% - 4px); padding:5px 12px 5px 8px; flex-direction:row-reverse; transform:translate(6px,-50%); }
+.agent-bubble:hover .ab-more, .agent-bubble.selected .ab-more, .agent-bubble:focus-within .ab-more { opacity:1; pointer-events:auto; transform:translate(0,-50%); }
+.agent-bubble:not(.selected):not(:hover) { border-color:transparent; box-shadow:0 4px 14px #26324a26; }
+.ab-more .ab-label small { max-height:none; max-width:none; opacity:1; }
+.agent-bubble.dragging .ab-more { opacity:0; }
+body[data-theme="dark"] .ab-more { background:#22252df5; }

@@ -1,0 +1,133 @@
+/*
+Input: the elements share.js adds
+Output: the Share button and panel, presence avatars, live cursors, selection outlines and the view-only banner
+Processing: Plain styles on the whiteboard's own colours; fits a 1280x720 window
+Changed by: Claude Opus 5.5
+Date: 2026-12-22
+*/
+.collab-share-btn {
+    display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 13px;
+    border:1px solid #2b2620; border-radius:8px; background:#2b2620; color:#fff;
+    font:600 12.5px/1 inherit; cursor:pointer;
+}
+.collab-share-btn:hover { background:#3d362d; }
+.collab-share-btn.is-shared { background:#fff; color:#2b2620; border-color:#d6ccb8; }
+.collab-share-btn.is-shared span { color:#16a34a; font-size:10px; }
+.collab-share-btn:focus-visible, .collab-panel button:focus-visible, .collab-panel select:focus-visible,
+.collab-panel input:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+
+.collab-avatars { display:flex; align-items:center; }
+.collab-avatar, .collab-dot {
+    display:inline-grid; place-items:center; width:28px; height:28px; border-radius:50%;
+    background:var(--c, #888); color:#fff; font:700 11px/1 inherit; border:2px solid #fff;
+    box-shadow:0 0 0 1px rgba(0,0,0,.08);
+}
+.collab-avatar + .collab-avatar { margin-left:-7px; }
+.collab-avatar.me { outline:2px solid var(--c); outline-offset:1px; }
+/* "+N": the first few avatars are shown, the rest folded into a count (one avatar and the count when the bar is narrow). */
+.collab-avatar.collab-extra { display:none; }
+.collab-more {
+    display:none; place-items:center; min-width:28px; height:28px; margin-left:-7px; padding:0 6px; border-radius:14px;
+    background:#efe7d7; color:#2b2620; font:700 11px/1 inherit; border:2px solid #fff; box-sizing:border-box;
+}
+.collab-more.collab-more-wide { display:inline-grid; }
+
+.collab-panel {
+    position:fixed; top:52px; right:12px; /* share.js moves it under the Share button */ z-index:1200; width:380px; max-width:calc(100vw - 24px);
+    max-height:calc(100vh - 70px); overflow:auto; padding:14px 16px 16px;
+    background:#fffdf8; color:#2b2620; border:1px solid #e9e0cd; border-radius:12px;
+    box-shadow:0 18px 50px rgba(43,38,32,.18); font-size:13px;
+}
+.collab-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.collab-head h2 { margin:0; font-size:16px; }
+.collab-x { border:0; background:none; font-size:20px; line-height:1; cursor:pointer; color:#6b6357; padding:2px 6px; }
+.collab-sec { border-top:1px solid #efe7d7; padding-top:11px; margin-top:11px; }
+.collab-sec h3 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:#6b6357; }
+.collab-note, .collab-who, .collab-role { margin:6px 0; line-height:1.45; }
+.collab-who { color:#6b6357; }
+.collab-small { margin:6px 0 0; color:#6b6357; font-size:12px; }
+.collab-row { display:flex; gap:10px; margin-bottom:10px; }
+.collab-row label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:#4c463d; flex:1; }
+.collab-panel select, .collab-panel input {
+    height:32px; border:1px solid #d6ccb8; border-radius:7px; background:#fff; color:#2b2620; padding:0 8px; font:inherit; font-size:13px;
+}
+.collab-primary, .collab-link button, .collab-danger, .collab-remove {
+    height:32px; padding:0 13px; border-radius:7px; font:600 13px/1 inherit; cursor:pointer;
+}
+.collab-primary { width:100%; border:1px solid #2b2620; background:#2b2620; color:#fff; }
+.collab-primary:disabled, .collab-link button:disabled { opacity:.55; cursor:progress; }
+.collab-link { display:flex; gap:6px; margin-top:10px; }
+.collab-link input { flex:1; min-width:0; }
+.collab-link button { border:1px solid #d6ccb8; background:#fff; color:#2b2620; }
+.collab-danger { width:100%; margin-top:12px; border:1px solid #f1c4c4; background:#fff5f5; color:#b42318; }
+.collab-members { list-style:none; margin:0; padding:0; display:grid; gap:7px; }
+.collab-members li { display:grid; grid-template-columns:28px minmax(0, 1fr) auto; align-items:center; gap:9px; }
+.collab-email { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.25; }
+.collab-here { display:block; color:#16a34a; font-size:11px; }
+.collab-here:empty { display:none; }
+.collab-ctl { display:flex; align-items:center; gap:6px; }
+.collab-members select { height:28px; width:auto; min-width:0; padding:0 4px; font-size:12px; }
+.collab-remove { height:28px; padding:0 8px; min-width:0; width:auto; border:1px solid #f1c4c4; background:#fff; color:#b42318; font-size:12px; }
+.collab-role-tag { color:#6b6357; font-size:12px; }
+.collab-error { margin:12px 0 0; padding:8px 10px; border-radius:7px; background:#fff1f0; color:#b42318; }
+
+/* Other people's cursors, positioned in screen pixels over the board. */
+.collab-cursors { position:absolute; inset:0; pointer-events:none; z-index:40; overflow:hidden; }
+.collab-cursors { transition:opacity .12s ease; }
+.collab-cursors.is-blending { opacity:0; transition:none; } /* a zoom between levels is playing: gone at once */
+.collab-cursor { position:absolute; left:0; top:0; transition:transform .25s linear; }
+.collab-cursor span {
+    position:absolute; left:14px; top:16px; padding:2px 7px; border-radius:6px;
+    background:var(--c); color:#fff; font:600 11.5px/1.4 inherit; white-space:nowrap;
+}
+
+/* A card someone else has selected: outlined in their colour, with their name. */
+#blocks .collab-picked { outline:3px solid var(--collab-color) !important; outline-offset:3px; }
+#blocks .collab-picked::after {
+    content:attr(data-collab-who); position:absolute; top:-24px; right:-3px; padding:2px 7px; border-radius:6px;
+    background:var(--collab-color); color:#fff; font:600 11px/1.4 system-ui, sans-serif; pointer-events:none; z-index:5;
+}
+
+/* Viewers: a "View only" pill next to Share; prompt box disabled by share.js; the server refuses edits anyway. */
+.collab-readonly-pill {
+    display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px;
+    background:#fff4e5; color:#9a4a00; border:1px solid #f4c98a; font-size:12px; font-weight:600; white-space:nowrap;
+}
+.collab-readonly-pill[hidden] { display:none; }
+body.collab-readonly #prompt-input { background:#f3ecdf; cursor:not-allowed; }
+body.collab-readonly [data-action="undo"], body.collab-readonly [data-action="redo"] { opacity:.4; pointer-events:none; }
+/* Controls that change the board are hidden for viewers: rename, connect, new and deleted blocks, AI edits, code
+   edits, sub-whiteboards, imports. If one is reached anyway the server refuses it and share.js shows its sentence. */
+body.collab-readonly [data-action="edit"], body.collab-readonly [data-action="connect"],
+body.collab-readonly [data-action="generate-blocks"], body.collab-readonly [data-action="edit-code"],
+body.collab-readonly [data-action="split-functions"], body.collab-readonly [data-action="new-file"],
+body.collab-readonly [data-action="make-subboard"], body.collab-readonly [data-action="service-new"],
+body.collab-readonly [data-action="import"], body.collab-readonly [data-action="human-edit"],
+body.collab-readonly [data-action="snapshot"], body.collab-readonly [data-action="ai-run"],
+body.collab-readonly [data-action="ai-run-start"], body.collab-readonly [data-action="apply-compile"],
+body.collab-readonly [data-action="editor-save"], body.collab-readonly [data-action="delete"],
+body.collab-readonly [data-action^="delete-"], body.collab-readonly [data-action="remove"],
+body.collab-readonly #block-tray, body.collab-readonly .tray-toggle, body.collab-readonly .attach-btn,
+body.collab-readonly #send-prompt { display:none !important; }
+
+/* Narrow windows (about 900px): one avatar and "+N", and room made so the account chip stays on screen: the project
+   name (the board's tab says it) and the agents strip (the Agents panel lists them) step aside first. */
+@media (max-width: 1100px) {
+    .collab-avatar:not([data-i="0"]) { display:none; }
+    .collab-more { display:inline-grid; }
+    .collab-more.collab-more-wide { display:none; }
+    .collab-share-btn { padding:0 10px; }
+    .top-right .project-name { display:none; }
+    .top-right .pv-account, .top-right .pv-account-button { flex:none; }
+    .top-right .pv-account-email { max-width:120px; }
+}
+@media (max-width: 1000px) {
+    .top-right .agent-strip { display:none; }
+    .collab-readonly-pill { padding:0 7px; font-size:11px; }
+    .top-right .pv-account-email { max-width:96px; }
+}
+@media (max-width: 760px) {
+    .collab-share-btn { font-size:0; gap:0; padding:0 9px; }
+    .collab-share-btn span { font-size:13px; }
+    .top-right .pv-account-email { display:none; }
+}

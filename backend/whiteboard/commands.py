@@ -85,7 +85,10 @@ COMMANDS: tuple[Command, ...] = (
             example="/overlay suggest payments and money handling"),
     Command("overlay arrows", "overlay.arrows", example="/overlay arrows"),
     Command("diagram", "diagram.draw", ("focus",), rest=True, example="/diagram  or  /diagram the payment flow"),
+    Command("nested", "diagram.nested", ("where",), example="/nested  or  /nested api/routes --apply"),
     Command("context", "code.context", example="/context"),
+    Command("outline", "code.outline", ("path",), example="/outline src/payments"),
+    Command("symbol", "code.symbol", ("path", "name"), example="/symbol src/payments/charge.py Charger.refund"),
     Command("overlay template list", "overlay.templates", (), example="/overlay template list"),
     Command("overlay from", "overlay.from_template", ("template",),
             example="/overlay from area --id payments --set '{\"path\": \"src/billing/*\", \"label\": \"Payments\"}'"),
@@ -217,12 +220,15 @@ COMMANDS: tuple[Command, ...] = (
     Command("rank", "library.rank", ("query",), rest=True, example='/rank "retry failed HTTP requests" --k 10'),
     Command("discover", "library.discover", ("query",), rest=True,
             example='/discover "calculate a daily streak" --language python'),
+    Command("compose", "library.compose", ("pieces",), rest=True,
+            example='/compose "validate an ISBN; retry failed requests; summarise reviews" --language python'),
     Command("insert", "library.insert", ("entry",), example="/insert hf_0412 --into data/"),
     Command("palette", "library.palette", ("category",), example="/palette ui-components"),
     Command("library show", "library.show", ("entry",), example="/library show ramda_ramda:curryN"),
     Command("library", "library.browse", ("query",), rest=True, example='/library chunk --language python'),
     Command("suggest", "library.suggest", ("target",), example="/suggest checkout"),
     Command("save", "library.save", ("block",), example="/save normalize_batch --private"),
+    Command("publish", "library.publish", ("entry",), example="/publish mine:slugify@1a2b3c4d --license MIT"),
     Command("cite", "library.cite", ("block",), example="/cite checkout"),
     # Code
     Command("open", "code.open", ("target",), example="/open checkout.ts"),
@@ -290,6 +296,56 @@ COMMANDS: tuple[Command, ...] = (
     Command("task update", "task.update", ("task",), example="/task update \"Train whiteboard model\" --progress 40% --message \"epoch 2 of 3\""),
     Command("task done", "task.done", ("task",), choices={"--failed": ("failed", "true")}, example="/task done \"Train whiteboard model\"  or  --failed"),
     Command("task list", "task.list", example="/task list"),
+    Command("plo run", "plo.run", ("text",), rest=True,
+            example='/plo run widget progress train "Training" --  or several lines; see backend/whiteboard/plo.py'),
+    Command("plo check", "plo.check", ("text",), rest=True, example='/plo check set train value 40'),
+    Command("plo show", "plo.show", example="/plo show"),
+    Command("widget put", "widget.put", ("widget",),
+            example='/widget put train --kind progress --label "Training on GPU" --on recommender --track task:train'),
+    Command("widget set", "widget.set", ("widget",), example='/widget set train --value 40 --text "epoch 4 of 10"'),
+    Command("widget log", "widget.log", ("widget", "text"), rest=True, example='/widget log build "tests passed"'),
+    Command("note", "notes.add", ("text",), rest=True, example='/note "renamed charge() to capture(); callers updated"'),
+    Command("notes", "notes.list", (), example="/notes --last 10"),
+    Command("planes", "context.show", (), example="/planes"),
+    Command("planes save", "context.save", ("text",), rest=True, example="/planes save plc 1 ..."),
+    Command("remember", "context.remember", ("text",), rest=True, aliases={"with": "shared_with", "in": "partition"},
+            example='/remember "dates are ISO 8601 strings" --in decisions --priority 2'),
+    Command("recall", "context.recall", (), example="/recall --last 10"),
+    Command("send", "context.send", ("to", "text"), rest=True, example='/send web "the API now has /loans"'),
+    Command("plane add", "context.plane", ("name",), example='/plane add research --label "Research drive" --people sam'),
+    Command("context new", "context.add", ("name",),
+            example='/context new web --plane main --label "The web page" --agents agent-1 --at 300,60'),
+    Command("context join", "context.join", ("context", "agent"), example="/context join web agent-1"),
+    Command("context trim", "context.trim", ("context",), example="/context trim web --budget 2000"),
+    Command("context layout", "context.layout", (), example='/context layout --at \'{"web": [300, 60]}\''),
+    Command("context move", "context.move", ("source", "index", "target"), example="/context move web 0 backend+web"),
+    Command("context forget", "context.forget", ("source", "index"), example="/context forget web 2"),
+    Command("context apart", "context.apart", ("key",), example="/context apart backend+web --keep both"),
+    Command("context edit", "context.edit", ("target",), example='/context edit web --label "Web page"'),
+    Command("context partition", "context.partition", ("context", "name"),
+            example='/context partition web scratch --priority 8 --keep-last 20 --clear-after 2d'),
+    Command("widget remove", "widget.remove", ("widget",), example="/widget remove train"),
+    Command("widget list", "widget.list", example="/widget list"),
+    Command("when put", "when.put", ("when",),
+            example='/when put trained --data \'{"if": {"task.train.status": "done"}, "do": "ask reviewer \\"check the eval\\""}\''),
+    Command("when remove", "when.remove", ("when",), example="/when remove trained"),
+    Command("when check", "when.check", example="/when check"),
+    Command("overlay builtin", "overlay.builtin", ("overlay",), example="/overlay builtin leaked_secrets"),
+    Command("overlay focus", "overlay.focus", ("overlay",), example="/overlay focus cyber_security  or  --off"),
+    Command("base list", "base.list", example="/base list"),
+    Command("base use", "base.use", ("base",), example="/base use overview"),
+    Command("base put", "base.put", ("base",), example='/base put api --data \'{"label": "The API", "top": "flow", "bottom": "parts"}\''),
+    Command("base remove", "base.remove", ("base",), example="/base remove api"),
+    Command("setup list", "setup.list", example="/setup list"),
+    Command("setup use", "setup.use", ("setup",), example="/setup use security"),
+    Command("setup put", "setup.put", ("setup",), example='/setup put ops --data \'{"label": "Ops", "base": "overview", "overlays": ["log_errors"]}\''),
+    Command("setup remove", "setup.remove", ("setup",), example="/setup remove ops"),
+    Command("setup ask", "setup.ask", example='/setup ask --answers \'{"role": "developer"}\''),
+    Command("plo link", "plo.link", ("file",), example="/plo link security.plo"),
+    Command("plo unlink", "plo.unlink", ("file",), example="/plo unlink security.plo"),
+    Command("plo links", "plo.links", example="/plo links"),
+    Command("agent ask", "agent.ask", ("agent", "text"), rest=True,
+            example='/agent ask trainer "report progress with /widget set train --value N after each epoch"'),
     Command("pages", "frontend.pages", example="/pages"),
     Command("frontend", "frontend.run", ("action",), example="/frontend start  or  /frontend stop"),
 )
@@ -320,12 +376,31 @@ def normalise(tokens: list[str]) -> list[str]:
     return out
 
 
-# Input: text (str)
+# Input: tokens (list[str])
+# Output: str
+# Processing: A plain-English answer for a command that doesn't exist: the closest real commands, and how to see them all.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def unknown_message(tokens: list[str]) -> str:
+    import difflib
+
+    first = tokens[0] if tokens else ""
+    guess = [c.phrase for c in COMMANDS if c.phrase.split()[0] == first]
+    typed = " ".join(tokens[:2]) if guess else first or "(nothing)"  # the word that isn't a command, alone
+    if not guess:
+        phrases = sorted({c.phrase for c in COMMANDS})
+        guess = difflib.get_close_matches(" ".join(tokens[:2]), phrases, n=3, cutoff=0.7) \
+            or difflib.get_close_matches(first, sorted({p.split()[0] for p in phrases}), n=3, cutoff=0.7)
+    hint = f" Did you mean {' or '.join('/' + g for g in guess[:3])}?" if guess else ""
+    return f"There's no /{typed} command.{hint} Type / to see every command."
+
+
+# Input: text (str), english (bool)
 # Output: tuple[str, dict[str, Any]]
-# Processing: Parse one slash command into an operation name and arguments.
-# Changed by: Sourish
-# Date: 2026-10-22
-def parse(text: str) -> tuple[str, dict[str, Any]]:
+# Processing: Parse one command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them); english reads NAME VALUE after the command's own words as --NAME VALUE (.plo files).
+# Changed by: Claude Code
+# Date: 2026-12-15
+def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
     stripped = text.strip()
     if not stripped:
         raise OpError("INVALID_COMMAND", "empty command")
@@ -333,6 +408,17 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
     first_line, _, remainder = body.partition("\n")
     if first_line.strip().split(" ", 1)[0] == "sketch":
         return "sketch", {"script": [first_line.strip()[len("sketch"):].strip(), *remainder.splitlines()]}
+    if first_line.strip().split()[:2] in (["plo", "run"], ["plo", "check"]):  # .plo text spans lines
+        head = first_line.strip().split()[1]
+        text = "\n".join([first_line.strip()[len("plo " + head):].strip(), *remainder.splitlines()]).strip()
+        if text.startswith("--file "):
+            return "plo.run", {"file": text[len("--file "):].strip().strip("'\"")}
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'" and "\n" not in text:
+            try:
+                text = shlex.split(text)[0]
+            except ValueError:
+                pass
+        return f"plo.{head}", {"text": text}
     if first_line.strip().split(" ", 1)[0] == "batch":
         lines = [first_line.strip()[len("batch"):].strip(), *remainder.splitlines()]
         return "batch", {"commands": [line.strip() for line in lines if line.strip()]}
@@ -347,9 +433,7 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
             command, tokens = BY_PHRASE[phrase], tokens[length:]
             break
     if command is None:
-        guess = [c.phrase for c in COMMANDS if c.phrase.split()[0] == (tokens[0] if tokens else "")]
-        raise OpError("UNKNOWN_COMMAND", f"no command /{' '.join(tokens[:2])}"
-                                         + (f"; did you mean {['/' + g for g in guess]}" if guess else ""))
+        raise OpError("UNKNOWN_COMMAND", unknown_message(tokens))
     args: dict[str, Any] = {}
     words: list[str] = []
     index = 0
@@ -396,6 +480,15 @@ def parse(text: str) -> tuple[str, dict[str, Any]]:
             words = []
         else:
             args[name] = words.pop(0)
+    while words and english:  # style db fill "#E6F4EA" is /style db --fill "#E6F4EA"
+        name = words.pop(0).replace("-", "_")
+        if name in command.choices:
+            key, value = command.choices[name]
+            args[key] = value
+            continue
+        if not words:
+            raise OpError("INVALID_COMMAND", f"{name} needs a value after it; usage: {command.example}")
+        args[command.aliases.get(name, name)] = words.pop(0)
     if words:
         raise OpError("INVALID_COMMAND", f"unexpected {words}; usage: {command.example}")
     if command.extras:

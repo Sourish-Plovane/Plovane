@@ -1306,3 +1306,39 @@ class TestFetchWeights:
         bogus.write_bytes(b"")
         with pytest.raises(ValueError, match="unknown archive"):
             extract(bogus, tmp_path / "out")
+
+
+RETRY_SOURCE = '''
+import logging
+import time
+
+logging_logger = logging.getLogger(__name__)
+
+
+def retry_call(f, tries=3, delay=0, logger=logging_logger):
+    """Call f, retrying it when it raises."""
+    for attempt in range(tries):
+        try:
+            return f()
+        except Exception as error:
+            if attempt == tries - 1:
+                raise
+            if logger is not None:
+                logger.warning("%s, retrying", error)
+            time.sleep(delay)
+'''
+
+
+# Input: none
+# Output: None
+# Processing: A name used only as a default value (logger=logging_logger) is a runtime need: the bundle brings its module-level assignment and import, and the lifted code runs.
+# Changed by: Claude Code
+# Date: 2026-12-19
+def test_default_values_are_bundled_and_the_helper_runs():
+    [unit] = [u for u in extract(RETRY_SOURCE, "retry/api.py", bundle=True) if u.name == "retry_call"]
+    assert "logging_logger = logging.getLogger(__name__)" in unit.code
+    assert "import logging" in unit.insertable_code
+    namespace: dict = {}
+    exec(compile(unit.insertable_code, "<helper>", "exec"), namespace)
+    calls = []
+    assert namespace["retry_call"](lambda: calls.append(1) or len(calls), tries=2) == 1

@@ -1,0 +1,434 @@
+{
+  "what": "JS outline/read_symbol coverage fix (class methods incl. get/set/static/async/#private/generators, class-field arrows, object-literal methods and function properties, X.prototype.f / exports.f / module.exports.f assignments, named nested functions as members of their top-level parent). Benchmark: ml.evaluation.project_bench.real_repos, same 12 repos, seeds 1 2, same dev/held-out split as v7; targets unchanged (bench js_functions, js_end/js_code untouched).",
+  "date": "2026-12-22",
+  "coverage_js_targets": {
+    "per_repo": {
+      "debug": {
+        "split": "dev",
+        "targets": 24,
+        "outline_lists_before": 19,
+        "outline_lists_after": 24,
+        "read_symbol_before": 19,
+        "read_symbol_after": 24
+      },
+      "fs-extra": {
+        "split": "dev",
+        "targets": 87,
+        "outline_lists_before": 83,
+        "outline_lists_after": 87,
+        "read_symbol_before": 83,
+        "read_symbol_after": 87
+      },
+      "semver": {
+        "split": "dev",
+        "targets": 64,
+        "outline_lists_before": 51,
+        "outline_lists_after": 64,
+        "read_symbol_before": 51,
+        "read_symbol_after": 64
+      },
+      "graceful-fs": {
+        "split": "held-out",
+        "targets": 54,
+        "outline_lists_before": 38,
+        "outline_lists_after": 54,
+        "read_symbol_before": 38,
+        "read_symbol_after": 54
+      },
+      "http-cache-semantics": {
+        "split": "held-out",
+        "targets": 26,
+        "outline_lists_before": 4,
+        "outline_lists_after": 26,
+        "read_symbol_before": 4,
+        "read_symbol_after": 26
+      },
+      "http2-wrapper": {
+        "split": "held-out",
+        "targets": 49,
+        "outline_lists_before": 10,
+        "outline_lists_after": 46,
+        "read_symbol_before": 10,
+        "read_symbol_after": 46
+      }
+    },
+    "total_before": {
+      "targets": 304,
+      "outline_lists": 205,
+      "read_symbol_finds": 205
+    },
+    "total_after": {
+      "targets": 304,
+      "outline_lists": 301,
+      "read_symbol_finds": 301
+    }
+  },
+  "bench_saved_pct_pooled": {
+    "grep_t3": {
+      "dev": {
+        "before_saved_pct": -0.6,
+        "after_saved_pct": -0.1,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": 5.8,
+        "after_saved_pct": 10.9,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": 2.5,
+        "after_saved_pct": 5.2,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": 14.0,
+          "after": 15.6,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 18.0,
+          "after": 19.6,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": -23.1,
+          "after": -21.9,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": 9.8,
+          "after": 19.2,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": 0.9,
+          "after": 15.1,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": 2.8,
+          "after": 9.7,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    },
+    "grep_t3_symbol": {
+      "dev": {
+        "before_saved_pct": 26.9,
+        "after_saved_pct": 28.6,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": 22.7,
+        "after_saved_pct": 33.7,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": 24.9,
+        "after_saved_pct": 31.1,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": 21.8,
+          "after": 26.1,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 28.8,
+          "after": 29.4,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": 14.4,
+          "after": 19.6,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": 22.4,
+          "after": 34.4,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": 2.2,
+          "after": 38.5,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": 6.6,
+          "after": 27.0,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    },
+    "grep_t3_symbol_miss20": {
+      "dev": {
+        "before_saved_pct": -61.3,
+        "after_saved_pct": -55.2,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": -33.2,
+        "after_saved_pct": -45.2,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": -47.8,
+        "after_saved_pct": -50.3,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": -13.4,
+          "after": -13.8,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 14.0,
+          "after": 11.4,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": -122.4,
+          "after": -90.5,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": -1.4,
+          "after": -13.1,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": -16.6,
+          "after": -50.1,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": -13.8,
+          "after": -48.8,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    },
+    "grep_t3_miss20": {
+      "dev": {
+        "before_saved_pct": -88.9,
+        "after_saved_pct": -83.9,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": -50.1,
+        "after_saved_pct": -68.0,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": -70.2,
+        "after_saved_pct": -76.2,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": -21.3,
+          "after": -24.3,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 3.1,
+          "after": 1.6,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": -159.9,
+          "after": -132.0,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": -14.0,
+          "after": -28.3,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": -17.8,
+          "after": -73.5,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": -17.6,
+          "after": -66.1,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    },
+    "grep_t3_symbol_miss5": {
+      "dev": {
+        "before_saved_pct": 7.9,
+        "after_saved_pct": 9.3,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": 5.8,
+        "after_saved_pct": 13.0,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": 6.9,
+        "after_saved_pct": 11.1,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": 4.3,
+          "after": 9.0,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 23.9,
+          "after": 24.5,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": -12.9,
+          "after": -9.0,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": 18.0,
+          "after": 26.4,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": 2.2,
+          "after": 38.5,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": -5.3,
+          "after": -15.2,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    },
+    "none": {
+      "dev": {
+        "before_saved_pct": 71.4,
+        "after_saved_pct": 71.5,
+        "before_unlocated": 27,
+        "after_unlocated": 0
+      },
+      "held-out": {
+        "before_saved_pct": 69.2,
+        "after_saved_pct": 70.3,
+        "before_unlocated": 110,
+        "after_unlocated": 0
+      },
+      "all": {
+        "before_saved_pct": 70.4,
+        "after_saved_pct": 70.9,
+        "before_unlocated": 137,
+        "after_unlocated": 0
+      },
+      "js_repos": {
+        "debug": {
+          "before": 39.8,
+          "after": 40.9,
+          "unlocated_before": 11,
+          "unlocated_after": 0
+        },
+        "fs-extra": {
+          "before": 31.5,
+          "after": 32.4,
+          "unlocated_before": 1,
+          "unlocated_after": 0
+        },
+        "semver": {
+          "before": 76.6,
+          "after": 76.5,
+          "unlocated_before": 15,
+          "unlocated_after": 0
+        },
+        "graceful-fs": {
+          "before": 49.5,
+          "after": 52.6,
+          "unlocated_before": 22,
+          "unlocated_after": 0
+        },
+        "http-cache-semantics": {
+          "before": 73.4,
+          "after": 76.0,
+          "unlocated_before": 53,
+          "unlocated_after": 0
+        },
+        "http2-wrapper": {
+          "before": 56.3,
+          "after": 58.7,
+          "unlocated_before": 35,
+          "unlocated_after": 0
+        }
+      }
+    }
+  },
+  "range_accuracy_eval": {
+    "before": {
+      "items": 1167,
+      "wrong": 0
+    },
+    "after": {
+      "items": 1312,
+      "wrong": 21,
+      "kinds": {
+        "short": 21
+      }
+    },
+    "note": "All 21 after-wrong rows are new member items (object-literal properties, the last method of a class); the eval reference scanner (outline_ranges.js_statement_end) runs a member on past its closing brace through the following , or } to the container end. A member-aware copy of that scanner (unmatched closer ends the block; a comma outside brackets ends an object member) accepts all 21 and finds 0 wrong of the 622 JS/TS items. The reference scanner was not edited (edit was blocked).",
+    "member_aware_reference": {
+      "js_ts_items": 622,
+      "wrong": 0
+    }
+  }
+}

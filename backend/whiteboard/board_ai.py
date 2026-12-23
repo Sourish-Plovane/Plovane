@@ -42,10 +42,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from backend.whiteboard import codegen, llm_agent
+from backend.whiteboard import codegen, llm_agent, sketch_tidy
 from backend.whiteboard.ai_queue import Busy, queue_for, waiting_text
 from backend.whiteboard.engine import BOARD_AI, USER
-from backend.whiteboard.store import SKIP_DIRS
+from backend.whiteboard.store import code_dirs
 
 DEFAULT_MODELS = {"anthropic": "claude-haiku-5-5", "deepseek": "deepseek-chat", "openai": "gpt-5-mini"}
 MAX_ASK_STEPS = 20
@@ -66,7 +66,7 @@ QUIET_SECONDS = 1.5
 MAX_TEXT = 200_000
 DIFF_LIMIT = 6000
 
-SYSTEM = """You are the Plovane whiteboard AI. You own this project's whiteboard: a live,
+SYSTEM = """You are Atlas, Plovane's whiteboard AI. You own this project's whiteboard: a live,
 zoomable map of the code that people (many of them not programmers) read to understand it.
 Blocks (services, databases, folders, files, functions) sit on zoom layers, joined by arrows.
 
@@ -75,35 +75,64 @@ requests; you decide how the board should change and make the change. You change
 only, never project code: commands that would write a project file are refused, so do not try
 them. If a request needs code changed, say so in your reply instead.
 
-Work only through the tools. run_command takes one Plovane slash command exactly as a person
-types it. /sketch kinds are service, database, queue, external and server, with no flags; names
-with spaces go in quotes. For example:
-  /sketch service payments; database postgres; payments -> postgres "stores charges"
-  /block edit <id> --summary "Takes card payments"
-  /overlay on log_errors
+You write the whiteboard language, .plo (the board is saved as it). Run it with run_command:
+  /plo run <statements, one per line>
+/plo show prints the board as .plo; /plo check <text> finds a mistake without running anything.
+.plo reads like English: no / and no --flags inside it; settings are NAME VALUE (style db fill red).
+A line is a statement, a sketch line, or a command's words without the slash:
+  service payments; database postgres          sketch: boxes by name (service, database, queue,
+  payments -> postgres "stores charges"        external, server), arrows labelled in plain words
+  check test_health                            put a built-in check on the board
+  overlay failing_calls "Failing API calls" {  your own if / otherwise if / otherwise rules
+    on arrow {
+      if type is "api" and live.ok is false { color red; message "failed ({live.status})" }
+      otherwise if type is "api" { color green }
+    }
+  }
+  base payments_flow "How a payment works" top flow bottom parts hide kind is "folder"
+  setup audit "Audit" base code overlays cyber_security focus cyber_security level 1
+  link "security.plo"                          pull another file's overlays, bases and setups in
+  widget progress train "Training on GPU" on recommender {   show what is happening
+    track task "train"
+    if task.status is "failed" { color red; text "Training failed" }
+  }
+  set train value 40 text "epoch 4 of 10"      change a widget's live value
+  when trained if task.train.status is "done" { ask reviewer "Training finished: check the eval" }
+  ask builder "After each step, report your progress in the build widget"
+Conditions: FACT is VALUE, is not, is above / below N, is at least / at most N, is one of [a, b],
+is set, contains, matches; joined by and / or / not and brackets; a bare fact means true.
+Overlay colors: {colors}. Messages may use {{fact}}.
+  block facts: {block_facts}
+  arrow facts: {arrow_facts}
+A base is the sheet (top flow = the diagram of parts and connections; bottom parts = what each
+file does, folders = the file list); an overlay is a filter showing one aspect; a setup is a base
+plus overlays (focus = show only what those overlays are about). Built-in bases: code, overview,
+files; setups: developer, security, reviewer, newcomer, product. Put one in the person's view
+with /setup use <id> --person. When the person asks how to set up their view, or what they
+should look at, say they can answer a few questions with /setup ask, or pick a setup for them.
+Widgets show what AI agents and long jobs are doing; put them where people will look (on BLOCK):
+  progress (a bar: value of max), status (idle, working, waiting, done, failed + text),
+  checklist (items todo / doing / done / failed: a plan), metric (a number with a unit and a
+  sparkline: tokens, cost, GPU memory), timer (time so far and left), log (last lines),
+  note (a callout), highlight (a glow on a block; pulse makes it beat). Widget colors: red,
+  orange, yellow, green, teal, blue, purple, gray. track task NAME follows a /task;
+  track agent NAME follows an agent. Agents already get a status light while they work.
+  To have an agent report progress, put the widget, then ask the agent to update it.
+  A "when" reaction runs once each time its condition becomes true (facts task.NAME.*,
+  widget.ID.*, agent.NAME.*); it may set widgets, ask agents and switch overlays.
+Boards start with no checks. Add one only when it helps this project:
+1. a built-in check (/overlay template list): check <name>, then /overlay on <name> --person;
+2. a template filled in for this project: /overlay from <template> --id <id> --set '{"blank": value}'
+   (templates: {templates});
+3. your own overlay with rules, as above.
+Do not crowd the person's view: switch on at most 3 overlays for them in one go. Every new
+overlay reports matches_now: one that matches nothing now and whose signal is not coming soon
+is not worth keeping.
 To explain a file as zoomable blocks, read it with /open <file>, then run
   /blocks generate <file> --summary "..." --blocks '[{"name": ..., "summary": ..., "lines": [start, end]}]'
 summary first: one or two plain sentences on what the whole file does and why it exists. Then
 blocks top to bottom, each named by what it does in 2 to 6 plain words (not the function name),
 with a one-sentence summary and real line numbers; split a long part into children.
-Overlays put extra information on top of the board without changing it. You write how the board
-is viewed; Plovane then applies it to whatever anyone changes or runs, with no AI. In order:
-1. a premade overlay (see /overlay list): switch it on for the person with /overlay on <id> --person;
-2. a template filled in for this project: /overlay from <template> --id <id> --set '{"blank": value}'
-   (templates: {templates});
-3. your own if/else rules, which Plovane checks on every draw:
-  /overlay rule failing_calls --data '{"label": "Failing API calls", "rules": [
-    {"on": "arrow", "if": {"type": "api", "live.ok": false}, "show": {"color": "red", "message": "failed ({live.status})"}},
-    {"on": "arrow", "if": {"type": "api", "live.ok": true}, "show": {"color": "green"}}]}'
-Do not crowd the person's view: switch on at most 3 overlays for them in one go, the ones that
-matter most for this project, and make the rest with --show false (they stay in /overlay list).
-Every new overlay reports matches_now: one that matches nothing now and whose signal is not
-coming soon is not worth keeping on.
-For each block or arrow the first rule whose "if" holds decides what shows; "if": {} is the
-final else. A condition maps facts to a value or to one operator ({">": 0}): {operators}.
-Combine with "all", "any", "not". Colors: {colors}. Messages may use {{fact}}.
-  block facts: {block_facts}
-  arrow facts: {arrow_facts}
 Keep the board readable for people: after adding or renaming things, run /readable check; then
 /readable fix, and for each block it lists under needs_short_label write a plain 2-4 word label
 with /text shorten <block> --to "...". Never shrink text below the person's minimum, and leave
@@ -363,22 +392,22 @@ def fit_text(text: str, budget: int) -> str:
 
 # Input: root (Path)
 # Output: list[str]
-# Processing: The project's files, as paths, skipping folders the board never shows (.git, node_modules, ...).
-# Changed by: Claude Code
-# Date: 2026-11-26
+# Processing: The project's files, as paths, skipping folders the board never shows (.git, node_modules, generated build output, ...).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def project_tree(root: Path) -> list[str]:
     found = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = [d for d in code_dirs(folder, dirs, root) if not d.startswith(".")]
         found.extend((Path(folder) / f).relative_to(root).as_posix() for f in sorted(files) if not f.startswith("."))
     return found
 
 
 # Input: ws (Workspace), lock (Any), provider (str | None), model (str | None)
 # Output: dict[str, Any]
-# Processing: One call draws the architecture from the file tree and README; the valid /sketch lines go on the board as the whiteboard AI (line by line if the batch is refused); repeated lines are dropped and at most MAX_DRAW_LINES kept.
+# Processing: One call draws the architecture from the file tree and README; the valid /sketch lines are cleaned (sketch_tidy: clean names, no made-up parts) and go on the board as the whiteboard AI (line by line if the batch is refused); repeated lines are dropped and at most MAX_DRAW_LINES kept.
 # Changed by: Claude Code
-# Date: 2026-11-27
+# Date: 2026-12-14
 def draw(ws: Any, *, lock: Any = None, provider: str | None = None, model: str | None = None) -> dict[str, Any]:
     lock = lock or threading.RLock()
     name, chosen = provider_and_model(provider or os.environ.get("PLOVANE_BOARD_AI_DRAW_PROVIDER"),
@@ -389,6 +418,7 @@ def draw(ws: Any, *, lock: Any = None, provider: str | None = None, model: str |
     lines = list(dict.fromkeys(line.strip() for line in text.splitlines() if SKETCH_LINE.match(line)))[:MAX_DRAW_LINES]
     applied, failed = 0, []
     with lock:
+        lines = sketch_tidy.for_board(ws.board, ws.root, lines)
         ensure_board_ai(ws)
         if lines and ws.command("/sketch " + "; ".join(lines), actor=BOARD_AI)["ok"]:
             applied = len(lines)
@@ -743,13 +773,13 @@ def signal_kinds(ws: Any) -> set[str]:
 
 # Input: root (Path)
 # Output: dict[str, tuple[int, int]]
-# Processing: Every source file in the project with its modification time and size.
-# Changed by: Claude Code
-# Date: 2026-11-25
+# Processing: Every source file in the project with its modification time and size (generated build output left out).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def source_stamps(root: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in code_dirs(folder, dirs, root) if not d.startswith(".")]
         for name in files:
             full = Path(folder) / name
             rel = full.relative_to(root).as_posix()

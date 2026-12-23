@@ -1,0 +1,58 @@
+plo 2
+# The live dashboard: what the agents are doing, how the ETA model is training,
+# and how the board reacts when things change.
+
+# Plan for this sprint
+widget checklist sprint "Sprint: launch scheduled orders" items ["schema for scheduled orders", "orders API", "dispatch picks them up", "notifications", "load test"]
+
+# Agents at work
+widget status builder-light "Builder" on orders { track agent "builder" }
+widget status oncall-light "On call" on gateway { track agent "oncall" }
+
+# Training the ETA model (ml/eta/train.py reports into these)
+widget progress eta-train "Training the ETA model" on eta color blue {
+  track task "train-eta"
+  if task.status is "failed" { color red; text "training failed" }
+  otherwise if percent is at least 90 { color green }
+}
+widget chart eta-error "ETA error (minutes)" on eta style area color purple points [9.8, 7.1, 5.6, 4.9, 4.4]
+widget metric gpu "GPU memory" on eta unit "GB" max 24 {
+  if value is above 20 { color orange; text "close to full" }
+}
+
+# Traffic
+widget chart orders-per-hour "Orders per hour" style bar labels ["6pm", "7pm", "8pm", "9pm", "10pm"] points [310, 540, 610, 420, 180] color teal
+widget chart payment-methods "How people pay" style pie labels ["Card", "Wallet", "Gift card"] points [68, 27, 5]
+widget metric error-rate "Gateway errors" on gateway unit "%" {
+  if value is above 2 { color red; text "above the 2% budget" }
+  otherwise { color green }
+}
+widget log deploys "Deploys"
+widget note payments-note "Atlas" on payments color yellow text "Refunds have no tests yet"
+
+# Show an order moving through the system
+animate gateway -> orders flow
+animate orders -> kafka flow
+animate kafka -> dispatch flow
+animate dispatch -> eta flow
+
+# Reactions
+when eta-trained if widget.eta-train.percent >= 100 {
+  animate eta bounce for 4 seconds
+  animate gateway -> eta flow for 30 seconds
+  set sprint item "dispatch picks them up" doing
+  ask builder "The new ETA model is trained: switch dispatch to it and watch the eta-error chart"
+}
+
+when errors-high if widget.error-rate.value > 2 {
+  animate gateway glow color red
+  ask oncall "Gateway errors are above 2%: find the failing calls (setup On call) and report in the deploys log"
+}
+
+when errors-ok if widget.error-rate.value <= 2 {
+  stop animating gateway
+}
+
+when error-dropping if widget.eta-error.value < 4 {
+  set eta-error color green
+}

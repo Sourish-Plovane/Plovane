@@ -2,9 +2,10 @@
 Input: The whiteboard API (window.PlovaneWhiteboard), the board reply, and code.explain, code.translate and security.scan
 Output: The open panel (click a block or an API) and the API diagram overlay
 Processing: Shows what a clicked block does, its connections, risky lines, tests and code with plain English;
-  the API overlay hides the folder and file tree and draws only your code, your endpoints and the outside APIs
+  the API overlay hides the folder and file tree and draws only your code, your endpoints and the outside APIs.
+  The risk scan covers only the clicked file or folder (the whole project only for the API overlay)
 Changed by: Claude Code
-Date: 2026-11-23
+Date: 2026-12-22
 */
 
 // One diagram explains everything. Clicking a block opens a panel beside the board: what it does,
@@ -22,7 +23,7 @@ Date: 2026-11-23
   const op = (name, args = {}) => wb.request('op', { method: 'POST', body: JSON.stringify({ op: name, args }) }).then(d => d.result || {})
 
   const KIND_ICON = { agent: '🤖', service: '⚙️', server: '🖥️', external: '🌐', database: '🗄️', queue: '📬', endpoint: '🔌', folder: '📁', group: '🗂️', file: '📄', function: '🔧', class: '🧩', step: '👣', code: '💻', note: '📝' }
-  const LANG_ICON = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], css: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], markdown: ['¶', '#E4E4EA'], json: ['{}', '#B8F2C8'], cpp: ['C+', '#A9C7FF'], shell: ['$', '#C8F5A0'] }
+  const LANG_ICON = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], css: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], markdown: ['¶', '#E4E4EA'], json: ['{}', '#B8F2C8'], cpp: ['C+', '#A9C7FF'], shell: ['$', '#C8F5A0'], java: ['Jv', '#FFC79A'], kotlin: ['Kt', '#D9C2FF'], swift: ['Sw', '#FFB3A3'], objc: ['M', '#B5D3FF'] }
   const OUTSIDE = new Set(['external'])
   const MIDDLE = new Set(['service', 'database', 'queue', 'server'])
   const KIND_NAME = { agent: 'AI agent', external: 'Outside API', service: 'Service', database: 'Database', queue: 'Queue', server: 'Server', folder: 'Folder' }
@@ -33,7 +34,7 @@ Date: 2026-11-23
 
   const st = { open: null, apis: false, scan: null, risks: {}, explain: {}, lines: {}, seq: null,
     trace: null, traceRunning: false, lastTest: localStorage.getItem('plovane-last-test') || '',
-    fixes: {}, fixing: {} }
+    fixes: {}, fixing: {}, scanned: new Set() }
 
   const icon = b => {
     const lang = b?.kind === 'file' && LANG_ICON[b.meta?.language]
@@ -73,7 +74,11 @@ Date: 2026-11-23
   function place() {
     const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight)
     overlay.style.top = `${top}px`
-    panel.style.top = `${top + 12}px`
+    // The panel also starts below the view bar (explorer.js .ex-bar) and the docked Atlas invite, which are drawn above
+    // it: its title and "Read code" were half under them.
+    const A = area.getBoundingClientRect()
+    const below = [...area.querySelectorAll(':scope > .ex-bar, :scope > .vs-invite.vs-docked')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom - A.top)
+    panel.style.top = `${Math.max(top, ...below) + 12}px`
   }
 
   // --------------------------------------------------------------- Trace ----
@@ -174,20 +179,29 @@ Date: 2026-11-23
 
   // ----------------------------------------------------------- Risk scan -----
 
-  async function scan() {
+  // With a target (the clicked file or folder) only that is scanned: the whole-project scan held the server's one-op-at-a-time
+  // lock for 1.6 s on a big project, so "Read code" clicked meanwhile waited that long for the file. The API overlay still
+  // scans everything.
+  async function scan(target) {
     try {
-      const r = await op('security.scan')
-      st.scan = r; st.risks = {}
+      const r = await op('security.scan', target ? { target } : {})
+      if (target) {
+        st.scanned.add(target)
+        for (const p of Object.keys(st.risks)) if (p === target || p.startsWith(target + '/')) delete st.risks[p]
+      } else { st.scan = r; st.risks = {} }
       for (const w of r.weak_spots || []) (st.risks[w.file] ||= []).push(w)
       if (st.apis) renderApis()
       if (st.open) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : render(st.open)
     } catch (_) { }
   }
+  // The open block's file or folder path, when it has one (endpoints and outside APIs have none).
+  const scanTarget = () => { const b = st.open && !st.open.startsWith('ep:') ? blocks()[st.open] : null; return b?.path && b.kind !== 'external' ? b.path : '' }
+  const scannedFor = path => !!st.scan || (!!path && st.scanned.has(path))
 
   // ---------------------------------------------------------- Open panel -----
 
   function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null }
-  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan) scan(); loadTrace() }
+  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan) { const t = scanTarget(); if (!t) scan(); else if (!st.scanned.has(t)) scan(t) } loadTrace() }
 
   /**
    * Input: id (block id or null)
@@ -261,9 +275,11 @@ Date: 2026-11-23
       || (isFolder ? `A folder with ${[folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' and ') || 'nothing in it yet'}.` : null)
       || (b.kind === 'external' ? `An outside API${usedBy.length ? `, called from ${plural(new Set(usedBy).size, 'place')} in your code` : ' that no code is connected to yet'}.` : null)
     const kind = isFile ? (b.meta?.language || 'file') : (KIND_NAME[b.kind] || b.kind)
+    // "Read code" (code-view.js opens anything marked data-code-read): a file from its top, a function card at its line.
+    const readPath = isFolder ? '' : (b.path || b.meta?.file || ''), readLine = isFile ? 0 : (b.meta?.lines?.[0] || b.meta?.line || b.line || 0)
     panel.innerHTML = `
       <div class="op-head"><span class="op-icon">${icon(b)}</span><div><h3>${esc(b.name)}</h3><div class="op-path">${esc(b.path || kind)}</div></div>
-        <div class="op-actions"><button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
+        <div class="op-actions">${readPath ? `<button data-code-read="${esc(readPath)}"${readLine ? ` data-code-line="${readLine}"` : ''} title="Read the code, with imports folded and long functions in labelled blocks">&lt;/&gt; Read code</button>` : ''}<button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
         <p class="op-about${about ? '' : ' loading'}" id="op-about">${esc(about || (isFile ? 'Reading what this file does…' : `${kind[0].toUpperCase()}${kind.slice(1)} on your whiteboard.`))}</p>
         <div class="op-sec"><h4>Connections</h4>
@@ -272,7 +288,7 @@ Date: 2026-11-23
           ${serves.length ? `<div class="op-label">Serves these endpoints (${serves.length})</div>${endpointChips(serves)}` : ''}
           ${calls.length ? `<div class="op-label">Calls these endpoints (${new Set(calls).size})</div>${endpointChips(calls)}` : ''}
           ${isFolder && kids.length ? `<div class="op-label">Inside (${kids.length})</div>${chips(kids.map(k => k.id))}` : ''}</div>
-        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${st.scan ? 'Nothing risky found.' : 'Scanning…'}</div>`}</div>` : ''}
+        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${scannedFor(b.path) ? 'Nothing risky found.' : 'Scanning…'}</div>`}</div>` : ''}
         ${test?.own ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge ${test.status === 'tested' ? 'ok' : ''}">${test.status === 'tested' ? '✓ Tested' : 'No tests'}</span></div>` : isFolder && untested ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge">${plural(untested, 'file')} with no tests</span></div>` : ''}
         ${isFile ? `<div class="op-sec"><h4>What each line does <button class="op-trace-btn" data-op-trace title="Run a pytest file under coverage and mark the lines that didn't run">${st.traceRunning ? 'Tracing…' : (traceFor(b.path) ? '↻ Re-run trace' : '▶ Trace with…')}</button></h4>${traceSummary(b)}<ol class="op-reader" id="op-reader"><li><span class="en">Loading…</span></li></ol></div>` : ''}
       </div>`
@@ -478,7 +494,9 @@ Date: 2026-11-23
     const d = t.dataset
     if (d.ovApis !== undefined) return setApis(!st.apis)
     if (d.opClose !== undefined) return hide()
-    if (d.opZoom) { setApis(false); return wb.flyTo(d.opZoom) }
+    // Zooming in (here or from the selection popup) closes the panel: it would cover a third of the level zoomed into.
+    if (d.action === 'zoom-into') return hide()
+    if (d.opZoom) { setApis(false); hide(); return wb.flyTo(d.opZoom) }
     if (d.opEndpoint) return openEndpoint(d.opEndpoint)
     if (d.opGo) return focusOn(d.opGo)
     if (d.opFile && d.opLine) { const id = byPath()[d.opFile]; if (id) focusOn(id, Number(d.opLine)); return }
@@ -501,6 +519,23 @@ Date: 2026-11-23
     if (panel.classList.contains('show')) { e.stopImmediatePropagation(); e.preventDefault(); hide() }
     else if (st.apis) { e.stopImmediatePropagation(); e.preventDefault(); setApis(false) }
   }, true)
+
+  // The code reader and this panel (#3): "Read code" here opens the reader over the panel, and Esc (code-view.js) closes
+  // only the reader; the panel is then shown again with focus on its "Read code" button, so the next Esc closes it.
+  // The reader opened any other way (a function card, quick open) is about something else: the panel behind it goes.
+  let readFromPanel = false, readerWasOpen = false
+  document.addEventListener('click', e => { if (e.target.closest?.('[data-code-read]')) readFromPanel = !!e.target.closest('.op-panel') }, true)
+  setInterval(() => {
+    const reader = $('.code-panel'), isOpen = !!reader && !reader.hidden
+    if (isOpen === readerWasOpen) return
+    readerWasOpen = isOpen
+    if (isOpen) { if (!readFromPanel && panel.classList.contains('show')) hide(); return }
+    if (readFromPanel && st.open && panel.classList.contains('show')) {
+      const back = $('[data-code-read]', panel) || $('[data-op-close]', panel)
+      if (back && !document.activeElement?.closest?.('input, textarea, select, [contenteditable="true"]')) back.focus({ preventScroll: true })
+    }
+    readFromPanel = false
+  }, 120)
 
   // Keep the diagram and an open panel in step with the board as it changes.
   setInterval(() => {

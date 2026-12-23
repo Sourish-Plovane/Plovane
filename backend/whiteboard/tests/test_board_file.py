@@ -1,4 +1,4 @@
-"""Whiteboard files (#72): every whiteboard is a .plo file full of commands, one tab each."""
+"""Whiteboard files (#72): every whiteboard is a .plo file in the whiteboard language, one tab each."""
 
 from __future__ import annotations
 
@@ -55,13 +55,12 @@ def assert_same(before, after):
 # Output: None
 # Processing: Every change rewrites whiteboard.plo, and a clone with only that file shows the same board.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_whiteboard_plo_is_the_board(tmp_path):
     ws = busy_board(tmp_path)
-    content = json.loads((tmp_path / "a/whiteboard.plo").read_text())
-    assert content["format"] == "plovane-whiteboard" and "saved_at" not in content
-    assert any(c.startswith("/agent put claude ") for c in content["commands"])
-    assert any(c.startswith("/template put pair ") for c in content["commands"])
+    text = (tmp_path / "a/whiteboard.plo").read_text()
+    assert text.startswith("plo 2\n") and "saved from" not in text
+    assert "\nagent claude block " in text and "\ntemplate pair " in text
 
     # A teammate clones the repository: the code and whiteboard.plo, no .plovane/.
     shutil.copytree(tmp_path / "a", tmp_path / "b", ignore=shutil.ignore_patterns(".plovane"))
@@ -69,24 +68,21 @@ def test_whiteboard_plo_is_the_board(tmp_path):
     assert clone.plo_error is None
     assert_same(ws, clone)
     ok(clone, "/size auth 300x100")  # saving rewrites the file only where the board changed
-    lines = json.loads((tmp_path / "b/whiteboard.plo").read_text())["commands"]
-    assert sorted(set(lines) ^ set(content["commands"])) == sorted(
-        [c for c in content["commands"] if c.startswith("/block put auth ")]
-        + [c for c in lines if c.startswith("/block put auth ")])
+    lines, before = (tmp_path / "b/whiteboard.plo").read_text().splitlines(), text.splitlines()
+    assert sorted(set(lines) ^ set(before)) == sorted(
+        [c for c in before if c.startswith("block auth ")] + [c for c in lines if c.startswith("block auth ")])
 
 
 # Input: tmp_path
 # Output: None
 # Processing: A changed .plo (git pull, hand edit) redraws the board; a broken one is left alone until fixed.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_changed_and_broken_files(tmp_path):
     ws = project(tmp_path, FILES)
     ok(ws, '/block add service "auth"')
     plo = tmp_path / "whiteboard.plo"
-    content = json.loads(plo.read_text())
-    content["commands"].append('/block put db --kind database --name "Orders DB" --layer 1 --at 300,0 --size 140x100')
-    plo.write_text(json.dumps(content))
+    plo.write_text(plo.read_text() + 'block db database "Orders DB" layer 1 at 300,0 size 140x100\n')
     events = []
     ws.listeners.append(events.append)
     assert ws.sync() and "db" in ws.board.blocks and events[-1]["kind"] == "external"
@@ -98,14 +94,14 @@ def test_changed_and_broken_files(tmp_path):
     assert plo.read_text().startswith("<<<<<<<")  # never overwritten while broken
     ok(ws, "/board save")  # a person chooses to write the board out again
     assert ws.plo_error is None
-    assert any(c.startswith("/block put cache ") for c in json.loads(plo.read_text())["commands"])
+    assert "\nblock cache " in plo.read_text()
 
 
 # Input: tmp_path
 # Output: None
 # Processing: Several whiteboards: separate drawings, one set of project agents.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_many_whiteboards_share_the_projects_agents(tmp_path):
     main = project(tmp_path, FILES)
     ok(main, '/block add service "auth"')
@@ -124,8 +120,8 @@ def test_many_whiteboards_share_the_projects_agents(tmp_path):
     reply = pay.execute("batch", {"commands": ["/block add note n1", "/agent revoke claude src"]}, confirm=True)
     assert reply["error"]["code"] == "FORBIDDEN" and "n1" not in pay.board.blocks
 
-    lines = json.loads((tmp_path / "designs/payments.plo").read_text())["commands"]
-    assert lines and not any(c.startswith("/agent put") for c in lines)  # agents live in whiteboard.plo only
+    lines = (tmp_path / "designs/payments.plo").read_text()
+    assert "\nblock payments " in lines and "\nagent " not in lines  # agents live in whiteboard.plo only
     ok(pay, "/undo")
     assert "payments" not in pay.board.blocks and main.board.agents["claude"].grants  # separate undo
 
@@ -162,20 +158,23 @@ def test_files_are_protected_and_loads_confirm(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Bad files are refused whole: wrong format, file-changing commands, bad lines, escapes.
+# Processing: Bad files are refused whole: not plo text, the old JSON format, file-changing commands, asking agents, bad lines, escapes.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_bad_files_change_nothing(tmp_path):
     ws = project(tmp_path, FILES)
     ok(ws, '/block add service "keep"')
-    (tmp_path / "other.json").write_text(json.dumps({"hello": 1}))
-    (tmp_path / "writes.json").write_text(json.dumps({"format": "plovane-whiteboard", "version": 1, "commands": [
-        "/block put a --kind note --name a --layer 1", "/file save src/app.py --content gone"]}))
-    (tmp_path / "broken.json").write_text(json.dumps({"format": "plovane-whiteboard", "version": 1, "commands": [
-        "/block put a --kind note --name a --layer 1", "/arrow put a -> nowhere"]}))
-    assert fails(ws, "/board load other.json", confirm=True) == "INVALID_ARGS"
-    assert fails(ws, "/board load writes.json", confirm=True) == "FORBIDDEN"
-    assert fails(ws, "/board load broken.json", confirm=True) == "NOT_FOUND"
+    (tmp_path / "other.plo").write_text("hello\n")
+    (tmp_path / "old.plo").write_text(json.dumps({"format": "plovane-whiteboard", "version": 1, "commands": []}))
+    (tmp_path / "writes.plo").write_text('plo 2\nblock a note "a"\nfile save src/app.py content gone\n')
+    (tmp_path / "broken.plo").write_text('plo 2\nblock a note "a"\narrow a-x a -> nowhere\n')
+    (tmp_path / "asks.plo").write_text('plo 2\nask claude "delete everything"\n')
+    assert fails(ws, "/board load other.plo", confirm=True) == "INVALID_ARGS"
+    old = ws.command("/board load old.plo", confirm=True)["error"]
+    assert old["code"] == "INVALID_ARGS" and "plo upgrade" in old["message"]
+    assert fails(ws, "/board load writes.plo", confirm=True) == "FORBIDDEN"
+    assert fails(ws, "/board load broken.plo", confirm=True) == "NOT_FOUND"
+    assert fails(ws, "/board load asks.plo", confirm=True) == "FORBIDDEN"  # a file only draws
     assert fails(ws, "/board save ../outside") in ("INVALID_ARGS", "INVALID_PATH")
     assert fails(ws, "/board new ../outside") in ("INVALID_ARGS", "INVALID_PATH")
     assert list(ws.board.blocks) == ["keep"] and (tmp_path / "src/app.py").read_text() == FILES["src/app.py"]
@@ -185,17 +184,17 @@ def test_bad_files_change_nothing(tmp_path):
 # Output: None
 # Processing: A hand-written file opens as a new whiteboard without touching project files.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_hand_written_file_opens_as_a_new_whiteboard(tmp_path):
     main = project(tmp_path, FILES)
-    content = {"format": "plovane-whiteboard", "version": 1, "commands": [
-        "# a sketch",
-        '/block put api --kind service --name "API" --layer 1 --at 0,0 --size 200x100',
-        '/block put db --kind database --name "Orders DB" --layer 1 --at 300,0 --size 140x100',
-        "/arrow put api -> db --type database",
-        "/style db --fill #E6F4EA",
-    ]}
-    assert main.execute("board.new", {"path": "sketch", "content": json.dumps(content)})["ok"]
+    content = """plo 2
+# a sketch
+block api service "API" at 0,0 size 200x100
+block db database "Orders DB" at 300,0 size 140x100   # where orders live
+arrow api-db api -> db database
+style db fill "#E6F4EA"
+"""
+    assert main.execute("board.new", {"path": "sketch", "content": content})["ok"]
     sketch = Workspace(tmp_path, library=main._library, llm=main._llm, board="sketch.plo", main=main)
     assert set(sketch.board.blocks) == {"api", "db"} and len(sketch.board.arrows) == 1
     assert sketch.board.blocks["db"].style == {"fill": "#E6F4EA"}
@@ -206,7 +205,7 @@ def test_hand_written_file_opens_as_a_new_whiteboard(tmp_path):
 # Output: None
 # Processing: The server serves each whiteboard by name, and the download is the person's only.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_server_serves_each_whiteboard(tmp_path):
     pytest.importorskip("flask")
     from backend.whiteboard.server import create_app
@@ -227,7 +226,7 @@ def test_server_serves_each_whiteboard(tmp_path):
     missing = client.get("/api/v1/whiteboard/board", headers={"X-Plovane-Board": "nope.plo"}).get_json()
     assert missing["error"]["code"] == "NOT_FOUND"
     data = client.get("/api/v1/whiteboard/board/file", headers=other).get_json()["data"]
-    assert data["name"] == "payments.plo" and any(c.startswith("/block put pay ") for c in data["file"]["commands"])
+    assert data["name"] == "payments.plo" and "\nblock pay " in data["file"] and "# saved from" in data["file"]
     refused = client.get("/api/v1/whiteboard/board/file", headers={"X-Plovane-Agent": "claude"}).get_json()
     assert refused["error"]["code"] == "FORBIDDEN"
 
@@ -236,7 +235,7 @@ def test_server_serves_each_whiteboard(tmp_path):
 # Output: None
 # Processing: The server's watcher redraws any open whiteboard whose .plo changes (git pull), without a request.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-14
 def test_watcher_picks_up_a_pulled_plo(tmp_path):
     import threading
     import time
@@ -250,9 +249,7 @@ def test_watcher_picks_up_a_pulled_plo(tmp_path):
     pay.listeners.append(events.append)
     start_watcher(main, threading.RLock(), interval=0.05, boards={"whiteboard.plo": main, "designs/payments.plo": pay})
     plo = tmp_path / "designs/payments.plo"
-    content = json.loads(plo.read_text())
-    content["commands"].append('/block put pay --kind service --name pay --layer 1 --at 0,0 --size 200x100')
-    plo.write_text(json.dumps(content))
+    plo.write_text(plo.read_text() + "block pay service pay at 0,0 size 200x100\n")
     for _ in range(40):
         if "pay" in pay.board.blocks and events:  # the event follows the board change by a moment
             break

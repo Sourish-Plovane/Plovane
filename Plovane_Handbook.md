@@ -158,7 +158,7 @@ Owner totals: Nirmal owns 8 blocks (B03, B05, B07, B08, B09, B11, B13, B16), Sou
 | Library admission | `submission_id`, `code_block`, `verification` (`status`, `revision`); acknowledgement: `block_id`, `status` | §14 | — |
 | Contribution | `contribution_id`, `user_id`, `source` (manual_submission / completed_project), `code_blocks[]`; outcome adds `credit_outcome` | §15 | — |
 | Authentication | login and registration: `email`, `password`, `machine_id`; login response: `user_id`, `session_token`, `expires_at` | §8.3 | — |
-| Whiteboard file (`.plo`) | `format`, `version`, `commands` (board-only commands); overlay and role data in `/overlay put` and `/role put` | §21, `spec/whiteboard/plo-v1.schema.json` | B01, B03, B04 |
+| Whiteboard file (`.plo`) | plo 2 text in English-like words (no `/`, no `--flags`): `block`, `arrow`, `endpoint`, `check`, `overlay`, `base`, `setup`, `link`, `role`, `widget`, `when` statements and board-only commands | §21, `spec/whiteboard/plo.md` | B01, B03, B04 |
 
 
 Status values and what they mean. The same word appears in several places, so check the context:
@@ -1701,31 +1701,51 @@ This handbook is intended to establish a common language for inter-block communi
 
 ### 21. Whiteboard files (`.plo`), zoom levels and overlays
 
-**Status:** Built. Format decided (OD-8, 22 November 2026): `.plo` files of commands, several whiteboards per project. Confidential internal specification; do not publish.  
-**Schema:** `spec/whiteboard/plo-v1.schema.json` (JSON Schema 2020-12)  
+**Status:** Built. The format was decided in OD-8 (22 November 2026): `.plo` files of commands, with several whiteboards per project. It was replaced on 14 December 2026 by plo 2, a text language. Confidential internal specification; do not publish.  
+**Language:** `spec/whiteboard/plo.md`  
 **Example:** `spec/whiteboard/whiteboard.plo`  
 **Code:**
+- `backend/whiteboard/plo.py`: the language (reading and writing).
 - `backend/whiteboard/ops/boardfile.py`: `.plo` files.
+- `backend/whiteboard/ops/plo.py`: `/plo run`, widgets, reactions and `/agent ask`.
+- `backend/whiteboard/widgets.py`: widget live values and agent status.
+- `frontend/whiteboard/widgets.js`: drawing widgets.
 - `backend/whiteboard/overlays.py`: the overlay engine.
 - `backend/whiteboard/ops/overlays.py`: overlay and role commands.
 - `frontend/whiteboard/overlays.js`: drawing and the panel.
 
 #### 21.1 Whiteboard files
 
-Every whiteboard is a `.plo` file in the project. The main one is `whiteboard.plo`; others, such as `designs/payments.plo`, open as tabs. A `.plo` is JSON holding the **commands that rebuild the whiteboard on an empty board**:
+Every whiteboard is a `.plo` file in the project. The main one is `whiteboard.plo`; others, such as `designs/payments.plo`, open as tabs. A `.plo` is text in Plovane's whiteboard language. It holds the **statements that rebuild the whiteboard on an empty board**:
 
-```json
-{"format": "plovane-whiteboard", "version": 1,
- "commands": ["/block put src --kind folder --name src ...", "/overlay put db_writes --data '{...}'", "..."]}
+```
+plo 2
+check test_health
+block src folder "src" layer 2 at 0,0 size 200x100 path "src"
+overlay db_writes "DB writes" by plovane {
+  on block if code.calls contains "execute" { color orange }
+}
+widget progress train "Training" on src { track task "train" }
 ```
 
+Atlas, the whiteboard AI, writes this language with `/plo run`. Boards start with no overlays; built-in checks are added with `check NAME`. Widgets show what agents and long jobs are doing. Their live values are kept in `.plovane/widgets.json`, not in the file. The JSON files used before 14 December 2026 are converted with `python -m backend.whiteboard.plo upgrade`.
+
 - **Code is never in the file.** Code stays in Git, which remains the source of truth.
-- **Only board commands are allowed.** A file may only contain the board-only commands listed in `LOADABLE` (the `put` commands, layers, presets, styles, overlays and roles). Opening a file someone sent you can change the board but never project code.
+- **Only board statements are allowed.** A file may only contain the statements and board-only commands listed in `LOADABLE`: the drawing, layers, presets, styles, checks, overlays, roles, widgets and reactions. It never holds `ask`, `set` or `if`. Opening a file someone sent you can change the board but never project code.
 - **Always up to date.** The engine rewrites a whiteboard's `.plo` after every change, without a timestamp, so Git diffs show only real changes. It rebuilds the board when the file changes underneath it (after `git pull`, a teammate's edit, or a hand edit).
 - **Agents and access live only in `whiteboard.plo`.** Agents belong to the whole project, and every other whiteboard shares them.
-- **People only.** Agents can't run `/board load` or the `put` commands, so they can't change their own access through a file.
+- **People only.** Agents can't run `/board load` or the drawing statements, so they can't change their own access through a file. Atlas may draw. Agents may set widget values to report progress.
 
-**Decision (OD-8):** commands rather than a description. Each line restores one thing exactly, and the same commands people and agents type are what the file replays.
+**Decision (OD-8):** commands rather than a description. Each line restores one thing exactly.
+
+**Decision (14 December 2026):** plo 2 is a readable language rather than JSON. It keeps "each line restores one thing" and adds logic: `if` / `elif` / `else` rules, `when` reactions and `ask`. That lets Atlas write it directly.
+
+**Decision (15 December 2026):** the language reads like English. It has no `/` commands and no `--flags`: a setting is a name followed by its value. Conditions are written `is`, `is not`, `is above`, `is at least`, `is one of` and `is set`, and branches are `otherwise if` and `otherwise`. Three words describe what a person sees:
+- a **base** is the sheet: the diagram on top, and under it what each file does, or the folders;
+- an **overlay** is a filter that shows one aspect of the code; a *focused* overlay fades everything it is not about;
+- a **setup** is a premade base with overlays.
+
+Built-in bases: `code`, `overview`, `files`. Built-in setups: `developer`, `security`, `reviewer`, `newcomer`, `product`. Atlas assembles a setup by asking questions: the role, a follow-up for that role, then how much detail. Each question has options and accepts a typed answer (`/setup ask`). `link "file.plo"` pulls another file's overlays, bases and setups into a board (`/plo link`). The overlay bar is now a base picker, one Overlays dropdown and a ⋯ menu with View layer components. Code: `backend/whiteboard/bases.py`, `ops/bases.py`, `frontend/whiteboard/view-setup.js`.
 
 The full command reference for files (`/boards`, `/board new|save|load|make`) is in `backend/whiteboard/README.md`.
 
@@ -1813,7 +1833,7 @@ Each person and each agent has their own **view**: a role plus the overlays they
 - Switching overlays or roles is undoable and updates the board live.
 
 Two ways to use them:
-- **Desktop app:** the **◫ Overlays** button in the top bar (or the Overlays tab in the side bar) has a role picker and the overlay tree with on, off and mixed switches.
+- **Desktop app:** the view bar under the toolbar has the base picker (bases and setups), one Overlays dropdown (switch each overlay on or off, focus it, or add a built-in check) and a ⋯ menu with View layer components, "Set up my view with Atlas" and linking a .plo file. (The old top-bar Overlays button and side-bar tab were removed on 15 December 2026.)
 - **Commands:** `/overlay list`, `/overlay on|off <id>`, `/role list` and `/role use <id>`. Plovane's AI uses the same commands; outside AI tools have no whiteboard tools.
 
 **Overlays and purpose-built whiteboards.** `/board make structure|api|security|frontend` builds a separate whiteboard for one purpose. Overlays stack on any whiteboard, including those. Both stay: a purpose-built board is a separate drawing, while an overlay is extra information on whichever board you're looking at.
