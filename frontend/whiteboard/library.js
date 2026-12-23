@@ -1,9 +1,10 @@
 /*
 Input: The verified library (/library, /library show, /rank) and the whiteboard's focus
 Output: A searchable browser of every verified function, with its code and an insert button
-Processing: Filters the whole library as you type, by language and category; shows one function's code; inserts it
+Processing: Filters the whole library as you type, by language and category; shows one function's code; inserts it;
+  when the library cannot load, says why and offers to try again
 Changed by: Claude Code
-Date: 2026-11-15
+Date: 2026-12-20
 */
 
 // Library browser: "Verified library" in the sidebar (or ⌘K) opens a search menu over every
@@ -52,7 +53,7 @@ Date: 2026-11-15
     try {
       st.all = await op('library.browse', {})
       for (const r of st.all.entries) r.hay = `${r.name} ${r.description} ${r.repo} ${r.category} ${r.signature}`.toLowerCase()
-    } catch (e) { list.innerHTML = `<li class="lib-empty">${esc(e.message)}</li>`; throw e }
+    } catch (e) { list.innerHTML = `<li class="lib-empty">${esc(e.message)}<br><button data-lib="retry">Try again</button></li>`; throw e }
   }
   // Rank: exact name first, then name starts with, then name contains, then elsewhere.
   function filter() {
@@ -143,7 +144,7 @@ Date: 2026-11-15
     try { await navigator.clipboard.writeText(code); wb.toast(`Copied ${st.detail.name}`) } catch { wb.toast('Could not copy; select the code instead', true) }
   }
   async function meaning() {
-    const q = st.query.trim(); if (!q) return
+    const q = st.query.trim(); if (!q || !st.all) return
     count.innerHTML = '<span>✦ Asking the ranking model… (the first search loads it, which can take a minute)</span>'
     try {
       const found = await op('library.rank', { query: q, k: 25, language: st.language || undefined })
@@ -154,7 +155,8 @@ Date: 2026-11-15
   }
 
   // -- Events -----------------------------------------------------------------------------------
-  input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(() => { st.query = input.value; st.meaning = null; st.selected = 0; filter(); renderList() }, 60) })
+  // Until the library has loaded there is nothing to filter; open() applies whatever was typed once it has.
+  input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(() => { if (!st.all) return; st.query = input.value; st.meaning = null; st.selected = 0; filter(); renderList() }, 60) })
   sheet.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); close() }
     else if (e.key === 'ArrowDown') { e.preventDefault(); select(st.selected + 1) }
@@ -168,7 +170,8 @@ Date: 2026-11-15
     if (lang || cat) { if (lang) st.language = lang.dataset.language; if (cat) st.category = cat.dataset.category; st.selected = 0; filter(); chips(); renderList(); input.focus(); return }
     const r = e.target.closest('.lib-row'); if (r) { select(+r.dataset.i); return }
     const a = e.target.closest('[data-lib]')?.dataset.lib
-    if (a === 'more') { st.shown += PAGE; renderList() }
+    if (a === 'retry') open()
+    else if (a === 'more') { st.shown += PAGE; renderList() }
     else if (a === 'insert') insert()
     else if (a === 'copy') copy()
     else if (a === 'meaning') meaning()

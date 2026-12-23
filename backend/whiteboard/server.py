@@ -230,6 +230,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     lock = lock or threading.RLock()  # one operation at a time: the board is shared state
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "whiteboard"
     cli_frontend = frontend.parent / "cli"
+    auth_frontend = frontend.parent / "landing-film"
     pending_runs: dict[str, dict[str, Any]] = {}
     """Prompts whose commands stopped to ask for confirmation, by run id."""
     chat = chat or AgentChat(workspace, lock)
@@ -445,6 +446,24 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return send_from_directory(frontend.parent, "1770049027667.jpeg")
 
     # Input: none
+    # Output: SVG response
+    # Processing: Serve the transparent Plovane mark for light and dark themes.
+    # Changed by: Codex
+    # Date: 2026-12-18
+    @app.get("/whiteboard/plovane-mark.svg")
+    def whiteboard_mark():
+        return send_from_directory(frontend.parent, "plovane-mark.svg")
+
+    # Input: none
+    # Output: PNG response
+    # Processing: Serve the existing transparent Plovane mark for the main whiteboard header.
+    # Changed by: Codex
+    # Date: 2026-12-18
+    @app.get("/whiteboard/brand-mark.png")
+    def whiteboard_brand_mark():
+        return send_from_directory(frontend.parent / "landing" / "img", "logo.png")
+
+    # Input: none
     # Output: PNG response
     # Processing: Serve the dark-theme Plovane logo (gold mark on a dark tile) used by the whiteboard and the app.
     # Changed by: Claude Code
@@ -461,6 +480,18 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     @app.get("/whiteboard/<path:asset>")
     def whiteboard_asset(asset: str):
         return send_from_directory(frontend, asset)
+
+    # Input: one public auth-page asset name
+    # Output: static email sign-in page asset
+    # Processing: Serve only the frontend auth mockup files; no authentication is performed here.
+    # Changed by: Codex
+    # Date: 2026-12-16
+    @app.get("/auth/<path:asset>")
+    def auth_page_asset(asset: str):
+        allowed_assets = {"login.html", "verify-email.html", "login-code.html", "password-reset.html", "auth.css", "auth.js", "img/logo.png"}
+        if asset not in allowed_assets:
+            return "Not found", 404
+        return send_from_directory(auth_frontend, asset)
 
     # Input: none
     # Output: HTML response
