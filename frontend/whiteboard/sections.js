@@ -16,6 +16,8 @@
   const DENSER = [0.9, 0.82, 0.75, 0.68, 0.62, 0.56] // card sizes under 1 tried when the top is too tall for the room
   const FIT_ALWAYS = 0.75 // down to this density, a top that fits the room always wins over a taller one
   const FILL_SLACK = 0.06 // under it, only over taller ones whose cards come out at most this much bigger
+  const BLANK_COST = 0.5 // what a plan pays for the share of its sections' area left blank under shorter sections (search)
+  const TWO_ROWS_KEEP = 0.75 // a busy diagram goes in two rows when its cards keep at least this share of their one-row size
 
   // ---------------------------------------------------------------------------- layout -----
 
@@ -398,20 +400,38 @@
     // The smallest a card title is drawn on screen (lod.css: 11.5px, a little more for safety), in board units at about
     // the zoom the top is fitted at: the size a title must fit at not to be cut.
     const minTitle = 12 / fitScaleOf({ w: frame.w, h: frame.h > 0 ? frame.h : frame.w * 0.6 })
+    // Input: s (object: a section drawn as its folder's list, wholeCard), width (number)
+    // Output: number  Processing: The height its list needs: padding, title and gap, a line per entry (never under
+    //   11.5px on screen, sections.css) and half a line to spare; at least a card's height.
+    const lineMin = 11.5 / fitScaleOf({ w: frame.w, h: frame.h > 0 ? frame.h : frame.w * 0.6 })
+    const listHeight = (s, width) => {
+      const fs = Math.min(headH * 0.5, width * 0.08), n = Math.min(40, h.childrenOf(s.folder.id).length)
+      return Math.max(cardH, fs * 3.6 + (n + 0.5) * Math.max(fs * 0.92, lineMin) * 1.35)
+    }
     // Input: s (object), width (number)
     // Output: object (where each card goes inside the section, relative to its top-left, and the height)
     // Processing: Lay a section's cards out at a width: architecture in tiers, folders in a grid.
-    const arrange = (s, width) => {
+    const arrange = (s, width, minRows = 1) => {
       const body = width - 2 * pad, top = headH + pad * 0.6, spots = []
       if (s.arch && L) {
         // Layered (layout.js): what calls sits above what it calls, ordered to cut crossings, in a box about half as tall as
         // wide; cards keep a readable size inside their cells and the spare room becomes gaps for the arrows.
         const ids = s.cards.map(b => b.id), boxH = archBox ?? Math.max(archH * 1.4, body * 0.5)
-        const cells = L.place(ids, archEdges, { x: pad, y: top, w: body, h: boxH }, { pad: 0, gap: cg * 2, ratio: 1.8 })
+        // A busy diagram (twoRows) asks for cells shaped like two rows of half its cards, so the two rows its box has
+        // room for win over one long row of tall cells at every density.
+        const across = Math.ceil(ids.length / 2), inTwo = twoRows && boxH >= archH * 2.2 + cg * 2 - 1e-6
+        const ratio = inTwo ? Math.max(1, ((body - cg * 2 * (across - 1)) / across) / ((boxH - cg * 2) / 2)) : 1.8
+        const cells = L.place(ids, archEdges, { x: pad, y: top, w: body, h: boxH }, { pad: 0, gap: cg * 2, ratio })
         cells.forEach((c, i) => { const w = Math.min(c.w, cardW * 1.2), hh = Math.min(c.h, archH * 1.1); spots.push({ b: s.cards[i], x: c.x + (c.w - w) / 2, y: c.y + (c.h - hh) / 2, w, h: hh }) })
         const ys = spots.map(sp => sp.y), lo = Math.min(...ys) - top
         spots.forEach(sp => { sp.y -= lo })
-        return { spots, height: Math.max(...spots.map(sp => sp.y + sp.h)) + pad }
+        // One row of cards whose arrows skip over a card has to route them above and below the row: a lane of room on
+        // each side keeps those arrows off the cards they pass.
+        const oneRow = spots.every(sp => Math.abs(sp.y - spots[0].y) < 1), xOf = new Map(spots.map(sp => [sp.b.id, sp.x]))
+        const skips = archEdges.some(([a, b]) => xOf.has(a) && xOf.has(b) && spots.some(sp => sp.x > Math.min(xOf.get(a), xOf.get(b)) + 1 && sp.x < Math.max(xOf.get(a), xOf.get(b)) - 1))
+        const lane = archLanes && oneRow && skips ? cg * 0.5 : 0
+        spots.forEach(sp => { sp.y += lane })
+        return { spots, height: Math.max(...spots.map(sp => sp.y + sp.h)) + pad + lane }
       }
       if (s.arch) {
         const cols = tiers(s.cards, archEdges), n = cols.length, rows = Math.max(...cols.map(c => c.length))
@@ -424,7 +444,7 @@
       // As many columns as fit, then balanced rows (lengths differ by at most one, as on the inner levels): 4 cards
       // where 3 fit make 2 + 2, not 3 + 1.
       const most = Math.max(1, Math.min(s.cards.length, Math.floor((body + cg) / (cw0 * 0.8 + cg))))
-      const rows = Math.ceil(s.cards.length / most), cols = Math.ceil(s.cards.length / rows)
+      const rows = Math.min(s.cards.length, Math.max(minRows, Math.ceil(s.cards.length / most))), cols = Math.ceil(s.cards.length / rows)
       const cw = (body - cg * (cols - 1)) / cols
       // The first n % rows rows hold one card more; a shorter row is centred under the longer ones.
       const n = s.cards.length, short = Math.floor(n / rows), long = n - short * rows
@@ -450,6 +470,10 @@
     // The diagram's box: as tall as the room left over once the other sections are laid out (searched below), so a
     // short wide window gets a short wide diagram; at most half as tall as wide, at least room for its cards.
     let archBox = null
+    const fanOut = new Map()
+    for (const [a, b] of archSection ? archEdges : []) if (a !== b) { if (!fanOut.has(a)) fanOut.set(a, new Set()); fanOut.get(a).add(b) }
+    let archLanes = true
+    let twoRows = arch.length >= 6 && [...fanOut.values()].some(t => t.size >= 3)
     // Input: k (number: 1 = the sizes above)
     // Output: void
     // Processing: Set every card, gap and section header size for density k (the project's own title band keeps its size).
@@ -459,7 +483,9 @@
       cardW = frame.w * 0.125 * k; cardH = frame.w * 0.058 * k; cg = gap * 1.1
       partW = cardW * 1.4; partH = cardH * 1.7; archH = base.bottom === 'none' ? cardH * 1.6 : cardH * 1.3
       y0 = inner.y + pad * 0.4; between = gap * 1.2
-      archBox = shaped && archSection && L ? archH * 1.4 : null
+      // A diagram of 6+ cards where one card sends 3+ arrows gets room for two rows: in one row its arrows have to run
+      // over and under the cards between their ends (exponotif: four arrows ~5px from other cards' edges).
+      archBox = shaped && archSection && L ? (twoRows ? Math.max(archH * 1.4, archH * 2.2 + cg * 2) : archH * 1.4) : null
     }
     let plan = null
     const n = sections.length
@@ -500,7 +526,17 @@
             if (!alt.some(squeezed) || alt.filter(squeezed).length <= out.filter(squeezed).length) out = alt
           }
           const height = Math.max(...out.map(o => o.height))
-          out.forEach(o => { o.height = height })
+          // A section of cards left much shorter than its row (one row of cards beside a section that stacked into two)
+          // stacks into as many rows as the row's height holds, so its cards fill the section instead of a blank half.
+          out.forEach((o, i) => {
+            if (o.s.arch || whole(o.s) || o.s.cards.length < 2) return
+            const rowsNow = new Set(o.spots.map(sp => Math.round(sp.y))).size
+            for (let r = Math.min(o.s.cards.length, rowsNow + 3); r > rowsNow; r--) {
+              const alt = arrange(o.s, o.width, r)
+              if (alt.height <= height + 1 && !squeezed({ ...o, ...alt })) { out[i] = { ...o, ...alt }; break }
+            }
+          })
+          out.forEach(o => { o.own = o.height; o.height = height })
           total += height + between
           return out
         })
@@ -508,7 +544,11 @@
         const crowd = laid.flat().some(squeezed) ? 1 : 0
         // In a room-shaped frame, coming out taller than the room costs zoom, so it weighs far more than coming out short.
         const over = Math.log((total - between + pad * 0.6) / goalH)
-        const score = (shaped ? Math.max(0, over) * 3 + Math.abs(over) * 0.25 : Math.abs(Math.log((frame.w / total) / aspect))) + crowd * 10
+        // Sections much shorter than their row leave blank bands (a lone card beside a section of three rows): a little
+        // cost for the share of the drawn area left blank that way (BLANK_COST), so rows of like heights win a near tie.
+        const area = laid.flat().reduce((a, o) => a + o.width * o.height, 0)
+        const blank = area ? laid.flat().reduce((a, o) => a + o.width * Math.max(0, o.height - (whole(o.s) ? o.height : o.own)), 0) / area : 0
+        const score = (shaped ? Math.max(0, over) * 3 + Math.abs(over) * 0.25 : Math.abs(Math.log((frame.w / total) / aspect))) + crowd * 10 + blank * BLANK_COST
         if (!plan || score < plan.score) plan = { laid, score, total }
       }
     }
@@ -538,36 +578,68 @@
     // tops), so a short wide window is filled instead of drawn as a narrow column with blank sides; when none fits, the
     // one whose cards come out biggest on screen (density x the zoom it fits at).
     const fits = () => plan && plan.score < 10 && used() <= goalH + 1 // and not crowded
-    planAt(1)
-    if (shaped && plan && !fits()) {
-      const onScreen = k => k * Math.min(1, goalH / used()) - (plan.score >= 10 ? 1 : 0) // a crowded plan only as a last resort
-      let best = { k: 1, size: onScreen(1) }
-      for (const k of DENSER) {
-        planAt(k)
-        const size = onScreen(k)
-        // Smaller densities that fit only come out smaller still (their size is k), so the first that fits ends the search.
-        if (fits()) { if (k >= FIT_ALWAYS || size >= best.size * (1 - FILL_SLACK)) best = { k, size }; break }
-        if (size > best.size + 1e-6) best = { k, size }
+    // Input: none  Output: {k, size} (the density chosen and how big its cards come out on screen)
+    // Processing: The density search above (DENSER when too tall, GROW when there is room), the chosen plan left laid out.
+    const pickDensity = () => {
+      planAt(1)
+      let k = 1
+      if (shaped && plan && !fits()) {
+        const onScreen = k => k * Math.min(1, goalH / used()) - (plan.score >= 10 ? 1 : 0) // a crowded plan only as a last resort
+        let best = { k: 1, size: onScreen(1) }
+        for (const k of DENSER) {
+          planAt(k)
+          const size = onScreen(k)
+          // Smaller densities that fit only come out smaller still (their size is k), so the first that fits ends the search.
+          if (fits()) { if (k >= FIT_ALWAYS || size >= best.size * (1 - FILL_SLACK)) best = { k, size }; break }
+          if (size > best.size + 1e-6) best = { k, size }
+        }
+        k = best.k
+      } else if (shaped && plan) {
+        // Bigger when there is room: a top of few cards fills a room-shaped frame by drawing them bigger (and, as the
+        // inner levels do, in more rows when that shapes it better), instead of a thin strip over a blank bottom. Of the
+        // sizes that still fit and crowd no card, the one that fills the most of the room's height wins (the bigger on a tie).
+        let best = { k: 1, fill: used() / goalH }
+        for (const k of GROW) { planAt(k); if (fits() && used() / goalH > best.fill + 0.02) best = { k, fill: used() / goalH } }
+        k = best.k
       }
-      planAt(best.k)
-    } else if (shaped && plan) {
-      // Bigger when there is room: a top of few cards fills a room-shaped frame by drawing them bigger (and, as the
-      // inner levels do, in more rows when that shapes it better), instead of a thin strip over a blank bottom. Of the
-      // sizes that still fit and crowd no card, the one that fills the most of the room's height wins (the bigger on a tie).
-      let best = { k: 1, fill: used() / goalH }
-      for (const k of GROW) { planAt(k); if (fits() && used() / goalH > best.fill + 0.02) best = { k, fill: used() / goalH } }
-      planAt(best.k)
+      planAt(k)
+      return { k, size: plan ? k * Math.min(1, goalH / used()) : 0, fit: fits() }
     }
+    // A busy diagram in two rows, and a one-row diagram with a lane of room above and below for arrows that skip over a
+    // card, both cost height: each is kept only when the top still fits the room edge to edge (no blank sides) with
+    // cards at least TWO_ROWS_KEEP of the size the plain one-row diagram gets; in a room too short for it (a wide
+    // 1280x720 window) the diagram goes back to a plain row rather than a narrow column of small cards.
+    const busy = twoRows
+    const variants = shaped && archSection && L ? [...(busy ? [[true, true]] : []), [false, true], [false, false]] : [[false, false]]
+    const tried = variants.map(([two, lanes]) => { twoRows = two; archLanes = lanes; return { two, lanes, ...pickDensity() } })
+    const plain = tried[tried.length - 1]
+    const chosen = tried.find(t => t === plain || (t.fit && t.size >= plain.size * TWO_ROWS_KEEP))
+    twoRows = chosen.two; archLanes = chosen.lanes
+    if (chosen !== plain) planAt(chosen.k)
 
     let y = y0, html = ''
     const cards = [], headers = [], frames = []
     const isWhole = o => whole(o.s)
-    // A last row of folder lists (wholeCard) grows into the room left under it (up to half again its height), so the
-    // lists show more of what is inside instead of leaving a blank band at the bottom of the frame.
+    // A folder list (wholeCard) is as tall as its list, not its row: a card of 1-7 names stretched to a row of cards
+    // read as mostly blank. Each row comes down to its tallest section (a list's own need, a section of cards its own
+    // height), and the space saved is given back to the last row's lists when they need more (below).
+    const listNeed = o => listHeight(o.s, o.width)
+    let saved = 0
+    for (const row of plan ? plan.laid.filter(r => r.length) : []) {
+      const was = row[0].height
+      row.forEach(o => { o.need = isWhole(o) ? listNeed(o) : null })
+      const rowH = Math.min(was, Math.max(...row.map(o => isWhole(o) ? Math.min(was, o.need) : o.own ?? was)))
+      row.forEach(o => { o.height = rowH })
+      saved += was - rowH
+    }
+    // A last row of folder lists grows into the room left under it (up to half again its height, and no more than its
+    // longest list needs), so the lists show more of what is inside instead of being cut short above a blank band.
     const lastRow = plan ? plan.laid.filter(r => r.length).at(-1) : null
-    if (shaped && lastRow && lastRow.some(isWhole) && goalH - used() > pad) {
-      const grow = Math.min(goalH - used() - pad * 0.5, lastRow[0].height * 0.5)
-      lastRow.forEach(o => { o.height += grow })
+    const left = plan ? goalH - (used() - saved) : 0
+    if (shaped && lastRow && lastRow.some(isWhole) && left > pad) {
+      const want = Math.max(0, ...lastRow.filter(isWhole).map(o => o.need - o.height))
+      const grow = Math.min(left - pad * 0.5, lastRow[0].height * 0.5, want)
+      if (grow > 0) lastRow.forEach(o => { o.height += grow })
     }
     for (const row of plan ? plan.laid.filter(r => r.length) : []) { // no sections leaves one empty row: nothing to draw
       let x = pad
@@ -575,7 +647,7 @@
         // A section left showing only its own folder (one card named like the section) is drawn as that folder's card,
         // the size of the section, listing what is inside: no frame around a single card of the same name.
         if (isWhole(o)) {
-          const rect = { x, y, w: o.width, h: o.height }
+          const rect = { x, y, w: o.width, h: Math.min(o.height, o.need ?? o.height) }
           cards.push({ id: o.s.folder.id, rect })
           html += wholeCard(o.s.folder, rect, h, Math.min(headH * 0.5, rect.w * 0.08))
           x += o.width + between
@@ -690,6 +762,24 @@
   }
 
   /**
+   * Input: name (string: a list line)
+   * Output: [string, string] (the part that may be cut, the end always shown)
+   * Processing: A list line is cut in the middle, as lod.js middleCut cuts titles: the page cuts the first part with
+   *   "…" (sections.css) and always shows the end: its extension and the five letters before it ("Async.ts"), or the
+   *   last five letters (and a folder's "/"). A name of 14 characters or fewer is never split (it keeps its own end).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function keepEnds(name) {
+    const text = String(name || '')
+    if (text.length <= 14) return [text, '']
+    const slash = text.endsWith('/') ? '/' : '', bare = slash ? text.slice(0, -1) : text
+    const dot = bare.lastIndexOf('.'), ext = dot > 0 && bare.length - dot <= 6 ? bare.slice(dot) : ''
+    const keep = ext.length + 5
+    return [bare.slice(0, bare.length - keep), bare.slice(bare.length - keep) + slash]
+  }
+
+  /**
    * Input: b (object: a folder), r (object), h (object), fs (number: the section titles' font size)
    * Output: string
    * Processing: A folder drawn in place of a section that would hold only it: its name as a section title with how many
@@ -702,7 +792,9 @@
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
     // Every entry is listed; the list wraps the ones that do not fit into a column outside the card (sections.css), so
     // no line is ever drawn half cut, and the count beside the name says how many there are.
-    const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(k => `<li>${h.esc(shortName(k))}${k.kind === 'folder' ? '/' : ''}</li>`).join('')}</ul>` : ''
+    // A name too long for the line is cut in the middle (keepEnds: "cancelAllSchedul…Async.ts"), not at its end.
+    const line = k => { const [head, tail] = keepEnds(`${shortName(k)}${k.kind === 'folder' ? '/' : ''}`); return `<li title="${h.esc(shortName(k))}"><span class="wc-h">${h.esc(head)}</span>${tail ? `<span class="wc-t">${h.esc(tail)}</span>` : ''}</li>` }
+    const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(line).join('')}</ul>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
   }
@@ -766,8 +858,18 @@
     const obstacles = [...new Map([...boxes, ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([id, it]) => [id, it.rect]) : [])]).values(), ...extra]
     const m = marginOf(obstacles, frame), block = m * 0.9
     const uniq = list => [...new Set(list.map(v => Math.round(v * 10) / 10))].sort((a, b) => a - b)
-    const xs = uniq([...obstacles.flatMap(r => [r.x - m, r.x + r.w + m]), ...[...boxes.values()].map(r => r.x + r.w / 2), m, frame.w - m])
-    const ys = uniq([...obstacles.flatMap(r => [r.y - m, r.y + r.h + m]), ...[...boxes.values()].map(r => r.y + r.h / 2), m, frame.h - m])
+    // The middle of each gap between two cards that face each other is a line too: an arrow passing between them runs
+    // down the middle instead of grazing one of them.
+    const mids = [[], []]
+    const cardList = [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])]
+    for (const a of cardList) for (const b of cardList) {
+      if (a === b) continue
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+      if (oy > 0 && b.x > a.x + a.w + 2 * m) mids[0].push((a.x + a.w + b.x) / 2)
+      if (ox > 0 && b.y > a.y + a.h + 2 * m) mids[1].push((a.y + a.h + b.y) / 2)
+    }
+    const xs = uniq([...obstacles.flatMap(r => [r.x - m, r.x + r.w + m]), ...[...boxes.values()].map(r => r.x + r.w / 2), ...mids[0], m, frame.w - m])
+    const ys = uniq([...obstacles.flatMap(r => [r.y - m, r.y + r.h + m]), ...[...boxes.values()].map(r => r.y + r.h / 2), ...mids[1], m, frame.h - m])
     const X = xs.length, Y = ys.length, at = (i, j) => i * Y + j
     const inside = (x, y) => obstacles.some(r => x > r.x - block && x < r.x + r.w + block && y > r.y - block && y < r.y + r.h + block)
     const free = new Uint8Array(X * Y)
@@ -787,6 +889,19 @@
       { side: 3, port: [r.x + r.w / 2, r.y], node: [ix(r.x + r.w / 2), iy(r.y - m)], dir: 3 },
     ].filter(d => d.node[0] >= 0 && d.node[1] >= 0 && free[at(d.node[0], d.node[1])])
     const used = new Map(), STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]], bend = m * 4
+    // A run of grid that passes within HUG_PX (on screen, at the fitted zoom) of a card costs extra for every arrow that
+    // does not start or end at that card, so arrows take a line further out when there is one instead of grazing a
+    // card they only pass.
+    const hug = HUG_PX / fitScaleOf(frame), cardRects = [...new Map([...boxes, ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([id, it]) => [id, it.rect]) : [])])]
+    const hugMemo = new Map()
+    const hugging = (i, j, ni, nj) => {
+      const key = at(i, j) * 2 + (ni !== i ? 0 : 1)
+      if (hugMemo.has(key)) return hugMemo.get(key)
+      const x0 = Math.min(xs[i], xs[ni]), x1 = Math.max(xs[i], xs[ni]), y0 = Math.min(ys[j], ys[nj]), y1 = Math.max(ys[j], ys[nj])
+      const ids = cardRects.filter(([, r]) => x1 > r.x - hug && x0 < r.x + r.w + hug && y1 > r.y - hug && y0 < r.y + r.h + hug).map(([id]) => id)
+      hugMemo.set(key, ids)
+      return ids
+    }
     const segKey = (a, b) => a < b ? `${a}-${b}` : `${b}-${a}`
     const routed = []
     // Shown arrows first and shortest first, so long arrows go around what is already drawn.
@@ -811,7 +926,8 @@
           const ok = di ? hOpen[at(Math.min(i, ni), j)] : vOpen[at(i, Math.min(j, nj))]
           if (!ok) continue
           const nn = at(ni, nj), len = Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j])
-          const g2 = g + len + (nd !== dir ? bend : 0) + (used.get(segKey(node, nn)) || 0) * m * 1.5
+          const grazes = hugging(Math.min(i, ni), Math.min(j, nj), Math.max(i, ni), Math.max(j, nj)).some(id => id !== e.s && id !== e.t)
+          const g2 = g + len + (nd !== dir ? bend : 0) + (used.get(segKey(node, nn)) || 0) * m * 1.5 + (grazes ? len * 0.5 + m : 0)
           const nk = nn * 4 + nd
           if (g2 < (best.get(nk) ?? Infinity)) { best.set(nk, g2); from.set(nk, { k }); open.push(g2 + h(ni, nj), nk) }
         }
@@ -922,6 +1038,7 @@
 
   const DETAIL_SIZE = 0.66 // the small print under an arrow's label, as a share of the label's size
   const LABEL_PX = 12.5 // an arrow label's size on screen when its level is fitted to the window
+  const HUG_PX = 8 // an arrow passing a card it does not start or end at keeps at least this far from it when it can
   const LANE_PX = 10 // the gap between arrows sharing a corridor, on screen when the level is fitted to the window
 
   /**
@@ -1051,5 +1168,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, wordBreaks, headerSub }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, wordBreaks, headerSub, keepEnds }
 })()

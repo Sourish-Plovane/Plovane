@@ -11,7 +11,9 @@ Processing: The top of a project under the Files base (no diagram, folders below
   A run of one-folder folders is folded into one named by the run; a section header's small print is worded to fit;
   a title that would be cut takes width from neighbours with room to spare. A long word in a card summary gets
   break chances at its camel-case humps and underscores. The File explorer's top keeps to 12 cards (real folders as
-  lists past that) and is the same whether the tab or only the data says it is the File explorer.
+  lists past that) and is the same whether the tab or only the data says it is the File explorer. A long name in a
+  folder list is cut in the middle (its end kept); a folder list is as tall as its list, not its row; a busy diagram
+  (6+ cards, one sending 3+ arrows) has two rows where the room has height and one row in a very short wide room.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -151,7 +153,7 @@ for (const f of ['backend', 'cli', 'docs', 'examples', 'frontend', 'ml', 'script
   assert.doesNotMatch(out.html, new RegExp(`data-section="section-${f}"`), `${f}: no frame around a card of its own name ${Array.from(out.html.matchAll(/data-section="([^"]+)"/g), m => m[1])}`);
 }
 const whole = id => (out.html.match(new RegExp(`<article [^>]*whole-card[^>]*data-block="${id}"[^>]*>[\\s\\S]*?</article>`)) || [''])[0];
-assert.match(whole('cli'), /<ul class="wc-kids"><li>f0\.py<\/li>/, 'the list card shows what is inside');
+assert.match(whole('cli'), /<ul class="wc-kids"><li title="f0\.py"><span class="wc-h">f0\.py<\/span><\/li>/, 'the list card shows what is inside');
 assert.match(whole('ml'), /<small class="wc-count">16<\/small>/, 'and how many entries it holds');
 const cliRect = out.cards.find(c => c.id === 'cli').rect;
 assert.ok(cliRect.w > 2000 * 0.125 * 0.5 && cliRect.h > 0, 'a list card is at least a card wide');
@@ -293,6 +295,46 @@ assert.match(rule('.part-card > small'), /margin:\s*0 [\d.]+em [\d.]+em/);
   const small = [...folder('src', 6), ...folder('lib', 4, 'src'), { id: 'x.md', kind: 'file', name: 'x.md', parent: null }];
   const sm = load(FILES, [], { plo: FE }).layout(small.filter(b => !b.parent), FRAME, INNER, { ...helpers(small), fit: fitter }, []);
   assert.ok(sm.cards.length <= 12 && sm.cards.some(c => c.id === 'src-f0'), `a small File explorer mirrors its folders: ${ids(sm)}`);
+}
+
+// A long name in a list card is cut in the middle, not at its end (exponotif's src: "cancelAllScheduledN…"): the end
+// (extension and five letters, or a folder's last five letters and "/") always shows; short names are not split.
+{
+  const S = load(FILES);
+  assert.deepEqual(Array.from(S.keepEnds('cancelAllScheduledNotificationsAsync.ts')), ['cancelAllScheduledNotifications', 'Async.ts']);
+  assert.deepEqual(Array.from(S.keepEnds('modules › notifications/')), ['modules › notifica', 'tions/']);
+  assert.deepEqual(Array.from(S.keepEnds('config.py')), ['config.py', '']);
+  const lst = [...plv, { id: 'long', kind: 'file', name: 'cancelAllScheduledNotificationsAsync.ts', parent: 'cli' }];
+  const doc = load({ top: 'flow', bottom: 'parts' }).layout(lst.filter(b => !b.parent), FRAME, INNER, { ...helpers(lst), fit: fitter }, [['svc', 'db']]).html;
+  assert.match(doc, /<span class="wc-h">cancelAllScheduledNotifications<\/span><span class="wc-t">Async\.ts<\/span>/);
+}
+
+// A folder list card is as tall as its list, not as its row: a short list beside a long one comes out shorter
+// (exponotif's android, ios, plugin were 67-79% blank, stretched to the row), never taller than the row.
+{
+  const res = load({ top: 'flow', bottom: 'parts' }).layout(plv.filter(b => !b.parent), FRAME, INNER, { ...helpers(plv), fit: fitter }, [['svc', 'db']])
+  const rectOf = id => res.cards.find(c => c.id === id)?.rect
+  const short = rectOf('backend'), long = rectOf('docs'), row = res.cards.filter(c => Math.abs(c.rect.y - short.y) < 1)
+  assert.ok(Math.abs(short.y - long.y) < 1, `backend and docs lists side by side: ${res.cards.map(c => c.id)}`)
+  assert.ok(short.h < long.h - 10, `a 6-name list is shorter than a 10-name one beside it: ${Math.round(short.h)} vs ${Math.round(long.h)}`)
+  assert.ok(row.every(c => c.rect.h <= long.h + 1), 'no list taller than its row')
+  assert.ok(res.cards.length <= 12)
+}
+
+// A diagram of 6+ cards where one card sends 3+ arrows goes in two rows when the room has the height for it (exponotif
+// at 1440x900: six cards in one row ran four arrows past other cards ~5px from their edges); in a short wide room
+// (1280x720) where two rows would shrink everything, it stays one row.
+{
+  const ids = ['web', 'js', 'and', 'expo', 'ios', 'fcm']
+  const diag = [...ids.map(id => ({ id, kind: 'service', name: id, parent: null })), ...folder('src', 8)]
+  const es = [['js', 'web'], ['js', 'and'], ['js', 'ios'], ['js', 'expo'], ['and', 'fcm'], ['ios', 'fcm'], ['expo', 'fcm']]
+  const rowsOf = (w, h) => {
+    const head = Math.min(w * 0.065, h * 0.2)
+    const r = load({ top: 'flow', bottom: 'folders' }, [], { layered: true }).layout(diag.filter(b => !b.parent), { x: 0, y: 0, w, h }, { x: 0, y: head, w, h: h - head, head }, { ...helpers(diag), edgesAmong: () => es }, es)
+    return new Set(r.cards.filter(c => ids.includes(c.id)).map(c => Math.round(c.rect.y))).size
+  }
+  assert.ok(rowsOf(1600, 800) >= 2, 'busy diagram in two rows where there is height')
+  assert.equal(rowsOf(1600, 420), 1, 'and one row in a very short wide room')
 }
 
 console.log('sections.js ok');

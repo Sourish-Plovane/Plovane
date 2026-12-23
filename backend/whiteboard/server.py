@@ -278,6 +278,30 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     bus.listeners.append(note_event)
 
+    board_versions: dict[str | None, int] = {}
+    last_boards: dict[tuple[str, str], tuple[tuple[int, int, int], dict[str, Any]]] = {}
+
+    # Input: event (dict[str, Any])
+    # Output: None
+    # Processing: Count each whiteboard's change events (None: events of no whiteboard that a board reply shows, such as tasks and widgets), so /board knows when the answer it last sent is still current; agents' chatter counts for none.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def note_board_change(event: dict[str, Any]) -> None:
+        if event.get("board"):
+            board_versions[event["board"]] = board_versions.get(event["board"], 0) + 1
+        elif event.get("kind") != "agent":
+            board_versions[None] = board_versions.get(None, 0) + 1
+
+    bus.listeners.append(note_board_change)
+
+    # Input: name (str)
+    # Output: tuple[int, int, int]
+    # Processing: What a board reply for this whiteboard depends on, as change counts: the whiteboard, the main one (agents and the project's about line are shared) and the events of no whiteboard.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def board_version(name: str) -> tuple[int, int, int]:
+        return board_versions.get(name, 0), board_versions.get(MAIN_BOARD, 0), board_versions.get(None, 0)
+
     # Input: none
     # Output: dict[str, dict[str, Any]]
     # Processing: Presence of outside agents, plus the whiteboard AI itself while jobs are in its line.
@@ -526,9 +550,12 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
     # Input: name (str)
     # Output: Workspace
     # Processing: An open whiteboard by file name, opening it on first use.
-    # Changed by: Claude Code
-    # Date: 2026-12-10
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def open_board(name: str) -> Workspace:
+        opened = boards.get(name)
+        if opened is not None:
+            return opened  # already open: no need to wait for the board lock (a long import may hold it)
         with lock:
             if name not in boards:
                 if not (workspace.root / name).is_file():
@@ -543,30 +570,46 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: dict[str, Any]
-    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing).
-    # Changed by: Claude Code
-    # Date: 2026-12-10
+    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing), skipping the import (and its board lock) when neither the files nor that whiteboard changed since the last one; then redraw the main whiteboard from the code if the import ran or a redraw is still owed.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def sync_explorer() -> dict[str, Any]:
         target = open_board(explorer.FILE_EXPLORER)
+        tree = explorer.tree_fingerprint(workspace.root)  # before the import: a file changed during it counts next time
+        saved = explorer.unchanged_since_sync(workspace.store.dir, workspace.root, tree)
+        if saved is not None:
+            if redraw.get("owed"):
+                redraw_from_code()
+            return {"ok": True, "error": None, "data": {"result": {
+                "files_found": int(saved.get("files_found") or 0), "blocks_added": [], "routes_found": 0,
+                "unchanged": True}}}
         with lock:
             reply = target.execute("project.import", {}, actor=USER)
+            if reply["ok"]:
+                found = (reply.get("data") or {}).get("result", {}).get("files_found", 0)
+                explorer.save_sync(workspace.store.dir, workspace.root, tree, found)
         redraw_from_code()
         return reply
 
-    redraw: dict[str, Any] = {"running": False}
+    redraw: dict[str, Any] = {"running": False, "owed": False}
 
     # Input: none
     # Output: None
     # Processing: Redraw the main whiteboard from the code in the background when the code changed (its fingerprint differs from the drawing's), if it was drawn that way (or holds only agents and the file boxes code writes leave), the last redraw was long enough ago and the person is not part-way through undoing (a redraw would wipe what they can redo); without a working AI, draw the import arrows between the files instead.
-    # Changed by: Claude Code
-    # Date: 2026-12-16
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def redraw_from_code() -> None:
         drawn = workspace.board.view.get("diagram")
         # File and folder boxes appear when an agent writes code; they are not a drawing the person made.
         empty = all(b.kind in CODE_MIRRORS for b in workspace.board.blocks.values())
-        if (not drawn and not empty) or redraw["running"] or \
-                time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
+        if not drawn and not empty:
+            redraw["owed"] = False
             return  # drawn by hand (or by an agent's own sketches): leave it to them
+        if redraw["running"] or \
+                time.time() - float((drawn or {}).get("at", redraw.get("tried", 0))) < explorer.REDRAW_GAP:
+            redraw["owed"] = True  # too soon: the next sync tries again even if no file changed by then
+            return
+        redraw["owed"] = False
         if workspace.store.load_history()["redo"]:
             return  # the person just undid something: redrawing now would take away their redo
         if drawn:
@@ -666,12 +709,28 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: tuple
-    # Processing: The board plus each block's and arrow's resolved style.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: The board plus each block's and arrow's resolved style; while a long operation holds the board lock past BOARD_WAIT, the answer last sent (marked stale) if this board has not changed since, instead of waiting.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     @app.get("/api/v1/whiteboard/board")
     def board():
-        return send(board_reply(current()))
+        target = current()
+        key = (target.board_file, actor())
+        if lock.acquire(timeout=BOARD_WAIT):
+            try:
+                version = board_version(target.board_file)
+                reply = board_reply(target)
+            finally:
+                lock.release()
+            if reply.get("ok"):
+                last_boards[key] = (version, reply)
+            return send(reply)
+        kept = last_boards.get(key)
+        if kept and kept[0] == board_version(target.board_file):
+            # A long operation (a project import, a redraw) holds the board lock but has not changed this board
+            # yet: answer with the board as last sent; its change event makes the page ask again when it lands.
+            return send({**kept[1], "data": {**kept[1]["data"], "stale": True}})
+        return send(board_reply(target))
 
     # Input: none
     # Output: tuple
@@ -1549,6 +1608,8 @@ def start_parent_watch(pid: int, state_dir: Path) -> threading.Thread:
     return thread
 
 
+BOARD_WAIT = 0.25
+"""Seconds GET /board waits for the board lock before answering with the board as last sent, when that is unchanged."""
 CODE_MIRRORS = frozenset({"agent", "file", "folder"})
 """Block kinds that are not a hand-made drawing: agents, and the boxes written code leaves on the board."""
 

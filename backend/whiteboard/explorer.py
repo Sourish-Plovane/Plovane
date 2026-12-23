@@ -14,6 +14,8 @@ code, and Plovane redraws the whiteboard from it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 import threading
@@ -36,6 +38,82 @@ CODE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".r
 
 REDRAW_GAP = 30.0
 """Seconds between redraws of a whiteboard drawn from the code, so a burst of edits costs one AI call."""
+
+SYNC_FILE = "explorer.json"
+"""In ``.plovane/``: the fingerprint of the files and of the File explorer whiteboard at the last import, so a page
+load whose files did not change skips the import (seconds on a big project) instead of redoing it."""
+
+
+# Input: root (Path)
+# Output: str
+# Processing: A fingerprint of everything project.import reads: every file and folder name in the folders the File explorer shows, plus each code file's modification time and size (whiteboard .plo files by name only, so saving a whiteboard does not count). Nothing is read.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def tree_fingerprint(root: Path) -> str:
+    from backend.whiteboard import codegen
+
+    digest = hashlib.sha1()
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = code_dirs(folder, dirs, root)
+        here = os.path.relpath(folder, root)
+        digest.update(f"D{here}\n".encode("utf-8", "surrogateescape"))
+        for name in sorted(files):
+            line = f"F{name}"
+            if codegen.language_of(name) and not name.endswith(".plo"):
+                try:
+                    info = os.stat(os.path.join(folder, name))
+                except OSError:
+                    continue
+                line += f"|{info.st_mtime_ns}|{info.st_size}"
+            digest.update((line + "\n").encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
+
+
+# Input: root (Path)
+# Output: list[int] | None
+# Processing: The File explorer whiteboard file's modification time and size, or None when it does not exist (a person's edit to it can need an import to put files back).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def board_stamp(root: Path) -> list[int] | None:
+    try:
+        info = os.stat(root / FILE_EXPLORER)
+    except OSError:
+        return None
+    return [info.st_mtime_ns, info.st_size]
+
+
+# Input: state_dir (Path), root (Path), tree (str | None)
+# Output: dict[str, Any] | None
+# Processing: The last import's saved record when neither the files (tree, or a fresh tree_fingerprint) nor the File explorer whiteboard changed since, else None (the import must run).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def unchanged_since_sync(state_dir: Path, root: Path, tree: str | None = None) -> dict[str, Any] | None:
+    try:
+        saved = json.loads((Path(state_dir) / SYNC_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(saved, dict) or saved.get("board") is None or saved.get("board") != board_stamp(root):
+        return None
+    if saved.get("tree") != (tree if tree is not None else tree_fingerprint(root)):
+        return None
+    return saved
+
+
+# Input: state_dir (Path), root (Path), tree (str), files_found (int)
+# Output: None
+# Processing: Remember an import's fingerprint (tree, taken before it ran, so a file changed during it is imported next time) and the whiteboard file as the import left it.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def save_sync(state_dir: Path, root: Path, tree: str, files_found: int) -> None:
+    target = Path(state_dir) / SYNC_FILE
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_suffix(".tmp")
+        temp.write_text(json.dumps({"tree": tree, "board": board_stamp(root), "files_found": files_found}),
+                        encoding="utf-8")
+        os.replace(temp, target)
+    except OSError:
+        pass  # a read-only state folder only costs the next page load an import
 
 
 # Input: root (Path)

@@ -155,3 +155,103 @@ def test_native_module_files_get_cards_and_imports(tmp_path):
     assert codegen.comment("kotlin") == "//"
     assert not {".java", ".kt", ".swift", ".m"} & set(EXTENSION_LANGUAGE)  # library harvesting and search untouched
     assert language_for_path("src/Foo.java") is None
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check a page load whose files did not change skips the project import, also after a server restart and after non-code edits, while an added file, an edited code file or a change to the File explorer whiteboard each make it import again.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_explorer_import_skipped_when_nothing_changed(tmp_path, monkeypatch):
+    pytest.importorskip("flask")
+    from backend.whiteboard.server import create_app
+
+    ws = project(tmp_path, {"src/app.py": "print('hi')\n", "README.md": "x\n"})
+    imports = []
+    save = explorer.save_sync
+    monkeypatch.setattr(explorer, "save_sync", lambda *a: (imports.append(1), save(*a)))  # runs after each import
+
+    # Input: none
+    # Output: tuple
+    # Processing: A fresh server for the project (as after a restart) and its test client, counting project.import runs.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def server():
+        app = create_app(ws)
+        app.config["plovane_watch"] = False
+        return app.test_client()
+
+    client = server()
+    first = client.post("/api/v1/whiteboard/explorer").get_json()["data"]
+    assert first["files_found"] == 1 and first["blocks_added"] == 1 and len(imports) == 1
+    assert (ws.store.dir / explorer.SYNC_FILE).is_file()
+    again = client.post("/api/v1/whiteboard/explorer").get_json()["data"]
+    assert again["files_found"] == 1 and again["blocks_added"] == 0 and len(imports) == 1  # skipped
+    client = server()  # a restart remembers the last import
+    assert client.post("/api/v1/whiteboard/explorer").get_json()["data"]["files_found"] == 1 and len(imports) == 1
+    (tmp_path / "README.md").write_text("longer text\n")  # not code: nothing the import reads
+    client.post("/api/v1/whiteboard/explorer")
+    assert len(imports) == 1
+    (tmp_path / "src/new.py").write_text("import app\n")
+    added = client.post("/api/v1/whiteboard/explorer").get_json()["data"]
+    assert added["files_found"] == 2 and added["blocks_added"] == 1 and len(imports) == 2
+    (tmp_path / "src/new.py").write_text("import app  # edited\n")
+    client.post("/api/v1/whiteboard/explorer")
+    assert len(imports) == 3
+    files = client.get("/api/v1/whiteboard/board", headers={"X-Plovane-Board": explorer.FILE_EXPLORER}).get_json()
+    card = next(b for b in files["data"]["board"]["blocks"].values() if b.get("path") == "src/new.py")
+    assert client.post("/api/v1/whiteboard/op", json={"op": "block.pin", "args": {"block": card["id"]}},
+                       headers={"X-Plovane-Board": explorer.FILE_EXPLORER}).get_json()["ok"]
+    client.post("/api/v1/whiteboard/explorer")
+    assert len(imports) == 4  # the File explorer whiteboard changed: the import runs to keep it in step
+    client.post("/api/v1/whiteboard/explorer")
+    assert len(imports) == 4
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check GET /board does not wait behind a long operation holding the board lock: it answers at once with the board as last sent while that board has not changed, and waits for the lock once it has.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_board_not_held_behind_a_long_operation(tmp_path):
+    pytest.importorskip("flask")
+    import threading
+    import time
+
+    from backend.whiteboard.server import create_app
+
+    ws = project(tmp_path, {"src/app.py": "print('hi')\n"})
+    lock = threading.RLock()
+    app = create_app(ws, lock=lock)
+    app.config["plovane_watch"] = False
+    client = app.test_client()
+    fresh = client.get("/api/v1/whiteboard/board").get_json()["data"]
+    assert "stale" not in fresh
+    held, release = threading.Event(), threading.Event()
+
+    # Input: none
+    # Output: None
+    # Processing: Hold the board lock, like a long project import, until told to let go.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def long_operation():
+        with lock:
+            held.set()
+            release.wait(10)
+
+    worker = threading.Thread(target=long_operation)
+    worker.start()
+    held.wait(5)
+    started = time.perf_counter()
+    kept = client.get("/api/v1/whiteboard/board").get_json()["data"]
+    assert time.perf_counter() - started < 2 and kept["stale"] and kept["board"] == fresh["board"]
+    ws.emit({"kind": "change", "op": "block.add", "actor": "user", "changes": {}})  # the board changed meanwhile
+    answer: dict = {}
+    waiting = threading.Thread(target=lambda: answer.update(client.get("/api/v1/whiteboard/board").get_json()))
+    waiting.start()
+    time.sleep(0.5)
+    assert not answer  # an answer that may be out of date is not sent: it waits for the lock
+    release.set()
+    worker.join()
+    waiting.join(5)
+    assert answer["ok"] and "stale" not in answer["data"]
