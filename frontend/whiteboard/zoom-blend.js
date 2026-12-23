@@ -10,8 +10,12 @@ Processing: Going in, the old level stays as a ghost layer under the new one. Th
   old level is the ghost, over the parent, shrinking into its card, its cards landing on the card's tiles.
   The wheel drives the out-blend by zoom amount (zoomProgress): the further you zoom out, the further it is along, and it
   also completes on its own within the duration, so it never stays half-drawn.
-  Only transform and opacity change per frame. prefers-reduced-motion: callers skip the blend (instant change).
-  The maths (ease, win, containMap, compose, innerCam, outerCam, camLerp, flipFrom, flipCss, zoomProgress, schedule)
+  The camera follows the zoom's fixed point (pathAnchor: the spot both cameras draw at the same place) when it is on
+  screen, so the blend is a pure zoom about it and nothing is swept off screen and back (no blank frames).
+  Text drawn under 11px on screen in a blending part (the old level keeps its old zoom's sizes; a card growing from its
+  tile is drawn smaller than the zoom says) is hidden frame by frame (textGuard), as lod.js hides it at rest.
+  Only transform, opacity and that visibility change per frame. prefers-reduced-motion: callers skip the blend.
+  The maths (ease, win, containMap, compose, innerCam, outerCam, camLerp, pathAnchor, flipFrom, flipCss, zoomProgress, schedule)
   are pure and node-tested; run() is the browser driver.
 Changed by: Claude
 Date: 2026-12-22
@@ -75,6 +79,68 @@ Date: 2026-12-22
     return `translate(${(f.dx * k).toFixed(2)}px,${(f.dy * k).toFixed(2)}px) scale(${s.toFixed(4)})`;
   }
 
+  /**
+   * Input: a, b (cameras), fallback ({x,y}: world point), view ({w,h} | null: the screen the cameras draw on)
+   * Output: {x,y} (world point camLerp follows)
+   * Processing: The point both cameras draw at the same spot on screen (the zoom's fixed point). When one view holds the
+   *   other (zooming into a card, back out to a fitted level) that spot is on screen, and following it the blend is a
+   *   pure zoom about it: everything moves straight away from or toward it, so nothing on screen is swept off the edge
+   *   and back (the level's centre, followed from far off screen, carried the old level out of view and left blank frames).
+   *   The fallback when the zoom hardly changes or the spot is off screen (or no view is known).
+   */
+  function pathAnchor(a, b, fallback = { x: 0, y: 0 }, view = null) {
+    if (!view || !(a.scale > 0) || !(b.scale > 0) || Math.abs(Math.log(a.scale / b.scale)) < 0.1) return fallback;
+    const d = a.scale - b.scale, c = { x: (b.x - a.x) / d, y: (b.y - a.y) / d };
+    const sx = a.x + c.x * a.scale, sy = a.y + c.y * a.scale;
+    if (!(sx >= 0 && sx <= view.w && sy >= 0 && sy <= view.h)) return fallback;
+    return c;
+  }
+
+  const MIN_TEXT = 11; // px on screen: text drawn smaller during a blend is hidden (as lod.js hides it at rest)
+
+  /**
+   * Input: parts (run's parts)
+   * Output: object[] | null ({el, part, texts: [{el, vis, hid}]}: each part's elements holding text; null outside a browser)
+   * Processing: Found once at the start of a blend. The old level (ghost) keeps the text sizes of the zoom it was copied
+   *   at and a card growing from its tile is drawn smaller than the zoom says, so lod.js cannot judge them: textGuard
+   *   does, frame by frame.
+   */
+  function textsOf(parts) {
+    if (typeof document === 'undefined' || !root.getComputedStyle) return null;
+    const out = [];
+    for (const part of parts) {
+      const el = part.el;
+      if (!el || !el.querySelectorAll || el.namespaceURI === 'http://www.w3.org/2000/svg') continue;
+      const texts = [];
+      for (const t of [el, ...el.querySelectorAll('*')]) {
+        if (t.namespaceURI === 'http://www.w3.org/2000/svg') continue;
+        for (const n of t.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { texts.push({ el: t, vis: t.style.visibility, hid: false }); break; }
+      }
+      if (texts.length) out.push({ el, part, texts });
+    }
+    return out;
+  }
+
+  /**
+   * Input: list (textsOf), p (progress)
+   * Output: void
+   * Processing: Each part's scale on screen now (its drawn width over its own width: camera, layer and flip together)
+   *   times each text's font size; text under MIN_TEXT is hidden (visibility, so nothing moves), shown again once it
+   *   is not. Parts faded out are skipped.
+   */
+  function textGuard(list, p) {
+    for (const g of list) {
+      if (opacityAt(g.part.w, p) < 0.02) continue;
+      const w = g.el.offsetWidth;
+      if (!w) continue;
+      const k = g.el.getBoundingClientRect().width / w;
+      for (const t of g.texts) {
+        const px = (parseFloat(root.getComputedStyle(t.el).fontSize) || 0) * k, hide = px > 0 && px < MIN_TEXT;
+        if (hide !== t.hid) { t.hid = hide; t.el.style.visibility = hide ? 'hidden' : t.vis; }
+      }
+    }
+  }
+
   // Input: sAt (scale when the level was left), s (scale now), span (log)  Output: 0..1: how far the wheel has carried an out-blend
   function zoomProgress(sAt, s, span = OUT_SPAN) { return Math.max(0, Math.min(1, Math.log(sAt / s) / span)); }
 
@@ -115,17 +181,37 @@ Date: 2026-12-22
     let t0 = null; // the clock starts at the first frame drawn, so the redraw that starts a blend does not eat into it
     let done = false;
     for (const part of spec.parts) if (part.flip) part.el.style.transformOrigin = part.origin || '50% 50%';
+    const view = spec.view || (root.innerWidth > 0 ? { w: root.innerWidth, h: root.innerHeight } : null);
+    const anchor = spec.to ? pathAnchor(spec.from, spec.to, spec.anchor, view) : spec.anchor;
+    // Text found again whenever a part's content changes mid-blend (the page may redraw a card's summary line, in the
+    // copy too: it carries the same ids), so new text is judged as well.
+    // Re-judged in the observer's microtask, before the frame is painted.
+    let texts = textsOf(spec.parts), lastP = 0;
+    const watch = texts && root.MutationObserver ? new root.MutationObserver(() => { if (done) return; unhide(); texts = textsOf(spec.parts); textGuard(texts, lastP); }) : null;
+    // ...and whenever a layer's camera moves between frames (the wheel drives it, the ghost follows: its world's style).
+    const moved = texts && root.MutationObserver ? new root.MutationObserver(() => { if (!done) textGuard(texts, lastP); }) : null;
+    const worlds = new Set();
+    for (const part of spec.parts) {
+      if (!part.el || part.el.nodeType !== 1) continue;
+      watch?.observe(part.el, { childList: true, subtree: true, characterData: true });
+      const w = part.el.parentElement?.parentElement;
+      if (moved && w && !worlds.has(w)) { worlds.add(w); moved.observe(w, { attributes: true, attributeFilter: ['style'] }); }
+    }
+    const unhide = () => { if (texts) for (const g of texts) for (const t of g.texts) if (t.hid) { t.el.style.visibility = t.vis; t.hid = false; } };
     const frame = p => {
       const e = ease(p);
-      if (spec.to) spec.setCamera(camLerp(spec.from, spec.to, e, spec.anchor));
+      if (spec.to) spec.setCamera(camLerp(spec.from, spec.to, e, anchor));
       for (const part of spec.parts) {
         part.el.style.opacity = String(Math.round(opacityAt(part.w, p) * 1000) / 1000);
         if (part.flip) part.el.style.transform = flipCss(part.flip, part.back ? 1 - ease(win(p, ...(part.flipWin || [0, 1]))) : ease(win(p, ...(part.flipWin || [0, 1]))));
       }
+      lastP = p;
+      if (texts && p < 1) textGuard(texts, p);
     };
     const end = () => {
       if (done) return; done = true;
       frame(1);
+      watch?.disconnect(); moved?.disconnect(); unhide();
       for (const part of spec.parts) { part.el.style.opacity = ''; part.el.style.transform = ''; part.el.style.transformOrigin = ''; }
       spec.onEnd?.();
     };
@@ -141,7 +227,7 @@ Date: 2026-12-22
     return { finish: end, active: () => !done };
   }
 
-  const api = { DURATION, OUT_SPAN, ease, win, containMap, compose, innerCam, outerCam, camLerp, flipFrom, flipCss, zoomProgress, schedule, opacityAt, run };
+  const api = { DURATION, OUT_SPAN, MIN_TEXT, ease, win, containMap, compose, innerCam, outerCam, camLerp, pathAnchor, textGuard, flipFrom, flipCss, zoomProgress, schedule, opacityAt, run };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneBlend = api;
 })(typeof window !== 'undefined' ? window : globalThis);

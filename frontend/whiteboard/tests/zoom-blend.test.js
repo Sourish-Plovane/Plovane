@@ -4,6 +4,7 @@ Output: exit code 0 and "zoom-blend.js ok" when every check passes (node:assert 
 Processing: The level-change blend's maths: easing ends and symmetry; containMap puts a level inside its card (centred,
   or from the top for code); innerCam/outerCam keep both layers drawn as one world and undo each other; compose chains
   levels; camLerp starts and ends on its cameras, zooms on a log scale and moves the followed point in a straight line;
+  pathAnchor follows the zoom's fixed point (nothing swept off screen); textGuard hides text under 11px on screen;
   flipFrom/flipCss start a card on its tile and end at home with no scale; zoomProgress follows the wheel; the schedule
   never leaves a frame blank (some layer is drawn at full strength at every moment) and hands tiles over to cards with
   no dip; run() drives the parts to the end and clears what it set.
@@ -67,6 +68,47 @@ for (const e of [0.25, 0.5, 0.75]) {
   for (let i = 1; i <= 60; i++) { const sp = screen(B.camLerp(a, b, B.ease(i / 60), anchor), anchor); steps.push(Math.hypot(sp.x - prev.x, sp.y - prev.y)); prev = sp; }
   const mean = steps.reduce((x, y) => x + y) / steps.length;
   assert.ok(Math.max(...steps) < mean * 3, 'no jump along the path');
+}
+
+// pathAnchor: going back out from deep inside a card to the fitted level, the followed point is the zoom's fixed point,
+// on screen; every point then moves straight toward or away from it (nothing is swept off screen and back).
+{
+  const view = { w: 1440, h: 800 }, inside = { x: -2500, y: -3000, scale: 11 }, fitted = { x: 300, y: 100, scale: 0.8 };
+  const c = B.pathAnchor(inside, fitted, { x: 700, y: 400 }, view), s = screen(inside, c);
+  near(s.x, screen(fitted, c).x, 1e-6); near(s.y, screen(fitted, c).y, 1e-6);
+  assert.ok(s.x >= 0 && s.x <= view.w && s.y >= 0 && s.y <= view.h, 'the fixed point is on screen');
+  for (const e of [0.1, 0.3, 0.5, 0.7, 0.9]) { const sp = screen(B.camLerp(inside, fitted, e, c), c); near(sp.x, s.x, 1e-6); near(sp.y, s.y, 1e-6); }
+  // a point on screen at the start stays on the same side of the fixed point and only moves toward it (no sweep)
+  const p0 = { x: (700 - inside.x) / inside.scale, y: (400 - inside.y) / inside.scale };
+  let prev = screen(inside, p0);
+  for (let i = 1; i <= 20; i++) {
+    const sp = screen(B.camLerp(inside, fitted, B.ease(i / 20), c), p0);
+    assert.ok(Math.hypot(sp.x - s.x, sp.y - s.y) <= Math.hypot(prev.x - s.x, prev.y - s.y) + 1e-9, 'moves toward the fixed point');
+    assert.ok(Math.sign(sp.x - s.x) === Math.sign(prev.x - s.x) || Math.abs(sp.x - s.x) < 1e-9, 'never crosses it');
+    prev = sp;
+  }
+  // fallbacks: no view, hardly any zoom, or the fixed point off screen
+  const fb = { x: 1, y: 2 };
+  assert.equal(B.pathAnchor(inside, fitted, fb, null), fb);
+  assert.equal(B.pathAnchor(fitted, { ...fitted, x: 900, scale: 0.82 }, fb, view), fb);
+  assert.equal(B.pathAnchor({ x: 0, y: 0, scale: 1 }, { x: -5000, y: 0, scale: 2 }, fb, view), fb);
+}
+
+// textGuard: text drawn under MIN_TEXT px on screen (font size x the part's drawn scale) is hidden, shown again once
+// readable, and parts faded out are not measured.
+{
+  const fonts = new Map(); globalThis.getComputedStyle = el => ({ fontSize: `${fonts.get(el)}px` });
+  let drawn = 100;
+  const small = { style: { visibility: '' } }, big = { style: { visibility: 'inherit' } };
+  fonts.set(small, 12); fonts.set(big, 30);
+  const partEl = { offsetWidth: 100, getBoundingClientRect: () => ({ width: drawn }) };
+  const list = [{ el: partEl, part: { w: [0, 0.5, 1] }, texts: [{ el: small, vis: '', hid: false }, { el: big, vis: 'inherit', hid: false }] }];
+  B.textGuard(list, 1); assert.equal(small.style.visibility, ''); assert.equal(big.style.visibility, 'inherit');
+  drawn = 50; B.textGuard(list, 1); // 6px and 15px on screen
+  assert.equal(small.style.visibility, 'hidden'); assert.equal(big.style.visibility, 'inherit');
+  drawn = 20; B.textGuard(list, 0); assert.equal(big.style.visibility, 'inherit', 'a faded-out part is skipped');
+  drawn = 100; B.textGuard(list, 1); assert.equal(small.style.visibility, '', 'readable again: shown as before');
+  delete globalThis.getComputedStyle;
 }
 
 // flip: at 0 the card is drawn over its tile (centre and size inside it), at 1 at home with no transform left.
