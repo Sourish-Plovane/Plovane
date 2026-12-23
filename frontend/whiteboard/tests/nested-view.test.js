@@ -4,10 +4,10 @@ Output: exit code 0 and "nested-view.js ok" when every check passes (node:assert
 Processing: Only blocks with meta.nested.more open anything (others get null at once); each path is asked for and applied once,
   then only shown again; with the
   nested_ai_drawing setting off nothing is applied and later zooms make no calls; 404 turns the feature off; 400 and
-  failed applies draw nothing; the badge says "Grouped by AI" only for a real model grouping.
+  failed applies draw nothing; the badge says "Grouped by AI" only for a real model grouping, "Files" or "Functions" for those levels.
 Run: node frontend/whiteboard/tests/nested-view.test.js
-Changed by: Claude Code
-Date: 2026-12-21
+Changed by: Claude Opus 5.5
+Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
 const { pathToOpen, badgeText, createNested } = require('../nested-view.js');
@@ -41,6 +41,9 @@ const block = (path, more = true) => ({ id: path, meta: { nested: { path, more, 
   assert.equal(badgeText({ mode: 'ai', source: 'repaired' }), 'Grouped by AI');
   assert.equal(badgeText({ mode: 'ai', source: 'fallback' }), 'Grouped by folder');
   assert.equal(badgeText({ mode: 'folders', source: 'fallback' }), 'Grouped by folder');
+  assert.equal(badgeText({ mode: 'ai', source: 'files', kind: 'files' }), 'Files');           // a group opened to its files
+  assert.equal(badgeText({ mode: 'folders', source: 'functions', kind: 'functions' }), 'Functions');
+  assert.equal(badgeText({ mode: 'ai', source: 'llm', kind: 'groups' }), 'Grouped by AI');
 
   // On: zoom then apply, once per path, with the badge.
   {

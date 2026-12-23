@@ -17,10 +17,17 @@ The answer is checked strictly (every file in exactly one group, at most 12 grou
 most 3 words). Problems come back as short lines the driver sends with a retry; after two failed retries the
 best answer is repaired (ids fixed, missed files homed by folder, small groups merged, names trimmed) when the model
 still grouped most files, else the level falls back to grouping by folder, so a valid drawing always appears.
+An answer the model gave as JSON ({"groups": [{"id", "name", "prefixes"}]}, even cut short) is read too, and a
+first answer that repair can fix while keeping nearly all of the model's own grouping is used without a retry.
+
+Levels nest groups -> files -> functions: a group of at most FILE_LEVEL files opens to one box per file (no model
+call, named by the real file name), a one-file group is that file's box, and a file opens to its functions and
+classes (with call arrows) when a function lister is given. Every group of two or more files can be opened.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from collections import Counter, defaultdict
@@ -31,10 +38,12 @@ MAX_GROUPS = 12
 MAX_NAME_WORDS = 3
 MAX_NAME_CHARS = 40
 MIN_REPAIR_COVER = 0.5  # a repaired answer must have grouped at least this share of the files itself
-ALWAYS_MORE = 24  # a group with more files than this can always be opened, whatever the model said
 DANGLING = {"and", "or", "of", "for", "the", "to", "with", "in", "a", "an", "&", "+", "-", "/"}  # never end a cut name
 BULLET = re.compile(r"^(?:[-*\u2022]\s+|\d+[.)]\s+)")
 MAX_RETRIES = 2
+ACCEPT_REPAIR_COVER = 0.9  # a first answer repair can fix with this share grouped by the model is used without a retry
+FILE_LEVEL = MAX_GROUPS  # a group with at most this many files opens to one box per file
+CODE_NAME = re.compile(r"[\w\-]+\.(?:py|pyi|js|jsx|mjs|cjs|ts|tsx|go|rs|java|rb|php|cs|kt|swift|c|cc|cpp|h|hpp)\b", re.I)
 LEAF_FILES = 6  # a fallback group with more files than this is zoomable
 MAX_FILE_LINES = 60  # above this many files a prompt lists folders with counts instead of files
 MAX_FOLDER_LINES = 60
@@ -54,6 +63,8 @@ STUB_RULE = '- You may add ^ID lines naming sibling groups (listed above) that t
 LLM = Callable[[str], str]
 Summarize = Callable[[str], str]
 """Path -> one-line summary, asked only for the files a prompt shows (see fill_summaries)."""
+Functions = Callable[[str], list[dict[str, Any]]]
+"""Path -> the file's functions and classes in source order: {"name", "lines", "calls": [names it uses]}."""
 
 
 @dataclass
@@ -64,6 +75,7 @@ class Group:
     more: bool = False
     files: list[str] = field(default_factory=list)
     stubs: dict[str, int] = field(default_factory=dict)  # sibling id -> import count, both directions
+    kind: str = "group"  # "group" of files, one "file", or a "function" (or class) inside a file
 
 
 @dataclass
@@ -74,6 +86,7 @@ class Level:
     tries: int
     errors: list[str]
     parent: str | None = None
+    kind: str = "groups"  # "groups" (of files), "files" (one box per file) or "functions" (inside one file)
 
 
 # Input: files (iterable of str paths or {"path", "summary"} dicts)
@@ -109,6 +122,7 @@ def parse(text: str) -> tuple[list[Group], list[str], list[str]]:
     groups: list[Group] = []
     stubs: list[str] = []
     errors: list[str] = []
+    text = json_lines(text) or text
     for number, raw in enumerate(text.splitlines(), 1):
         line = BULLET.sub("", raw.strip().strip("`").strip())
         if not line or line.startswith("#"):
@@ -133,6 +147,48 @@ def parse(text: str) -> tuple[list[Group], list[str], list[str]]:
             continue
         groups.append(Group(parts[1], " ".join(parts[2].split()), [clean_prefix(p[1:]) for p in rest], more))
     return groups, stubs, errors
+
+
+# Input: text (str) a model answer
+# Output: str | None
+# Processing: An answer given as JSON (whole, fenced or cut short) turned into group lines: every complete {"id", "name", "prefixes"|"files"|"paths"} object, and "stubs"; None when it is not JSON.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def json_lines(text: str) -> str | None:
+    body = str(text or "").strip()
+    start = min((i for i in (body.find("{"), body.find("[")) if i >= 0), default=-1)
+    if start < 0 or re.search(r"^\s*group\s", body, re.M):
+        return None
+    try:
+        doc = json.loads(body[start:body.rfind("}" if body[start] == "{" else "]") + 1])
+    except ValueError:
+        doc = None
+    items: list[Any] = []
+    stubs: list[Any] = []
+    if isinstance(doc, dict):
+        items = doc.get("groups") if isinstance(doc.get("groups"), list) else []
+        stubs = doc.get("stubs") if isinstance(doc.get("stubs"), list) else []
+    elif isinstance(doc, list):
+        items = doc
+    else:  # cut short or broken: keep every flat object that still parses
+        for chunk in re.findall(r"\{[^{}]*\}", body[start:]):
+            try:
+                items.append(json.loads(chunk))
+            except ValueError:
+                continue
+    lines: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        found = next((item[k] for k in ("prefixes", "files", "paths", "prefix", "path") if item.get(k)), [])
+        prefixes = [str(p).strip() for p in ([found] if isinstance(found, str) else found) if str(p).strip()]
+        name = " ".join(str(item.get("name") or item.get("title") or item.get("id") or "").replace('"', "").split())
+        gid = slugify(str(item.get("id") or name or "group"))
+        if prefixes and " " not in "".join(prefixes):
+            more = " +" if item.get("more") or item.get("open") else ""
+            lines.append(f'group {gid} "{name or gid}" ' + " ".join("@" + p.lstrip("@") for p in prefixes) + more)
+    lines += [f"^{slugify(str(s))}" for s in stubs if str(s).strip()]
+    return "\n".join(lines) if lines else None
 
 
 # Input: prefix (str)
@@ -201,8 +257,6 @@ def validate(text: str, paths: list[str], siblings: dict[str, list[str]] | None 
         g.files = [p for p in paths if owner.get(p) == g.id]
         if not g.files:
             errors.append(f"group {g.id}: no file starts with {' or '.join('@' + p for p in g.prefixes)[:120]}")
-        elif g.more and len(g.files) == 1:
-            errors.append(f"group {g.id} has one file; drop the +")
     unknown = [s for s in stubs if s not in (siblings or {})]
     if unknown:
         errors.append(f"^{', ^'.join(unknown)}: not a sibling group" + ("" if siblings else " (this level has none)"))
@@ -395,7 +449,7 @@ def unique_ids(groups: list[Group]) -> None:
 
 # Input: groups (list[Group])
 # Output: None
-# Processing: Make names unique in place (case-blind): a repeat gets a number, its last word dropped if it would pass the word limit.
+# Processing: Make names unique in place (case-blind): a repeat gets a number, its last word dropped if it would pass the word limit and the rest cut so the number always fits (a long one-word name never loops).
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def unique_names(groups: list[Group]) -> None:
@@ -404,8 +458,8 @@ def unique_names(groups: list[Group]) -> None:
         g.name = tidy_name(g.name, g.id.replace("-", " ").replace("_", " "))
         name, n = g.name, 2
         while name.lower() in seen:
-            words = g.name.split()[:MAX_NAME_WORDS - 1]
-            name, n = tidy_name(" ".join(words + [str(n)])), n + 1
+            words = " ".join(g.name.split()[:MAX_NAME_WORDS - 1])[:MAX_NAME_CHARS - len(str(n)) - 1].rstrip()
+            name, n = f"{words} {n}".strip(), n + 1
         seen.add(name.lower())
         g.name = name
 
@@ -489,7 +543,7 @@ def repair(text: str, paths: list[str]) -> tuple[list[Group], float]:
 
 # Input: groups (list[Group]), paths (list[str])
 # Output: list[str]
-# Processing: What makes a level invalid: a file in no group or two, unknown files, empty or too many groups, bad or repeated ids, names past the word or character limit, + on a one-file group, one group holding several files.
+# Processing: What makes a level invalid: a file in no group or two, unknown files, empty or too many groups, bad or repeated ids, names past the word or character limit, + on a one-file group that is not a file's box, one group holding several files.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def level_problems(groups: list[Group], paths: list[str]) -> list[str]:
@@ -507,7 +561,7 @@ def level_problems(groups: list[Group], paths: list[str]) -> list[str]:
             problems.append(f"group {g.id} is empty")
         if not g.name or len(g.name.split()) > MAX_NAME_WORDS or len(g.name) > MAX_NAME_CHARS:
             problems.append(f"group {g.id}: name {g.name!r}")
-        if g.more and len(g.files) < 2:
+        if g.more and len(g.files) < 2 and g.kind != "file":  # a file opens to its functions
             problems.append(f"group {g.id}: + with one file")
     return problems
 
@@ -550,8 +604,8 @@ def fill_summaries(fmap: dict[str, str], summarize: Summarize | None) -> None:
 
 # Input: llm (callable prompt -> text, or None for no model), files (paths or dicts), edges (iterable of (src, dst)), parent (Group | None), siblings (dict | None), summarize (Summarize | None)
 # Output: Level
-# Processing: Ask the LLM for one level (summarising only this level's shown files), retry twice with the errors, else fall back to folders; counts edges and stubs.
-# Changed by: Claude
+# Processing: Ask the LLM for one level (summarising only this level's shown files), retry with the errors unless repair keeps nearly all of the answer, else repair, else folders; names checked against the real files; counts edges and stubs.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]], parent: Group | None = None,
                siblings: dict[str, list[str]] | None = None, summarize: Summarize | None = None) -> Level:
@@ -566,7 +620,7 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
     errors: list[str] = []
     groups: list[Group] = []
     replies: list[str] = []
-    tries = 0
+    tries, early = 0, False
     for tries in range(1, MAX_RETRIES + 2) if llm is not None else ():
         ask = prompt if tries == 1 else (prompt + "\n\nYour last answer had these problems; answer again:\n- "
                                          + "\n- ".join(errors[:10]))
@@ -580,12 +634,14 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
         groups, errors = validate(reply, paths, siblings)
         if not errors:
             break
-    source = "llm" if groups and not errors else "fallback"
+        fixed, cover = repair(reply, paths)
+        if cover >= ACCEPT_REPAIR_COVER and not level_problems(fixed, paths):
+            groups, errors, early = fixed, errors + ["repaired without a retry"], True
+            break
+    source = "repaired" if early else "llm" if groups and not errors else "fallback"
     if source == "llm":
-        for g in groups:
-            g.more = len(g.files) > 1 and (g.more or len(g.files) > ALWAYS_MORE)
         unique_names(groups)
-    else:
+    elif source == "fallback":
         for reply in reversed(replies):  # the latest answer first: it saw the most feedback
             fixed, cover = repair(reply, paths)
             if cover >= MIN_REPAIR_COVER and not level_problems(fixed, paths):
@@ -593,6 +649,9 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
                 break
     if source == "fallback" or level_problems(groups, paths):
         groups, source = by_folder(paths), "fallback"
+    for g in groups:
+        g.more = len(g.files) > 1  # two or more files always open: to smaller groups, or to the files themselves
+    honest_names(groups)
     owner = {p: g.id for g in groups for p in g.files}
     if siblings:
         for g in groups:
@@ -600,34 +659,151 @@ def draw_level(llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str,
     return Level(groups, count_edges(owner, edge_list), source, tries, errors, parent.id if parent else None)
 
 
+# Input: groups (list[Group]) with files
+# Output: None
+# Processing: Names that match real files, in place: a file name the model put in a group's name that is not one of that group's files is taken out (the folder or id named instead if nothing is left); names stay unique.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def honest_names(groups: list[Group]) -> None:
+    for g in groups:
+        own = {p.split("/")[-1].lower() for p in g.files}
+        if all(t.lower() in own for t in CODE_NAME.findall(g.name)):
+            continue
+        kept = " ".join(CODE_NAME.sub(lambda m: m.group(0) if m.group(0).lower() in own else " ", g.name).split())
+        home = folder(g.files[0], 8).split("/")[-1] if g.files and len({folder(p, 8) for p in g.files}) == 1 else ""
+        g.name = tidy_name(kept if re.search(r"\w", kept) and kept.lower() not in DANGLING else "",
+                           (home if home != "." else "") or g.id.replace("-", " ").replace("_", " "))
+    unique_names(groups)
+
+
+# Input: path (str), paths (list[str]) the files shown beside it
+# Output: str
+# Processing: A file's box name: its file name, with as many parent folders as it takes to tell it from a same-named file beside it, cut to MAX_NAME_CHARS from the left.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def file_label(path: str, paths: list[str]) -> str:
+    parts = path.split("/")
+    for depth in range(1, len(parts) + 1):
+        tail = "/".join(parts[-depth:])
+        if sum(1 for p in paths if p == tail or p.endswith("/" + tail)) <= 1:
+            break
+    tail = "/".join(parts[-depth:]).replace('"', "")
+    tail = tail if len(tail.split()) <= MAX_NAME_WORDS else "_".join(tail.split())
+    return tail if len(tail) <= MAX_NAME_CHARS else "\u2026" + tail[-(MAX_NAME_CHARS - 1):]
+
+
+# Input: groups (list[Group]) one level's groups, functions (Functions | None)
+# Output: None
+# Processing: In place: a one-file group becomes that file's box (named by its real file name, opening to its functions when it has two or more); every group of two or more files opens.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def mark_files(groups: list[Group], functions: Functions | None) -> None:
+    shown = [p for g in groups for p in g.files]
+    for g in groups:
+        if g.kind == "function":
+            continue
+        if len(g.files) == 1:
+            g.kind, g.name = "file", file_label(g.files[0], shown)
+            g.more = functions is not None and len(units_of(functions, g.files[0])) >= 2
+        else:
+            g.kind, g.more = "group", len(g.files) > 1
+    unique_names(groups)
+
+
+# Input: functions (Functions), path (str)
+# Output: list[dict[str, Any]]
+# Processing: A file's functions and classes as the lister gives them, [] when it fails or answers nonsense.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def units_of(functions: Functions, path: str) -> list[dict[str, Any]]:
+    try:
+        found = functions(path) or []
+    except Exception:  # noqa: BLE001  (a file that cannot be read simply has no functions to open)
+        return []
+    return [u for u in found if isinstance(u, dict) and str(u.get("name") or "").strip()]
+
+
+# Input: parent (Group) with two or more files, edges (iterable of (src, dst)), siblings (dict | None), functions (Functions | None)
+# Output: Level
+# Processing: A group opened to its files: one box per file, named by the real file name, with import counts and stubs; no model call.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def file_level(parent: Group, edges: Iterable[tuple[str, str]], siblings: dict[str, list[str]] | None,
+               functions: Functions | None) -> Level:
+    paths, edge_list = sorted(parent.files), list(edges)
+    groups = [Group(file_label(p, paths), file_label(p, paths), [p], False, [p], kind="file") for p in paths]
+    unique_ids(groups)
+    mark_files(groups, functions)
+    if siblings:
+        for g in groups:
+            g.stubs = {k: v for k, v in stub_counts(set(g.files), siblings, edge_list).items() if v}
+    owner = {p: g.id for g in groups for p in g.files}
+    return Level(groups, count_edges(owner, edge_list), "files", 0, [], parent.id, kind="files")
+
+
+# Input: parent (Group) one file's box, functions (Functions)
+# Output: Level
+# Processing: A file opened to its functions and classes: one box each (the biggest MAX_GROUPS - 1 and one "Other functions" box when there are more), with an arrow where one uses another; no model call.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def function_level(parent: Group, functions: Functions) -> Level:
+    path = parent.files[0]
+    units = units_of(functions, path)
+    keep = units
+    if len(units) > MAX_GROUPS:
+        biggest = sorted(range(len(units)), key=lambda i: (-int(units[i].get("lines") or 0), i))[:MAX_GROUPS - 1]
+        keep = [units[i] for i in sorted(biggest)]
+    groups = [Group(str(u["name"]), tidy_name(str(u["name"]), "function"), [path], False, [path], kind="function")
+              for u in keep]
+    unique_ids(groups)
+    rest = [u for u in units if not any(u is k for k in keep)]
+    if rest:
+        groups.append(Group("other", tidy_name(f"{len(rest)} more functions"), [path], False, [path], kind="function"))
+        unique_ids(groups)
+    unique_names(groups)
+    by_name = {str(u["name"]): g.id for u, g in zip(keep, groups)}
+    by_name.update({str(u["name"]): groups[-1].id for u in rest})
+    edges: Counter = Counter()
+    for u in units:
+        src = by_name[str(u["name"])]
+        for called in dict.fromkeys(str(c) for c in (u.get("calls") or [])):
+            dst = by_name.get(called)
+            if dst and dst != src:
+                edges[(src, dst)] += 1
+    return Level(groups, dict(edges), "functions", 0, [], parent.id, kind="functions")
+
+
 class Diagram:
     """A nested diagram drawn lazily: the top level on first use, a group's inside only when it is opened."""
 
-    # Input: llm (callable, or None to group by folder with no model), files (paths or dicts), edges (iterable of (src, dst)), summarize (Summarize | None)
+    # Input: llm (callable, or None to group by folder with no model), files (paths or dicts), edges (iterable of (src, dst)), summarize (Summarize | None), functions (Functions | None)
     # Output: None
-    # Processing: Keep the static analysis results; no LLM call, and no summary, until a level is asked for.
-    # Changed by: Claude
+    # Processing: Keep the static analysis results; no LLM call, no summary and no function list until a level is asked for.
+    # Changed by: Claude Opus 5.5
     # Date: 2026-12-22
     def __init__(self, llm: LLM | None, files: Iterable[Any], edges: Iterable[tuple[str, str]],
-                 summarize: Summarize | None = None) -> None:
+                 summarize: Summarize | None = None, functions: Functions | None = None) -> None:
         self.llm, self.files, self.edges, self.summarize = llm, list(files), list(edges), summarize
+        self.functions = functions
         self.levels: dict[str, Level] = {}
 
     # Input: none
     # Output: Level
-    # Processing: The top level, drawn once and cached.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Processing: The top level, drawn once and cached, its one-file groups shown as their files.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def top(self) -> Level:
         if "" not in self.levels:
-            self.levels[""] = draw_level(self.llm, self.files, self.edges, summarize=self.summarize)
+            level = draw_level(self.llm, self.files, self.edges, summarize=self.summarize)
+            mark_files(level.groups, self.functions)
+            self.levels[""] = level
         return self.levels[""]
 
     # Input: where (str, group ids joined by "/", e.g. "api/routes")
     # Output: Level
-    # Processing: Open a group: draw its inside (with its siblings as stubs) the first time, then reuse it.
-    # Changed by: Claude
-    # Date: 2026-12-21
+    # Processing: Open a group the first time, then reuse it: a file to its functions, a group of at most FILE_LEVEL files to its files, a bigger one to model-drawn groups (siblings as stubs).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def zoom(self, where: str) -> Level:
         if where in self.levels:
             return self.levels[where]
@@ -638,7 +814,14 @@ class Diagram:
             raise KeyError(f"no group {gid!r} in {'/'.join(up) or 'top level'}")
         if not group.more:
             raise ValueError(f"group {gid!r} has nothing more inside; show its files")
-        siblings = {g.id: g.files for g in level.groups if g.id != gid}
-        self.levels[where] = draw_level(self.llm, self.files, self.edges, parent=group, siblings=siblings,
-                                         summarize=self.summarize)
-        return self.levels[where]
+        siblings = {g.id: g.files for g in level.groups if g.id != gid and g.kind != "function"}
+        if group.kind == "file" and self.functions is not None:
+            inner = function_level(group, self.functions)
+        elif len(group.files) <= FILE_LEVEL:
+            inner = file_level(group, self.edges, siblings, self.functions)
+        else:
+            inner = draw_level(self.llm, self.files, self.edges, parent=group, siblings=siblings,
+                               summarize=self.summarize)
+            mark_files(inner.groups, self.functions)
+        self.levels[where] = inner
+        return inner

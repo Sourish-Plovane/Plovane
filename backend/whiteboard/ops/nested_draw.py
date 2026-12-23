@@ -8,6 +8,10 @@ Inputs come from the code with no AI: each code file's path and free one-line su
 the project's own imports (project.imports_of). The model gets its own short system prompt (NESTED_SYSTEM); the
 trained DRAW_SYSTEM prompt is not used here.
 
+Levels nest groups -> files -> functions: a group of at most 12 files opens to its files (named by the real file
+names), and a file opens to its functions and classes with arrows where one uses another (no model call for either).
+Every level shows at most 12 boxes: an inner level keeps only the sibling stubs it has room for, busiest first.
+
     /nested              the top level: groups, import counts between them, and /sketch lines to draw it
     /nested api          open the group "api" (its inside is asked for once, then cached)
     /nested api --apply  draw that level on this whiteboard as blocks and arrows (one undo step)
@@ -170,10 +174,48 @@ def summary_of(root: Path, entries: dict[str, dict[str, Any]], path: str) -> str
     return summary
 
 
+# Input: root (Path), entries (dict[str, dict]), path (str)
+# Output: list[dict[str, Any]]
+# Processing: A file's top-level functions and classes ({"name", "lines", "calls": other names of this file it uses}), read the first time the file is opened and kept with its entry.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def functions_of(root: Path, entries: dict[str, dict[str, Any]], path: str) -> list[dict[str, Any]]:
+    import re
+
+    from backend.whiteboard import codegen
+    from backend.whiteboard.refactor import symbols
+
+    entry = entries.get(path)
+    if entry is not None and entry.get("functions") is not None:
+        return entry["functions"]
+    units: list[tuple[str, int, set[str]]] = []  # name, lines, names its body uses
+    try:
+        text = (root / path).read_text(encoding="utf-8", errors="replace")
+        if codegen.language_of(path) == "python":  # read the tree directly: symbols() slices source per unit
+            for node in ast.parse(text).body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    used = {n.id for part in node.body for n in ast.walk(part) if isinstance(n, ast.Name)}
+                    units.append((node.name, (node.end_lineno or node.lineno) - node.lineno + 1, used))
+        else:
+            for u in symbols(text, path):
+                if u.kind != "method":
+                    body = u.code.split("\n", 1)[1] if "\n" in u.code else ""
+                    units.append((u.name, u.end_line - u.start_line + 1, set(re.findall(r"[A-Za-z_$][\w$]*", body))))
+    except Exception:  # noqa: BLE001  (a file gone or not parsed since the scan simply has no functions)
+        units = []
+    names = [name for name, _, _ in units]
+    found = [{"name": name, "lines": lines, "calls": [n for n in names if n in used and n != name]}
+             for name, lines, used in units]
+    STATS["functions"] += 1
+    if entry is not None:
+        entry["functions"] = found
+    return found
+
+
 # Input: ctx (Context)
 # Output: tuple[list[str], list[tuple[str, str]]]
-# Processing: Every code file's path and the imports between the project's own files; no AI, no summaries, unchanged files not re-read.
-# Changed by: Claude
+# Processing: Every code file's path and the imports between the project's own files; no AI, no summaries, unchanged files not re-read (imports_of may add files to its cache, so the walk is over a copy).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def nested_inputs(ctx: Context) -> tuple[list[str], list[tuple[str, str]]]:
     from backend.whiteboard import codegen
@@ -193,7 +235,7 @@ def nested_inputs(ctx: Context) -> tuple[list[str], list[tuple[str, str]]]:
         del entries[gone]
     modules = python_modules(ctx)
     edges: list[tuple[str, str]] = []
-    for path in parsed:
+    for path in list(parsed):
         if codegen.language_of(path):
             try:
                 found = imports_of(ctx, path, modules, parsed)
@@ -206,8 +248,8 @@ def nested_inputs(ctx: Context) -> tuple[list[str], list[tuple[str, str]]]:
 
 # Input: ctx (Context)
 # Output: Diagram
-# Processing: This project's Diagram: inputs built once per code version, the Diagram again only when the code or the mode (AI or folders) changed.
-# Changed by: Claude
+# Processing: This project's Diagram (files open to their functions): inputs built once per code version, the Diagram again only when the code or the mode (AI or folders) changed.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def diagram_for(ctx: Context) -> Diagram:
     from backend.whiteboard.ops.diagram import code_signature
@@ -229,7 +271,8 @@ def diagram_for(ctx: Context) -> Diagram:
                 raise OpError("NOT_FOUND", "this project has no code yet to draw from")
             entries = FILES.setdefault(root, {})
             diagram = Diagram(llm, inputs["paths"], inputs["edges"],
-                              summarize=lambda path: summary_of(root_path, entries, path))
+                              summarize=lambda path: summary_of(root_path, entries, path),
+                              functions=lambda path: functions_of(root_path, entries, path))
             diagram.lock = threading.Lock()  # type: ignore[attr-defined]  (one model call per level at a time)
             held = CACHE[root] = {"key": key, "diagram": diagram}
     return held["diagram"]
@@ -265,6 +308,15 @@ def clean_name(name: str) -> str:
 
 # Input: n (int)
 # Output: str
+# Processing: An arrow label for how many functions one uses ("uses 1", "uses 3").
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def calls_label(n: int) -> str:
+    return f"uses {n}"
+
+
+# Input: n (int)
+# Output: str
 # Processing: An arrow label for an import count ("1 import", "3 imports").
 # Changed by: Claude
 # Date: 2026-12-21
@@ -274,7 +326,7 @@ def imports_label(n: int) -> str:
 
 # Input: level (Level), where (str), outside (dict[str, Group]) sibling groups by id, file_edges (list of (src, dst) paths)
 # Output: dict[str, Any]
-# Processing: A level as JSON for the frontend: groups with unique block names, directed import counts, stubs (a stub whose id an inner group also uses is "^id" in edges, given as its key) and /sketch lines.
+# Processing: A level as JSON for the frontend: groups with unique block names and kinds, directed import (or call) counts, at most MAX_GROUPS boxes in all (only the busiest stubs that fit; a stub whose id an inner group also uses is "^id" in edges, given as its key) and /sketch lines.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def level_reply(level: Level, where: str, outside: dict[str, Any],
@@ -282,7 +334,11 @@ def level_reply(level: Level, where: str, outside: dict[str, Any],
     from backend.whiteboard.model import slug
 
     inside = {g.id for g in level.groups}
-    stub_ids = sorted({sid for g in level.groups for sid in g.stubs if sid in outside})
+    load = Counter()
+    for g in level.groups:
+        load.update({sid: n for sid, n in g.stubs.items() if sid in outside})
+    room = max(0, nested_sketch.MAX_GROUPS - len(level.groups))
+    stub_ids = sorted(sorted(load, key=lambda sid: (-load[sid], sid))[:room])
     key = {sid: f"^{sid}" if sid in inside else sid for sid in stub_ids}  # a sibling may share an inner group's id
     taken: set[str] = set()
     label: dict[str, str] = {}
@@ -296,20 +352,22 @@ def level_reply(level: Level, where: str, outside: dict[str, Any],
     owner = {p: g.id for g in level.groups for p in g.files}
     for sid in stub_ids:
         owner.update({p: key[sid] for p in getattr(outside.get(sid), "files", []) if p not in owner})
-    edges = {k: v for k, v in nested_sketch.count_edges(owner, file_edges).items()
-             if k[0] in inside or k[1] in inside}
+    edges = level.edges if level.kind == "functions" else {
+        k: v for k, v in nested_sketch.count_edges(owner, file_edges).items() if k[0] in inside or k[1] in inside}
     prefix = f"{where}/" if where else ""
     groups = [{"id": g.id, "path": prefix + g.id, "name": g.name, "block": label[g.id], "more": g.more,
-               "file_count": len(g.files), "files": g.files[:MAX_LISTED_FILES], "prefixes": g.prefixes,
-               "stubs": g.stubs} for g in level.groups]
+               "kind": g.kind, "file_count": len(g.files), "files": g.files[:MAX_LISTED_FILES],
+               "prefixes": g.prefixes, "stubs": {k: v for k, v in g.stubs.items() if k in key}}
+              for g in level.groups]
     stubs = [{"id": s, "name": outside[s].name, "block": label[key[s]],
               "count": sum(g.stubs.get(s, 0) for g in level.groups)} for s in stub_ids]
     for stub in stubs:
         if key[stub["id"]] != stub["id"]:
             stub["key"] = key[stub["id"]]  # the id its edges use
     lines = [f'service "{label[g.id]}"' for g in level.groups] + [f'service "{s["block"]}"' for s in stubs]
-    lines += [f'"{label[a]}" -> "{label[b]}" "{imports_label(n)}"' for (a, b), n in sorted(edges.items()) if a in label and b in label]
-    return {"where": where, "source": level.source, "tries": level.tries, "errors": level.errors[:10],
+    word = calls_label if level.kind == "functions" else imports_label
+    lines += [f'"{label[a]}" -> "{label[b]}" "{word(n)}"' for (a, b), n in sorted(edges.items()) if a in label and b in label]
+    return {"where": where, "kind": level.kind, "source": level.source, "tries": level.tries, "errors": level.errors[:10],
             "groups": groups, "stubs": stubs,
             "edges": [{"from": a, "to": b, "count": n} for (a, b), n in sorted(edges.items())], "sketch": lines}
 
@@ -355,11 +413,14 @@ def apply_level(ctx: Context, reply: dict[str, Any]) -> list[str]:
 
 # Input: group (dict[str, Any]), reply (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: The meta.nested mark a group's block carries, so the frontend can open it.
-# Changed by: Claude
+# Processing: The meta.nested mark a group's block carries, so the frontend can open it (with its kind when it is a file or a function).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def nested_meta(group: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any]:
-    return {"path": group["path"], "more": group["more"], "files": group["file_count"], "by": reply["mode"]}
+    meta = {"path": group["path"], "more": group["more"], "files": group["file_count"], "by": reply["mode"]}
+    if group.get("kind", "group") != "group":
+        meta["kind"] = group["kind"]
+    return meta
 
 
 # Input: ctx (Context), path (str), top (bool)
@@ -390,7 +451,7 @@ def free_name(ctx: Context, name: str, holder: Any) -> str:
 
 # Input: ctx (Context), reply (dict[str, Any])
 # Output: list[str]
-# Processing: Draw an opened group's inner groups as children of its block (drawing the levels above first if needed), with labelled import arrows.
+# Processing: Draw an opened group's inner groups, files or functions as children of its block (drawing the levels above first if needed), with labelled import or call arrows.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def apply_inside(ctx: Context, reply: dict[str, Any]) -> list[str]:
@@ -433,7 +494,7 @@ def apply_inside(ctx: Context, reply: dict[str, Any]) -> list[str]:
         a, b = blocks.get(edge["from"]), blocks.get(edge["to"])
         if a is None or b is None or a.id == b.id:
             continue
-        label = imports_label(edge["count"])
+        label = (calls_label if reply.get("kind") == "functions" else imports_label)(edge["count"])
         ctx.require(a)
         arrow = next((x for x in ctx.board.arrows.values() if x.source == a.id and x.target == b.id), None)
         if arrow is None:

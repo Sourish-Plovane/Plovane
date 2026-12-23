@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from backend.whiteboard.ops import nested_sketch
 from backend.whiteboard.ops.nested_sketch import (MAX_GROUPS, Diagram, build_prompt, draw_level, file_map, tokens,
                                                   validate)
 
@@ -54,7 +57,7 @@ def test_good_answer_is_used() -> None:
     assert (level.source, level.tries, level.errors) == ("llm", 1, [])
     groups = {g.id: g for g in level.groups}
     assert groups["api"].files == ["app/main.py", "app/routes/auth.py", "app/routes/orders.py", "app/routes/users.py"]
-    assert groups["api"].more and not groups["store"].more and groups["store"].name == "Storage"
+    assert groups["api"].more and groups["store"].more and groups["store"].name == "Storage"  # 2+ files always open
     assert level.edges == {("api", "store"): 3, ("tests", "api"): 1}
     assert "app/routes/orders.py: Order endpoints" in llm.prompts[0] and "group ID" in llm.prompts[0]
 
@@ -117,9 +120,10 @@ def test_always_bad_falls_back_to_folders() -> None:
 # Input: none
 # Output: None
 # Processing: Opening a group calls the LLM only then, with that group's files and sibling counts; reopening is cached.
-# Changed by: Claude
-# Date: 2026-12-21
-def test_lazy_zoom_builds_child_only_when_asked() -> None:
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_lazy_zoom_builds_child_only_when_asked(monkeypatch) -> None:
+    monkeypatch.setattr(nested_sketch, "FILE_LEVEL", 1)  # small groups drawn by the model here, not as files
     inner = 'group routes "Route handlers" @app/routes\ngroup boot "App setup" @app/main.py\n^store'
     llm = FakeLLM(GOOD, inner)
     diagram = Diagram(llm, FILES, EDGES)
@@ -137,7 +141,7 @@ def test_lazy_zoom_builds_child_only_when_asked() -> None:
     diagram.zoom("api")
     assert len(llm.prompts) == 2
     with pytest.raises(ValueError):
-        diagram.zoom("store")
+        diagram.zoom("api/boot")  # one file and no function lister: nothing more inside
 
 
 # Input: none
@@ -164,9 +168,10 @@ def test_prompt_size_bounded_for_300_files() -> None:
 # Input: none
 # Output: None
 # Processing: Summaries are asked only for the files a level's prompt shows, never with no model, and at most one sample per folder when many.
-# Changed by: Claude
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def test_summaries_are_lazy_per_level() -> None:
+def test_summaries_are_lazy_per_level(monkeypatch) -> None:
+    monkeypatch.setattr(nested_sketch, "FILE_LEVEL", 1)  # small groups drawn by the model here, not as files
     asked: list[str] = []
 
     # Input: path (str)
@@ -209,3 +214,100 @@ def test_flawed_answer_is_repaired_not_dropped() -> None:
     assert set(groups) == {"api", "store", "tests"} and groups["api"].name == "HTTP API"
     assert "app/main.py" in groups["api"].files + groups["store"].files  # the missed file joins its folder's group
     assert sorted(p for g in level.groups for p in g.files) == sorted(file_map(FILES))
+
+
+# Input: path (str)
+# Output: list[dict]
+# Processing: A fake function lister: models.py has User and Order (Order uses User), session.py one function, main.py 14.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def fake_functions(path: str) -> list[dict]:
+    if path.endswith("models.py"):
+        return [{"name": "User", "lines": 5, "calls": []}, {"name": "Order", "lines": 9, "calls": ["User"]}]
+    if path.endswith("main.py"):
+        return [{"name": f"step_{i}", "lines": i + 1, "calls": [f"step_{i + 1}"]} for i in range(14)]
+    return [{"name": "connect", "lines": 3, "calls": []}]
+
+
+# Input: none
+# Output: None
+# Processing: Levels nest groups -> files -> functions: a small group opens to its files (real names, no model call), a file to its functions with call arrows, a one-function file not at all.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_groups_open_to_files_then_functions() -> None:
+    llm = FakeLLM(GOOD)
+    diagram = Diagram(llm, FILES, EDGES, functions=fake_functions)
+    top = diagram.top()
+    assert all(g.more for g in top.groups if len(g.files) > 1)
+    files = diagram.zoom("store")
+    assert len(llm.prompts) == 1 and (files.kind, files.source) == ("files", "files")
+    assert [(g.name, g.kind, g.more) for g in files.groups] == [("models.py", "file", True), ("session.py", "file", False)]
+    inside = diagram.zoom(f"store/{files.groups[0].id}")
+    assert (inside.kind, [g.name for g in inside.groups]) == ("functions", ["User", "Order"])
+    assert inside.edges == {("order", "user"): 1}
+    with pytest.raises(ValueError):
+        diagram.zoom(f"store/{files.groups[1].id}")  # one function: nothing more inside
+    api = diagram.zoom("api")
+    main = next(g for g in api.groups if g.name == "main.py")
+    many = diagram.zoom(f"api/{main.id}")
+    assert len(many.groups) == MAX_GROUPS and many.groups[-1].name == "3 more functions"
+    assert "step_0" not in [g.name for g in many.groups]  # the smallest went into "more"
+    assert len(llm.prompts) == 1
+
+
+# Input: none
+# Output: None
+# Processing: Same-named files are told apart by their folder; a one-file group in a model level is named by its file.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_file_boxes_use_real_file_names() -> None:
+    paths = ["a/__init__.py", "b/__init__.py", "b/x.py", "c/only.py", "c/two.py"]
+    llm = FakeLLM('group ab "Packages" @a @b\ngroup one "The single one" @c/only.py\ngroup two "Other" @c/two.py')
+    diagram = Diagram(llm, paths, [])
+    names = {g.id: g.name for g in diagram.top().groups}
+    assert names["one"] == "only.py" and names["two"] == "two.py"
+    assert sorted(g.name for g in diagram.zoom("ab").groups) == ["a/__init__.py", "b/__init__.py", "x.py"]
+
+
+# Input: none
+# Output: None
+# Processing: An answer given as JSON (whole, fenced, or cut short mid-object) is read like group lines.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_json_answers_are_read() -> None:
+    whole = json.dumps({"groups": [{"id": "api", "name": "HTTP API", "prefixes": ["app/routes", "app/main.py"]},
+                                   {"id": "store", "name": "Storage", "files": ["app/db"]},
+                                   {"id": "tests", "name": "Tests", "prefix": "tests/"}]})
+    level = draw_level(FakeLLM("```json\n" + whole + "\n```"), FILES, EDGES)
+    assert (level.source, level.tries) == ("llm", 1) and {g.id for g in level.groups} == {"api", "store", "tests"}
+    cut = draw_level(FakeLLM(whole[:whole.index('"prefix"') + 3]), FILES, EDGES)
+    assert cut.source == "repaired" and {"api", "store"} <= {g.id for g in cut.groups}
+    assert sorted(p for g in cut.groups for p in g.files) == sorted(file_map(FILES))
+
+
+# Input: none
+# Output: None
+# Processing: A first answer repair fixes while keeping nearly all of it is used with no retry; file names the model made up leave group names.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_near_miss_repaired_at_once_and_fake_file_names_dropped() -> None:
+    near = GOOD.replace('"Storage"', '"payment.py handlers"') + '\ngroup ghost "Ghost" @app/services/billing.py'
+    llm = FakeLLM(near)
+    level = draw_level(llm, FILES, EDGES)
+    assert (level.source, level.tries, len(llm.prompts)) == ("repaired", 1, 1)
+    names = {g.id: g.name for g in level.groups}
+    assert "ghost" not in names and names["store"] == "handlers" and names["api"] == "HTTP API"
+
+
+# Input: none
+# Output: None
+# Processing: Two groups with the same long one-word name get unique names within the limits (this looped forever before).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_unique_names_with_long_one_word_names() -> None:
+    from backend.whiteboard.ops.nested_sketch import MAX_NAME_CHARS, Group, unique_names
+
+    groups = [Group(f"g{i}", "BackgroundNotificationTasksModuleNativeAndroid", []) for i in range(3)]
+    unique_names(groups)
+    names = [g.name for g in groups]
+    assert len(set(names)) == 3 and all(len(n) <= MAX_NAME_CHARS for n in names)

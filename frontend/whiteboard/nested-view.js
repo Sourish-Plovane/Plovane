@@ -1,12 +1,12 @@
 /*
 Input: A whiteboard block being zoomed into (flyInto in whiteboard.js); blocks drawn by /nested carry meta.nested {path, more, files, by}
 Output: The inner level drawn on the board (GET diagram/nested/zoom, then POST diagram/nested/apply, once per path) and a small
-  badge saying "Grouped by AI" or "Grouped by folder"
+  badge saying "Grouped by AI", "Grouped by folder", "Files" (a group opened to its files) or "Functions" (a file opened)
 Processing: Only blocks with meta.nested.more do anything. The zoom reply says whether the nested_ai_drawing setting is on;
   when it is off (or the route is missing or refuses), the feature switches itself off and does nothing more. Each path is
   asked for once: the reply (or the failure) is cached, so zooming in again draws nothing twice.
-Changed by: Claude Code
-Date: 2026-12-21
+Changed by: Claude Opus 5.5
+Date: 2026-12-22
 */
 (function (root) {
   'use strict';
@@ -17,8 +17,14 @@ Date: 2026-12-21
     return nested && nested.more && typeof nested.path === 'string' && nested.path.trim() ? nested.path.trim() : null;
   };
 
-  // Input: reply (object)  Output: string  Processing: "Grouped by AI" only when a model really grouped this level (as answered, or its answer repaired), else "Grouped by folder".
-  const badgeText = reply => (reply && reply.mode === 'ai' && (reply.source === 'llm' || reply.source === 'repaired')) ? 'Grouped by AI' : 'Grouped by folder';
+  // Input: reply (object)  Output: string  Processing: "Files" or "Functions" for a level showing a group's files or a file's
+  //   functions (no grouping involved); else "Grouped by AI" only when a model really grouped this level (as answered, or its
+  //   answer repaired), else "Grouped by folder". Changed by: Claude Opus 5.5, 2026-12-22.
+  const badgeText = reply => {
+    if (reply && reply.kind === 'files') return 'Files';
+    if (reply && reply.kind === 'functions') return 'Functions';
+    return (reply && reply.mode === 'ai' && (reply.source === 'llm' || reply.source === 'repaired')) ? 'Grouped by AI' : 'Grouped by folder';
+  };
 
   // Input: reply (object)  Output: boolean  Processing: Whether the server says the nested_ai_drawing setting is on.
   const settingOn = reply => !!(reply && reply.setting && reply.setting.on);
@@ -111,7 +117,10 @@ Date: 2026-12-21
     }
     const where = reply && reply.where ? ` · ${reply.where}` : '';
     badge.textContent = text + where;
-    badge.title = text === 'Grouped by AI' ? 'The whiteboard AI grouped these files and named the groups' : text === 'Grouped by folder' ? 'These groups follow the project folders' : '';
+    badge.title = text === 'Grouped by AI' ? 'The whiteboard AI grouped these files and named the groups'
+      : text === 'Grouped by folder' ? 'These groups follow the project folders'
+      : text === 'Files' ? 'One box per file in this group, named by the file'
+      : text === 'Functions' ? 'The functions and classes in this file; arrows show where one uses another' : '';
   }
 
   // Input: none  Output: void  Processing: Undo what the double-click's first click did: close the details panel (a not-yet-drawn

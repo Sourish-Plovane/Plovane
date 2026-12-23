@@ -31,9 +31,9 @@ INSIDE_API = ('group routes "Routes" @app/api/routes.py\n'
 
 # Input: monkeypatch
 # Output: None
-# Processing: Keep every test away from real models: no provider keys, and a model call that fails loudly.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Keep every test away from real models (no provider keys, a model call that fails loudly); small groups open to model-drawn groups.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 @pytest.fixture(autouse=True)
 def no_real_models(monkeypatch):
     from backend.whiteboard import llm_agent
@@ -50,6 +50,7 @@ def no_real_models(monkeypatch):
         raise AssertionError("a real model was called")
 
     monkeypatch.setattr(llm_agent, "complete", refuse)
+    monkeypatch.setattr(nested_draw.nested_sketch, "FILE_LEVEL", 1)  # these small groups are drawn by the fake model
     nested_draw.CACHE.clear()
 
 
@@ -72,8 +73,8 @@ def test_setting_off_groups_by_folder_without_the_model(tmp_path):
 # Input: tmp_path, monkeypatch
 # Output: None
 # Processing: Check that with the setting on the top level comes from the fake model, with its own system prompt and counted imports.
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def test_setting_on_draws_the_top_level_from_the_model(tmp_path, monkeypatch):
     from backend.whiteboard.board_ai import DRAW_SYSTEM
 
@@ -83,7 +84,7 @@ def test_setting_on_draws_the_top_level_from_the_model(tmp_path, monkeypatch):
     top = ok(ws, "/nested")
     assert top["mode"] == "ai" and top["source"] == "llm" and top["tries"] == 1
     assert [(g["id"], g["name"], g["more"]) for g in top["groups"]] == [
-        ("api", "HTTP API", True), ("store", "Storage", False), ("web", "Web client", False)]
+        ("api", "HTTP API", True), ("store", "Storage", True), ("web", "Web client", True)]  # 2+ files open
     edges = {(e["from"], e["to"]): e["count"] for e in top["edges"]}
     assert edges == {("api", "store"): 3, ("web", "api"): 1}
     assert '"HTTP API" -> "Storage" "3 imports"' in top["sketch"]
@@ -94,8 +95,8 @@ def test_setting_on_draws_the_top_level_from_the_model(tmp_path, monkeypatch):
 # Input: tmp_path, monkeypatch
 # Output: None
 # Processing: Check a group is asked for only when opened, once, and then served from the cache with its sibling stub.
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def test_zoom_asks_once_and_caches(tmp_path, monkeypatch):
     monkeypatch.setenv(nested_draw.ENV, "on")
     llm = ScriptedLLM(TOP, INSIDE_API)
@@ -111,8 +112,8 @@ def test_zoom_asks_once_and_caches(tmp_path, monkeypatch):
     assert edges == {("routes", "accounts"): 1, ("routes", "store"): 1, ("accounts", "store"): 2,
                      ("web", "routes"): 1}
     assert ok(ws, "/nested api") == inside and ok(ws, "/nested") and len(llm.prompts) == 2
-    reply = ws.command("/nested store")
-    assert not reply["ok"] and reply["error"]["code"] == "INVALID_ARGS"  # nothing more inside
+    reply = ws.command("/nested api/routes")
+    assert not reply["ok"] and reply["error"]["code"] == "INVALID_ARGS"  # one file with one function: nothing inside
     assert ws.command("/nested nope")["error"]["code"] == "NOT_FOUND"
     assert len(llm.prompts) == 2
 
@@ -153,8 +154,8 @@ def test_no_model_configured_uses_folders(tmp_path, monkeypatch):
 # Input: tmp_path, monkeypatch
 # Output: None
 # Processing: Check applied levels make valid service blocks and labelled arrows that survive a save round trip and undo in one step.
-# Changed by: Claude
-# Date: 2026-12-21
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def test_applied_levels_are_valid_board_blocks(tmp_path, monkeypatch):
     monkeypatch.setenv(nested_draw.ENV, "1")
     ws = project(tmp_path, FILES, llm=ScriptedLLM(TOP, INSIDE_API))
@@ -172,10 +173,10 @@ def test_applied_levels_are_valid_board_blocks(tmp_path, monkeypatch):
     assert again.to_dict() == ws.board.to_dict()
     inside = ok(ws, "/nested api --apply")
     names = [b.name for b in ws.board.blocks.values()]
-    assert {"Routes", "Accounts"} <= set(names) and names.count("Storage") == 1  # the stub reuses Storage
+    assert {"routes.py", "Accounts"} <= set(names) and names.count("Storage") == 1  # the stub reuses Storage
     assert inside["changes"]
     assert ws.command("/undo")["ok"]
-    assert "Routes" not in {b.name for b in ws.board.blocks.values()}
+    assert "routes.py" not in {b.name for b in ws.board.blocks.values()}
 
 
 # Input: tmp_path, monkeypatch
@@ -258,7 +259,7 @@ def test_inner_id_equal_to_a_sibling_id_keeps_arrows_apart(tmp_path, monkeypatch
 # Input: tmp_path
 # Output: None
 # Processing: Check zooming reuses the project's inputs (no re-read, no summaries in folder mode) and an edit re-reads only that file.
-# Changed by: Claude
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def test_cached_zoom_does_not_recompute_inputs(tmp_path, monkeypatch):
     built = []
@@ -280,7 +281,7 @@ def test_cached_zoom_does_not_recompute_inputs(tmp_path, monkeypatch):
     assert len(built) == 1 and nested_draw.STATS["reads"] == len(FILES)
     for _ in range(3):
         ok(ws, "/nested")
-        assert ws.command("/nested api")["error"]["code"] == "INVALID_ARGS"  # folders: api is a leaf here
+        assert ws.command("/nested api")["ok"]  # folders: api opens too
     assert len(built) == 1 and nested_draw.STATS["reads"] == len(FILES) and nested_draw.STATS["summaries"] == 0
     monkeypatch.setenv(nested_draw.ENV, "1")  # the AI mode reuses the same inputs
     ok(ws, "/nested")
@@ -337,3 +338,68 @@ def test_apply_moves_loose_inner_blocks_inside(tmp_path, monkeypatch):
     api = next(b for b in ws.board.blocks.values() if b.name == "HTTP API")
     routes = [b for b in ws.board.blocks.values() if (b.meta.get("nested") or {}).get("path") == "api/routes"]
     assert [b.id for b in routes] == [loose.id] and routes[0].parent == api.id
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: Check the whiteboard path nests groups -> files -> functions: a group opens to its files with no model call, a file to its functions with "uses" arrows, drawn inside the file's block.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_files_open_to_functions_on_the_board(tmp_path, monkeypatch):
+    monkeypatch.setattr(nested_draw.nested_sketch, "FILE_LEVEL", 12)
+    monkeypatch.setenv(nested_draw.ENV, "1")
+    files = dict(FILES)
+    files["app/store/db.py"] = ("def save(x):\n    return check(x)\n\n\ndef check(x):\n    return x\n\n\n"
+                                "class Store:\n    def put(self, x):\n        return save(x)\n")
+    llm = ScriptedLLM(TOP)
+    ws = project(tmp_path, files, llm=llm)
+    ok(ws, "/nested --apply")
+    store = ok(ws, "/nested store --apply")
+    assert len(llm.prompts) == 1 and (store["kind"], store["source"]) == ("files", "files")
+    assert [(g["block"], g["kind"], g["more"]) for g in store["groups"]] == [("db.py", "file", True),
+                                                                            ("models.py", "file", False)]
+    db = store["groups"][0]["path"]
+    funcs = ok(ws, f"/nested {db} --apply")
+    assert funcs["kind"] == "functions" and [g["name"] for g in funcs["groups"]] == ["save", "check", "Store"]
+    assert {(e["from"], e["to"]) for e in funcs["edges"]} == {("save", "check"), ("store", "save")}
+    assert '"save" -> "check" "uses 1"' in funcs["sketch"] and funcs["stubs"] == []
+    holder = next(b for b in ws.board.blocks.values() if (b.meta.get("nested") or {}).get("path") == db)
+    inner = [b for b in ws.board.blocks.values() if b.parent == holder.id]
+    assert len(inner) == 3 and all(b.meta["nested"]["kind"] == "function" for b in inner)
+    assert holder.meta["nested"]["kind"] == "file"
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: Check a project with JavaScript files draws (imports_of adds a "#native" key to the file cache mid-walk; that raised before).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_project_with_javascript_draws(tmp_path, monkeypatch):
+    monkeypatch.setattr(nested_draw.nested_sketch, "FILE_LEVEL", 12)
+    files = {"web/app.js": "import { go } from './util.js';\nexport function run() { return go(); }\n",
+             "web/util.js": "export function go() { return 1; }\n", "server/main.py": "def main():\n    pass\n"}
+    ws = project(tmp_path, files)
+    top = ok(ws, "/nested")
+    assert sorted(g["name"] for g in top["groups"]) == ["main.py", "web"]
+    web = ok(ws, "/nested web")
+    assert {(e["from"], e["to"]) for e in web["edges"]} == {("app-js", "util-js")}
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: Check an inner level never shows more than 12 boxes: with 10 inner groups only the 2 busiest of 4 sibling stubs are kept, and their edges with them.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_inner_level_keeps_at_most_twelve_boxes(tmp_path, monkeypatch):
+    monkeypatch.setenv(nested_draw.ENV, "1")
+    files = {f"core/m{i}.py": "".join(f"from side{s}.x import f\n" for s in range(i % 4 + 1)) + "def g():\n    pass\n"
+             for i in range(20)}
+    files.update({f"side{s}/x.py": "def f():\n    pass\n" for s in range(4)})
+    top = "group core \"Core\" @core\n" + "".join(f'group s{s} "Side {s}" @side{s}\n' for s in range(4))
+    inner = "".join(f'group c{i} "Core {i}" @core/m{i}.py @core/m{i + 10}.py\n' for i in range(10))
+    ws = project(tmp_path, files, llm=ScriptedLLM(top, inner))
+    ok(ws, "/nested")
+    core = ok(ws, "/nested core")
+    assert core["source"] == "llm" and len(core["groups"]) == 10
+    assert [s["id"] for s in core["stubs"]] == ["s0", "s1"]  # side0 is imported by all 20 files, side1 by 15
+    assert {e["to"] for e in core["edges"]} <= {g["id"] for g in core["groups"]} | {"s0", "s1"}

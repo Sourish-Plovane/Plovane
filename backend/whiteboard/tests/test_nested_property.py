@@ -91,6 +91,18 @@ def flawed_answer(rng: random.Random, paths: list[str]) -> str:
     return text
 
 
+# Input: rng (random.Random)
+# Output: list[dict]
+# Processing: A random file's functions: 0 to 30 of them, some names repeated or very long, calls to each other and to names that are not there.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def random_functions(rng: random.Random) -> list[dict]:
+    names = [rng.choice(["run", "save", "load", "Handler", "x" * 60, "do_the_thing_and_more", f"f{i}"]) for i in
+             range(rng.choice([0, 1, 2, 5, 12, 13, 30]))]
+    return [{"name": n, "lines": rng.randint(1, 80), "calls": rng.sample(names + ["ghost"], min(3, len(names)))}
+            for n in names]
+
+
 class FlawedLLM:
     """A fake model: seeded flawed answers, sometimes a raise or None, now and then a valid answer by chance."""
 
@@ -133,7 +145,7 @@ def check(level: Level, paths: list[str]) -> None:
         assert '"' not in g.name and ";" not in g.name
         assert len(nested_draw.clean_name(g.name)) <= MAX_NAME_CHARS
     assert len({g.name.lower() for g in level.groups}) == len(level.groups)
-    assert level.source in ("llm", "repaired", "fallback")
+    assert level.source in ("llm", "repaired", "fallback", "files", "functions")
 
 
 SEEDS = range(200)
@@ -141,7 +153,7 @@ SEEDS = range(200)
 
 # Input: seed (int)
 # Output: None
-# Processing: One random project and flawed model: the top level and every openable group 3 levels down stay valid.
+# Processing: One random project and flawed model: the top level and every openable group 4 levels down (groups, files, functions) stay valid.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 @pytest.mark.parametrize("seed", SEEDS)
@@ -150,21 +162,29 @@ def test_flawed_sketches_always_give_valid_levels(seed: int) -> None:
     paths = random_paths(rng)
     edges = [(rng.choice(paths), rng.choice(paths)) for _ in range(len(paths))]
     llm = FlawedLLM(seed)
-    diagram = Diagram(llm, paths, edges)
+    diagram = Diagram(llm, paths, edges, functions=lambda path: random_functions(random.Random(path)))
     top = diagram.top()
     check(top, paths)
     frontier = [("", g) for g in top.groups]
     opened = 0
-    while frontier and opened < 12:
+    while frontier and opened < 16:
         up, group = frontier.pop(0)
         if not group.more:
             continue
         where = f"{up}/{group.id}" if up else group.id
         inside = diagram.zoom(where)
         opened += 1
+        if inside.kind == "functions":
+            assert group.kind == "file" and 2 <= len(inside.groups) <= MAX_GROUPS
+            assert len({g.id for g in inside.groups}) == len(inside.groups) and not any(g.more for g in inside.groups)
+            assert all(1 <= len(g.name.split()) <= MAX_NAME_WORDS and len(g.name) <= MAX_NAME_CHARS for g in inside.groups)
+            assert set(inside.edges) <= {(a.id, b.id) for a in inside.groups for b in inside.groups}
+            continue
         check(inside, group.files)
         assert len(inside.groups) >= 2 and all(len(g.files) < len(group.files) for g in inside.groups)
-        if where.count("/") < 2:
+        assert all(g.name == g.files[0].split("/")[-1] or "/" in g.name or g.name.startswith("\u2026")
+                   for g in inside.groups if g.kind == "file")  # file boxes carry their real file name
+        if where.count("/") < 3:
             frontier += [(where, g) for g in inside.groups]
     assert llm.calls <= 3 * (1 + opened)
 
