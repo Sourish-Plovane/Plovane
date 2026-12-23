@@ -10,7 +10,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "langs"
 EXPECTED = {
     "a.go": {"type Server": (4, 6), "Start(port int)": (9, 14), "helper(x T)": (16, 18)},
     "a.rs": {"impl Point": (4, 13), "new(x: i32)": (6, 8), "lifetime(s: &'a str)": (9, 12), "fetch(url: &str)": (15, 17)},
-    "A.java": {"class App": (4, 17), "main(String[] args)": (8, 10), "names(Map<String, Integer> m)": (12, 16)},
+    "A.java": {"class App": (4, 17), "main(String[] args)": (8, 10), "names(Map<String, Integer> m)": (13, 16)},
     "a.cs": {"class Bar": (3, 10), "AddAsync(int a, int b)": (6, 9)},
     "a.kt": {"class Repo": (1, 6), "find(id: Long)": (3, 5), "slug()": (8, 10)},
     "a.swift": {"get(_ key: String)": (3, 5), "clear()": (8, 9)},
@@ -512,3 +512,17 @@ def test_js_catch_and_literals(tmp_path):
     assert found == {"load()": (1, 8), "class Lazy": (9, 19), "then(a)": (10, 12), "catch(b)": (13, 15),
                      "finally(c)": (16, 18), "label(v)": (20, 22), "isNull = c =>": (23, 23),
                      "isAny = c =>": (24, 24)}, found
+
+
+# Input: none
+# Output: None
+# Processing: Every hand-labelled definition in the outline dev files (Go, Rust, Java, Kotlin, Swift, C#, Ruby, PHP, Python, TS) is listed with its exact first and last line, and nothing unlabelled is listed.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_outline_dev_labels():
+    from ml.evaluation.whiteboard_accuracy.outline_ranges import evaluate_labels
+
+    result = evaluate_labels()
+    assert not result["skipped"], result["skipped"]
+    assert (result["missing"], result["wrong"], result["extra"]) == (0, 0, 0), result["rows"]
+    assert result["defs"] == 176

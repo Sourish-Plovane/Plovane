@@ -1,4 +1,4 @@
-"""Print the whiteboard accuracy scores: outline line ranges and free file summaries.
+"""Print the whiteboard accuracy scores: outline line ranges (and hand-labelled outline dev files) and free file summaries.
 
     python -m ml.evaluation.whiteboard_accuracy.run            # scores and the worst cases
     python -m ml.evaluation.whiteboard_accuracy.run --all      # every wrong range and every summary
@@ -36,6 +36,22 @@ def print_ranges(ranges: dict, show: int) -> None:
         print(f"  {r['kind']:<6} {r['file']}:{r['line']}  got {r['got'][0]}-{r['got'][1]}, want end {want}  {r['sig']}")
     if ranges["skipped"]:
         print(f"  skipped (missing here): {', '.join(ranges['skipped'])}")
+
+
+# Input: labelled (dict), every (bool)
+# Output: None
+# Processing: Print the outline's score on the hand-labelled dev files (missing, wrong end, extra) by language, then each miss (all of them with every).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def print_labelled(labelled: dict, every: bool) -> None:
+    print(f"Outline vs hand labels (dev, {labelled['defs']} definitions): missing {labelled['missing']}, "
+          f"wrong end {labelled['wrong']}, extra {labelled['extra']}")
+    for language, s in labelled["by_language"].items():
+        print(f"  {language:<11} {s['defs']:>3} defs: missing {s['missing']}, wrong {s['wrong']}, extra {s['extra']}")
+    for r in labelled["rows"][:None if every else 8]:
+        print(f"  {r['kind']:<7} {r['file']}  {r['name']}  want {r['want']}  got {r['got']}")
+    if labelled["skipped"]:
+        print(f"  skipped (missing here): {', '.join(labelled['skipped'])}")
 
 
 # Input: scores (dict), every (bool), name (str)
@@ -76,9 +92,9 @@ def run_groups(which: str, every: bool, as_json: bool, match: str = "key") -> in
 
 # Input: argv (list[str] | None)
 # Output: int
-# Processing: Run both evaluations offline and print the scores (or JSON).
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Run the evaluations offline (outline ranges, outline vs hand labels, summaries) and print the scores (or JSON).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--all", action="store_true", help="list every wrong range and every summary")
@@ -94,17 +110,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.groups:
         return run_groups(args.set, args.all, args.json, args.match)
     ranges = outline_ranges.evaluate()
+    labelled = outline_ranges.evaluate_labels()
     sets = {}
     if args.set in ("dev", "all"):
         sets["dev"] = summaries.evaluate()
     if args.set in ("heldout", "all"):
         sets["heldout"] = summaries.evaluate(heldout.HELDOUT)
     if args.json:
-        out = {"outline_ranges": ranges}
+        out = {"outline_ranges": ranges, "outline_labels": labelled}
         out.update({"summaries" if name == "dev" else "summaries_heldout": s for name, s in sets.items()})
         print(json.dumps(out, indent=1, default=str))
         return 0
     print_ranges(ranges, len(ranges["worst"]) if args.all else 8)
+    print_labelled(labelled, args.all)
     for name, scores in sets.items():
         print_summaries(scores, args.all, name)
     if len(sets) > 1:

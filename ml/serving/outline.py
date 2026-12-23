@@ -48,28 +48,61 @@ CPP = re.compile(
 CPP_NOT_FN = {"if", "for", "while", "switch", "return", "catch", "sizeof", "else", "new", "throw", "using",
               "lock", "foreach", "synchronized", "fixed", "when", "case", "do", "try"}
 MODIFIERS = (r"(?:(?:pub(?:\([^)]*\))?|public|private|protected|internal|open|override|static|final|abstract|async|"
-             r"unsafe|const|extern(?:\s+\"C\")?|inline|suspend|operator|infix|tailrec|data|sealed|mutating|"
-             r"fileprivate|export|default|readonly|local|implicit|lazy|nonmutating|convenience|required|"
-             r"@\w+(?:\([^)\n]*\))?)\s+)*")
+             r"unsafe|const|extern(?:[ \t]+\"C\")?|inline|suspend|operator|infix|tailrec|data|sealed|mutating|"
+             r"fileprivate|export|default|readonly|local|implicit|lazy|nonmutating|convenience|required|inner|"
+             r"enum|value|annotation|"
+             r"@\w+(?:\([^)\n]*\))?)[ \t]+)*")
+"""Words that may come before a declaration on its own line (an annotation on the line above is not part of it)."""
+GENERIC = r"<(?:[^<>()\n]|<(?:[^<>()\n]|<[^<>()\n]*>)*>)*>"
+"""Type parameters, nested up to three deep (``<T : Comparable<T>>``)."""
+ARGS = r"\((?:[^;{}()]|\((?:[^;{}()]|\([^;{}()]*\))*\))*\)"
+"""An argument list with parentheses nested up to three deep (``key: (User) -> T``, ``= new()``)."""
 KEYWORD = re.compile(
     r"^(?P<indent>[ \t]*)" + MODIFIERS + r"(?:"
-    r"(?:func|fn|fun|function|def)\s+(?:\([^)]*\)\s*)?(?:<[^>(]*>\s*)?"
-    r"(?P<fn>(?:[\w<>?]+\.|self\.)?[A-Za-z_][\w]*[!?=]?)\s*(?:<[^>(]*>|\[[^\]\n]*\])?\s*(?P<fargs>\([^)]*\))?"
-    r"|(?P<kind>class|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|actor)\s+"
-    r"(?:<[^>]*>\s*)?(?P<cls>[A-Za-z_][\w:.]*)"
-    r"|type\s+(?P<type>[A-Za-z_]\w*)\s+(?:struct|interface)\b"
+    r"(?:func|fn|fun|function|def)\s+(?:\([^)]*\)\s*)?(?:" + GENERIC + r"\s*)?"
+    r"(?P<fn>(?:[\w<>?]+\.|self\.)?[A-Za-z_][\w]*[!?=]?)\s*(?:" + GENERIC + r"|\[[^\]\n]*\])?\s*(?P<fargs>" + ARGS + r")?"
+    r"|(?P<kind>class|struct|enum|trait|interface|protocol|object|impl|extension|mod|module|actor)(?:\s*" + GENERIC
+    + r")?\s+(?P<cls>[A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*)(?:" + GENERIC + r")?(?:[ \t]+for[ \t]+(?P<for>[A-Za-z_][\w:]*))?"
+    r"|(?P<companion>companion[ \t]+object)\b"
+    r"|(?P<special>init[?!]?|deinit|subscript)(?=\s*[(<{])(?:" + GENERIC + r")?\s*(?P<sargs>\([^)]*\))?"
+    r"|(?:typealias|type)[ \t]+(?P<alias>[A-Za-z_]\w*)[ \t]*(?:" + GENERIC + r"|\[[^\]\n]*\])?[ \t]*=(?!=)"
+    r"|macro_rules![ \t]*(?P<macro>[A-Za-z_]\w*)"
+    r"|\$(?P<var>[A-Za-z_]\w*)[ \t]*=[ \t]*(?:static[ \t]+)?(?:function|fn)[ \t]*\("
     r")", re.M)
-"""Go, Rust, Kotlin, Swift, Scala, PHP, Ruby and Lua declarations (Go's receiver and Kotlin's receiver type allowed)."""
+"""Go, Rust, Kotlin, Swift, Scala, PHP, Ruby and Lua declarations (Go's receiver and Kotlin's receiver type allowed);
+Swift's init/deinit/subscript, Kotlin's companion object, type aliases, Rust macros and PHP closures in a variable."""
+GO_TYPE = re.compile(r"^type[ \t]+(?P<name>[A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]+(?:=[ \t]*)?(?P<what>\w*)", re.M)
+"""A Go ``type Name ...`` declaration (struct, interface, func, alias or any other type)."""
+GO_GROUP = re.compile(r"^type[ \t]*\(", re.M)
+"""A Go ``type ( ... )`` group: each name inside it is a type declaration."""
+GO_MEMBER = re.compile(r"^(?P<indent>[ \t]+)(?P<name>[A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?P<rest>\S.*)$", re.M)
+"""A line in a Go type group (``Name type``) or interface body (``Method(args) result``)."""
 C_LIKE = re.compile(
-    r"^(?P<indent>[ \t]*)(?:@\w+(?:\([^)\n]*\))?\s+)*"
+    r"^(?P<indent>[ \t]*)(?:@\w+(?:\([^)\n]*\))?[ \t]+)*"
     r"(?:(?:public|private|protected|internal|static|final|abstract|synchronized|native|virtual|override|sealed|"
-    r"async|extern|inline|unsafe|partial|readonly|new|const|default|factory|external)\s+)*"
-    r"(?:(?P<kind>class|struct|interface|enum|record|mixin|extension)\s+(?P<cls>\w+)"
-    r"|(?:<[^>\n]+>\s+)?[\w.<>\[\],?*& \t]+?[ \t*&]\**(?P<fn>[A-Za-z_]\w*)\s*(?:<[^>(\n]*>)?\s*(?P<fargs>\([^;{}]*\))"
-    r"\s*(?:throws\s+[\w.,\s]+?)?\s*(?:where\s+[^{;]+)?(?:const\s*)?(?:async\s*)?\{)", re.M)
-"""C, Java, C# and Dart: a class, or a ``return-type name(args) {`` method on one line."""
-INDENT_LIMIT = {"csharp": 8, "scala": 4}
-"""How deep a declaration may sit and still be listed (C# methods sit inside a namespace and a class)."""
+    r"async|extern|inline|unsafe|partial|readonly|new|const|default|factory|external)[ \t]+)*"
+    r"(?:(?P<kind>class|struct|interface|enum|record|mixin|extension|namespace)\s+(?P<cls>\w+(?:\.\w+)*)"
+    r"|(?:<[^>\n]+>\s+)?(?P<ret>[\w.<>\[\],?*& \t]+?[ \t*&]\**)(?P<fn>[A-Za-z_]\w*|operator[ \t]*[^\s\w(]{1,3})"
+    r"\s*(?:<[^>(\n]*>)?\s*(?P<fargs>" + ARGS + r")"
+    r"\s*(?:throws\s+[\w.,\s]+?)?\s*(?:where\s+[^{;=]+?)?(?:const\s*)?(?:async\s*)?(?P<term>\{|;|=>)"
+    r"|(?P<ctor>[A-Z]\w*)\s*(?P<cargs>" + ARGS + r")\s*(?:throws\s+[\w.,\s]+?)?\s*"
+    r"(?::\s*(?:base|this)\s*\([^;{}]*\)\s*)?\{"
+    r"|(?P<compact>[A-Z]\w*)[ \t]*\{"
+    r")", re.M)
+"""C, Java, C# and Dart: a class or namespace, a ``return-type name(args)`` method with a body, an ``=>``
+expression body or none (``;``: interface and abstract methods), or a constructor."""
+CONTAINER_WORDS = ("class ", "struct ", "enum ", "trait ", "interface ", "protocol ", "object ", "impl ",
+                   "extension ", "mod ", "module ", "actor ", "namespace ", "record ", "mixin ", "companion object",
+                   "type ")
+"""Signatures of declarations whose members are listed too; anything declared inside a function body is not."""
+CHAR_LANGUAGES = {"c", "cpp", "cuda", "java", "csharp", "go", "rust", "kotlin", "scala"}
+"""Languages where ``'`` opens a one-character literal (or, in Rust, a lifetime), never a string."""
+STATEMENT_WORDS = {"return", "throw", "await", "yield", "new", "else", "case", "goto", "delete", "var", "using"}
+"""Words that start a statement, so ``return name(args);`` is a call, not a declaration."""
+DECL_CONTINUES_AFTER = (",", "(", "[", "<", "=", ":", "|", "&", "+", ".", "->", "=>")
+"""A declaration header line ending with one of these goes on to the next line."""
+DECL_CONTINUES_BEFORE = ("{", ":", "where", "throws", "->", "=>", ".", "extends", "implements", "|", "&", "+")
+"""A header whose next line starts with one of these goes on to that line."""
 
 
 # Input: node (ast.AST), source (str)
@@ -244,33 +277,58 @@ def string_end(source: str, i: int, quote: str) -> int:
     return -1
 
 
-# Input: source (str), start (int)
+# Input: source (str), i (int)
 # Output: int
-# Processing: The line where the brace block opening at or after `start` closes (C-like languages; JS/TS use js_end).
-# Changed by: Claude
-# Date: 2026-12-21
-def block_end(source: str, start: int) -> int:
+# Processing: The index just past a ``'`` at i in a language where it opens a one-character literal ('x', '\\n', '\\u{1F600}'), or i + 1 for a Rust lifetime ('a).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def char_end(source: str, i: int) -> int:
+    if source.startswith("\\", i + 1):
+        close = source.find("'", i + 3)
+        return close + 1 if 0 < close < i + 12 else i + 1
+    return i + 3 if source[i + 2:i + 3] == "'" else i + 1
+
+
+# Input: source (str), i (int), chars (bool)
+# Output: int
+# Processing: The index past a string, char literal, raw string or comment starting at i, or -1 when none starts there.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def skip_literal(source: str, i: int, chars: bool) -> int:
+    ch, n = source[i], len(source)
+    if ch == "'" and chars:
+        return char_end(source, i)
+    if ch in "\"'":
+        close = string_end(source, i, ch)
+        return close if close > 0 else i + 1  # unclosed: a lone apostrophe (Rust lifetime, JSX text), not a string
+    if ch == "`":
+        close = source.find("`", i + 1)
+        return n if close < 0 else close + 1
+    if source.startswith("//", i):
+        close = source.find("\n", i)
+        return n if close < 0 else close
+    if source.startswith("/*", i):
+        close = source.find("*/", i)
+        return n if close < 0 else close + 2
+    return -1
+
+
+# Input: source (str), start (int), chars (bool)
+# Output: int
+# Processing: The line where the brace block opening at or after `start` closes (C-like languages; JS/TS use js_end); chars: ' opens a character literal, not a string.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def block_end(source: str, start: int, chars: bool = False) -> int:
     depth = parens = 0
     opened = False
     i, n = start, len(source)
     while i < n:
         ch = source[i]
-        if ch in "\"'":
-            close = string_end(source, i, ch)
-            i = close if close > 0 else i + 1  # unclosed: a lone apostrophe (Rust lifetime, JSX text), not a string
-            continue
-        if ch == "`":
-            close = source.find("`", i + 1)
-            i = n if close < 0 else close + 1
-            continue
-        if source.startswith("//", i):
-            i = source.find("\n", i)
-            i = n if i < 0 else i
-            continue
-        if source.startswith("/*", i):
-            i = source.find("*/", i)
-            i = n if i < 0 else i + 2
-            continue
+        if ch in "\"'`/":
+            after = skip_literal(source, i, chars)
+            if after >= 0:
+                i = after
+                continue
         if ch == "(":
             parens += 1
         elif ch == ")":
@@ -927,15 +985,18 @@ def js_nest(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 # Input: source (str), line (int)
 # Output: int
-# Processing: The line of the ``end`` that closes a Ruby or Lua block opened on `line` (same indent), or `line` itself.
-# Changed by: Claude Code
-# Date: 2026-12-16
+# Processing: The line of the ``end`` that closes a Ruby or Lua block opened on `line` (same indent), or `line` itself for a one-line definition (``...; end`` or Ruby's endless ``def name = value``).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def end_block(source: str, line: int) -> int:
     lines = source.splitlines()
     opening = lines[line - 1]
     indent = len(opening) - len(opening.lstrip())
-    if re.search(r"\bend\b\s*$", opening.split("#")[0]) and opening.strip().startswith(("def ", "function ", "local function")):
+    words = re.sub(r"^(?:(?:private|protected|public|local)\s+)+", "", opening.strip())
+    if re.search(r"\bend\b\s*$", opening.split("#")[0]) and words.startswith(("def ", "function ", "class ", "module ")):
         return line  # one-line definition
+    if re.match(r"def\s+(?:self\.)?[\w.]+[?!]?\s*(?:\([^)]*\))?\s*=(?![=~>])", words):
+        return line  # Ruby 3 endless method
     for number in range(line, len(lines)):
         text = lines[number]
         stripped = text.strip()
@@ -949,45 +1010,202 @@ def end_block(source: str, line: int) -> int:
     return line
 
 
+# Input: source (str), start (int), chars (bool)
+# Output: int
+# Processing: The last line of a declaration starting at `start`: its brace block's close, or, with no block, the line where its header ends (a ``;``, or a line break with every bracket closed and nothing saying the header goes on).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def decl_end(source: str, start: int, chars: bool) -> int:
+    parens = 0
+    i, n = start, len(source)
+    while i < n:
+        ch = source[i]
+        if ch in "\"'`/":
+            after = skip_literal(source, i, chars)
+            if after >= 0:
+                i = after
+                continue
+        if ch in "([":
+            parens += 1
+        elif ch in ")]":
+            parens = max(0, parens - 1)
+        elif ch == "{" and parens == 0:
+            return block_end(source, i, chars)
+        elif ch == ";" and parens == 0:
+            return source.count("\n", 0, i) + 1
+        elif ch == "\n" and parens == 0 and not header_goes_on(source, i):
+            return source.count("\n", 0, i) + 1
+        i += 1
+    return source.count("\n", 0, start) + 1
+
+
+# Input: source (str), newline (int)
+# Output: bool
+# Processing: Whether the declaration header whose line ends at `newline` goes on to the next non-blank line (the line ends in an operator, comma or ``where``, or the next starts with ``{``, ``:``, ``where``, ``throws``, ``->``, ``=``...; Swift's trailing ``throws`` ends it).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def header_goes_on(source: str, newline: int) -> bool:
+    line = source[source.rfind("\n", 0, newline) + 1:newline]
+    line = re.sub(r"\s//.*$", "", line).rstrip()
+    if not line.strip():
+        return True  # the header has not started yet (blank line or comment-only line)
+    if line.endswith(DECL_CONTINUES_AFTER) or re.search(r"\bwhere$", line):
+        return True
+    ahead = re.match(r"\s*(\S.{0,20})", source[newline + 1:newline + 400])
+    if not ahead:
+        return False
+    upcoming = ahead.group(1)
+    return upcoming.startswith(DECL_CONTINUES_BEFORE) or (upcoming.startswith("=") and not upcoming.startswith("=="))
+
+
+# Input: source (str)
+# Output: list[dict[str, Any]]
+# Processing: Go declarations the keyword pattern does not see: ``type`` declarations (generic, func, alias, and each one inside a ``type ( ... )`` group) and the methods listed in an interface.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def go_types(source: str) -> list[dict[str, Any]]:
+    found = []
+    spans = [(m.start("name"), m.group("name"), m.group("what")) for m in GO_TYPE.finditer(source)]
+    for group in GO_GROUP.finditer(source):
+        close = decl_end(source, group.start(), True)
+        body_start = source.find("\n", group.end()) + 1
+        body_end = len("\n".join(source.split("\n")[:close - 1]))
+        level = None
+        for m in GO_MEMBER.finditer(source, body_start, body_end):
+            if m.group("rest").startswith(("//", "/*")):
+                continue
+            width = len(m.group("indent").replace("\t", "    "))
+            level = width if level is None else level
+            if width == level:
+                spans.append((m.start("name"), m.group("name"), m.group("rest").split()[0]))
+    for at, name, what in spans:
+        end = decl_end(source, at, True)
+        line = source.count("\n", 0, at) + 1
+        found.append({"sig": f"type {name}", "lines": [line, end], "container": what == "interface"})
+        if what != "interface" or end == line:
+            continue
+        body_start = source.find("\n", at) + 1
+        body_end = len("\n".join(source.split("\n")[:end - 1]))
+        for m in GO_MEMBER.finditer(source, body_start, body_end):
+            if m.group("rest").startswith("("):
+                args = re.match(r"\([^)]*\)", m.group("rest"))
+                start = m.start("name")
+                found.append({"sig": m.group("name") + (args.group(0) if args else "()"),
+                              "lines": [source.count("\n", 0, start) + 1, decl_end(source, start, True)]})
+    return found
+
+
+# Input: m (re.Match), language (str)
+# Output: tuple[str, bool] | None
+# Processing: The signature of a declaration the KEYWORD or C_LIKE pattern matched and whether its members are listed too, or None when it is not a declaration (a call, a statement, a construct of another language).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def braced_sig(m: re.Match, language: str) -> tuple[str, bool] | None:
+    g = m.groupdict()
+    if g.get("cls"):
+        if language == "c" and not m.string[m.end():m.end() + 200].lstrip().startswith("{"):
+            return None  # struct name used as a type (struct tm *t), not defined here
+        if g.get("kind") == "impl" and g.get("for"):
+            return f"impl {g['cls']} for {g['for']}", True
+        return f"{g.get('kind') or 'class'} {g['cls']}", True
+    if g.get("companion"):
+        return "companion object", True
+    if g.get("special"):
+        if language != "swift":
+            return None
+        return f"{g['special']}{' '.join((g.get('sargs') or '').split())}", False
+    if g.get("alias"):
+        return f"type {g['alias']}", False
+    if g.get("macro"):
+        return f"macro {g['macro']}!", False
+    if g.get("var"):
+        return (f"${g['var']} = function", False) if language == "php" else None
+    if g.get("ctor") or g.get("compact"):
+        if g.get("compact") and language != "java":
+            return None
+        name = g.get("ctor") or g["compact"]
+        return f"{name}{' '.join((g.get('cargs') or '()').split())}", False
+    if g.get("fn"):
+        if g["fn"] in CPP_NOT_FN and language not in KEYWORD_LANGUAGES:
+            return None
+        words = (g.get("ret") or "").split()
+        if words and words[0] in STATEMENT_WORDS:
+            return None
+        if g.get("term") and g["term"] != "{" and language == "c":
+            return None  # a C prototype: the definition with its body is listed where it is
+        sig = f"{g['fn']}{' '.join((g.get('fargs') or '()').split())}"
+        if language in KEYWORD_LANGUAGES and "." in g["fn"]:
+            sig = sig.split(".", 1)[1]  # Kotlin's String.slug(), Ruby's self.call: the name is after the dot
+        return sig, False
+    if g.get("type"):
+        return f"type {g['type']}", True
+    return None
+
+
+# Input: items (list[dict[str, Any]])
+# Output: list[dict[str, Any]]
+# Processing: Items in line order without the ones declared inside a function body (local functions, statements that look like declarations), one per first line; the container marks dropped.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def drop_local(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    kept, open_items, seen = [], [], set()
+    for item in sorted(items, key=lambda it: (it["lines"][0], -it["lines"][1])):
+        start, end = item["lines"]
+        container = item.pop("container", False)
+        if start in seen:
+            continue
+        seen.add(start)
+        open_items = [o for o in open_items if o[0] >= start]
+        if any(not o[1] for o in open_items):
+            continue
+        kept.append(item)
+        if end > start:
+            open_items.append((end, container))
+    return kept
+
+
 # Input: source (str), language (str)
 # Output: list[dict[str, Any]]
-# Processing: Top-level and class-level declarations in a file of any language but Python (JS/TS: every definition, nested, from outline_js).
-# Changed by: Claude
+# Processing: Every declaration in a file of any language but Python that is not inside a function body (JS/TS: every definition, nested, from outline_js), each with its first and last line.
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def outline_braced(source: str, language: str) -> list[dict[str, Any]]:
     if language in JS_LANGUAGES:
         return outline_js(source, language)
     pattern = (CPP if language in ("cpp", "cuda") else KEYWORD if language in KEYWORD_LANGUAGES
                else C_LIKE)
-    items = []
+    chars = language in CHAR_LANGUAGES
+    items = go_types(source) if language == "go" else []
     for m in pattern.finditer(source):
-        indent = m.group("indent") if m.group("indent") is not None else (m.groupdict().get("indent2") or "")
-        if len(indent.replace("\t", "    ")) > INDENT_LIMIT.get(language, 4):
-            continue
-        g = m.groupdict()
-        if g.get("cls"):
-            sig = f"{g.get('kind') or 'class'} {g['cls']}"
-        elif g.get("fn"):
-            if g["fn"] in CPP_NOT_FN and language not in KEYWORD_LANGUAGES:
+        if pattern is CPP:
+            g = m.groupdict()
+            if g.get("cls"):
+                sig, container = f"class {g['cls']}", True
+            elif g.get("fn") and g["fn"] not in CPP_NOT_FN:
+                sig, container = f"{g['fn']}{' '.join((g.get('fargs') or '()').split())}", False
+            else:
                 continue
-            sig = f"{g['fn']}{' '.join((g.get('fargs') or '()').split())}"
-            if language in KEYWORD_LANGUAGES and "." in g["fn"]:
-                sig = sig.split(".", 1)[1]  # Kotlin's String.slug(), Ruby's self.call: the name is after the dot
-        elif g.get("type"):
-            sig = f"type {g['type']}"
         else:
-            continue
-        line = source.count("\n", 0, m.start()) + 1
+            found = braced_sig(m, language)
+            if found is None:
+                continue
+            sig, container = found
+        indent = m.group("indent") if m.group("indent") is not None else (m.groupdict().get("indent2") or "")
+        at = m.start() + len(indent)
+        line = source.count("\n", 0, at) + 1
         if language in END_LANGUAGES:
             end = end_block(source, line)
+        elif pattern is CPP:
+            end = block_end(source, m.start(), chars)
         else:
-            end = block_end(source, m.start())
-        item = {"sig": sig[:160], "lines": [line, end]}
+            args = next((m.start(k) for k in ("fargs", "cargs", "sargs") if m.groupdict().get(k)), -1)
+            end = decl_end(source, args if args >= 0 else at, chars)  # the pattern already read up to the arguments
+        item = {"sig": sig[:160], "lines": [line, end], "container": container}
         doc = leading_comment(source, m.start())
         if doc:
             item["doc"] = doc
         items.append(item)
-    return items
+    return drop_local(items)
 
 
 # Input: source (str), at (int)

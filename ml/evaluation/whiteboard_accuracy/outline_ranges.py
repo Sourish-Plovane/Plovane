@@ -334,3 +334,115 @@ def evaluate(files: list[str] | None = None) -> dict[str, Any]:
             "error_rate": len(wrong) / len(rows) if rows else 0.0, "kinds": kinds, "by_language": by_language,
             "misses_decorators": sum(bool(r.get("misses_decorators")) for r in rows),
             "worst": wrong, "skipped": skipped}
+
+
+DEV_DIR = "ml/tests/fixtures/outline_dev"
+"""Hand-written dev files in the languages the range checkers above cannot judge (and a few Python/TS constructs)."""
+
+DEV_LABELS: dict[str, list[tuple[int, int, str]]] = {
+    # Labelled 2026-12-22 by reading each file: (first line, last line, name) of every definition a
+    # reader might look up: functions, methods, constructors, interface/trait/protocol method
+    # declarations, classes, structs, enums, interfaces, traits, impl/extension blocks, modules,
+    # namespaces and named type declarations. The first line is the line of the name or keyword,
+    # not an attribute, annotation or decorator above it. Fields, properties, constants, enum cases
+    # and functions local to a function body are not labelled (an outline listing them counts as extra).
+    f"{DEV_DIR}/store.go": [
+        (20, 25, "Store"), (28, 30, "Loader"), (29, 29, "Load"), (33, 33, "Handler"), (37, 39, "Stats"),
+        (41, 41, "Option"), (42, 45, "options"), (49, 55, "New"), (58, 62, "WithLimit"), (65, 74, "Get"),
+        (77, 90, "Put"), (92, 94, "String"), (96, 96, "Ratio"), (98, 102, "describe"), (104, 108, "init"),
+    ],
+    f"{DEV_DIR}/shapes.rs": [
+        (5, 12, "Shape"), (6, 6, "area"), (9, 11, "perimeter"), (15, 17, "Circle"), (20, 20, "Rect"),
+        (22, 25, "Kind"), (27, 40, "impl Circle"), (30, 32, "new"), (34, 39, "scaled"),
+        (42, 50, "impl Shape for Circle"), (43, 45, "area"), (47, 49, "perimeter"),
+        (52, 56, "impl Display for Rect"), (53, 55, "fmt"), (58, 60, "impl Shape for Rect"), (59, 59, "area"),
+        (62, 77, "util"), (65, 67, "total"), (69, 76, "largest"), (79, 83, "square!"), (85, 90, "load"),
+        (92, 94, "double"), (96, 98, "raw_area"), (101, 108, "tests"), (105, 107, "circle_area"),
+    ],
+    f"{DEV_DIR}/OrderService.java": [
+        (13, 109, "OrderService"), (19, 25, "Status"), (22, 24, "isFinal"), (28, 36, "Line"),
+        (32, 35, "Line()"), (38, 44, "Order"), (39, 43, "Order (compact constructor)"), (46, 52, "Listener"),
+        (47, 47, "placed"), (49, 51, "cancelled"), (54, 56, "OrderService()"), (59, 61, "close"),
+        (64, 68, "place"), (70, 74, "place"), (76, 78, "find"), (80, 90, "mapAll"), (92, 96, "count"),
+        (98, 100, "reset"), (102, 108, "Report"), (103, 103, "render"), (105, 107, "title"),
+    ],
+    f"{DEV_DIR}/Repository.kt": [
+        (7, 11, "User"), (13, 17, "Result"), (14, 14, "Ok"), (15, 15, "Err"), (16, 16, "Loading"),
+        (19, 23, "UserSource"), (20, 20, "fetch"), (22, 22, "all"), (26, 72, "UserRepository"),
+        (31, 37, "companion object"), (34, 36, "empty"), (39, 44, "fetch"), (46, 50, "all"), (52, 52, "find"),
+        (55, 60, "require"), (62, 68, "Editor"), (63, 67, "rename"), (70, 71, "sorted"), (74, 76, "display"),
+        (78, 84, "Role"), (83, 83, "canEdit"), (86, 92, "Registry"), (89, 91, "grant"), (94, 94, "UserMap"),
+    ],
+    f"{DEV_DIR}/Downloader.swift": [
+        (4, 14, "DownloadError"), (16, 18, "Downloading"), (17, 17, "fetch"), (21, 66, "Downloader"),
+        (25, 27, "init"), (29, 36, "fetch"), (39, 52, "fetchAll"), (54, 56, "deinit"), (58, 65, "Progress"),
+        (62, 64, "advance"), (68, 76, "extension Downloader"), (69, 71, "make"), (73, 75, "subscript"),
+        (78, 88, "Cache"), (81, 81, "value"), (83, 87, "insert"), (90, 92, "log"),
+    ],
+    f"{DEV_DIR}/Inventory.cs": [
+        (6, 114, "Shop.Inventory"), (9, 9, "Item"), (11, 14, "IStockSource"), (13, 13, "CountAsync"),
+        (17, 90, "Inventory"), (27, 29, "Inventory()"), (31, 37, "Inventory(items)"), (39, 42, "CountAsync"),
+        (45, 48, "Add"), (50, 54, "Add"), (56, 64, "Select"), (66, 70, "operator +"), (72, 72, "Has"),
+        (74, 82, "Snapshot"), (78, 81, "ToString"), (84, 89, "Level"), (92, 105, "InventoryExtensions"),
+        (94, 94, "IsEmpty"), (96, 104, "CountAllAsync"), (107, 113, "Range"), (112, 112, "Contains"),
+    ],
+    f"{DEV_DIR}/billing.rb": [
+        (6, 76, "Billing"), (9, 9, "Error"), (12, 63, "Invoice"), (15, 18, "initialize"), (20, 22, "total"),
+        (24, 24, "total_with_tax"), (26, 32, "to_json"), (34, 39, "self.parse"), (41, 43, "paid?"),
+        (45, 50, "pay!"), (53, 55, "blank"), (60, 62, "round"), (67, 69, "format_money"), (72, 74, "label"),
+        (78, 82, "top_level_helper"),
+    ],
+    f"{DEV_DIR}/Mailer.php": [
+        (12, 15, "Transport"), (14, 14, "send"), (17, 25, "Logs"), (21, 24, "log"), (27, 39, "Priority"),
+        (32, 38, "label"), (41, 50, "Message"), (43, 49, "__construct"), (55, 92, "Mailer"),
+        (59, 61, "__construct"), (63, 63, "template"), (65, 70, "welcome"), (72, 80, "fake"),
+        (82, 91, "headers"), (94, 101, "render_template"), (103, 105, "$greet"),
+    ],
+    f"{DEV_DIR}/handlers.py": [
+        (10, 17, "route"), (21, 42, "Request"), (25, 29, "Meta"), (28, 29, "Inner"), (32, 33, "host"),
+        (36, 42, "parse"), (46, 46, "lookup"), (48, 48, "lookup"), (49, 50, "lookup"), (55, 56, "health"),
+        (64, 69, "stream"),
+    ],
+    # TypeScript follows the compiler oracle used for the JS/TS dev and held-out sets: overload
+    # signatures without a body and objects that are not functions (handlers) are not definitions.
+    f"{DEV_DIR}/api.ts": [
+        (4, 8, "Options"), (12, 14, "get"),
+        (17, 17, "json"), (18, 20, "text"), (21, 23, "binary"), (26, 53, "Client"), (29, 29, "constructor"),
+        (32, 39, "request"), (41, 48, "retry"), (50, 52, "create"), (55, 57, "logged"),
+    ],
+}
+
+
+# Input: labels (dict[str, list[tuple[int, int, str]]] | None)
+# Output: dict[str, Any]
+# Processing: Compare each labelled file's outline with its hand labels by first line: missing, wrong end, or extra.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def evaluate_labels(labels: dict[str, list[tuple[int, int, str]]] | None = None) -> dict[str, Any]:
+    rows, skipped, by_language = [], [], {}
+    for name, wanted in (labels or DEV_LABELS).items():
+        path = ROOT / name
+        if not path.exists():
+            skipped.append(name)
+            continue
+        outline = outline_file(path)
+        got: dict[int, dict[str, Any]] = {}
+        for item in flatten(outline.get("items", [])):
+            got.setdefault(item["lines"][0], item)
+        stats = by_language.setdefault(outline.get("language", "?"), {"defs": 0, "missing": 0, "wrong": 0, "extra": 0})
+        starts = {start for start, _, _ in wanted}
+        for start, end, label in wanted:
+            stats["defs"] += 1
+            item = got.get(start)
+            kind = "missing" if item is None else "ok" if item["lines"][1] == end else "wrong"
+            if kind != "ok":
+                stats[kind] += 1
+                rows.append({"kind": kind, "file": name, "name": label, "want": [start, end],
+                             "got": item["lines"] if item else None})
+        for start, item in got.items():
+            if start not in starts:
+                stats["extra"] += 1
+                rows.append({"kind": "extra", "file": name, "name": item["sig"][:60], "want": None,
+                             "got": item["lines"]})
+    totals = {k: sum(s[k] for s in by_language.values()) for k in ("defs", "missing", "wrong", "extra")}
+    return {**totals, "by_language": by_language, "rows": rows, "skipped": skipped}
