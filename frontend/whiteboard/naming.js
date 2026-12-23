@@ -18,6 +18,9 @@ Processing: Every path is cut into words (folders, then the file name without it
   named by plc as a whole word; only words every sibling carries on a path (not just in a summary) count for nothing.
   listName leaves that lead word out too, names files by a word most of them carry (workbench.css, workbench.js,
   zoom-blend.js -> "Workbench") and lets a group's name among file names lead ("Whiteboard & tasks").
+  A hub file named by a code (v8.d.ts) names its group only when its word is on most files, else the members' words
+  do ("Stream & zlib"); a group of groups whose name comes from its few loose files, not its groups, is named for the
+  level's folder and what its files are ("Node APIs").
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
@@ -134,6 +137,11 @@ Date: 2026-12-22
 
   // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js and utils.py name nothing).
   const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0], true).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
+
+  // A word that is a code, not a word: a letter or two and a number (v8, s3, h2, k8s). Versions are dropped before (http2 -> http).
+  const CODE_WORD = /^[a-z]{1,2}\d+[a-z]?$/;
+  // Type declaration files (.d.ts, .pyi) describe an API each: a folder of them is the folder's APIs.
+  const DECLARATION = /\.d\.[cm]?ts$|\.pyi$/i;
 
   // Input: paths (string[])  Output: string  Processing: The deepest folder every path sits in ("" when they share none).
   function commonFolder(paths) {
@@ -282,24 +290,27 @@ Date: 2026-12-22
   const covered = (g, keys) => g.carried.filter(best => keys.some(k => best.has(k))).length;
 
   /*
-   * Input: groups ({paths: string[], summaries?: string[], hub?: string}[])  (siblings: the groups shown side by side;
-   *   hub is the file the group's files gather round, when there is one), avoid (string[], optional: names already
-   *   used above or beside the level)
+   * Input: groups ({paths: string[], summaries?: string[], hub?: string, nested?: string[][]}[])  (siblings: the groups
+   *   shown side by side; hub is the file the group's files gather round, when there is one; nested the paths of each
+   *   group inside it), avoid (string[], optional: names already used above or beside the level), context ({folder?:
+   *   string}, optional: the folder the level shows, as @types/node)
    * Output: string[]
    * Processing: One name per group. tf-idf over the sibling groups: tf is the group's term weight, idf is
    *   log(1 + groups / groups carrying the word), so a word every sibling shares counts for little. The best
    *   word, plus up to two more scoring at least KEEP_RATIO of it that each speak for a file the others miss, make
    *   the name; path words come before summary-only words, whole file names before parts of them; ties break alphabetically so the
    *   same groups always get the same names. A group no word sets apart is named after its common folder, then
-   *   "Files". Names that would repeat among siblings, or repeat a name in avoid, get the next distinctive word added.
+   *   "Files". A hub named by a code (v8) names the group only when its word is on most files; a group of groups named
+   *   from its loose files is named for context.folder ("Node APIs"). Names that would repeat among siblings, or
+   *   repeat a name in avoid, get the next distinctive word added.
    */
-  function nameGroups(groups, avoid) {
+  function nameGroups(groups, avoid, context) {
     const paths = (groups || []).flatMap(g => (g && g.paths) || []), learned = learnVendor(paths);
     const prev = seenUpper;
     seenUpper = new Set([...prev, ...upperOf(paths, learned)]);
-    try { return nameGroupsOf(groups, avoid, learned) } finally { seenUpper = prev }
+    try { return nameGroupsOf(groups, avoid, learned, context) } finally { seenUpper = prev }
   }
-  function nameGroupsOf(groups, avoid, learned) {
+  function nameGroupsOf(groups, avoid, learned, context) {
     const lead = learnLead((groups || []).flatMap(g => (g && g.paths) || []), learned);
     const list = (groups || []).map(g => termWeights(g, learned, lead));
     const df = new Map();
@@ -317,6 +328,13 @@ Date: 2026-12-22
       // Words a file's path carries name the group; words only summaries carry ("plain English") rank below them all,
       // and name it only when no path word sets it apart.
       .map((r, i) => { const onPath = ([key]) => list[i].carried.some(c => c.has(key)); return [...r.filter(onPath), ...r.filter(x => !onPath(x))] });
+    // A hub whose name is a code (v8.d.ts, s3.py: a letter or two and a number) tells only those who know it what the
+    // files round it are about: unless its word is on most of the files, the members' own words name the group.
+    const codeHub = groups.map((grp, i) => {
+      const hw = grp && grp.hub ? hubWords(grp.hub) : [];
+      return hw.length > 0 && hw.every(w => CODE_WORD.test(w)) && covered(list[i], hw.map(stem)) < Math.floor(list[i].size / 2) + 1 ? new Set(hw.map(stem)) : null;
+    });
+    codeHub.forEach((drop, i) => { if (drop) ranked[i] = ranked[i].filter(([key]) => !drop.has(key)) });
     const surface = (g, key) => [...g.forms.get(key)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
     const pick = (i, count) => {
       const r = ranked[i];
@@ -360,7 +378,7 @@ Date: 2026-12-22
       }
       // Files gathered round one file they all use (grouping.js "near" groups): that file names the group unless one
       // or two words already speak for most of the files.
-      const hub = groups[i].hub ? hubWords(groups[i].hub) : [];
+      const hub = groups[i].hub && !codeHub[i] ? hubWords(groups[i].hub) : [];
       if (keys.length === 1 && covered(g, keys) >= majority(g)) {
         const phrase = shared(i, keys[0]);
         if (phrase) return phrase;
@@ -382,6 +400,34 @@ Date: 2026-12-22
       if (top.length) return fit(top);
       return folder ? join(words(folder, true).length ? [words(folder, true).join(' ')] : [folder]) : 'Files';
     });
+    // A group holding groups of its own (a family of clusters) whose name comes from its few loose files rather than
+    // from its groups (its words are on more loose files than grouped ones: "Inspector & readline" over Process,
+    // Events and Console groups) says little of what it holds. It is named instead for the folder the level shows and
+    // what its files are: "Node APIs" for @types/node's declarations (.d.ts, .pyi), "<Folder> modules" otherwise.
+    // Only the largest such group per level takes it, so siblings never share a name.
+    const folderWord = (() => {
+      const parts = String((context && context.folder) || '').replace(/\\/g, '/').split('/').filter(Boolean);
+      for (let p = parts.length - 1; p >= 0; p--) { const ws = words(parts[p], true).filter(meaningful); if (ws.length && ws.length <= 2) return ws.join(' ') }
+      return '';
+    })();
+    if (folderWord) {
+      const lost = groups.map((grp, i) => {
+        const nested = (grp && grp.nested) || [];
+        const inside = new Set(nested.flat());
+        if (nested.length < 2 || grp.hub || inside.size * 2 < list[i].size) return false;
+        const keys = words(names[i]).map(stem), hits = [0, 0];   // files carrying a name word: [inside groups, loose]
+        (grp.paths || []).forEach((p, j) => { if (keys.some(k => list[i].carried[j].has(k))) hits[inside.has(p) ? 0 : 1]++ });
+        return hits[1] > hits[0];
+      });
+      const best = lost.map((l, i) => l ? i : -1).filter(i => i >= 0).sort((a, b) => list[b].size - list[a].size || a - b)[0];
+      if (best != null) {
+        const paths = groups[best].paths || [];
+        const kind = paths.filter(p => DECLARATION.test(p)).length * 2 > paths.length ? 'apis' : 'modules';
+        const name = join([`${folderWord} ${kind}`]);
+        const clash = new Set([...(avoid || []), ...names.filter((_, j) => j !== best)].map(a => String(a).toLowerCase()));
+        if (!clash.has(name.toLowerCase()) && name.length <= MAX_CHARS) names[best] = name;
+      }
+    }
     // Siblings with the same name: widen each with its next best word that the others lack.
     const seen = new Map();
     names.forEach((name, i) => { if (!seen.has(name)) seen.set(name, []); seen.get(name).push(i) });

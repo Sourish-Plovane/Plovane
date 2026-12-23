@@ -143,6 +143,15 @@ for (const u of fu.filter(x => x.isGroup)) {
   assert.equal(kinds.size, 1, `"${u.name}" mixes ${[...kinds]}`);
 }
 assert.ok(fu.filter(u => u.isGroup && /^family:/.test(u.key)).length >= 2, 'linked groups gather into families');
+// naming.js is told the structure: each group's inner groups (as paths below the level's shared folder) and that folder.
+const realNameGroups = globalThis.PlovaneNaming.nameGroups, calls = [];
+globalThis.PlovaneNaming.nameGroups = (gs, avoid, context) => { calls.push({ gs, context }); return realNameGroups(gs, avoid, context) };
+const fu2 = group(fam, famEdges, MAX_CARDS, { previous: null });
+globalThis.PlovaneNaming.nameGroups = realNameGroups;
+const top = calls[0];
+assert.equal(top.context.folder, 'fam');
+assert.ok(top.gs.some(g => g.nested.length >= 2 && g.nested.flat().every(p => g.paths.includes(p))), 'family groups pass their inner groups');
+assert.deepEqual(JSON.stringify(fu2.map(u => u.isGroup ? leafPaths(u) : u.id)), JSON.stringify(fu.map(u => u.isGroup ? leafPaths(u) : u.id)));
 
 // 10. Tests and build output never gather with code: a lone tests folder, a lone test file and a dist folder in a
 // crowded code folder stay cards of their own (by name ranges, arrows or language they would join code groups).

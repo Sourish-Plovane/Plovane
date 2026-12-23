@@ -228,4 +228,27 @@ assert.equal(listName(['test_secret_store.py', 'test_tasks.py', 'test_trace.py',
 assert.equal(listName(['Makefile', 'build.py', 'deploy.py']), 'Makefile & build');
 assert.equal(listName(['agent_chat.py', 'board.py']), 'Agent chat & board');   // two names, nothing shared: as before
 
+// A hub named by a code (v8.d.ts) names its group only when its word is on most files: else the members' words do.
+const coded = nameGroups([{ paths: ['stream.d.ts', 'string_decoder.d.ts', 'v8.d.ts', 'worker_threads.d.ts', 'zlib.d.ts'], hub: 'v8.d.ts' },
+  { paths: ['crypto.d.ts', 'http.d.ts', 'https.d.ts', 'tls.d.ts', 'url.d.ts'], hub: 'url.d.ts' }]);
+assert.ok(!/v8/i.test(coded[0]) && /stream|zlib|worker/i.test(coded[0]), `code hub: ${coded}`);
+assert.equal(nameGroups([{ paths: ['s3.py', 's3_upload.py', 's3_list.py', 'auth.py'], hub: 's3.py' }, { paths: ['zeta.py', 'eta.py'] }])[0], 'S3');
+assert.equal(nameGroups([{ paths: ['text.py', 'cells.py', 'wrap.py', 'ansi.py'], hub: 'text.py' }, { paths: ['zeta.py', 'eta.py'] }])[0], 'Text');   // a word hub still names
+
+// A group of groups named from its few loose files (inspector, readline) is named for the level's folder instead;
+// the largest such group only, and never without a folder or nested groups.
+const procs = ['process.d.ts', 'async_hooks.d.ts', 'perf_hooks.d.ts', 'trace_events.d.ts', 'wasi.d.ts'];
+const evts = ['events.d.ts', 'child_process.d.ts', 'cluster.d.ts', 'net.d.ts', 'readline.d.ts', 'tty.d.ts'];
+const loose = ['inspector.d.ts', 'inspector.generated.d.ts', 'readline'];
+const family = { paths: [...procs, ...evts, ...loose], nested: [procs, evts] };
+const other = { paths: ['buffer.d.ts', 'buffer.buffer.d.ts', 'http.d.ts', 'https.d.ts', 'url.d.ts'], nested: [['http.d.ts', 'https.d.ts', 'url.d.ts']] };
+assert.deepEqual(nameGroups([family, other], [], { folder: '@types/node' }).slice(0, 1), ['Node APIs']);
+assert.notEqual(nameGroups([family, other])[0], 'Node APIs');   // no folder known: as before
+assert.notEqual(nameGroups([{ ...family, nested: undefined }, other], [], { folder: '@types/node' })[0], 'Node APIs');
+const py = { paths: ['a/model.py', 'a/model_io.py', 'a/views.py', 'a/view_list.py', 'a/zeta.py', 'a/zeta_cli.py', 'a/zeta_x.py'], nested: [['a/model.py', 'a/model_io.py'], ['a/views.py', 'a/view_list.py']] };
+assert.equal(nameGroups([py, { paths: ['a/alpha.py', 'a/beta.py'] }], [], { folder: 'backend/whiteboard' })[0], 'Whiteboard modules');
+// Two such siblings: only the larger is renamed, so names never repeat.
+const twinsNames = nameGroups([family, { ...family, paths: family.paths.slice(0, -1).map(p => 'x/' + p), nested: family.nested.map(n => n.map(p => 'x/' + p)) }], [], { folder: 'node' });
+assert.equal(new Set(twinsNames).size, 2);
+
 console.log('naming.js ok');

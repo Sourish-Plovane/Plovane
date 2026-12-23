@@ -9,6 +9,7 @@ Processing: Files that belong together become one group: tests, docs, settings, 
   level shows two cards or fewer that only lead to another level. Subtitles list the files inside. Groups are only
   drawn, never written to the project, and a group of one is just that block. Shared-name groups are named by the
   words the names share (RNCSafeAreaView.h/.m -> "Safe area view"), and no group repeats the group it sits in.
+  naming.js is told each group's inner groups and the level's folder, so a family of groups is named for them.
 Changed by: Claude Code
 Date: 2026-12-22
 */
@@ -306,7 +307,10 @@ Date: 2026-12-22
         // Names in use above (the group this level sits in) or beside it (Tests, Settings) are passed on, so naming.js
         // widens a repeat ("Console & screen" inside "Console") instead of the group falling back to its file list.
         const fixed = [...gs.filter(g => !/^(near|family|lang|range):/.test(g.key)).map(g => g.name), ...above];
-        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })), fixed);
+        // Structure naming.js weighs too: the paths of each group a group holds (a family of clusters is named for what
+        // they hold, not its loose files) and the folder the level shows (@types/node -> "Node APIs").
+        const nested = g => g.members.filter(m => m.isGroup).map(m => leafPaths(m).map(trim));
+        const names = N.nameGroups(gs.map((g, i) => ({ paths: all[i].map(trim), summaries: leafSummaries(g), nested: nested(g), hub: g.hub && /^near:/.test(g.key) ? trim(String(g.hub.path || g.hub.name || g.hub.id || '')) : '' })), fixed, { folder: dirs.length ? dirs[0].slice(0, k).join('/') : '' });
         const taken = new Set(fixed);
         gs.forEach((g, i) => {
           if (!/^(near|family|lang|range):/.test(g.key) || !names[i]) return;
