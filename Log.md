@@ -66,3 +66,5 @@
 [2026-12-22 22:34] Claude Code — opened issue, set In progress — issue #90 — whiteboard frontend friction fixes; labels Frontend, bug
 [2026-12-22 22:34] Claude Code — zooming into a tile opens it again — issue #90 — frontend/whiteboard/whiteboard.js; 11 browser zoom checks pass; not committed
 [2026-12-22 23:07] Claude Code — committed the landing page redesign and the whiteboard frontend fixes to aarav — issue #90 — frontend/landing-film (no issue), frontend/whiteboard
+[2026-12-22 23:13] Claude Code — opened and closed issue — issue #91 — landing page redesign (bfcf35c); assigned Aarav-Plovane; labels Frontend, enhancement
+[2026-12-22 23:13] Claude Code — updated issue — issue #90 — assigned Aarav-Plovane, type Bug
