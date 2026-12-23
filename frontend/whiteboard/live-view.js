@@ -612,7 +612,8 @@
   if (window.EventSource) {
     const token = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || ''
     const origin = window.PLOVANE_API_ORIGIN || (location.pathname.startsWith('/whiteboard') ? location.origin : 'http://127.0.0.1:8700')
-    const source = new EventSource(`${origin}/api/v1/whiteboard/events${token ? `?token=${encodeURIComponent(token)}` : ''}`)
+    // Same origin: the server's httpOnly events cookie signs the stream in, so the token stays out of the URL and the server log.
+    const source = new EventSource(`${origin}/api/v1/whiteboard/events${token && origin !== location.origin ? `?token=${encodeURIComponent(token)}` : ''}`)
     source.addEventListener('live', ev => {
       const e = JSON.parse(ev.data)
       if (e.what === 'orchestration') wb.toast(`${e.agent} is orchestrating ${e.folder || 'the project'}${e.task ? ': ' + e.task : ''}`)

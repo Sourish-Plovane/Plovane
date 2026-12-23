@@ -19,6 +19,9 @@ Date: 2026-11-14
   // whiteboard.plo; the arrow beside its tab shows the others.
   const MAIN_BOARD='whiteboard.plo',FILE_EXPLORER='whiteboards/files.plo';
   const tabs={all:[MAIN_BOARD],active:MAIN_BOARD,expanded:false};
+  // The tab open last (a shared board you joined included) opens again after a reload; loadBoards falls back to the main one if it is gone.
+  const ACTIVE_TAB_KEY=`plovane-active-board:${API}`;try{const last=localStorage.getItem(ACTIVE_TAB_KEY);if(last&&last!==MAIN_BOARD&&/\.plo$/.test(last)){tabs.active=last;tabs.all.push(last)}}catch(_){}
+  const SHARED_PREFIX='shared/';  // boards joined from an invite (collab.py join) live under shared/
   const state = { data:null, commands:[], scale:.86, x:170, y:105, selected:null, tab:'files', online:false, lastPrompt:'', log:[], viewLevel:1, demo:false, drag:null, history:JSON.parse(localStorage.getItem('plovane-prompt-history')||'[]') };
   const layout = { sideWidth:240, bottomHeight:190, overlap:0, sideOpen:false, bottomOpen:true, ...JSON.parse(localStorage.getItem('plovane-whiteboard-layout')||'{}'), sideOpen:false };
   // The prompt panel needs room for its header, the box and its footer; older builds let a drag shut it
@@ -156,7 +159,7 @@ Date: 2026-11-14
   function rootTitle(){const b=currentBoard();return tabs.active===MAIN_BOARD?(b.parent?b.name:'Whiteboard'):boardLabel(tabs.active).replace(/^▤ /,'')}
   function subboardFor(folderId){return boards.list.find(b=>b.root===folderId)}
   function captureView(){return {stack:nest.stack.map(e=>({...e})),scale:state.scale,x:state.x,y:state.y}}
-  function switchBoard(id,{animate=true}={}){if(!boards.list.find(b=>b.id===id))return;boards.views[boards.active]=captureView();boards.active=id;const target=currentBoard(),saved=boards.views[id],all=boardBlocks(),v=$('#canvas-viewport');state.selected=null;hidePopup();
+  function switchBoard(id,{animate=true}={}){if(!boards.list.find(b=>b.id===id))return;if(id!==boards.active)forgetGroups();boards.views[boards.active]=captureView();boards.active=id;const target=currentBoard(),saved=boards.views[id],all=boardBlocks(),v=$('#canvas-viewport');state.selected=null;hidePopup();
     if(saved&&saved.stack&&saved.stack.length){nest.stack=saved.stack.map(e=>({...e}));state.scale=saved.scale;state.x=saved.x;state.y=saved.y;render()}
     else{const ratio=Math.max(.45,Math.min(1,(v.clientHeight||600)/(v.clientWidth||1000)));nest.stack=target.root&&all[target.root]?[{id:target.root,w:FRAME_W,h:FRAME_W*ratio}]:[];focusEntry();render();fit(animate)}
     saveBoards();fadeIn()}
@@ -188,6 +191,15 @@ Date: 2026-11-14
    * Changed by: Claude
    * Date: 2026-12-22
    */
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Drop every remembered grouping (grouping.js keeps each level's groups so adding a card moves little);
+   *   called when another whiteboard, project or sub-board opens, so a near copy of the last board groups afresh.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function forgetGroups(){window.PlovaneGrouping?.forget?.();groupsCache.src=null;fitAsks.clear()}
   function rawBlocks(){const src=(state.data?.board||state.data||{}).blocks||{};const C=window.PlovaneSections?.collapseChains;if(!C)return src;if(chainCache.src!==src){const r=C(src,unseen);chainCache.src=src;chainCache.out=r.blocks;chainCache.absorbed=r.absorbed}return chainCache.out}
   /* ---- Groups for crowded levels (grouping.js) ----
    * A level with more than PlovaneGrouping.MAX_CARDS blocks shows them gathered into named groups (tests, settings,
@@ -1022,7 +1034,25 @@ Date: 2026-11-14
     }
     host.onclick=e=>{if(e.target.closest('[data-action],[data-command]'))return;const open=e.target.closest('[data-open]');if(open)flyTo(open.dataset.open)};
   }
-  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;if(b.meta?.virtual){p.innerHTML=`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in · ${b.meta.count} inside</button>`;p.classList.add('show');return}
+  /**
+   * Input: b (object: a group card)
+   * Output: string
+   * Processing: " · N inside" for a group card's zoom button: its own count, else the cards drawn inside it; empty when unknown.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function insideText(b){const n=b.meta?.count??childrenOf(b.id).length;return Number.isFinite(n)&&n>0?` · ${n} inside`:''}
+  /**
+   * Input: id (string)
+   * Output: object[]
+   * Processing: The arrows the board draws to or from this card: the same list drawArrows uses (calls inside files
+   *   included), an end anywhere inside the card counting as the card, arrows wholly inside it left out.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function arrowsOfBlock(id){const all=boardBlocks(),within=x=>{let cur=all[x],guard=0;while(cur&&guard++<60){if(cur.id===id)return true;cur=all[drawnParent(cur)]}return false};
+    return levelArrows().filter(a=>within(a.source??a.from??a.source_node_id)!==within(a.target??a.to??a.target_node_id))}
+  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;if(b.meta?.virtual){p.innerHTML=`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in${insideText(b)}</button>`;p.classList.add('show');return}
     p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button><button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
   /**
    * Input: command (string), result (object)
@@ -1075,7 +1105,7 @@ Date: 2026-11-14
     card.hidden=false;clearTimeout(card.timer);card.timer=setTimeout(()=>card.hidden=true,15000);
   }
   function openModal(title,body,eyebrow='PLOVANE'){ $('#modal-title').textContent=title;$('#modal-eyebrow').textContent=eyebrow;$('#modal-body').innerHTML=body;$('#modal').showModal() }
-  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=(state.data.arrows||Object.values(board.arrows||{})).filter(a=>a.source===id||a.target===id);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${arrows.map(a=>`${esc(a.type)} · ${esc(a.endpoint||`${a.source} → ${a.target}`)} · ${esc(a.status)}`).join('<br>')||'No connections'}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':'Verified library code'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
+  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=arrowsOfBlock(id),nameOf=x=>boardBlocks()[x]?.name||x,shown=arrows.slice(0,40);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${shown.map(a=>`${esc(a.type||'calls')} · ${esc(a.endpoint||`${nameOf(a.source??a.from)} → ${nameOf(a.target??a.to)}`)}${a.status?` · ${esc(a.status)}`:''}`).join('<br>')||'No connections'}${arrows.length>shown.length?`<br><span class="muted">+${arrows.length-shown.length} more</span>`:''}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':'Verified library code'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
   function record(prompt,data){const entry={prompt,at:new Date().toISOString(),tokens:Math.max(1,Math.ceil(prompt.trim().split(/\s+/).length*1.35)),result:data?.result?.message||data?.result?.id||'Command completed',kind:'prompt'};state.log.unshift(entry);state.log=state.log.slice(0,100);state.lastPrompt=prompt;localStorage.setItem('plovane-prompt-history',JSON.stringify(state.log));$('#token-count').textContent=`${state.log.reduce((n,x)=>n+x.tokens,0)} tokens`;$('#change-count').textContent=`${state.log.length} recent ${state.log.length===1?'change':'changes'}`;render()}
   /**
    * Input: command (string), confirm (boolean), prompt (string)
@@ -1110,7 +1140,11 @@ Date: 2026-11-14
    * Date: 2026-12-22
    */
   async function boardOfTab(){const asked=tabs.active,data=await request('board');return tabs.active===asked?data:null}
-  async function refresh(){const asked=tabs.active;try{const fresh=await boardOfTab();if(!fresh)return await autoImport()?refresh():true;state.data=fresh;state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport()){const again=await boardOfTab();if(!again)return refresh();state.data=again}try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();boardLoading(false);return true}catch(e){if(tabs.active!==asked)return false;const ofTab=d=>d&&(!d.file||d.file===tabs.active)?d:null;let cached=state.data&&!state.demo?ofTab(state.data):null;if(!cached){try{cached=ofTab(JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null'))}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
+  async function refresh(){const asked=tabs.active;try{const fresh=await boardOfTab();if(!fresh)return await autoImport()?refresh():true;const whose=`${fresh.project||''}|${asked}`;if(refresh.whose&&refresh.whose!==whose)forgetGroups();refresh.whose=whose;state.data=fresh;state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;const importing=autoImport.started?null:autoImport();try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();
+      // The board shows as soon as it is read; the project sync (POST explorer, seconds on a big project) runs behind it and
+      // redraws when done. Only a board with nothing on it yet keeps the loading card, saying what is happening.
+      const empty=!Object.keys(rawBlocks()).length;if(importing&&empty)boardLoading('Drawing your project from its code…');else boardLoading(false);
+      if(importing)importing.then(async ok=>{if(ok&&tabs.active===asked){await refresh();if(empty)fit()}else boardLoading(false)});return true}catch(e){if(tabs.active!==asked)return false;const ofTab=d=>d&&(!d.file||d.file===tabs.active)?d:null;let cached=state.data&&!state.demo?ofTab(state.data):null;if(!cached){try{cached=ofTab(JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null'))}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
   /**
    * Input: on (boolean)
    * Output: void
@@ -1260,7 +1294,8 @@ Date: 2026-11-14
   let lastViewport={w:0,h:0};new ResizeObserver(()=>{viewCache={w:viewport.clientWidth||1000,h:viewport.clientHeight||600};const v=viewCache;if(Math.abs(v.w-lastViewport.w)<2&&Math.abs(v.h-lastViewport.h)<2)return;lastViewport=v;if(!state.data||state.fitted===false)return;if(nest.stack.length===1)nest.stack=[];render();fit(false)}).observe(viewport);
   viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&document.activeElement!==$('#prompt-input')&&!typing(e.target)){e.preventDefault();$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}/* one key to type a command from the board; the key itself is not typed twice */if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
   const promptHistory=state.history;state.log=promptHistory.slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
-  (async()=>{try{state.commands=(await request('commands')).commands||[]}catch(_){}await loadBoards();await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
+  (async()=>{request('commands').then(d=>{state.commands=d.commands||[]},()=>{});await loadBoards();  // the command list loads beside the board, not before it
+  await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
 
   /* ---- Live updates, AI agents and connectors ---- */
   /**
@@ -1326,7 +1361,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-14
    */
-  function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN?`?token=${encodeURIComponent(TOKEN)}`:''}`);
+  function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN&&API_ORIGIN!==window.location.origin?`?token=${encodeURIComponent(TOKEN)}`:''}`);  // same origin: the server's httpOnly events cookie signs the stream in, so no token in the URL (or the server log)
     const schedule=()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(refresh,120)};
     source.addEventListener('hello',()=>liveStatus('● Live','on'));
     source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${actorName(e.actor)}: ${e.command||e.op}`);schedule()});
@@ -1480,14 +1515,17 @@ Date: 2026-11-14
   // Whiteboards (#72): each is a .plo file (JSON full of commands) in its own tab; download, open, create.
   async function saveBoardFile(){try{const data=await request('board/file');const blob=new Blob([JSON.stringify(data.file,null,1)+'\n'],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=data.name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast(`Saved ${data.file.commands.length} commands to ${data.name}.`)}catch(e){toast(e.message,true)}}
   function boardLabel(file){return file===MAIN_BOARD?'Whiteboard':file===FILE_EXPLORER?'▤ File explorer':file.replace(/\.plo$/,'').split('/').pop()}
-  function renderTabs(){const box=$('#board-tabs');if(!box)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f));
+  function renderTabs(){const box=$('#board-tabs');if(!box)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f)),shared=others.filter(f=>f.startsWith(SHARED_PREFIX)),own=others.filter(f=>!f.startsWith(SHARED_PREFIX));
     const shown=tabs.expanded?[...fixed,...others]:[...fixed,...(fixed.includes(tabs.active)?[]:[tabs.active])];
     box.innerHTML=shown.map(f=>`<span class="board-tab ${f===tabs.active?'active':''} ${f===MAIN_BOARD?'main':''} ${f===FILE_EXPLORER?'explorer':''}" role="tab" aria-selected="${f===tabs.active}"><button data-action="board-tab" data-board="${esc(f)}" title="${esc(f)}">${esc(boardLabel(f))}</button></span>`).join('')
-      +(others.length?`<button class="board-tab-arrow ${tabs.expanded?'open':''}" data-action="board-arrow" aria-expanded="${tabs.expanded}" title="${tabs.expanded?'Hide the other whiteboards':`Show the other whiteboards (${others.length})`}" aria-label="${tabs.expanded?'Hide':'Show'} the other whiteboards">${tabs.expanded?'‹':'›'}${tabs.expanded?'':`<span>${others.length}</span>`}</button>`:'')
+      +(tabs.expanded?(others.length?'<button class="board-tab-arrow open" data-action="board-arrow" aria-expanded="true" title="Hide the other whiteboards" aria-label="Hide the other whiteboards">‹</button>':'')
+        :(own.length?`<button class="board-tab-arrow" data-action="board-arrow" aria-expanded="false" title="Show the other whiteboards (${own.length})" aria-label="Show the other whiteboards">›<span>${own.length}</span></button>`:'')
+        +(shared.length?`<button class="board-tab-arrow shared-chip" data-action="board-arrow" aria-expanded="false" title="Show the shared whiteboards you joined (${shared.length})" aria-label="Show the shared whiteboards (${shared.length})">Shared (${shared.length})</button>`:''))
       +(tabs.expanded?'<button class="board-tab-add" data-action="board-open" title="Open or create a whiteboard" aria-label="Open or create a whiteboard">+</button>':'')}
-  async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active))tabs.active=MAIN_BOARD;renderTabs()}
+  async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active)){tabs.active=MAIN_BOARD;rememberTab();forgetGroups()}renderTabs()}
   async function toggleBoards(){tabs.expanded=!tabs.expanded;if(tabs.expanded)await loadBoards();else renderTabs()}
-  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);if(file!==MAIN_BOARD)tabs.expanded=true;tabs.active=file;nest.stack=[];nest.code={};state.selected=null;renderTabs();await refresh();fit()}
+  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);if(file!==MAIN_BOARD)tabs.expanded=true;if(file!==tabs.active)forgetGroups();tabs.active=file;rememberTab();nest.stack=[];nest.code={};state.selected=null;renderTabs();await refresh();fit()}
+  function rememberTab(){try{localStorage.setItem(ACTIVE_TAB_KEY,tabs.active)}catch(_){}}
   async function openBoardMenu(){let known=[];try{known=(await request('boards')).boards||[]}catch(e){toast(e.message,true);return}tabs.all=known;const rows=known.map(f=>`<button class="board-pick ${f===tabs.active?'open':''}" data-action="board-tab" data-board="${esc(f)}"><b>${esc(boardLabel(f))}</b><small>${esc(f)}${f===MAIN_BOARD?' · main':''}${f===tabs.active?' · showing':''}</small></button>`).join('');openModal('Open a whiteboard',`<p>Each whiteboard is a .plo file in the project. The main one, whiteboard.plo, opens first; the arrow beside it shows the others. They share the project's code and agents.</p><div class="board-picks">${rows}</div><div class="modal-actions"><button class="secondary" data-action="board-import">Import a .plo file…</button><button data-action="board-new">New whiteboard…</button></div>`,'WHITEBOARDS')}
   async function newBoard(){const name=prompt('Name the new whiteboard (saved as NAME.plo in the project):','designs/new');if(!name)return;try{const data=await request('command',{method:'POST',body:JSON.stringify({command:`/board new ${JSON.stringify(name.trim())}`})});await switchPlo(data.result.board);toast(`Created ${data.result.board}.`)}catch(e){toast(e.message,true)}}
   function importBoardFile(){const input=document.createElement('input');input.type='file';input.accept='.plo,.json';input.onchange=async()=>{const file=input.files[0];if(!file)return;try{const content=await file.text();const name=prompt('Save it in the project as:',file.name.replace(/\.(plo|json)$/,''));if(!name)return;const data=await request('op',{method:'POST',body:JSON.stringify({op:'board.new',args:{path:name.trim(),content}})});await switchPlo(data.result.board);toast(`Opened ${file.name} as ${data.result.board}.`)}catch(e){toast(e.message,true)}};input.click()}
