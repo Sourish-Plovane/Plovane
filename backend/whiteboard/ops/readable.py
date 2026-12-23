@@ -107,6 +107,26 @@ C_MACRO_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
 C_FUNC_HEAD = re.compile(r"^(?P<before>[^()=]*?)(?P<name>~?[A-Za-z_][\w:~]*)\s*\(", re.S)
 """The head of a function: the words before its name (return type, static, inline) and the name, Foo::bar for a method."""
 
+ADVICE_LINE = re.compile(r"^(?:prefer|don'?t|do not|never|always|make sure|ensure|remember|please|avoid|consider|"
+                         r"you (?:should|must|need|may))\b|\(recommended\)", re.I)
+"""A comment that gives the reader advice ("Prefer setting X (recommended)"): what to do, not what the file is."""
+
+ONE_SPOT = re.compile(r"\bsame (?:directory|folder) as\b|\b(?:this|next|the following) line\b|\bline (?:below|above)\b", re.I)
+"""A comment about one spot of the file ("x.rb is in the same directory as this test"), not the file as a whole."""
+
+TEST_CASE = re.compile(r"\bdef test|@Test\b|@ParameterizedTest\b|\[(?:Fact|Theory|Test|TestMethod|TestCase)\b|\bfunc Test|"
+                       r"#\[(?:tokio::)?test\]|\b(?:it|describe|test|context)\s*\(?\s*['\"`]|\bassert|\bexpect\s*\(|"
+                       r"\bXCTestCase\b|\bt\.Run\(|\bclass \w*Tests?\b")
+"""A sign that a file holds test cases, not only test set-up, helpers or an example app the tests run."""
+
+CUT_BEFORE = set("for to that which with in from before after when while using by via if because where on into so whose "
+                 "including such unless until".split())
+"""Words that start a trailing phrase: a long sentence can end before one and still read whole."""
+
+NEEDS_MORE = set("a an the and or of to its their his her our your is are was were be been relevant related similar "
+                 "able used each every".split())
+"""Words a sentence cannot end on: cutting after one leaves it hanging."""
+
 CHANGELOG = re.compile(r"^(?:changes (?:from|since|to)\b|change ?log\b|history\s*:|release notes\b|version history\b)", re.I)
 """A comment paragraph that starts a list of changes: the header's description, if any, came before it."""
 
@@ -122,9 +142,9 @@ def fingerprint(text: str) -> str:
 
 # Input: text (str)
 # Output: str
-# Processing: The first sentence of a passage (not cut at "e.g."); past SUMMARY_WORDS words, cut at its last clause that fits, else with "…".
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: The first sentence of a passage (not cut at "e.g."); past SUMMARY_WORDS words, cut at its last clause that fits, else before a trailing phrase ("… for X"), else with "…".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def first_sentence(text: str) -> str:
     flat = re.sub(r"\s+", " ", text).strip()
     for stop in re.finditer(r"(?<=[.!?])\s", flat):  # not after "e.g." or "i.e.", which do not end a sentence
@@ -139,6 +159,10 @@ def first_sentence(text: str) -> str:
                and kept[:m.start()].count("(") == kept[:m.start()].count(")")]  # never inside brackets
     if clauses:  # a whole clause reads better than a sentence cut mid-phrase
         return kept[:clauses[-1]].rstrip(",;: ")
+    for end in range(SUMMARY_WORDS, 4, -1):  # "… list fields for either the lite or …" -> "… list fields"
+        head, last, after = " ".join(words[:end]), words[end - 1].lower().strip(",;:"), words[end].lower()
+        if after in CUT_BEFORE and last not in NEEDS_MORE and not last.endswith("ed") and head.count("(") == head.count(")"):
+            return head.rstrip(",;:")
     return " ".join(words[:SUMMARY_WORDS - 1]).rstrip(",;:") + "…"
 
 
@@ -195,13 +219,15 @@ def code_marks(text: str) -> str:
 
 # Input: para (str)
 # Output: bool
-# Processing: Whether a comment or docstring paragraph says what the file does: not a licence, TODO, pragma, generated-file notice or header field (a run of Chinese, Japanese or Korean characters counts as words).
+# Processing: Whether a comment or docstring paragraph says what the file does: not a licence, TODO, pragma, generated-file notice, header field, advice to the reader or a note about one line (a run of Chinese, Japanese or Korean characters counts as words).
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def useful_paragraph(para: str) -> bool:
     lines = [line.strip() for line in para.strip().splitlines() if line.strip()]
     if not lines or LICENCE.search(" ".join(lines)) or HEADER_FIELD.match(lines[0]) or GENERATED.match(lines[0]):
         return False
+    if ADVICE_LINE.search(lines[0]) or ONE_SPOT.search(first_sentence(" ".join(lines))):
+        return False  # "Prefer setting X (recommended)." or "x.rb is in the same directory as this test."
     plain = re.sub(r"\S*://\S*", "", " ".join(lines))
     if len(re.findall(r"[A-Za-z]{2,}", plain)) + 2 * len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,}", plain)) < 2:
         return False  # a bare link or a single word is not a description
@@ -210,7 +236,7 @@ def useful_paragraph(para: str) -> bool:
 
 # Input: text (str)
 # Output: str
-# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references; a @summary or @description tag starts its own paragraph, a bulleted list after "…:" ends one.
+# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references; a @summary or @description tag starts its own paragraph, a bulleted list after "…:" ends one (and "according to this schema" before it goes).
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def leading_comment(text: str, c_like: bool = False) -> str:
@@ -258,7 +284,10 @@ def leading_comment(text: str, c_like: bool = False) -> str:
             continue  # the rest of a TODO note wrapped onto the next line
         todo = bool(TODO_LINE.match(bare))
         if re.match(r"[-*+•]\s", bare) and paragraphs[-1] and paragraphs[-1][-1].endswith(":"):
-            paragraphs[-1][-1] = paragraphs[-1][-1].rstrip(":")  # "Sorts modifiers by this schema:" then a list of details
+            line = paragraphs[-1][-1].rstrip(":")  # "Sorts modifiers according to this schema:" then a list of details
+            short = re.sub(r"\s+(?:(?:according to|as (?:in|shown in|described in)|in|by|using|with)\s+(?:the\s+)?"
+                           r"(?:following|this|these)\s+\w+|as follows)$", "", line)
+            paragraphs[-1][-1] = short if len(short.split()) >= 2 else line  # the list is not shown: drop what points at it
             paragraphs.append([])
             blocks.append(blocks[-1])
         if not bare or NOISE_LINE.match(bare):
@@ -425,7 +454,7 @@ SHORT_WORDS = {"dir": "directory", "dirs": "directories", "regexp": "regular exp
                "src": "source", "dst": "destination", "dest": "destination", "img": "image", "btn": "button",
                "db": "database", "repo": "repository", "repos": "repositories", "pkg": "package", "util": "helper",
                "utils": "helpers", "info": "information", "attr": "attribute", "attrs": "attributes", "prop": "property",
-               "props": "properties", "doc": "document", "docs": "documents", "lib": "library", "ws": "websocket"}
+               "props": "properties", "addr": "address", "doc": "document", "docs": "documents", "lib": "library", "ws": "websocket"}
 """Abbreviations in names spelled out in a sentence."""
 
 PROSE_SHORT = ("dir", "dirs", "regexp", "regex", "args", "params", "opts")
@@ -676,21 +705,28 @@ def cli_summary(path: str, text: str, root: str) -> str:
 
 # Input: path (str), root (str)
 # Output: str
-# Processing: The wording a file's kind gives without reading its code: tests, pytest's conftest, .d.ts type declarations and development or minified builds; "" for other files.
-# Changed by: Claude
-# Date: 2026-12-21
-def kind_summary(path: str, root: str) -> str:
+# Processing: The wording a file's kind gives: tests (with what they test, and only when text, if given, holds test cases), test helpers, pytest's conftest, .d.ts type declarations and development or minified builds; "" for other files.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def kind_summary(path: str, root: str, text: str | None = None) -> str:
     name = path.rsplit("/", 1)[-1]
     if name == "conftest.py":
         folder = path.rsplit("/", 2)[-2] if "/" in path else ""
         return f"Shared pytest fixtures for the {folder} tests" if folder and folder not in ("tests", "test") else "Shared pytest fixtures and settings"
-    if TEST_PATH.search(path):
-        module = re.sub(r"^test_|_test$|[._-](?:test|spec)$", "", name.split(".")[0] if not re.search(r"[._-](test|spec)\.\w+$", name)
-                        else re.sub(r"\.\w+$", "", name))
+    tested = TEST_PATH.search(path) and (text is None or TEST_CASE.search(text))
+    if TEST_PATH.search(path) and not tested and (support := test_support_summary(path, text or "")):
+        return support  # a helper kept beside the tests is not a test
+    if tested:
+        module = re.sub(r"^test_|_test$|[._-](?:test|spec)$|(?<=[a-z])Tests?$", "",
+                        name.split(".")[0] if not re.search(r"[._-](test|spec)\.\w+$", name) else re.sub(r"\.\w+$", "", name))
         if module in ("", "test", "tests", "index"):
             module = path.rsplit("/", 2)[-2] if "/" in path else ""
             module = "" if module in ("tests", "test", "__tests__", "spec") else module
-        return f"Tests for {module.strip('_').replace('_', ' ')}" if module.strip("_") else "Tests"
+        head = f"Tests for {module.strip('_').replace('_', ' ')}" if module.strip("_") else "Tests"
+        cases = test_cases(text or "")
+        while cases and len(f"{head}: {listing(cases)}".split()) > SUMMARY_WORDS:
+            cases = cases[:-1]
+        return f"{head}: {listing(cases)}" if cases else head
     if name.endswith(".d.ts"):
         subject = owner_name(path, root) if stem_key(path) in ("index", "main") else name[:-5]
         return f"Type declarations for {subject}" if subject else "Type declarations"
@@ -701,6 +737,47 @@ def kind_summary(path: str, root: str) -> str:
         subject = package or m.group(1)
         return first_sentence(f"{kind[0].upper()}{kind[1:]} build of {subject}" + (f": {about}" if about else ""))
     return ""
+
+
+# Input: text (str)
+# Output: list[str]
+# Processing: What a test file's cases check, as phrases from their names or titles (TestProxy_SendsBody -> "sends body", it("adds a row")), one-word names left out; "and N more" for the rest past two.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_cases(text: str) -> list[str]:
+    names = re.findall(r"\bfunc Test(\w+)\s*\(|\bdef test_?(\w+)|#\[(?:tokio::)?test\]\s*(?:async\s+)?fn\s+(\w+)|"
+                       r"@Test\b[^{;]*?\bvoid\s+(\w+)\s*\(|\[(?:Fact|Theory|Test|TestMethod)[^\]]*\]\s*public\s+(?:async\s+)?[\w<>]+\s+(\w+)\s*\(",
+                       text)
+    phrases = []
+    for groups in names:
+        name = next(g for g in groups if g)
+        if re.fullmatch(r"[A-Z]\w*_[A-Za-z]\w*", name):
+            name = name.rsplit("_", 1)[-1]  # Go's TestType_Behaviour: the behaviour says what is checked
+        words = [w for w in name_words(name) if w != "test"]
+        if len(words) >= 2:
+            phrases.append(object_words(words))
+    phrases += [t.strip() for _, t in re.findall(r"\b(?:it|test)\s*\(\s*(['\"`])([^'\"`\n]{3,60})\1", text) if len(t.split()) >= 2]
+    phrases = list(dict.fromkeys(phrases))
+    return phrases[:2] + [f"{len(phrases) - 2} more"] if len(phrases) > 2 else phrases
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: A file in a test folder with no test cases: "Test helpers for <subject>" when named like a helper (Utils, Helper, Fixtures), "Test set-up: loads a and b" for a spec or test helper; "" otherwise, so its code describes it.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_support_summary(path: str, text: str) -> str:
+    words = name_words(path.rsplit("/", 1)[-1].split(".")[0])
+    support = {"utils", "util", "helper", "helpers", "fixture", "fixtures", "support", "factory", "factories", "builder",
+               "builders", "mother", "mothers", "stub", "stubs", "mock", "mocks", "fake", "fakes", "data", "constants"}
+    if not words or words[-1] not in support:
+        return ""
+    subject = [w for w in words[:-1] if w not in ("test", "tests", "spec", "specs")]
+    if subject:
+        return f"Test helpers for {object_words(subject)}"
+    loaded = [r for r in re.findall(r"""^\s*(?:require|import|from)\s*\(?\s*['"]?([\w./@-]+)""", text, re.M)
+              if "/" in r or "_" in r or "-" in r]
+    return "Test set-up: loads " + listing(loaded[:2]) if loaded else "Shared test set-up"
 
 
 # Input: path (str), names (list[str]), root (str)
@@ -813,15 +890,17 @@ def header_turns(path: str, given: str, output: str, process: str) -> str:
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def free_summary(path: str, text: str, root: str = "") -> str:
-    return plain_words(test_wording(path, file_summary(path, text, root)))
+    return plain_words(test_wording(path, file_summary(path, text, root), text))
 
 
 # Input: path (str), summary (str)
 # Output: str
-# Processing: A test file's summary that names only its subject ("The project benchmark: …") said as a test: "Tests the project benchmark: …"; verbs, fixtures and helpers unchanged.
+# Processing: A test file's summary that names only its subject ("The project benchmark: …") said as a test: "Tests the project benchmark: …"; verbs, fixtures, helpers and files with no test cases in text unchanged.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def test_wording(path: str, summary: str) -> str:
+def test_wording(path: str, summary: str, text: str | None = None) -> str:
+    if text is not None and not TEST_CASE.search(text):
+        return summary  # an example app or helper kept in a test folder is not a test
     if not summary or not TEST_PATH.search(path) or re.search(r"\b(?:tests?|testing|spec|checks?|verif\w*|assert\w*|fixtures?|helpers?|utilit\w*|mocks?|fakes?|stubs?|sample\w*)\b", summary, re.I):
         return summary
     first = summary.split()[0]
@@ -843,13 +922,13 @@ def defines(names: list[str]) -> str:
     return f"Defines {listing(names[:4])}" + (f" and {len(names) - 4} more" if len(names) > 4 else "")
 
 
-# Input: path (str), names (list[str]), main (str), root (str), package (tuple[str, str])
+# Input: path (str), names (list[str]), main (str), root (str), text (str | None)
 # Output: str
 # Processing: The summary of a file that says nothing about itself: its kind, a helpers list, its main name as a verb phrase or its names' verbs (never its package's words, which every sibling shares).
-# Changed by: Claude
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def silent_summary(path: str, names: list[str], main: str, root: str) -> str:
-    return (kind_summary(path, root) or helpers_summary(path, names, root) or (name_phrase(main) if main else "")
+def silent_summary(path: str, names: list[str], main: str, root: str, text: str | None = None) -> str:
+    return (kind_summary(path, root, text) or helpers_summary(path, names, root) or (name_phrase(main) if main else "")
             or names_phrase(names))
 
 
@@ -1109,6 +1188,124 @@ def checked_subject(path: str, text: str, names: list[str]) -> str:
     return object_words(name_words(best)) if seen[best] * 2 > len(checks) else ""
 
 
+# Input: text (str), start (int)
+# Output: tuple[str, str]
+# Processing: A type declaration's header (from start to its opening brace, past parentheses) and its body between the braces; "" for a body it does not have.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def type_parts(text: str, start: int) -> tuple[str, str]:
+    depth, i = 0, start
+    while i < len(text) and i - start < 3000:
+        char = text[i]
+        depth += (char == "(") - (char == ")")
+        if depth == 0 and (char == ";" or text.startswith("\n\n", i)):
+            return text[start:i], ""
+        if depth == 0 and char == "{":
+            break
+        i += 1
+    else:
+        return text[start:i], ""
+    header, level, j = text[start:i], 0, i
+    while j < len(text):
+        level += (text[j] == "{") - (text[j] == "}")
+        if level == 0:
+            return header, text[i + 1:j]
+        j += 1
+    return header, text[i + 1:]
+
+
+FIELD_PATTERNS = (
+    re.compile(r"^(?:(?:public|private|protected|internal|open|override|lateinit|final|weak|lazy)\s+)*(?:val|var|let)\s+(\w+)"),
+    re.compile(r"^(?:pub(?:\([\w\s]+\))?\s+)?([a-z_]\w*)\s*:\s*[\w&\[(<]"),
+    re.compile(r"^([A-Z]\w*)\s+[\w*\[\].]+(?:\s+`.*`)?$"),
+    re.compile(r"^(?:(?:public|private|protected|internal|required|readonly|final|transient|volatile)\s+)+"
+               r"(?!class\b|interface\b|enum\b|record\b|struct\b|static\b|const\b)[\w<>\[\],.?]+(?:<[^>]*>)?\s+(\w+)\s*(?:=[^;{]*)?(?:;|\{\s*(?:get|init|set))"),
+)
+"""A field in a type's body: Kotlin and Swift val/var/let, Rust name: Type, Go Name Type, Java's private T name; and C#'s
+public T Name { get; set; }."""
+
+METHOD_LINE = re.compile(r"^(?:\[[^\]]*\]\s*)*(?:(?:public|protected|internal|override|virtual|abstract|async|final|"
+                         r"synchronized|default)\s+)+(?!class\b|interface\b|enum\b|record\b|new\b)[\w<>\[\],.?]+\s+(\w+)\s*(?:<[^>]*>)?\s*\(")
+"""A Java or C# method in a type's body (public void Configure(…)), which CODE_DECLARATION does not read."""
+
+
+# Input: path (str), text (str), main (str)
+# Output: str
+# Processing: What a Go, Rust, Java, Kotlin, Swift or C# type with no doc holds: "<Name words>: a, b, c and N more" for its fields (record or data class parameters, or its body's fields), else "<Name words>: a <Base> with m and n" for its base type and members, else a call it repeats ("a Profile with 12 CreateMap calls"); "" when it has none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def type_summary(path: str, text: str, main: str) -> str:
+    found = next((m for m in CODE_DECLARATION.finditer(text) if m.group("name") == main and m.group("kind") in CODE_TYPES), None)
+    if not found:
+        return ""
+    header, body = type_parts(text, found.start())
+    words = object_words(name_words(main))
+    words = words[:1].upper() + words[1:]
+    fields = []
+    params = re.search(r"\((.*)\)", header, re.S)
+    if params and (found.group("kind") in ("record", "struct") or re.search(r"\b(?:data|case|value)\s", found.group("mods") or "")
+                   or re.search(r"\b(?:val|var)\s", params.group(1))):
+        for param in re.split(r",(?![^<>()]*[>)])", params.group(1)):
+            param = re.sub(r"@\w+(?:\([^)]*\))?|=.*", "", param, flags=re.S).strip()
+            name = param.split(":")[0].split()[-1] if ":" in param else (param.split() or [""])[-1]
+            if re.fullmatch(r"[A-Za-z_]\w*", name):
+                fields.append(name)
+    level, methods = 0, []
+    for line in body.splitlines():
+        bare = line.strip()
+        if level == 0 and (m := METHOD_LINE.match(bare)) and m.group(1) != main:
+            methods.append(m.group(1))
+        elif level == 0 and not re.search(r"\bstatic\b|\bconst\b|^(?://|/\*|\*|#)", bare):
+            for pattern in FIELD_PATTERNS:
+                if (m := pattern.match(bare)) and m.group(1) not in ("return", "else", "case", "default"):
+                    fields.append(m.group(1))
+                    break
+        level += bare.count("{") - bare.count("}")
+    fields = list(dict.fromkeys(fields))
+    contract = found.group("kind") in ("trait", "interface", "protocol")  # a trait's ": Send" is a bound, not a base
+    base = None if contract else re.search(r"(?:\)|\b" + re.escape(main) + r"(?:<[^>]*>)?)\s*(?::|\bextends\b|<)\s*([A-Z][\w.]*)", header)
+    start_line, end_line = text.count("\n", 0, found.start()), text.count("\n", 0, found.start() + len(header) + len(body))
+    methods += [d[2] for d in code_declarations(path, text) if start_line < d[0] <= end_line + 1 and d[1] not in CODE_TYPES
+                and (d[3] or contract) and d[2] != main and d[2] not in ("init", "constructor", "deinit")]
+    methods = list(dict.fromkeys(methods))
+    if len(fields) >= 2 and (not base or len(fields) >= len(methods)):
+        shown = [object_words(name_words(f)) for f in fields[:3]]
+        return f"{words}: {', '.join(shown)} and {len(fields) - 3} more" if len(fields) > 3 else f"{words}: {listing(shown)}"
+    members = fields + methods
+    held = (f" with {', '.join(members[:2])} and {len(members) - 2} more" if len(members) > 2
+            else f" with {listing(members)}" if members else "")
+    if base and base.group(1).rsplit(".", 1)[-1] != main:
+        if not held:
+            calls = re.findall(r"^\s*(?:\w+\.)?([A-Z]\w*|[a-z]\w*[A-Z]\w*)\s*(?:<[^<>()\n]*>)?\s*\(", body, re.M)
+            top = max(set(calls), key=calls.count) if calls else ""
+            held = f" with {calls.count(top)} {top} calls" if top and calls.count(top) >= 3 else ""
+        return f"{words}: a {base.group(1)}{held}"
+    return f"{words}{held}" if held else ""
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: "<Tool> config: a, b and c" for a TOML, YAML or INI file from its top-level tables, sections or keys (railway.toml -> "Railway config: build and deploy"); "" for other files and package manifests.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def config_summary(path: str, text: str) -> str:
+    file = path.rsplit("/", 1)[-1]
+    if not file.endswith((".toml", ".yaml", ".yml", ".ini", ".cfg")) or file in ("pyproject.toml", "Cargo.toml"):
+        return ""  # a manifest is read by manifest_summary, or is a workspace with no package to describe
+    if file.endswith((".yaml", ".yml")):
+        keys = re.findall(r"^([A-Za-z_][\w-]*)\s*:", text, re.M)
+    else:
+        keys = [k.split(".")[0] for k in re.findall(r"^\[+\s*([\w.-]+)\s*\]+", text, re.M)]
+        keys = keys or re.findall(r"^([A-Za-z_][\w-]*)\s*=", text, re.M)
+    keys = [k for k in dict.fromkeys(keys) if k not in ("version",)]
+    if not keys:
+        return ""
+    subject = " ".join(name_words(file.lstrip(".").rsplit(".", 1)[0]))
+    subject = "" if subject in ("config", "settings", "conf") else subject
+    head = f"{subject[:1].upper()}{subject[1:]} config" if subject else "Config"
+    return f"{head}: {listing([k.replace('_', ' ') for k in keys[:3]])}" + (f" and {len(keys) - 3} more" if len(keys) > 3 else "")
+
+
 # Input: path (str), text (str)
 # Output: str
 # Processing: "GitHub Actions workflow: <its name>" for a .github/workflows file, with the events that run it; else "".
@@ -1283,7 +1480,7 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             if path.endswith("__main__.py"):
                 folder = path.rsplit("/", 2)[-2] if "/" in path else "this"
                 return f"Runs the {folder} package from the command line"
-            if silent := silent_summary(path, names, main_python_name(path, tree), root):
+            if silent := silent_summary(path, names, main_python_name(path, tree), root, text):
                 return first_sentence(silent)
             if errors := exceptions_summary(tree):
                 return errors
@@ -1306,7 +1503,7 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             if doc and clean_doc(doc.group(2)):
                 return first_sentence(clean_doc(doc.group(2)))
             names = list(dict.fromkeys(re.findall(r"^(?:async\s+)?(?:def|class)\s+([A-Za-z]\w*)", text, re.M)))
-            if silent := silent_summary(path, [n for n in names if not n.startswith("_")], "", root):
+            if silent := silent_summary(path, [n for n in names if not n.startswith("_")], "", root, text):
                 return first_sentence(silent)
             if names:
                 return defines(names)
@@ -1319,7 +1516,7 @@ def file_summary(path: str, text: str, root: str = "") -> str:
         package, about, is_main = js_package(path, root) if language in ("javascript", "typescript") else ("", "", False)
         if is_main and about and not loader_summary(text):
             return first_sentence(about)  # the package's main entry: its description says what the file is for
-        if kind := kind_summary(path, root):
+        if kind := kind_summary(path, root, text):
             return kind
         if c_like:
             return c_summary(path, text)  # what it declares says what it is; its #include and #pragma lines never do
@@ -1338,15 +1535,19 @@ def file_summary(path: str, text: str, root: str = "") -> str:
         main = main_js_name(path, text)
         if other:
             main, unique = code_main_and_names(path, text)
-        if silent := silent_summary(path, unique, main, root):
+        if silent := silent_summary(path, unique, main, root, text):
             if other and silent.startswith("Checks if something") and (subject := checked_subject(path, text, unique)):
                 silent = silent.replace("something", f"a {subject}", 1)  # "Checks if a role can manage users …"
             return first_sentence(silent)
         exported = exports_summary(path, text) if language in ("javascript", "typescript") else ""
         if exported and not (len(unique) > 1 and re.fullmatch(r"Exports [\w$]+", exported)):
             return first_sentence(exported)  # one export of a file with several functions: its definitions say more
+        if other and main and (shape := type_summary(path, text, main)):
+            return first_sentence(shape)  # what the type holds says more than "Defines X"
         if unique:
             return defines(unique)
+        if config := config_summary(path, text):
+            return config
         if package and about and "node_modules/" in path:
             return part_of(package, about)  # only a file with no names of its own takes its package's words
         if path.endswith((".html", ".htm")) and (m := re.search(r"<title>([^<]+)</title>", text, re.I)):

@@ -9,6 +9,12 @@ when it:
    ``use strict`` text, not the bare file name, not the "N lines of X" fallback;
 3. is at most 15 words (a cut-off summary ending in "…" counts every word kept).
 
+A passing summary is then read more strictly (``weak``): it is a weak pass when it
+says nothing beyond names (``name_only``: "Defines X", "Tests for proxy"), stops
+mid-sentence (``cut``: ends in "…"), is a comment about one line (``one_line``),
+gives the reader advice (``advice``: "Prefer setting …"), or says "Tests" of a
+file with no test cases (``false_test``). ``strong`` counts passes with none.
+
 Labels were written on 2026-12-21 by reading each file, before looking at
 what free_summary returned for it. ``overlap`` (share of the gold one-liner's
 content words the summary uses) is reported alongside as a softer signal.
@@ -315,6 +321,26 @@ FALLBACK = re.compile(r"^\d+ lines of \w+$|^empty file$", re.I)
 STOP = set("the a an of and or to in for with by on at from its it is are be as into each per what that this "
            "their his her them they your you our over than then".split())
 
+LISTING_HEAD = re.compile(r"^(?:Defines|Exports|Declares types|Settings:|Exceptions:|Helpers(?: for [\w.\-]+)?:)\s+")
+"""Summaries that only list the file's names: "Defines X", "Exports a, b and 2 more"."""
+
+NAME_ONLY_FILLER = set("defines exports declares types tests test for handles provides creates makes builds holds "
+                       "class helpers helper utility utilities file module".split())
+"""Words a summary built from the file name adds without saying anything new ("Tests for proxy", "Handles web socket")."""
+
+ADVICE = re.compile(r"^(?:prefer|don'?t|do not|never|always|make sure|ensure|remember|note|please|avoid|consider|"
+                    r"todo|fixme|warning|important|you (?:should|must|can|may|need))\b|\(recommended\)|\byou should\b", re.I)
+"""Advice or instructions to the reader, which say what to do, not what the file is."""
+
+ONE_LINE = re.compile(r"\b(?:same (?:directory|folder|file) as|this (?:test|line|method|function|value)\b|"
+                      r"next line|(?:the )?following (?:line|code|schema|list|example|function)s?\b|below\b|above\b)", re.I)
+"""Words that point at one spot in the file (a comment about a single line), not at the file as a whole."""
+
+TEST_CASES = re.compile(r"\bdef test|\btest_\w+\s*\(|@Test\b|@ParameterizedTest|\[(?:Fact|Theory|Test|TestMethod|"
+                        r"TestCase)\b|\bfunc Test|#\[(?:tokio::)?test\]|\b(?:it|describe|test|context)\s*[\(\s]['\"]|"
+                        r"\bassert|\bexpect\s*\(|XCTest|Minitest|RSpec|\bt\.Run\(|\bclass \w*Tests?\b", re.I)
+"""Signs that a file holds test cases, not only test set-up or an example app used by tests."""
+
 
 # Input: summary (str), path (str), must (str)
 # Output: dict[str, Any]
@@ -336,6 +362,45 @@ def judge(summary: str, path: str, must: str) -> dict[str, Any]:
         if not re.search(must, summary, re.I):
             fails.append("off_topic")
     return {"pass": not fails, "fails": fails, "words": len(words)}
+
+
+# Input: summary (str), path (str), text (str)
+# Output: list[str]
+# Processing: The stricter reading checks a passing summary can still fail: name_only, cut, one_line, advice, false_test.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def weak(summary: str, path: str, text: str) -> list[str]:
+    said = summary.strip()
+    if not said:
+        return []
+    flags = []
+    if name_only(said, path):
+        flags.append("name_only")  # says nothing beyond the file's or its definitions' names
+    if said.endswith(("…", "...")):
+        flags.append("cut")  # stops mid-sentence
+    if ONE_LINE.search(said):
+        flags.append("one_line")  # a comment about one spot in the file, not the file
+    if ADVICE.search(said):
+        flags.append("advice")  # tells the reader what to do instead of saying what the file is
+    if re.match(r"tests\b", said, re.I) and not TEST_CASES.search(text):
+        flags.append("false_test")  # "Tests for X" on a file with no tests in it
+    return flags
+
+
+# Input: summary (str), path (str)
+# Output: bool
+# Processing: Whether a summary only lists names ("Defines X, Y") or uses no word beyond the file name and filler ("Tests for proxy").
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def name_only(summary: str, path: str) -> bool:
+    if m := LISTING_HEAD.match(summary):
+        rest = re.sub(r"\s+and \d+ more$", "", summary[m.end():].rstrip(". "))
+        if all(re.fullmatch(r"[\w$.]+", part.strip()) for part in re.split(r",\s*|\s+and\s+", rest)):
+            return True
+    split = lambda s: [w.lower()[:5] for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", s)]
+    named = set(split(path.rsplit("/", 1)[-1].split(".")[0]))
+    words = [w for w in split(summary) if w not in {s[:5] for s in STOP | NAME_ONLY_FILLER} and len(w) > 1]
+    return bool(words) and all(w in named for w in words)
 
 
 # Input: summary (str), gold (str)
@@ -366,6 +431,7 @@ def evaluate(labels: list[dict[str, str]] | None = None) -> dict[str, Any]:
         header = header_purpose(text)
         row = {"path": label["path"], "summary": summary, "gold": label["gold"],
                "overlap": overlap(summary, label["gold"]), **judge(summary, label["path"], label["must"])}
+        row["weak"] = weak(summary, label["path"], text) if row["pass"] else []
         if header:
             row["header"] = judge(header, label["path"], label["must"])
         rows.append(row)
@@ -375,7 +441,13 @@ def evaluate(labels: list[dict[str, str]] | None = None) -> dict[str, Any]:
     for r in rows:
         for f in r["fails"]:
             reasons[f] = reasons.get(f, 0) + 1
-    return {"files": len(rows), "passed": passed, "pass_rate": passed / len(rows) if rows else 0.0,
+    weak_reasons: dict[str, int] = {}
+    for r in rows:
+        for f in r["weak"]:
+            weak_reasons[f] = weak_reasons.get(f, 0) + 1
+    strong = sum(r["pass"] and not r["weak"] for r in rows)
+    return {"files": len(rows), "passed": passed, "strong": strong, "weak": passed - strong,
+            "weak_reasons": weak_reasons, "pass_rate": passed / len(rows) if rows else 0.0,
             "mean_overlap": sum(r["overlap"] for r in rows) / len(rows) if rows else 0.0,
             "fail_reasons": reasons, "header_files": len(headed),
             "header_passed": sum(r["header"]["pass"] for r in headed), "rows": rows, "skipped": skipped}

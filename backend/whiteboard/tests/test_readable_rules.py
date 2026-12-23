@@ -306,7 +306,7 @@ def test_js_files_say_what_they_export_not_their_line_count():
 def test_references_main_word_and_test_wording():
     assert free_summary("credits/__init__.py", '"""B16, credits backend (handbook §15)."""\n') == "Credits backend."
     assert free_summary("md/_parse.py", "class MutableURL:\n    pass\n\ndef url_parse(u):\n    return u\n") == "Parses URL"
-    assert free_summary("tests/test_bench.py", '"""The project benchmark: catalogue and pricing."""\n') == \
+    assert free_summary("tests/test_bench.py", '"""The project benchmark: catalogue and pricing."""\n\ndef test_ok():\n    assert 1\n') == \
         "Tests the project benchmark: catalogue and pricing."
     assert free_summary("tests/test_shop.py", '"""Fixtures for the shop."""\n') == "Fixtures for the shop."
 
@@ -436,12 +436,12 @@ def test_other_languages_use_the_main_definitions_doc_or_names():
     ruby = ('# frozen_string_literal: true\n\nmodule TailwindMerge\n  module SortModifiers\n'
             '    # Sorts modifiers according to this schema:\n    # - Predefined modifiers are sorted alphabetically\n'
             '    def sort_modifiers(modifiers)\n    end\n  end\nend\n')
-    assert free_summary("lib/sort_modifiers.rb", ruby) == "Sorts modifiers according to this schema"
+    assert free_summary("lib/sort_modifiers.rb", ruby) == "Sorts modifiers"  # the schema it points at is not shown
     rbac = ('package auth\n\nfunc IsAdmin(role string) bool { return role == "a" }\n\n'
             'func CanManageUsers(role string) bool { return true }\n\nfunc CanSeeAll(role string) bool { return true }\n')
     assert free_summary("internal/auth/rbac.go", rbac).startswith("Checks if a role can")
     kotlin = ('package v\n\nclass MyPager : ViewPager {\n    override fun onTouchEvent(ev: MotionEvent): Boolean = false\n}\n')
-    assert free_summary("views/MyPager.kt", kotlin) == "Defines MyPager"  # its methods are not listed beside it
+    assert free_summary("views/MyPager.kt", kotlin) == "My pager: a ViewPager with onTouchEvent"
     assert free_summary("x/HttpConnectionFactory.java", "public interface HttpConnectionFactory {\n}\n") == \
         "Creates HTTP connection"
     chinese = "package a;\n\n/**\n * 字典类型管理\n */\npublic class DictController {\n}\n"
@@ -466,3 +466,34 @@ def test_workflows_toml_manifests_and_see_links():
     assert free_summary(".readthedocs.yml", rtd) == "Read the Docs configuration file"
     rust = "//! Wrappers of devices in the [`virtio-drivers`][1] crate.\n//!\n//! [1]: https://docs.rs/virtio-drivers\n\n#![no_std]\n"
     assert free_summary("src/lib.rs", rust) == "Wrappers of devices in the virtio-drivers crate."
+
+
+# Input: none
+# Output: None
+# Processing: Weak summaries get better: a type says what it holds, long sentences end before a trailing phrase instead of "…", advice and one-line comments are skipped, and only files with test cases read as tests.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_weak_summaries_say_what_the_file_holds():
+    record = "package a;\n\npublic record Invoice(\n    String paymentHash,\n    long amount,\n    long expiry\n) {\n}\n"
+    assert free_summary("src/Invoice.java", record) == "Invoice: payment hash, amount and expiry"
+    data = "package a\n\ndata class Zoom(val scale: Float, val pan: Offset, val angle: Float)\n"
+    assert free_summary("src/Zoom.kt", data) == "Zoom: scale, pan and angle"
+    mapping = ("using AutoMapper;\n\npublic class ShopMapping : Profile\n{\n    public ShopMapping()\n    {\n"
+               "        CreateMap<A, B>();\n        CreateMap<B, C>();\n        CreateMap<C, D>();\n    }\n}\n")
+    assert free_summary("src/ShopMapping.cs", mapping) == "Shop mapping: a Profile with 3 CreateMap calls"
+    startup = ("namespace Example\n{\n    public class Startup\n    {\n        public void ConfigureServices(IServiceCollection s)\n"
+               "        {\n        }\n\n        public void Configure(IApplicationBuilder app)\n        {\n        }\n    }\n}\n")
+    assert free_summary("tests/Functions/Example/Startup.cs", startup) == "Startup with ConfigureServices and Configure"
+    helper = "public static class CartUtils\n{\n    public static Command Make() => new();\n}\n"
+    assert free_summary("tests/Carts/CartUtils.cs", helper) == "Test helpers for cart"
+    assert free_summary("spec/spec_helper.rb", "require 'pry'\nrequire 'grape/route_helpers'\n") == \
+        "Test set-up: loads grape/route_helpers"
+    go = "package p\n\nfunc TestSendBodyChunked(t *testing.T) {\n}\n\nfunc TestInitListenAddr(t *testing.T) {\n}\n"
+    assert free_summary("proxy_test.go", go) == "Tests for proxy: send body chunked and init listen address"
+    one_line = "# generated.rb is in the same directory as this test.\nrequire 'x'\n\ndef test_generated_msg\nend\n"
+    assert free_summary("tests/generated_test.rb", one_line) == "Tests for generated: generated message"
+    railway = '# Prefer setting Root Directory to "server/" (recommended).\n[build]\nbuilder = "nixpacks"\n\n[deploy]\nstart = "npm"\n'
+    assert free_summary("railway.toml", railway) == "Railway config: build and deploy"
+    long = "/** Utility class that aids in manipulating list fields for either the lite or full runtime of the library. */\n"
+    assert first_sentence(long.strip("/* \n")) == "Utility class that aids in manipulating list fields"
+    assert first_sentence(" ".join(["word"] * 20)).endswith("…")  # no phrase to end before: still cut
