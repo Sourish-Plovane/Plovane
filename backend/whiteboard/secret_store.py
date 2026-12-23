@@ -9,16 +9,23 @@ A key typed into the secure key box (frontend/whiteboard/secret-box.js) is sent 
 
 It never goes into the chat transcript, the board files, a model prompt, a log line or any reply: replies
 and logs name the provider and the last four characters only. Reading order for a provider:
-the exported environment variable (ANTHROPIC_API_KEY...), then the keychain, then the file, then the
-old ``~/.plovane/keys.json`` written by earlier versions (read only; removing a key clears it there too).
+a key saved through the box in this process, then the exported environment variable (ANTHROPIC_API_KEY...),
+then the keychain, then the file, then the old ``keys.json`` written by earlier versions ($PLOVANE_HOME/keys.json,
+else ~/.plovane/keys.json; read only, removing a key clears it there too, and never read by an isolated store).
+
+Keys are never copied into ``os.environ``: every caller asks ``get()`` and hands the key to the provider client
+for that one request, so a key typed into the box cannot leak into child processes or a stray library call.
 
 Atlas, the whiteboard AI, hands the person the key box when asked to set up agents
 (``atlas_setup``): it explains the agents, asks which provider, then the app shows the box.
 A test of a saved key is off by default and needs an explicit ``confirm`` (it is a real request).
 
 Environment, for tests and unusual setups:
-    PLOVANE_SECRET_BACKEND   "keychain" or "file" (default: keychain on macOS when ``security`` exists)
+    PLOVANE_SECRET_BACKEND   "keychain" or "file" (default: the file when PLOVANE_SECRET_DIR is set, else the
+                             keychain on macOS when ``security`` exists)
     PLOVANE_SECRET_DIR       the file store's folder (default: $PLOVANE_HOME/secrets, or ~/.config/plovane/secrets)
+    Either PLOVANE_SECRET_DIR or PLOVANE_SECRET_BACKEND=file makes the store *isolated*: the old keys.json is
+    never read, so a test or scratch server cannot pick up the person's real keys.
     PLOVANE_KEYCHAIN         a keychain file to use instead of the login keychain
 """
 
@@ -46,8 +53,11 @@ KEY_HINTS = {"anthropic": "Starts with sk-ant-. Make one at console.anthropic.co
 KEY_CHARS = re.compile(r"^[A-Za-z0-9._~+/=:-]{8,400}$")
 """What a key may contain: no spaces or quotes, so it can never break out of the keychain command."""
 _lock = threading.RLock()
-_cache: dict[str, tuple[str, str]] = {}
-"""provider -> (key, where), so a turn does not run ``security`` each time; cleared on every change."""
+_cache: dict[str, tuple[str, str] | None] = {}
+"""provider -> (key, where), or None for "no key stored", so a turn or a list does not run ``security`` each
+time; set by save and remove, cleared by forget_cache."""
+_chosen: set[str] = set()
+"""Providers whose key was saved through the box in this process: that key wins over an exported one."""
 
 
 class SecretError(ValueError):
@@ -78,14 +88,26 @@ def masked(key: str) -> str:
 
 # Input: none
 # Output: str
-# Processing: Which store new keys go to: PLOVANE_SECRET_BACKEND, else the keychain on macOS when `security` is on PATH, else the file.
+# Processing: Which store new keys go to: PLOVANE_SECRET_BACKEND, else the file when PLOVANE_SECRET_DIR is set, else the keychain on macOS when `security` is on PATH, else the file.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def backend() -> str:
     chosen = os.environ.get("PLOVANE_SECRET_BACKEND", "").strip().lower()
     if chosen in ("keychain", "file"):
         return chosen
+    if os.environ.get("PLOVANE_SECRET_DIR"):
+        return "file"
     return "keychain" if sys.platform == "darwin" and shutil.which("security") else "file"
+
+
+# Input: none
+# Output: bool
+# Processing: Whether the store is isolated (PLOVANE_SECRET_DIR set or PLOVANE_SECRET_BACKEND=file): then the old keys.json is never read.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def isolated() -> bool:
+    return bool(os.environ.get("PLOVANE_SECRET_DIR")) or \
+        os.environ.get("PLOVANE_SECRET_BACKEND", "").strip().lower() == "file"
 
 
 # Input: none
@@ -100,22 +122,26 @@ def file_path() -> Path:
 
 
 # Input: none
-# Output: Path
-# Processing: The old keys file written by earlier versions (llm_agent.KEYS_PATH), read so saved keys keep working.
+# Output: Path | None
+# Processing: The old keys file written by earlier versions (llm_agent.keys_path(), which follows PLOVANE_HOME), or None when the store is isolated.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def legacy_path() -> Path:
+def legacy_path() -> Path | None:
+    if isolated():
+        return None
     from backend.whiteboard import llm_agent
 
-    return Path(llm_agent.KEYS_PATH)
+    return llm_agent.keys_path()
 
 
-# Input: path (Path)
+# Input: path (Path | None)
 # Output: dict[str, str]
-# Processing: A keys file's {provider: key}, or {} when it is missing or unreadable.
+# Processing: A keys file's {provider: key}, or {} when there is no path or it is missing or unreadable.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
-def _read_file(path: Path) -> dict[str, str]:
+def _read_file(path: Path | None) -> dict[str, str]:
+    if path is None:
+        return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -187,7 +213,7 @@ def _keychain_set(provider: str, key: str) -> bool:
 
 # Input: provider (str)
 # Output: None
-# Processing: Remove the provider's key from the keychain, if it is there.
+# Processing: Remove the provider's key from the keychain with one `security` call, if it is there.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def _keychain_delete(provider: str) -> None:
@@ -196,7 +222,7 @@ def _keychain_delete(provider: str) -> None:
 
 # Input: provider (str)
 # Output: tuple[str, str] | None
-# Processing: The stored key and where it came from (keychain, file, legacy), without the environment.
+# Processing: The stored key and where it came from (keychain, file, legacy), without the environment; the answer (found or not) is cached until the next save, remove or forget_cache.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def stored(provider: str) -> tuple[str, str] | None:
@@ -209,22 +235,25 @@ def stored(provider: str) -> tuple[str, str] | None:
             key = _keychain_get(provider)
             if key:
                 found = (key, "keychain")
-        if not found and _read_file(file_path()).get(provider):
-            found = (_read_file(file_path())[provider], "file")
-        if not found and _read_file(legacy_path()).get(provider):
-            found = (_read_file(legacy_path())[provider], "legacy")
-        if found:
-            _cache[provider] = found
+        for path, where in ((file_path(), "file"), (legacy_path(), "legacy")):
+            key = None if found else _read_file(path).get(provider)
+            if key:
+                found = (key, where)
+        _cache[provider] = found
         return found
 
 
 # Input: provider (str)
 # Output: str | None
-# Processing: The key an agent uses for a provider: the exported environment variable, else the stored key. Every agent reads keys through here.
+# Processing: The key an agent uses for a provider: one saved through the box in this process, else the exported environment variable, else the stored key. Every agent reads keys through here and passes them to the provider client for one call; nothing is put in os.environ.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def get(provider: str) -> str | None:
     provider = canonical(provider)
+    if provider in _chosen:
+        found = stored(provider)
+        if found:
+            return found[0]
     exported = os.environ.get(ENV_NAMES[provider])
     if exported:
         return exported
@@ -248,7 +277,7 @@ def all_stored() -> dict[str, str]:
 
 # Input: provider (str), key (str)
 # Output: dict[str, Any]
-# Processing: Save (or replace) a provider's key: keychain first on macOS, the private file when that fails or elsewhere; use it in this process at once (over an exported one). Returns the provider, its label, the masked key and where it went, never the key.
+# Processing: Save (or replace) a provider's key: keychain first on macOS, the private file when that fails or elsewhere; get() returns it in this process at once (over an exported one), without touching os.environ. Returns the provider, its label, the masked key and where it went, never the key.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def save(provider: str, key: str) -> dict[str, Any]:
@@ -265,15 +294,10 @@ def save(provider: str, key: str) -> dict[str, Any]:
         else:
             _drop_from_file(file_path(), provider)  # one copy only: the keychain's
         _cache[provider] = (key, where)
-        os.environ[ENV_NAMES[provider]] = key  # the box wins; tools that read the environment (ml/serving/llm.py) see it now
-        _previous[provider] = key
+        _chosen.add(provider)  # the box wins over an exported key, through get() only
     log.info("API key saved for %s (%s) in the %s store", LABELS[provider], masked(key), where)
     return {"provider": provider, "label": LABELS[provider], "configured": True, "last4": key[-4:],
             "masked": masked(key), "where": where}
-
-
-_previous: dict[str, str] = {}
-"""Keys this process put in the environment, so removing one clears it there too (an exported key stays)."""
 
 
 # Input: path (Path), provider (str)
@@ -292,7 +316,7 @@ def _drop_from_file(path: Path, provider: str) -> bool:
 
 # Input: provider (str)
 # Output: dict[str, Any]
-# Processing: Remove a provider's key from every store (keychain, file, old keys file) and from this process's environment when this process put it there.
+# Processing: Remove a provider's key from every store (one `security` delete for the keychain, the file, the old keys file unless isolated) and cache "no key", so the reply needs no second keychain call. An exported key is left alone.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def remove(provider: str) -> dict[str, Any]:
@@ -301,11 +325,11 @@ def remove(provider: str) -> dict[str, Any]:
         if backend() == "keychain":
             _keychain_delete(provider)
         _drop_from_file(file_path(), provider)
-        _drop_from_file(legacy_path(), provider)
-        cached = _cache.pop(provider, None)
-        mine = _previous.pop(provider, None) or (cached[0] if cached else None)
-        if mine and os.environ.get(ENV_NAMES[provider]) == mine:
-            os.environ.pop(ENV_NAMES[provider], None)
+        legacy = legacy_path()
+        if legacy is not None:
+            _drop_from_file(legacy, provider)
+        _cache[provider] = None
+        _chosen.discard(provider)
     log.info("API key removed for %s", LABELS[provider])
     return status_of(provider)
 
@@ -318,7 +342,7 @@ def remove(provider: str) -> dict[str, Any]:
 def forget_cache() -> None:
     with _lock:
         _cache.clear()
-        _previous.clear()
+        _chosen.clear()
 
 
 # Input: provider (str)
@@ -330,7 +354,7 @@ def status_of(provider: str) -> dict[str, Any]:
     provider = canonical(provider)
     found = stored(provider)
     exported = os.environ.get(ENV_NAMES[provider])
-    if exported and (not found or found[0] != exported):
+    if exported and (not found or found[0] != exported) and provider not in _chosen:
         key, where = exported, "environment"
     elif found:
         key, where = found
@@ -399,13 +423,15 @@ SETUP_B = re.compile(r"\b(add|enter|change|replace|update|remove|delete|paste|sa
 """The same two rules as frontend/whiteboard/secret-box.js: "set up my agents", "connect Claude", "add my API key"."""
 KEYISH = re.compile(r"\bsk-[A-Za-z0-9_-]{12,}")
 
-EXPLAIN = ("Here is how your agents work:\n"
-           "- **Atlas** (me) draws the whiteboard from your code and, with ✦ Autopilot on, plans a task and "
-           "splits it across agents.\n"
-           "- **Coding agents** you add with `/agent add NAME` write code, only in the folders you grant them.\n"
-           "- **Autopilot workers** (pilot-1, pilot-2…) are coding agents I start for one big task and keep in step.\n"
-           "All of them think with an AI provider, using your API key. Pick a provider below and paste its key "
-           "into the secure box: it goes straight to {where}, never into this chat.")
+ABOUT = [
+    {"title": "Atlas (me)", "text": "draws the whiteboard from your code and, with ✦ Autopilot on, plans a task and "
+                                    "splits it across agents."},
+    {"title": "Coding agents", "text": "you add with /agent add NAME write code, only in the folders you grant them."},
+    {"title": "Autopilot workers", "text": "(pilot-1, pilot-2…) are coding agents I start for one big task and keep in step."},
+]
+"""How the agents work, as rows for the setup card, where it scrolls instead of being cut off in a short chat pane."""
+SHORT = ("Your agents think with an AI provider, using your API key. How they work is in the card: pick a provider "
+         "and paste its key into the secure box. It goes straight to {where}, never into this chat.")
 
 
 # Input: text (str)
@@ -436,7 +462,7 @@ def named_provider(text: str) -> str | None:
 
 # Input: message (str), provider (str | None)
 # Output: dict[str, Any]
-# Processing: Atlas's answer to a setup request, made without a model call: {"intent": None} when it is not one; else what Atlas says and the card the app shows (choose a provider, or the secure key box for the provider named or chosen). A key pasted into the message is never echoed: Atlas only says to use the box.
+# Processing: Atlas's answer to a setup request, made without a model call: {"intent": None} when it is not one; else a short line for the chat and the card the app shows (choose a provider, with how the agents work, or the secure key box for the provider named or chosen). A key pasted into the message is never echoed: Atlas only says to use the box.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def atlas_setup(message: str = "", provider: str | None = None) -> dict[str, Any]:
@@ -453,13 +479,13 @@ def atlas_setup(message: str = "", provider: str | None = None) -> dict[str, Any
     elif provider:
         say = f"Paste your {LABELS[chosen]} API key into the secure box. It goes straight to {where}."
     else:
-        say = EXPLAIN.format(where=where)
+        say = SHORT.format(where=where)  # the full explanation is in the card (about), which scrolls
     if chosen:
         state = next(s for s in states if s["provider"] == chosen)
         card = {"kind": "secret_box", "provider": chosen, "label": LABELS[chosen], "hint": KEY_HINTS[chosen],
                 "configured": state["configured"], "masked": state["masked"], "where": where}
     else:
-        card = {"kind": "choose_provider", "providers": states, "where": where}
+        card = {"kind": "choose_provider", "providers": states, "where": where, "about": ABOUT}
     return {"intent": "setup_agents", "say": say, "card": card}
 
 

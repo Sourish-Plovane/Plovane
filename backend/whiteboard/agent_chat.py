@@ -151,9 +151,9 @@ class Conversation:
 
 # Input: chosen_for_agent (str)
 # Output: str
-# Processing: The provider for the next turn: the agent's own, else PLOVANE_LLM_PROVIDER, else the first key that is set.
-# Changed by: Claude Code
-# Date: 2026-12-12
+# Processing: The provider for the next turn: the agent's own, else PLOVANE_LLM_PROVIDER, else the first with a key (exported or saved).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def provider(chosen_for_agent: str = "") -> str:
     if chosen_for_agent in DEFAULT_MODELS:
         return chosen_for_agent
@@ -161,7 +161,7 @@ def provider(chosen_for_agent: str = "") -> str:
     if chosen in DEFAULT_MODELS:
         return chosen
     for name in ("anthropic", "deepseek", "openai"):
-        if os.environ.get(KEY_NAMES[name]):
+        if key_for(name):
             return name
     return "anthropic"  # the SDK may still find an `ant auth login` profile
 
@@ -190,24 +190,25 @@ def choice_for(record: Any) -> tuple[str, str]:
 
 # Input: name (str)
 # Output: str | None
-# Processing: A provider's API key from the environment or the keys saved in the connections dialog.
-# Changed by: Claude Code
-# Date: 2026-12-02
+# Processing: A provider's API key through the secret store (a key saved in the box, the environment, the keychain or file), for one call.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def key_for(name: str) -> str | None:
     from backend.whiteboard.llm_agent import api_key
 
-    return os.environ.get(KEY_NAMES[name]) or api_key(name)
+    return api_key(name)
 
 
 # Input: none
 # Output: Any
-# Processing: An Anthropic client from the SDK's default credential sources.
-# Changed by: Claude
-# Date: 2026-11-09
+# Processing: An Anthropic client given the secret store's key directly (else the SDK's default credential sources, such as `ant auth login`).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def default_client() -> Any:
     import anthropic
 
-    return anthropic.Anthropic()
+    key = key_for("anthropic")
+    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
 
 
 # Input: reply (dict[str, Any])

@@ -51,7 +51,10 @@ BASE_URLS = {"anthropic": "https://api.anthropic.com", "deepseek": "https://api.
              "openai": "https://api.openai.com/v1", OWN: ""}
 MODEL_PATH = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model.json"
 """Where the running own model is: {"url", "key", "model", "instance"}, written by ``vast_run.py serve``."""
-KEYS_PATH = Path(os.path.expanduser("~")) / ".plovane" / "keys.json"
+DEFAULT_KEYS_PATH = Path(os.path.expanduser("~")) / ".plovane" / "keys.json"
+KEYS_PATH = DEFAULT_KEYS_PATH
+"""The old keys file of earlier versions. Left at the default, keys_path() works it out from PLOVANE_HOME and
+the current home folder at each call; set to another path (tests), that path is used."""
 RESULT_LIMIT = 6000
 """Characters of a tool result the model sees; the board can be large."""
 FILE_KINDS = frozenset({"file", "function", "class", "code"})
@@ -150,6 +153,18 @@ def own_model() -> dict[str, str]:
 
 
 # Input: none
+# Output: Path
+# Processing: The old keys.json: KEYS_PATH when it was set to another path, else $PLOVANE_HOME/keys.json, else ~/.plovane/keys.json (home looked up now, not at import).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def keys_path() -> Path:
+    if Path(KEYS_PATH) != DEFAULT_KEYS_PATH:
+        return Path(KEYS_PATH)
+    home = os.environ.get("PLOVANE_HOME")
+    return Path(home) / "keys.json" if home else Path.home() / ".plovane" / "keys.json"
+
+
+# Input: none
 # Output: dict[str, str]
 # Processing: Keys saved in the secret store (keychain, private file, or the old keys.json), by provider.
 # Changed by: Claude Opus 5.5
@@ -162,14 +177,11 @@ def saved_keys() -> dict[str, str]:
 
 # Input: none
 # Output: None
-# Processing: Put saved keys into the environment where none is set, so every caller finds them.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Look the saved keys up once at server start so the first turn is quick. Keys are never put in os.environ: api_key() hands each one to the provider client at call time.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def load_saved_keys() -> None:
-    for provider, key in saved_keys().items():
-        name = KEY_NAMES.get(provider)
-        if name and not os.environ.get(name):
-            os.environ[name] = key
+    saved_keys()
 
 
 # Input: provider (str), key (str)

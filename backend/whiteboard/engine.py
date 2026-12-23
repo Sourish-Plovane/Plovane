@@ -373,12 +373,10 @@ def board_name(root: Path, name: str | None) -> str:
 
 # Input: none
 # Output: str
-# Processing: The AI provider to use when none is named: PLOVANE_LLM_PROVIDER, else the first of Claude, DeepSeek and OpenAI whose key is set (Claude when none is, so the message says how to add one).
-# Changed by: Claude Code
-# Date: 2026-11-21
+# Processing: The AI provider to use when none is named: PLOVANE_LLM_PROVIDER, else the first of Claude, DeepSeek and OpenAI with a key (exported or in the secret store; Claude when none is, so the message says how to add one).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def default_provider() -> str:
-    from ml.serving.llm import KEY_NAMES
-
     chosen = os.environ.get("PLOVANE_LLM_PROVIDER")
     if chosen:
         return chosen
@@ -386,7 +384,7 @@ def default_provider() -> str:
 
     if llm_agent.own_status()["running"]:  # your own model, while it is served: nothing goes to an outside AI
         return llm_agent.OWN
-    return next((p for p in ("anthropic", "deepseek", "openai") if os.environ.get(KEY_NAMES[p])), "anthropic")
+    return next((p for p in ("anthropic", "deepseek", "openai") if llm_agent.api_key(p)), "anthropic")
 
 
 DRAWING_OPS = frozenset({
@@ -627,9 +625,9 @@ class Workspace:
 
     # Input: prompt (str), system (str | None), provider (str | None)
     # Output: dict[str, Any]
-    # Processing: Ask Claude, DeepSeek or OpenAI and keep its token usage; a missing or refused key says how to fix it. With no provider named, use the first one that has a key.
-    # Changed by: Claude Code
-    # Date: 2026-11-21
+    # Processing: Ask Claude, DeepSeek or OpenAI and keep its token usage, handing the secret store's key to that one call (never via os.environ); a missing or refused key says how to fix it. With no provider named, use the first one that has a key.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def llm_result(self, prompt: str, system: str | None = None, *, provider: str | None = None) -> dict[str, Any]:
         if self._llm is not None:
             return {"text": self._llm(prompt, system), "usage": {}}
@@ -645,7 +643,7 @@ class Workspace:
             except llm_agent.AgentError as exc:
                 raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
             return {"text": text, "usage": usage}
-        reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096)
+        reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096, key=llm_agent.api_key(provider))
         if "error" in reply:
             if "is not set" in reply["error"]:
                 name = {"anthropic": "claude"}.get(provider, provider)

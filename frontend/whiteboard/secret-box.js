@@ -1,7 +1,8 @@
 /*
 Input: Prompts to Atlas such as "set up my agents" or "connect Claude", a pasted API key, clicks in the key card
-Output: Atlas's short explanation in the chat, then an app-drawn card: choose a provider, the secure (masked) key box,
-  the saved confirmation (…last 4) with replace, remove and an opt-in connection test
+Output: Atlas's short line in the chat, then an app-drawn card: choose a provider (with how the agents work, which
+  scrolls), the secure (masked) key box, the saved confirmation (…last 4) with replace, remove (shown "Removed" at once)
+  and an opt-in connection test; a key icon for the AI providers button (iconFor, decorateProvidersButton)
 Processing: Catches setup requests before the chat sends them (capture phase, loaded before agent-chat.js), asks the
   server for Atlas's answer (POST atlas/setup, no model call), and sends a typed key only to PUT secrets/<provider>
   on this local server. The key never enters the chat, the prompt history, the page's HTML, or any other request.
@@ -83,53 +84,100 @@ Date: 2026-12-22
     return { value: () => String(input.value || '').trim(), clear: () => { input.value = ''; } };
   }
 
+  const ICONS = {
+    // A key: the AI providers / API keys button, so it never reads as a second person's avatar.
+    key: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m16 7 2.5 2.5"/><path d="m14 9 2 2"/></svg>',
+  };
+  const PROVIDERS_BUTTON_CLASS = 'sb-providers-btn';
+
   /**
-   * Input: state (object): {phase, provider, providers, saved, where, error, busy, result, hint}; never the key
-   * Output: string: the card's HTML, with a [data-sb-slot] where the key field goes
-   * Processing: One card per step: choose a provider, type the key, saved (with replace, remove, opt-in test), confirm a test.
+   * Input: name (string): 'key' (also 'providers' or 'account', the same icon)
+   * Output: string: inline SVG markup (aria-hidden), '' for an unknown name
+   * Processing: The icon for the AI providers button and the key card.
+   */
+  function iconFor(name) {
+    return ICONS[{ providers: 'key', account: 'key' }[name] || name] || '';
+  }
+
+  /**
+   * Input: button (HTMLElement | null): the top bar's AI providers button
+   * Output: boolean: whether it was changed
+   * Processing: Show a key icon instead of the letter "A" and name the button, so it does not look like a person's
+   *   avatar; keeps its classes and data-action (account.js places the account chip before it). Safe to call twice.
+   */
+  function decorateProvidersButton(button) {
+    if (!button || button.classList.contains(PROVIDERS_BUTTON_CLASS)) return false;
+    button.classList.add(PROVIDERS_BUTTON_CLASS);
+    button.innerHTML = iconFor('key');
+    button.setAttribute('aria-label', 'AI providers and API keys');
+    button.title = 'AI providers and API keys';
+    return true;
+  }
+
+  /**
+   * Input: state (object): {phase, provider, providers, about, where, configured, masked, removed, error, busy, result, hint}; never the key
+   * Output: string: the card's HTML (header, a body that scrolls, actions that stay in view), with a [data-sb-slot] where the key field goes
+   * Processing: One card per step: choose a provider (with how the agents work), type the key (or "Removed" right
+   *   after a remove), saved (with replace, remove, opt-in test), confirm a test.
    */
   function cardHtml(state) {
     const label = LABELS[state.provider] || '';
     const where = esc(state.where || "your Mac's keychain");
     const head = title => `<header><span class="sb-avatar" aria-hidden="true">✦</span><b>${esc(title)}</b><button type="button" class="sb-x" data-sb="close" aria-label="Close">×</button></header>`;
+    const body = html => `<div class="sb-body">${html}</div>`;
+    const actions = html => `<div class="sb-actions">${html}</div>`;
     const error = state.error ? `<p class="sb-error" role="alert">${esc(state.error)}</p>` : '';
     const busy = state.busy ? ' disabled' : '';
     if (state.phase === 'choose') {
       const rows = (state.providers || []).map(p => `<button type="button" class="sb-provider" data-sb-provider="${esc(p.provider)}"${busy}>
         <b>${esc(p.label)}</b><small>${p.configured ? `Key saved ${esc(p.masked)}` : 'No key yet'}</small></button>`).join('');
-      return `${head('Atlas · Set up your agents')}<p>Which AI provider should your agents use?</p><div class="sb-providers">${rows}</div>${error}`;
+      const about = (state.about || []).length ? `<details class="sb-about" open><summary>How your agents work</summary><ul>${state.about.map(row => `<li><b>${esc(row.title)}</b> ${esc(row.text)}</li>`).join('')}</ul>
+        <p class="sb-note">All of them think with an AI provider, using your API key. It goes straight to ${where}, never into the chat.</p></details>` : '';
+      // The explanation scrolls; the provider choice stays in view below it, however short the window.
+      return `${head('Atlas · Set up your agents')}${about ? body(about) : ''}<div class="sb-foot"><p>Which AI provider should your agents use?</p><div class="sb-providers">${rows}</div>${error}</div>`;
     }
     if (state.phase === 'key') {
+      const removed = state.removed ? `<p class="sb-ok sb-removed" role="status">✓ Removed the ${esc(label)} key (${esc(state.removed)}). Agents that use ${esc(label)} stop until you add one.</p>` : '';
       const current = state.configured ? `<p class="sb-note">A ${esc(label)} key is saved (${esc(state.masked)}). Saving a new one replaces it.</p>` : '';
-      return `${head(`Atlas · ${label} API key`)}
+      return `${head(state.removed ? `Atlas · ${label} key removed` : `Atlas · ${label} API key`)}${body(`${removed}
         <p class="sb-lock"><span aria-hidden="true">🔒</span> Secure key box. The key goes to ${where}, never into the chat.</p>${current}
         <label class="sb-field"><span>${esc(label)} API key</span><span data-sb-slot></span></label>
-        <small class="sb-hint">${esc(state.hint || '')} Enter saves, Esc cancels.</small>${error}
-        <div class="sb-actions">${state.configured ? `<button type="button" class="sb-danger" data-sb="remove"${busy}>Remove key</button>` : ''}
+        <small class="sb-hint">${esc(state.hint || '')} Enter saves, Esc cancels.</small>${error}`)}
+        ${actions(`${state.configured ? `<button type="button" class="sb-danger" data-sb="remove"${busy}>Remove key</button>` : ''}
           <button type="button" class="sb-secondary" data-sb="back"${busy}>Other provider</button>
-          <button type="button" class="sb-primary" data-sb="save"${busy}>${state.busy ? 'Saving…' : 'Save key'}</button></div>`;
+          ${state.removed ? '<button type="button" class="sb-secondary" data-sb="close">Done</button>' : ''}
+          <button type="button" class="sb-primary" data-sb="save"${busy}>${state.busy ? 'Saving…' : 'Save key'}</button>`)}`;
     }
     if (state.phase === 'saved') {
       const result = state.result ? `<p class="${state.result.ok ? 'sb-ok' : 'sb-error'}" role="status">${esc(state.result.message)}</p>` : '';
-      return `${head(`Atlas · ${label} connected`)}
+      return `${head(`Atlas · ${label} connected`)}${body(`
         <p class="sb-ok" role="status">✓ Key saved for ${esc(label)} (${esc(state.masked)}) in ${where}.</p>
-        <p>Your agents can use ${esc(label)} now.</p>${result}${error}
-        <div class="sb-actions"><button type="button" class="sb-danger" data-sb="remove"${busy}>Remove key</button>
+        <p>Your agents can use ${esc(label)} now.</p>${result}${error}`)}
+        ${actions(`<button type="button" class="sb-danger" data-sb="remove"${busy}>Remove key</button>
           <button type="button" class="sb-secondary" data-sb="replace"${busy}>Replace key</button>
           <button type="button" class="sb-secondary" data-sb="test"${busy} title="Off unless you click it: sends one real request to ${esc(label)}">Test connection…</button>
-          <button type="button" class="sb-primary" data-sb="close">Done</button></div>`;
+          <button type="button" class="sb-primary" data-sb="close">Done</button>`)}`;
     }
     if (state.phase === 'confirm-test') {
-      return `${head(`Atlas · Test ${label}`)}
+      return `${head(`Atlas · Test ${label}`)}${body(`
         <p class="sb-warn">This sends one real request to ${esc(label)} with your key (it asks for the list of models).
-          That request is normally free, but it is a real API call on your account, so it only runs if you click below.</p>${error}
-        <div class="sb-actions"><button type="button" class="sb-secondary" data-sb="untest"${busy}>Cancel</button>
-          <button type="button" class="sb-primary" data-sb="run-test"${busy}>${state.busy ? 'Testing…' : 'Send one test request'}</button></div>`;
+          That request is normally free, but it is a real API call on your account, so it only runs if you click below.</p>${error}`)}
+        ${actions(`<button type="button" class="sb-secondary" data-sb="untest"${busy}>Cancel</button>
+          <button type="button" class="sb-primary" data-sb="run-test"${busy}>${state.busy ? 'Testing…' : 'Send one test request'}</button>`)}`;
     }
     return '';
   }
 
-  root.PlovaneSecretBox = { wantsSetup, providerIn, attachMaskedInput, cardHtml, LABELS };
+  /**
+   * Input: state (object): the card's state before a remove
+   * Output: object: the state to show at once: the key box with "Removed" (…last 4), nothing busy
+   * Processing: The optimistic step of a remove; the caller puts the old state back if the server refuses.
+   */
+  function removedState(state) {
+    return { ...state, phase: 'key', configured: false, removed: state.masked || 'saved key', masked: '', busy: false, error: '', result: null };
+  }
+
+  root.PlovaneSecretBox = { wantsSetup, providerIn, attachMaskedInput, cardHtml, removedState, iconFor, decorateProvidersButton, PROVIDERS_BUTTON_CLASS, LABELS };
 
   // ------------------------------------------------------------------ in the page ----
   const wb = root.PlovaneWhiteboard;
@@ -189,7 +237,7 @@ Date: 2026-12-22
    * Processing: Show a card from Atlas: the provider choice or the key box.
    */
   function show(card) {
-    if (card.kind === 'choose_provider') state = { phase: 'choose', providers: card.providers, where: card.where };
+    if (card.kind === 'choose_provider') state = { phase: 'choose', providers: card.providers, about: card.about, where: card.where };
     else state = { phase: 'key', provider: card.provider, configured: card.configured, masked: card.masked, hint: card.hint, where: card.where };
     render();
     if (state.phase === 'key') setTimeout(() => field.focus(), 0);
@@ -250,18 +298,24 @@ Date: 2026-12-22
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Remove the provider's key from every store, then show the empty key box.
+   * Processing: Remove the provider's key: show "Removed" in the card at once (optimistic), then ask the server; on
+   *   an error put the card back as it was, with the message.
    */
   async function remove() {
+    if (state.busy || state.removing) return;
+    const before = state;
     const provider = state.provider;
-    state.busy = true; render();
+    state = { ...removedState(state), removing: true };
+    render();
+    markPicker(provider, false);
     try {
       await wb.request(`secrets/${encodeURIComponent(provider)}`, { method: 'DELETE' });
-      markPicker(provider, false);
       say(`Removed the ${LABELS[provider]} key. Agents that use ${LABELS[provider]} stop until you add one.`);
-      state = { ...state, phase: 'key', configured: false, masked: '', busy: false, error: '', result: null };
-    } catch (error) { state.busy = false; state.error = error.message; }
-    render();
+      if (state.provider === provider) state = { ...state, removing: false };
+    } catch (error) {
+      markPicker(provider, true);
+      if (state.provider === provider) { state = { ...before, busy: false, error: `Could not remove the key: ${error.message}` }; render(); }
+    }
   }
 
   /**
@@ -341,4 +395,5 @@ Date: 2026-12-22
   doc.addEventListener('click', e => { if (e.target.closest && e.target.closest('#send-prompt')) intercept(e); }, true);
   root.PlovaneSecretBox.open = open;
   root.PlovaneSecretBox.close = close;
+  decorateProvidersButton($('.top-right button[data-action="account"]'));
 })();

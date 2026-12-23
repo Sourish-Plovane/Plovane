@@ -4,7 +4,8 @@ Output: exit code 0 and "secret-box.js ok" when every check passes (node:assert 
 Processing: The masked key field never echoes (type password, no autocomplete/spellcheck), a paste keeps the key
   without stray spaces, Enter submits the value only to onSubmit, Esc cancels and empties it, its keys never reach the
   board's shortcuts; setup requests ("set up my agents", "/atlas connect Claude", a pasted sk- key) are recognised and
-  ordinary prompts are not; the cards never contain the key.
+  ordinary prompts are not; the cards never contain the key; the setup card explains the agents in a scrolling body;
+  remove shows "Removed" at once; the AI providers button gets a key icon instead of "A".
 Run: node frontend/whiteboard/tests/secret-box.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -118,5 +119,50 @@ assert.doesNotMatch(box.cardHtml(states[2]), /data-sb="run-test"/);
 assert.match(box.cardHtml(states[3]), /real request/);
 // Text from the server is escaped.
 assert.ok(!box.cardHtml({ phase: 'key', provider: 'openai', hint: '<img src=x onerror=1>' }).includes('<img'));
+
+
+// The setup card carries how the agents work (escaped), in a body that scrolls between a fixed header and actions.
+const about = [{ title: 'Atlas (me)', text: 'draws the whiteboard <b>x</b>' }, { title: 'Coding agents', text: 'write code' }];
+const chooseHtml = box.cardHtml({ ...states[0], about });
+assert.match(chooseHtml, /<details class="sb-about" open><summary>How your agents work<\/summary>/);
+assert.match(chooseHtml, /<li><b>Atlas \(me\)<\/b> draws the whiteboard &lt;b&gt;x&lt;\/b&gt;<\/li>/);
+// The provider choice sits below the scrolling explanation, so it stays in view.
+assert.ok(chooseHtml.indexOf('<header>') < chooseHtml.indexOf('class="sb-body"'));
+assert.ok(chooseHtml.indexOf('class="sb-body"') < chooseHtml.indexOf('class="sb-foot"'));
+assert.ok(chooseHtml.indexOf('class="sb-foot"') < chooseHtml.indexOf('data-sb-provider="anthropic"'));
+assert.ok(!chooseHtml.slice(chooseHtml.indexOf('class="sb-body"'), chooseHtml.indexOf('class="sb-foot"')).includes('data-sb-provider'));
+for (const state of states.slice(1)) {
+  const html = box.cardHtml(state);
+  assert.ok(html.indexOf('<header>') < html.indexOf('class="sb-body"'), `${state.phase}: header, then the scrolling body`);
+  assert.ok(html.indexOf('class="sb-body"') < html.indexOf('class="sb-actions"'), `${state.phase}: actions after the body`);
+}
+
+// Remove is optimistic: the card shows "Removed" (…last 4) at once and offers the empty key box; no key anywhere.
+const removed = box.removedState({ phase: 'saved', provider: 'anthropic', masked: '…WXYZ', busy: true, error: 'old', result: { ok: true } });
+assert.deepEqual({ phase: removed.phase, configured: removed.configured, removed: removed.removed, masked: removed.masked, busy: removed.busy, error: removed.error, result: removed.result },
+  { phase: 'key', configured: false, removed: '…WXYZ', masked: '', busy: false, error: '', result: null });
+const removedHtml = box.cardHtml(removed);
+assert.match(removedHtml, /✓ Removed the Claude key \(…WXYZ\)/);
+assert.match(removedHtml, /Claude key removed/);
+assert.match(removedHtml, /data-sb-slot/);
+assert.doesNotMatch(removedHtml, /data-sb="remove"/, 'nothing left to remove');
+assert.match(removedHtml, /data-sb="close"/);
+
+// The AI providers button gets a key icon instead of the letter "A", once; its action and classes stay.
+assert.match(box.iconFor('key'), /^<svg [^>]*aria-hidden="true"/);
+assert.equal(box.iconFor('providers'), box.iconFor('key'));
+assert.equal(box.iconFor('nope'), '');
+assert.equal(box.PROVIDERS_BUTTON_CLASS, 'sb-providers-btn');
+const classes = new Set(['avatar']);
+const button = { innerHTML: 'A', title: '', attrs: { 'data-action': 'account' },
+  classList: { add: c => classes.add(c), contains: c => classes.has(c) },
+  setAttribute(name, value) { this.attrs[name] = value; } };
+assert.equal(box.decorateProvidersButton(button), true);
+assert.equal(button.innerHTML, box.iconFor('key'));
+assert.ok(classes.has('avatar') && classes.has('sb-providers-btn'));
+assert.equal(button.attrs['aria-label'], 'AI providers and API keys');
+assert.equal(button.attrs['data-action'], 'account');
+assert.equal(box.decorateProvidersButton(button), false, 'a second call changes nothing');
+assert.equal(box.decorateProvidersButton(null), false);
 
 console.log('secret-box.js ok');
