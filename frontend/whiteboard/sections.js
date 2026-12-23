@@ -429,7 +429,7 @@
         // each side keeps those arrows off the cards they pass.
         const oneRow = spots.every(sp => Math.abs(sp.y - spots[0].y) < 1), xOf = new Map(spots.map(sp => [sp.b.id, sp.x]))
         const skips = archEdges.some(([a, b]) => xOf.has(a) && xOf.has(b) && spots.some(sp => sp.x > Math.min(xOf.get(a), xOf.get(b)) + 1 && sp.x < Math.max(xOf.get(a), xOf.get(b)) - 1))
-        const lane = archLanes && oneRow && skips ? cg * 0.5 : 0
+        const lane = archLanes && oneRow && skips ? cg * 0.8 : 0
         spots.forEach(sp => { sp.y += lane })
         return { spots, height: Math.max(...spots.map(sp => sp.y + sp.h)) + pad + lane }
       }
@@ -658,7 +658,8 @@
           cards.push({ id: sp.b.id, rect })
           html += o.s.arch ? archCard(sp.b, rect, h) : o.s.parts && !h.childrenOf(sp.b.id).length ? partCard(sp.b, rect, h, o.s.folder) : sectionCard(sp.b, rect, h, o.s.folder)
         })
-        headers.push({ x, y, w: o.width, h: headH })
+        // The header is an obstacle for arrows; its frame tells them where the section ends (they keep inside it).
+        headers.push({ x, y, w: o.width, h: headH, frame: { x, y, w: o.width, h: o.height } })
         frames.push({ s: o.s, x, top: y, width: o.width, height: o.height })
         x += o.width + between
       }
@@ -764,8 +765,8 @@
   /**
    * Input: name (string: a list line)
    * Output: [string, string] (the part that may be cut, the end always shown)
-   * Processing: A list line is cut in the middle, as lod.js middleCut cuts titles: the page cuts the first part with
-   *   "…" (sections.css) and always shows the end: its extension and the five letters before it ("Async.ts"), or the
+   * Processing: A list line is cut in the middle, as lod.js middleCut cuts titles: the first part is cut to the line's
+   *   room with "…" right against the end (fitLists; the page's ellipsis, sections.css, until then), and the end always shows: its extension and the five letters before it ("Async.ts"), or the
    *   last five letters (and a folder's "/"). A name of 14 characters or fewer is never split (it keeps its own end).
    * Changed by: Claude
    * Date: 2026-12-22
@@ -777,6 +778,75 @@
     const dot = bare.lastIndexOf('.'), ext = dot > 0 && bare.length - dot <= 6 ? bare.slice(dot) : ''
     const keep = ext.length + 5
     return [bare.slice(0, bare.length - keep), bare.slice(bare.length - keep) + slash]
+  }
+
+  /**
+   * Input: full (string: the part of a list line that may be cut), room (number: the width it may take), measure
+   *   (function(string): number, the width of a text in the line's font)
+   * Output: string (full when it fits, else its longest start that fits with "…" after it, joined with no space)
+   * Processing: The cut a list line is drawn with (fitLists): "cancelAllSch…" right before its kept end "Async.ts",
+   *   instead of the page's own ellipsis, which leaves a blank of up to a letter between the "…" and the end.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function cutToFit(full, room, measure) {
+    const text = String(full || '')
+    if (measure(text) <= room + 0.01) return text
+    let lo = 0, hi = text.length
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (measure(text.slice(0, mid).trimEnd() + '…') <= room + 0.01) lo = mid; else hi = mid - 1 }
+    return text.slice(0, lo).trimEnd() + '…'
+  }
+
+  let fitCtx = null, fitWatch = null, fitQueued = false
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Cuts every folder list line drawn in two parts (keepEnds) to the room its line has, measured in its
+   *   own font (cutToFit), so the "…" sits right against the kept end ("cancelAllSch…Async.ts"); the full name stays
+   *   the line's tooltip. A list is cut again only when its font size or width changed (zooming out past the 11.5px
+   *   floor changes the font, sections.css); the page's own ellipsis stays as the fallback.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function fitLists() {
+    fitQueued = false
+    if (typeof document === 'undefined' || !document.querySelectorAll) return
+    const world = document.getElementById('canvas-world')
+    if (world && !fitWatch && typeof MutationObserver === 'function') {
+      // The camera writes --z on the world's style: a zoom may move the list font across its floor.
+      fitWatch = new MutationObserver(queueFitLists)
+      fitWatch.observe(world, { attributes: true, attributeFilter: ['style'] })
+    }
+    fitCtx ||= document.createElement('canvas').getContext?.('2d')
+    if (!fitCtx) return
+    for (const ul of document.querySelectorAll('.whole-card .wc-kids')) {
+      const first = ul.querySelector('.wc-h')
+      if (!first) continue
+      const cs = getComputedStyle(first), font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, w = ul.clientWidth
+      if (ul.dataset.fitFont === font && Number(ul.dataset.fitW) === w) continue
+      ul.dataset.fitFont = font; ul.dataset.fitW = String(w)
+      fitCtx.font = font
+      if ('letterSpacing' in fitCtx) fitCtx.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing
+      // A little slack (8% of a letter's height, at least 1px): the page lays text out a hair wider than the canvas measures.
+      const measure = t => fitCtx.measureText(t).width, slack = Math.max(1, parseFloat(cs.fontSize) * 0.08)
+      for (const li of ul.children) {
+        const head = li.querySelector('.wc-h'), tail = li.querySelector('.wc-t')
+        if (!head || !tail) continue
+        head.dataset.full ??= head.textContent
+        head.textContent = cutToFit(head.dataset.full, li.clientWidth - measure(tail.textContent) - slack, measure)
+      }
+    }
+  }
+
+  /**
+   * Input: none  Output: void  Processing: fitLists on the next frame (once, however many times it is asked for).
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  function queueFitLists() {
+    if (fitQueued || typeof requestAnimationFrame !== 'function') return
+    fitQueued = true
+    requestAnimationFrame(fitLists)
   }
 
   /**
@@ -792,8 +862,9 @@
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
     // Every entry is listed; the list wraps the ones that do not fit into a column outside the card (sections.css), so
     // no line is ever drawn half cut, and the count beside the name says how many there are.
-    // A name too long for the line is cut in the middle (keepEnds: "cancelAllSchedul…Async.ts"), not at its end.
+    // A name too long for the line is cut in the middle (keepEnds, then fitLists: "cancelAllSch…Async.ts"), not at its end.
     const line = k => { const [head, tail] = keepEnds(`${shortName(k)}${k.kind === 'folder' ? '/' : ''}`); return `<li title="${h.esc(shortName(k))}"><span class="wc-h">${h.esc(head)}</span>${tail ? `<span class="wc-t">${h.esc(tail)}</span>` : ''}</li>` }
+    if (kids.length) queueFitLists() // cut long lines to their room once the card is on the page
     const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(line).join('')}</ul>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
@@ -857,19 +928,24 @@
     const boxes = new Map(ids.map(id => [id, rectOf(id)]))
     const obstacles = [...new Map([...boxes, ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([id, it]) => [id, it.rect]) : [])]).values(), ...extra]
     const m = marginOf(obstacles, frame), block = m * 0.9
-    const uniq = list => [...new Set(list.map(v => Math.round(v * 10) / 10))].sort((a, b) => a - b)
+    // Lines closer than half a unit are one line: two of them a hair apart made arrows jog 0.1 between them, and the
+    // rounded corners drew each jog as a small kink.
+    const uniq = list => list.map(v => Math.round(v * 10) / 10).sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] >= 0.5)
     // The middle of each gap between two cards that face each other is a line too: an arrow passing between them runs
-    // down the middle instead of grazing one of them.
+    // down the middle instead of grazing one of them. A section header counts: the lane between it and a row of cards
+    // under it gets its middle line as well.
     const mids = [[], []]
-    const cardList = [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : [])]
+    const cardList = [...boxes.values(), ...(window.PlovaneWhiteboard ? [...window.PlovaneWhiteboard.items].filter(([, it]) => it.level === 1).map(([, it]) => it.rect) : []), ...extra]
     for (const a of cardList) for (const b of cardList) {
       if (a === b) continue
       const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
       if (oy > 0 && b.x > a.x + a.w + 2 * m) mids[0].push((a.x + a.w + b.x) / 2)
       if (ox > 0 && b.y > a.y + a.h + 2 * m) mids[1].push((a.y + a.h + b.y) / 2)
     }
-    const xs = uniq([...obstacles.flatMap(r => [r.x - m, r.x + r.w + m]), ...[...boxes.values()].map(r => r.x + r.w / 2), ...mids[0], m, frame.w - m])
-    const ys = uniq([...obstacles.flatMap(r => [r.y - m, r.y + r.h + m]), ...[...boxes.values()].map(r => r.y + r.h / 2), ...mids[1], m, frame.h - m])
+    // Each box's side has three doors (PORTS: its middle and a quarter either side of it), each on a line of the grid.
+    const portsOf = (r, f) => PORTS.map(p => r[f ? 'y' : 'x'] + r[f ? 'h' : 'w'] * p)
+    const xs = uniq([...obstacles.flatMap(r => [r.x - m, r.x + r.w + m]), ...[...boxes.values()].flatMap(r => portsOf(r, 0)), ...mids[0], m, frame.w - m])
+    const ys = uniq([...obstacles.flatMap(r => [r.y - m, r.y + r.h + m]), ...[...boxes.values()].flatMap(r => portsOf(r, 1)), ...mids[1], m, frame.h - m])
     const X = xs.length, Y = ys.length, at = (i, j) => i * Y + j
     const inside = (x, y) => obstacles.some(r => x > r.x - block && x < r.x + r.w + block && y > r.y - block && y < r.y + r.h + block)
     const free = new Uint8Array(X * Y)
@@ -880,15 +956,27 @@
       if (i + 1 < X && free[at(i, j)] && free[at(i + 1, j)] && !inside((xs[i] + xs[i + 1]) / 2, ys[j])) hOpen[at(i, j)] = 1
       if (j + 1 < Y && free[at(i, j)] && free[at(i, j + 1)] && !inside(xs[i], (ys[j] + ys[j + 1]) / 2)) vOpen[at(i, j)] = 1
     }
-    const ix = v => xs.indexOf(Math.round(v * 10) / 10), iy = v => ys.indexOf(Math.round(v * 10) / 10)
-    // The four doors of a box: the side's middle, and the free point just outside it.
-    const doors = r => [
-      { side: 0, port: [r.x + r.w, r.y + r.h / 2], node: [ix(r.x + r.w + m), iy(r.y + r.h / 2)], dir: 0 },
-      { side: 1, port: [r.x + r.w / 2, r.y + r.h], node: [ix(r.x + r.w / 2), iy(r.y + r.h + m)], dir: 1 },
-      { side: 2, port: [r.x, r.y + r.h / 2], node: [ix(r.x - m), iy(r.y + r.h / 2)], dir: 2 },
-      { side: 3, port: [r.x + r.w / 2, r.y], node: [ix(r.x + r.w / 2), iy(r.y - m)], dir: 3 },
-    ].filter(d => d.node[0] >= 0 && d.node[1] >= 0 && free[at(d.node[0], d.node[1])])
-    const used = new Map(), STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]], bend = m * 4
+    // The line at v (the nearest, when lines were merged), or -1.
+    const near = (list, v) => { let lo = 0, hi = list.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] < v) lo = mid + 1; else hi = mid } const k = lo > 0 && v - list[lo - 1] < list[lo] - v ? lo - 1 : lo; return list.length && Math.abs(list[k] - v) < 0.6 ? k : -1 }
+    const ix = v => near(xs, v), iy = v => near(ys, v)
+    // The doors of a box: on each side its middle and a quarter either side (PORTS), each with the free point just
+    // outside it; a door off the middle costs a little (cost), so an arrow uses one only to stay off another arrow's.
+    const doors = (r, id) => PORTS.flatMap((p, k) => {
+      const x = r.x + r.w * p, y = r.y + r.h * p, cost = k === 1 ? 0 : m * 0.75
+      return [
+        { side: 0, port: [r.x + r.w, y], node: [ix(r.x + r.w + m), iy(y)], dir: 0 },
+        { side: 1, port: [x, r.y + r.h], node: [ix(x), iy(r.y + r.h + m)], dir: 1 },
+        { side: 2, port: [r.x, y], node: [ix(r.x - m), iy(y)], dir: 2 },
+        { side: 3, port: [x, r.y], node: [ix(x), iy(r.y - m)], dir: 3 },
+      ].filter(d => d.node[0] >= 0 && d.node[1] >= 0 && free[at(d.node[0], d.node[1])])
+        // The port sits on its grid line exactly, so the run into it is straight.
+        .map(d => ({ ...d, port: d.side % 2 ? [xs[d.node[0]], d.port[1]] : [d.port[0], ys[d.node[1]]], cost, key: `${id}:${d.side}:${k}`, sideKey: `${id}:${d.side}` }))
+    })
+    // What earlier arrows took: grid runs (sharing one costs its length again, so arrows take their own corridor when
+    // there is one and only share, spread into lanes, when there is none), grid points by direction (crossing another
+    // arrow costs a little), and doors (two arrowheads at one door cost a lot, one more on a side a little).
+    const used = new Map(), crossed = new Map(), doorUse = new Map(), STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]], bend = m * 4
+    const doorCost = d => d.cost + (doorUse.get(d.key) || 0) * m * 8 + (doorUse.get(d.sideKey) || 0) * m
     // A run of grid that passes within HUG_PX (on screen, at the fitted zoom) of a card costs extra for every arrow that
     // does not start or end at that card, so arrows take a line further out when there is one instead of grazing a
     // card they only pass.
@@ -903,22 +991,43 @@
       return ids
     }
     const segKey = (a, b) => a < b ? `${a}-${b}` : `${b}-${a}`
+    // Outside every section's frame (the gap between sections): a run there costs its length again, so an arrow stays in
+    // its section when it can instead of running along under the frame's edge.
+    const frames = extra.map(r => r.frame).filter(Boolean)
+    const outside = (x, y) => frames.length > 0 && !frames.some(f => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h)
+    // Whether the run (i,j)-(ni,nj) lies beside one an earlier arrow took, on the next grid line over and closer than
+    // two lanes: two arrows running side by side read as one, so a run there costs half its length again.
+    const lane = LANE_PX / fitScaleOf(frame)
+    const besides = (i, j, ni, nj, across) => [-1, 1].some(s => {
+      if (across) { const k = j + s; return k >= 0 && k < Y && Math.abs(ys[k] - ys[j]) < lane * 2 && used.has(segKey(at(i, k), at(ni, k))) }
+      const k = i + s; return k >= 0 && k < X && Math.abs(xs[k] - xs[i]) < lane * 2 && used.has(segKey(at(k, j), at(k, nj)))
+    })
     const routed = []
     // Shown arrows first and shortest first, so long arrows go around what is already drawn.
     const order = edges.map((e, k) => ({ e, k, A: boxes.get(e.s), B: boxes.get(e.t) }))
       .sort((p, q) => quiet(p.e) - quiet(q.e) || Math.hypot(p.A.x - p.B.x, p.A.y - p.B.y) - Math.hypot(q.A.x - q.B.x, q.A.y - q.B.y))
     for (const { e, A, B } of order) {
-      const starts = doors(A), ends = doors(B)
+      const starts = doors(A, e.s), ends = doors(B, e.t)
       if (!starts.length || !ends.length) continue
-      const goal = new Map(ends.map(d => [at(...d.node), d]))
+      // Reaching a door's grid point is not the end: going in through the door (a turn when the route arrives along the
+      // side, plus what the door costs) is one more step, so the cheapest way in wins, not the first door reached.
+      const goal = new Map()
+      ends.forEach((d, n) => { const key = at(...d.node); if (!goal.has(key)) goal.set(key, []); goal.get(key).push(n) })
       const best = new Map(), from = new Map(), open = heap()
       const tx = B.x + B.w / 2, ty = B.y + B.h / 2
-      const h = (i, j) => Math.abs(xs[i] - tx) + Math.abs(ys[j] - ty)
-      for (const d of starts) { const k = at(...d.node) * 4 + d.dir, g = m; best.set(k, g); from.set(k, { door: d }); open.push(g + h(...d.node), k) }
+      // Distance to the nearest door's point: never more than what is left, so A* still finds the cheapest route.
+      const h = (i, j) => Math.min(...ends.map(d => Math.abs(xs[i] - xs[d.node[0]]) + Math.abs(ys[j] - ys[d.node[1]])))
+      for (const d of starts) { const k = at(...d.node) * 4 + d.dir, g = m + doorCost(d); if (g < (best.get(k) ?? Infinity)) { best.set(k, g); from.set(k, { door: d }); open.push(g + h(...d.node), k) } }
       let found = null, guard = 0
+      const DONE = 1 << 30
       while (open.size && guard++ < 60000) {
-        const k = open.pop(), node = k >> 2, dir = k & 3, g = best.get(k), i = Math.floor(node / Y), j = node % Y
-        if (goal.has(node)) { found = { k, door: goal.get(node) }; break }
+        const k = open.pop()
+        if (k >= DONE) { const f = from.get(k); found = { k: f.k, door: ends[k - DONE] }; break }
+        const node = k >> 2, dir = k & 3, g = best.get(k), i = Math.floor(node / Y), j = node % Y
+        for (const n of goal.get(node) || []) {
+          const d = ends[n], g2 = g + (dir !== (d.dir + 2) % 4 ? bend : 0) + doorCost(d), nk = DONE + n
+          if (g2 < (best.get(nk) ?? Infinity)) { best.set(nk, g2); from.set(nk, { k }); open.push(g2, nk) }
+        }
         for (let nd = 0; nd < 4; nd++) {
           if (nd === (dir + 2) % 4) continue
           const [di, dj] = STEP[nd], ni = i + di, nj = j + dj
@@ -927,7 +1036,9 @@
           if (!ok) continue
           const nn = at(ni, nj), len = Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j])
           const grazes = hugging(Math.min(i, ni), Math.min(j, nj), Math.max(i, ni), Math.max(j, nj)).some(id => id !== e.s && id !== e.t)
-          const g2 = g + len + (nd !== dir ? bend : 0) + (used.get(segKey(node, nn)) || 0) * m * 1.5 + (grazes ? len * 0.5 + m : 0)
+          const shared = used.get(segKey(node, nn)) || 0, axis = di ? 1 : 2, across = (crossed.get(nn) || 0) & ~axis
+          const close = !shared && besides(i, j, ni, nj, di), out = outside((xs[i] + xs[ni]) / 2, (ys[j] + ys[nj]) / 2)
+          const g2 = g + len + (nd !== dir ? bend : 0) + (shared ? shared * (len + m * 1.5) : 0) + (close ? len * 0.5 : 0) + (across ? m * 1.5 : 0) + (grazes ? len * 0.5 + m : 0) + (out ? len : 0)
           const nk = nn * 4 + nd
           if (g2 < (best.get(nk) ?? Infinity)) { best.set(nk, g2); from.set(nk, { k }); open.push(g2 + h(ni, nj), nk) }
         }
@@ -936,14 +1047,18 @@
       const nodes = []
       let k = found.k, first = null
       while (k != null) { const node = k >> 2; nodes.unshift(node); const f = from.get(k); if (f.door) { first = f.door; break } k = f.k }
-      for (let n = 1; n < nodes.length; n++) used.set(segKey(nodes[n - 1], nodes[n]), (used.get(segKey(nodes[n - 1], nodes[n])) || 0) + 1)
+      for (let n = 1; n < nodes.length; n++) {
+        const a = nodes[n - 1], b = nodes[n], axis = Math.floor(a / Y) !== Math.floor(b / Y) ? 1 : 2
+        used.set(segKey(a, b), (used.get(segKey(a, b)) || 0) + 1)
+        for (const q of [a, b]) crossed.set(q, (crossed.get(q) || 0) | axis)
+      }
+      for (const d of [first, found.door]) for (const key of [d.key, d.sideKey]) doorUse.set(key, (doorUse.get(key) || 0) + 1)
       const pts = [first.port, ...nodes.map(n => [xs[Math.floor(n / Y)], ys[n % Y]]), found.door.port]
       routed.push({ e, pts: simplify(pts) })
     }
     repaintLabels()
     // Arrows sharing a corridor go side by side, LANE_PX apart on screen when the level fits the window (closer if
     // the bundle would come nearer a card than a quarter of the margin).
-    const lane = LANE_PX / fitScaleOf(frame)
     A.assignLanes(routed, lane, { maxSpread: m * 1.5, tol: Math.min(lane, m) * 0.5 })
     routed.forEach(r => { r.pts = simplify(r.pts.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])) })
     // Labels are sized to read at least LABEL_PX on screen when this level is fitted to the window (lod.js hides
@@ -1038,6 +1153,7 @@
 
   const DETAIL_SIZE = 0.66 // the small print under an arrow's label, as a share of the label's size
   const LABEL_PX = 12.5 // an arrow label's size on screen when its level is fitted to the window
+  const PORTS = [0.25, 0.5, 0.75] // where on a box's side an arrow may meet it: the middle, or a quarter either side
   const HUG_PX = 8 // an arrow passing a card it does not start or end at keeps at least this far from it when it can
   const LANE_PX = 10 // the gap between arrows sharing a corridor, on screen when the level is fitted to the window
 
@@ -1168,5 +1284,5 @@
     window.PlovaneWhiteboard?.flyTo(go.dataset.sectionGo)
   }, true)
 
-  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, wordBreaks, headerSub, keepEnds }
+  window.PlovaneSections = { layout, arrows, tiers, quotas, wrapsName, rowWidths, titleNeed, giveRoom, moveRoom, tailPath, collapseChains, shortName, slashBreaks, wordBreaks, headerSub, keepEnds, cutToFit, fitLists }
 })()
