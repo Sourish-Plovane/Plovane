@@ -13,7 +13,9 @@ Date: 2026-11-14
   // The server writes the person's token into this page; every API call sends it.
   const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || '';
   const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  // Never the still copy of the old level drawn during a zoom (ghostWorld keeps its #blocks id: lod.css, sections.css and
+  // whiteboard.css style cards through #blocks, so without it the copy would redraw differently mid-blend).
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)].filter(e => !e.closest('.wb-ghost'));
   document.body.append($('#autocomplete'));
   // Whiteboards (#72): every .plo file in the project is one. The page always opens on the main one,
   // whiteboard.plo; the arrow beside its tab shows the others.
@@ -516,6 +518,87 @@ Date: 2026-11-14
    * Date: 2026-12-14
    */
   function actorName(actor){return actor==='plovane'?'Atlas':actor}
+  let cardZoom=0;  // the zoom an inner level is fitted at (render sets it while drawing one): cardHTML sizes titles and briefs for it
+  /**
+   * Input: name (string: a card's title), w (number: the card's width), z (number: the level's fitted zoom)
+   * Output: number (font size, board units)
+   * Processing: A title drawn about 14.5px on screen at the fitted zoom, but no bigger than lets its longest piece (split
+   *   at "_", "-", "." and camelCase, as lod.js breaks titles) fit the card's width, so a word is never cut.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function titleFont(name,w,z){const piece=Math.max(4,...String(name||'').split(/\s+|(?<=[_\-])|(?=\.)|(?<=[a-z0-9])(?=[A-Z])/).map(p=>p.length));return Math.min(14.5/z,w*.86/(Math.min(piece,18)*.62))}
+  /**
+   * Input: lines (string[]: a file's code)
+   * Output: string[] (names)
+   * Processing: The file's outermost definitions (def, class, function, fn, func, fun, struct…, or a const bound to an
+   *   arrow function), each once, public names before _private ones; text inside Python docstrings is skipped.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function topDefs(lines){const DEF=/^(\s*)(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:(?:public|private|protected|internal|static|abstract|final|open|override|suspend|inline|data|sealed)\s+)*(?:async\s+)?(?:def|class|function\*?|fn|func|fun|interface|struct|enum|trait|object)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/,ARROW=/^(\s*)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/;
+    const found=[];let doc=false;for(const l of lines||[]){const q=(l.match(/"""|'''/g)||[]).length%2;if(doc){if(q)doc=false;continue}if(q){doc=true;continue}const m=DEF.exec(l)||ARROW.exec(l);if(m)found.push([m[1].replace(/\t/g,'    ').length,m[2]])}
+    if(!found.length)return [];const min=Math.min(...found.map(f=>f[0])),seen=new Set(),names=found.filter(f=>f[0]===min&&!seen.has(f[1])&&seen.add(f[1])).map(f=>f[1]);return names.filter(n=>!n.startsWith('_')).concat(names.filter(n=>n.startsWith('_')))}
+  /**
+   * Input: b (object), r (object: the card), font (number: its title size), z (number: the level's fitted zoom),
+   *   lines (string[] | null: its code, once fetched), kids (object[] | null: its children, for a folder or group)
+   * Output: {head: number (the title band's height), style: string (CSS variables for the card), html: string}
+   * Processing: What a file or function card on an inner level shows instead of a code preview too small to read: its
+   *   whole summary (up to 4 lines, 5 above a signature) and, for a file, its top-level functions and classes as name chips, as many as fit
+   *   ("+N more" after), or for a function its signature, or for a card whose preview tiles would be too small (kids
+   *   given) the names of what it holds; all text about 12.5px on screen at the fitted zoom.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  /**
+   * Input: name (string), font (number), w (number: the title line's width, same units)
+   * Output: number (1 to 3)
+   * Processing: How many lines a card title takes beside its icon (about 1.8em), broken as the page breaks it: a name
+   *   with spaces at its spaces, a one-word name between its pieces (lod.js breakPieces); about 0.56em a bold letter.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function titleLines(name,font,w){const t=String(name||''),pieces=/\s/.test(t)?t.split(/(?<=\s)/):(window.PlovaneLod?.breakPieces?window.PlovaneLod.breakPieces(t):[t]);let lines=1,x=1.8*font;
+    for(const p of pieces){const pw=p.trimEnd().length*.56*font;if(x+pw>w&&x>1.8*font+1e-6){lines++;x=0}x+=p.length*.56*font}return Math.min(3,lines)}
+  /**
+   * Input: lines (string[]: a function's code)
+   * Output: string
+   * Processing: Its parameters and return type as written, "(message: str, secret=False) -> str": the definition line
+   *   (decorators and comments skipped) joined with the lines it runs on to until its brackets close, from its first "(";
+   *   the trailing ":" or "{" goes.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function signatureOf(lines){const at=lines.findIndex(l=>l.trim()&&!/^\s*(@|#|\/\/|\/\*|\*)/.test(l));if(at<0)return '';let text='',depth=0;
+    for(const l of lines.slice(at,at+8)){text+=(text?' ':'')+l.trim();for(const c of l){if('(['.includes(c))depth++;else if(')]'.includes(c))depth--}if(depth<=0&&text.includes('('))break}
+    const open=text.indexOf('(');return (open<0?text:text.slice(open)).replace(/\s+/g,' ').replace(/\s*(=>)?\s*[:{]?\s*$/,'').replace(/\(\s+/g,'(').replace(/,?\s*\)/g,')')}
+  /**
+   * Input: kids (object[]: a card's children), inner (object: the box below its title), z (number: the level's fitted zoom)
+   * Output: boolean
+   * Processing: Whether every preview tile's title would be drawn at least 11.5px on screen at that zoom (lod.js
+   *   titleFit, as lod.js sizes tiles); one too small and lod.js hides them all, so the card shows a brief instead.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
+   */
+  function tilesReadable(kids,inner,z){const T=window.PlovaneLod?.titleFit;if(!T)return true;const cells=cellsOf(kids,inner);
+    return cells.length===kids.length&&cells.every((c,i)=>{const name=String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(kids[i]):kids[i].name||kids[i].id),word=Math.max(0,...name.split(/\s+/).map(t=>t.length));return T(c.w,c.h,name.length,Math.min(c.w*.075,c.h*.24),word)*z>=11.5})}
+  function briefHTML(b,r,font,z,lines,kids=null){const S=12.5/z,pad=font*.8,title=b.meta?.chain?b.meta.chain.name:b.name||b.id,inW=r.w-2*pad,head=font*(.55+1.22*titleLines(title,font,inW)),H=r.h-head-S*.6-pad*.6,lineH=S*1.4;
+    const sum=String(cardSum(b)||'').replace(/``?/g,''),isFile=b.kind==='file'&&!kids,defs=kids?kids.map(k=>String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(k):k.name||k.id)):isFile?topDefs(lines):[],sig=!isFile&&!kids&&lines?signatureOf(lines):'';
+    const perLine=Math.max(8,inW/(S*.5)),sumNeed=sum?Math.ceil(sum.length/perLine):0,sumLines=Math.max(0,Math.min(sumNeed,kids?2:defs.length?3:Math.max(sig?2:1,Math.floor((H-(sig?2*lineH+S*.5:0))/lineH)),sig?5:4,Math.floor(H/lineH)));
+    let out=sum&&sumLines?`<p style="-webkit-line-clamp:${sumLines}">${esc(sum)}</p>`:'';const room=H-sumLines*lineH-(sum&&sumLines?S*.5:0);
+    if(sig&&room>=lineH)out+=`<pre style="-webkit-line-clamp:${Math.min(3,Math.floor(room/lineH))}">${esc(sig)}</pre>`;
+    if(defs.length&&room>=S*1.75+2){const chipH=S*1.75+2,gap=S*.35,rows=Math.floor((room+gap)/(chipH+gap)),label=kids?`${defs.length} inside`:`${defs.length} definition${defs.length===1?'':'s'}`,cw=n=>(String(n).length*.6+1.1)*S,more=k=>`+${k} more`;
+      let row=0,x=cw(label)/1.15+gap,shown=0;  // the label is drawn in the UI font, a little narrower than the chips
+      for(const n of defs){if(rows<1)break;const w=cw(n),left=defs.length-shown-1,tail=left?cw(more(left))+gap:0;
+        if(x+w+tail<=inW){x+=w+gap;shown++;continue}
+        if(row+1<rows&&w<=inW){row++;x=w+gap;shown++;continue}
+        break}
+      // the last row must still hold "+N more": take chips back until it does
+      while(shown<defs.length&&shown>0&&x+cw(more(defs.length-shown))>inW){shown--;x-=cw(defs[shown])+gap}
+      out+=`<div class="nb-fns" style="max-height:${Math.max(chipH,room)}px"><span class="nb-label">${label}</span>${defs.slice(0,shown).map(n=>`<code>${esc(n)}</code>`).join('')}${shown&&shown<defs.length?`<span class="nb-more">${more(defs.length-shown)}</span>`:''}</div>`}
+    else if(isFile&&lines&&!defs.length&&room>=lineH)out+=`<div class="nb-fns"><span class="nb-label">${lines.length} line${lines.length===1?'':'s'}, no functions</span></div>`;
+    if(!out)out=`<p class="nb-muted">${lines?`${lines.length} lines`:'Loading…'}</p>`;
+    return {head,style:`--nb-min:${12.2/z}px;`,html:`<div class="nest-brief" style="margin:${S*.6}px ${pad}px ${pad*.6}px;font-size:${S}px">${out}</div>`}}
   /**
    * Input: b (object), r (object)
    * Output: string
@@ -525,13 +608,18 @@ Date: 2026-11-14
    * Changed by: Claude
    * Date: 2026-12-22
    */
-  function cardHTML(b,r){const leafFn=fnLeaf(b),inner=leafFn?{...innerOf(r),head:r.h}:innerOf(r),font=leafFn?Math.min(r.w*.06,r.h*.16):inner.head*.34,kids=childrenOf(b.id);let inside='';
-    if(leafFn);
+  function cardHTML(b,r){let leafFn=fnLeaf(b);const kids=childrenOf(b.id),title=b.meta?.chain?b.meta.chain.name:b.name||b.id;let inner=leafFn?{...innerOf(r),head:r.h}:innerOf(r),font=leafFn?Math.min(r.w*.06,r.h*.16):inner.head*.34,inside='',brief=null;
+    if(cardZoom&&leafFn&&codeSource(b)){leafFn=false;inner=innerOf(r);font=inner.head*.34}  // a function card in a grid cell shows its summary and signature (briefHTML), not a lone title
+    if(cardZoom&&!leafFn){font=Math.max(font,titleFont(title,r.w,cardZoom));const src=!kids.length&&codeSource(b),lines=src?codeLines(src):null;
+      if(src&&codeMetrics(inner,lines?lines.length:0).font*cardZoom<11)brief=briefHTML(b,r,font,cardZoom,lines);
+      else if(kids.length&&!tilesReadable(kids,{...inner,y:r.y+Math.max(inner.head,font*2.9),h:r.h-Math.max(inner.head,font*2.9)},cardZoom))brief=briefHTML(b,r,font,cardZoom,null,kids);
+      const head=brief?brief.head:Math.max(inner.head,font*(kids.length?2.9:1.9));if(head!==inner.head)inner={x:r.x,y:r.y+head,w:r.w,h:r.h-head,head}}
+    if(leafFn||brief);
     else if(kids.length)cellsOf(kids,inner).forEach((cell,i)=>{inside+=tileHTML(kids[i],cell);nest.items.set(kids[i].id,{level:2,rect:cell,parent:b.id})});
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b),w=window.PlovaneWidgets?.forBlock(b.id,font)||{cls:'',style:'',html:''};
-    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn?' has-tiles':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.meta?.chain?b.meta.chain.name:b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(cardSum(b)||b.kind)}</small>${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${w.html}</article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card${leafFn?' fn-leaf':''}${kids.length&&!leafFn&&!brief?' has-tiles':''}${brief?' has-brief':''} ${state.selected===b.id?'selected':''}${o.cls}${w.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}${w.style}${brief?brief.style:''}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="${brief?'':`height:${inner.head}px;`}font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(title)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}${brief?'':`<small>${esc(cardSum(b)||b.kind)}</small>`}${cardSum(b)?`<span class="nest-sum">${esc(cardSum(b))}</span>`:''}</header>${brief?brief.html:''}${w.html}</article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -557,7 +645,8 @@ Date: 2026-11-14
       const s=window.PlovaneSections.layout(kids,frame,inner,{childrenOf,cardHTML,esc,iconOf,summaryOf,badgeOf,overlayOf,fit:(id,list,max)=>ensureGroups(rawBlocks()).fit?.(id,list,max)||list,edgesAmong:levelEdges},edges);top.h=frame.h=Math.max(top.base,s.height);s.cards.forEach(c=>nest.items.set(c.id,{level:1,rect:c.rect}));nest.sectionHeaders=s.headers;html+=s.html}
     else if(kids.length&&kids.every(fnLeaf)){const c=compactCells(kids,top.w);top.h=frame.h=c.h;top.compact=true;inner=innerOf(frame);c.cells.forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
     else if(kids.length){if(window.PlovaneLayout?.levelHeight){top.h=frame.h=window.PlovaneLayout.levelHeight(top.w,roomOf());inner=innerOf(frame)}  // shaped like the window, not the card clicked (layout.js)
-      cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}
+      const R=roomOf();cardZoom=Math.min(R.w/top.w,R.h/top.h);  // the zoom fit() draws this level at: cardHTML sizes titles and briefs for it
+      try{cellsOf(kids,inner).forEach((cell,i)=>{nest.items.set(kids[i].id,{level:1,rect:cell});html+=cardHTML(kids[i],cell)})}finally{cardZoom=0}}
     else html+=`<div class="nest-empty big" style="left:0;top:${frame.h*.42}px;width:${frame.w}px;font-size:${frame.w/55}px">${fnWait?'Reading its functions…':focus?'Nothing inside this block yet.<br><button data-action="generate-blocks">✦ Generate blocks with AI</button>':state.emptyProject?`This folder has no code yet.<div class="empty-steps">Start by <button data-action="new-file">＋ creating a file</button>, or describe what to build in the box below and press ↑.<br><small>Already have code somewhere else? Open that folder instead: <code>plovane open --dir &lt;folder&gt;</code></small></div>`:tabs.active===MAIN_BOARD?'':'No project files on the board yet.<br><button data-action="import">Import project files</button>'}</div>`;
     top.leaf=!!leafCode;$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Double-click a block to open it';
@@ -738,12 +827,13 @@ Date: 2026-11-14
   /**
    * Input: ghost (Element), m (map), parts (array), from, to (cameras; to null: the wheel drives it), anchor, progress
    * Output: void
-   * Processing: Start the blend; at its end the ghost goes and the camera rests on the fitted level.
+   * Processing: Start the blend; at its end the ghost goes and the camera rests on the level as fitted then (not as at
+   *   the start: a file's function cards arriving mid-blend change the level's height).
    * Changed by: Claude
    * Date: 2026-12-22
    */
   function runBlend(ghost,sync,spec){const world=$('#canvas-world');world.classList.add('wb-blending');nest.blendSync=()=>sync(ghost);
-    const b=window.PlovaneBlend.run({...spec,setCamera:c=>{state.x=c.x;state.y=c.y;state.scale=c.scale;applyCamera()},onEnd(){ghost.remove();world.style.zIndex='';world.classList.remove('wb-blending');nest.blendSync=null;if(nest.blend===b)nest.blend=null;if(spec.to){Object.assign(state,spec.to);state.fitted=true}applyCamera()}});
+    const b=window.PlovaneBlend.run({...spec,setCamera:c=>{state.x=c.x;state.y=c.y;state.scale=c.scale;applyCamera()},onEnd(){ghost.remove();world.style.zIndex='';world.classList.remove('wb-blending');nest.blendSync=null;if(nest.blend===b)nest.blend=null;if(spec.to){Object.assign(state,fitGoal());state.fitted=true}applyCamera()}});  // the fit as of now: a level whose cards came in mid-blend (a file's functions) is taller or shorter than when it began
     b.follow=!spec.to;nest.blend=b.active()?b:null;applyCamera()}
   /**
    * Input: id (string: a level-1 card), it (its item)
@@ -1143,7 +1233,7 @@ Date: 2026-11-14
   async function refresh(){const asked=tabs.active;try{const fresh=await boardOfTab();if(!fresh)return await autoImport()?refresh():true;const whose=`${fresh.project||''}|${asked}`;if(refresh.whose&&refresh.whose!==whose)forgetGroups();refresh.whose=whose;state.data=fresh;state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;const importing=autoImport.started?null:autoImport();try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();
       // The board shows as soon as it is read; the project sync (POST explorer, seconds on a big project) runs behind it and
       // redraws when done. Only a board with nothing on it yet keeps the loading card, saying what is happening.
-      const empty=!Object.keys(rawBlocks()).length;if(importing&&empty)boardLoading('Drawing your project from its code…');else boardLoading(false);
+      const empty=!Object.keys(rawBlocks()).length;if(!(importing&&empty))boardLoading(false);  // autoImport words the card only when the sync is slow (not for an unchanged project); a stale reply (data.stale) is drawn like any other
       if(importing)importing.then(async ok=>{if(ok&&tabs.active===asked){await refresh();if(empty)fit()}else boardLoading(false)});return true}catch(e){if(tabs.active!==asked)return false;const ofTab=d=>d&&(!d.file||d.file===tabs.active)?d:null;let cached=state.data&&!state.demo?ofTab(state.data):null;if(!cached){try{cached=ofTab(JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null'))}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
   /**
    * Input: on (boolean)
@@ -1292,10 +1382,11 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   let lastViewport={w:0,h:0};new ResizeObserver(()=>{viewCache={w:viewport.clientWidth||1000,h:viewport.clientHeight||600};const v=viewCache;if(Math.abs(v.w-lastViewport.w)<2&&Math.abs(v.h-lastViewport.h)<2)return;lastViewport=v;if(!state.data||state.fitted===false)return;if(nest.stack.length===1)nest.stack=[];render();fit(false)}).observe(viewport);
-  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&document.activeElement!==$('#prompt-input')&&!typing(e.target)){e.preventDefault();$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}/* one key to type a command from the board; the key itself is not typed twice */if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
+  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!typing(e.target)){e.preventDefault();history(e.key.toLowerCase()==='y'||e.shiftKey?'redo':'undo')}if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&document.activeElement!==$('#prompt-input')&&!typing(e.target)){e.preventDefault();$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}/* one key to type a command from the board; the key itself is not typed twice */if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!typing(e.target)&&!$('#modal').open){e.preventDefault();relax(!document.body.classList.contains('relax'));return}if(e.key==='Escape'&&document.body.classList.contains('relax')){relax(false);return}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){if(nest.stack.length>1&&blendOK())flyBack(nest.stack.length-2);else if(leave())fit(true)}}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('relax'))relax(false)});document.addEventListener('mousemove',relaxIdle,{passive:true});
   const promptHistory=state.history;state.log=promptHistory.slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
   (async()=>{request('commands').then(d=>{state.commands=d.commands||[]},()=>{});await loadBoards();  // the command list loads beside the board, not before it
-  await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
+  await refresh();fit();$('.ex-legend')?.setAttribute('tabindex','0');  // explorer.js's overlay legend is a one-line pill until pointed at or focused (whiteboard.css)
+  if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
 
   /* ---- Live updates, AI agents and connectors ---- */
   /**
@@ -1602,14 +1693,16 @@ Date: 2026-11-14
   function closeMissionControl(){const mc=$('#mission-control');mc.hidden=true;mc.setAttribute('aria-hidden','true');document.body.classList.remove('mission-open')}
   /**
    * Input: none
-   * Output: Promise<boolean>
+   * Output: Promise<boolean> (true: the boards changed, redraw)
    * Processing: Put the project's real folders and files on an empty board, once per project; an empty folder gets first-step help instead.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   *   The loading card says "Drawing your project…" only once the sync has taken 700 ms; a reply with result.unchanged
+   *   (no file changed) draws nothing new: no loading card, no reload of the board list, false.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-22
    */
   // The main whiteboard starts empty: it shows what you and your AI build. The project's folders and files live on the
   // File explorer whiteboard, which the server fills from disk and keeps in step (POST explorer starts that, once).
-  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{boardLoading('Drawing your project from its code…');await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
+  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;const slow=setTimeout(()=>boardLoading('Drawing your project from its code…'),700);try{const data=await request('explorer',{method:'POST'});clearTimeout(slow);if(data?.result?.unchanged){autoImport.failures=0;return false}await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){clearTimeout(slow);autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
   window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),refit(){if(!state.data)return;render();if(state.fitted)fit(false)},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};

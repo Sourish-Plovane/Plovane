@@ -74,7 +74,11 @@ Date: 2026-12-22
   function place() {
     const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight)
     overlay.style.top = `${top}px`
-    panel.style.top = `${top + 12}px`
+    // The panel also starts below the view bar (explorer.js .ex-bar) and the docked Atlas invite, which are drawn above
+    // it: its title and "Read code" were half under them.
+    const A = area.getBoundingClientRect()
+    const below = [...area.querySelectorAll(':scope > .ex-bar, :scope > .vs-invite.vs-docked')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom - A.top)
+    panel.style.top = `${Math.max(top, ...below) + 12}px`
   }
 
   // --------------------------------------------------------------- Trace ----
@@ -515,6 +519,23 @@ Date: 2026-12-22
     if (panel.classList.contains('show')) { e.stopImmediatePropagation(); e.preventDefault(); hide() }
     else if (st.apis) { e.stopImmediatePropagation(); e.preventDefault(); setApis(false) }
   }, true)
+
+  // The code reader and this panel (#3): "Read code" here opens the reader over the panel, and Esc (code-view.js) closes
+  // only the reader; the panel is then shown again with focus on its "Read code" button, so the next Esc closes it.
+  // The reader opened any other way (a function card, quick open) is about something else: the panel behind it goes.
+  let readFromPanel = false, readerWasOpen = false
+  document.addEventListener('click', e => { if (e.target.closest?.('[data-code-read]')) readFromPanel = !!e.target.closest('.op-panel') }, true)
+  setInterval(() => {
+    const reader = $('.code-panel'), isOpen = !!reader && !reader.hidden
+    if (isOpen === readerWasOpen) return
+    readerWasOpen = isOpen
+    if (isOpen) { if (!readFromPanel && panel.classList.contains('show')) hide(); return }
+    if (readFromPanel && st.open && panel.classList.contains('show')) {
+      const back = $('[data-code-read]', panel) || $('[data-op-close]', panel)
+      if (back && !document.activeElement?.closest?.('input, textarea, select, [contenteditable="true"]')) back.focus({ preventScroll: true })
+    }
+    readFromPanel = false
+  }, 120)
 
   // Keep the diagram and an open panel in step with the board as it changes.
   setInterval(() => {
