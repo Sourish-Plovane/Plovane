@@ -7,10 +7,12 @@ Processing: Guards the inner-level card fixes: a file card lists its top-level d
   cutting a word, briefs are drawn only on inner levels (render sets cardZoom); the busy pill moves off the code
   reader's header; Esc after "Read code" returns focus to the card panel; the API legend is a pill in the "+ Blocks"
   row; Esc goes up a level with the same blend as Up; the board's $$ skips the blend's ghost copy; an unchanged project
-  sync draws nothing new; a blend ends on the fit as of its end.
+  sync draws nothing new; a blend ends on the fit as of its end; a definition name too long for its chip is cut in the
+  middle (cutName, briefHTML run with stand-ins) with the full name as a tooltip; on first open the loading card says
+  what is happening (reading files, then laying out N files) and the busy pill never repeats it.
 Run: node frontend/whiteboard/tests/whiteboard-cards.test.js
 Changed by: Claude Opus 5.5
-Date: 2026-12-22
+Date: 2026-12-23
 */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -79,8 +81,43 @@ assert.match(CSS, /body \.ex-legend:not\(:hover\):not\(:focus-within\) \{ left:9
 // -- zoom QA and sync -------------------------------------------------------------------------------------------------
 assert.match(WB, /\{if\(nest\.stack\.length>1&&blendOK\(\)\)flyBack\(nest\.stack\.length-2\);else if\(leave\(\)\)fit\(true\)\}/, 'Esc goes up with the blend');
 assert.match(WB, /const \$\$ = \(s, r = document\) => \[\.\.\.r\.querySelectorAll\(s\)\]\.filter\(e => !e\.closest\('\.wb-ghost'\)\);/);
-assert.match(WB, /if\(data\?\.result\?\.unchanged\)\{autoImport\.failures=0;return false\}await loadBoards\(\)/, 'an unchanged sync skips loadBoards');
-assert.match(WB, /const slow=setTimeout\(\(\)=>boardLoading\('Drawing your project from its code…'\),700\)/);
+assert.match(WB, /if\(data\?\.result\?\.unchanged\)\{autoImport\.failures=0;return false\}\n[^\n]*files_found[^\n]*\n\s*await loadBoards\(\)/, 'an unchanged sync skips loadBoards');
+assert.match(WB, /const slow=setTimeout\(\(\)=>boardLoading\('Reading your project’s files…'\),700\)/);
 assert.match(WB, /if\(spec\.to\)\{Object\.assign\(state,fitGoal\(\)\);state\.fitted=true\}/, 'a blend ends on the fit as of its end');
+
+// -- long definition names cut in the middle, not dropped ----------------------------------------------------------
+const cutName = new Function(`${take('cutName')}\nreturn cutName`)();
+assert.equal(cutName('cancelScheduledNotificationAsync', 21), 'cancelScheduled…Async', 'cut at camelCase boundaries, last piece kept');
+assert.equal(cutName('cancelScheduledNotificationAsync', 40), 'cancelScheduledNotificationAsync', 'a name that fits is kept whole');
+assert.equal(cutName('getHTTPResponseHeaders', 15), 'getHTTP…Headers', 'an acronym is one piece');
+assert.equal(cutName('schedule_notification_async_later', 20), 'schedule…async_later', 'snake_case boundaries, no dangling _');
+assert.equal(cutName('NotificationPermissionsModule.kt', 22), 'Notification…Module.kt', 'a file name keeps its extension');
+assert.equal(cutName('Notification & background', 16), 'Notification…', 'no dangling "&"');
+assert.equal(cutName('averyveryverylongsinglewordname', 14), 'averyvery…name', 'one piece: cut between letters');
+assert.equal(cutName('shortName12345', 5), 'shortName12345', 'never cut a name of 14 characters or fewer');
+assert.equal(cutName('NotificationsPackage', 11), '', 'never cut inside a piece of a name that has pieces');
+assert.equal(cutName('cancelScheduledNotificationAsync', 7), '', 'too narrow for any useful cut');
+for (const [n, m] of [['cancelScheduledNotificationAsync', 16], ['isSecondsPropertyMisusedInCalendarTriggerInput', 30], ['a_b_c_d_e_f_g_h_i_j', 15]]) {
+  const c = cutName(n, m); assert.ok(c.length <= m, `${n} at ${m}: ${c}`);
+}
+
+// briefHTML with stand-ins for its helpers: a file card whose only definition is too long for its row
+const brief = new Function('window', `const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const cardSum=b=>b.summary;${take('topDefs')}\n${take('signatureOf')}\n${take('titleLines')}\n${take('cutName')}\n${take('briefHTML')}\nreturn briefHTML`)(window);
+const file = { kind: 'file', name: 'cancelScheduledNotificationAsync.ts', summary: 'Cancels a single scheduled notification.' };
+const code = ['export default async function cancelScheduledNotificationAsync(identifier: string): Promise<void> {', '}'];
+const narrow = brief(file, { w: 230, h: 150 }, 14, 1, code).html;
+assert.match(narrow, /<code title="cancelScheduledNotificationAsync">cancel[A-Za-z]*…Async<\/code>/, 'the long name shows, cut, with the full name as its tooltip');
+const wide = brief(file, { w: 700, h: 150 }, 14, 1, code).html;
+assert.match(wide, /<span class="nb-label">1 definition<\/span><code>cancelScheduledNotificationAsync<\/code>/, 'a name that fits is whole, no tooltip');
+const tiny = brief(file, { w: 120, h: 150 }, 14, 1, code).html;
+assert.doesNotMatch(tiny, /<code[^>]*>[^<]{0,9}<\/code>/, 'no stub chip under 10 characters');
+
+// -- first open: the loading card says what is happening, the pill never duplicates it -------------------------------
+assert.match(WB, /if\(path==='explorer'\)return 'Reading your project’s files…';/, 'the project sync has a plain label');
+assert.match(WB, /const found=\+data\?\.files_found\|\|0;if\(found\)boardLoading\(`Laying out \$\{found\.toLocaleString\(\)\} file/, 'the reply\'s file count shows while the board is drawn');
+assert.match(WB, /said=labels\.filter\(l=>l!=='Working…'\)/, 'a plain Working… never hides a label that says what is happening');
+assert.match(CSS, /body:has\(\.board-loading:not\(\.done\)\) \.busy-pill \{ display:none; \}/);
+assert.match(CSS, /\.canvas-viewport:has\(> \.board-loading:not\(\.done\)\) > \.ex-start \{ visibility:hidden; \}/);
 
 console.log('whiteboard cards ok');

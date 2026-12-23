@@ -90,22 +90,24 @@ Date: 2026-11-14
   /**
    * Input: path (string), options (object)
    * Output: string|null
-   * Processing: What a slow call is doing, in words, or null for calls that never need a busy pill.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: What a slow call is doing, in words, or null for calls that never need a busy pill; the project sync
+   *   (POST explorer) reads "Reading your project's files…" (the pill is hidden while the board's loading card is up).
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
    */
-  function busyLabel(path,options){if(!options.method||options.method==='GET')return path.startsWith('library')?'Loading the code library…':null;let body={};try{body=JSON.parse(options.body||'{}')}catch(_){}
+  function busyLabel(path,options){if(!options.method||options.method==='GET')return path.startsWith('library')?'Loading the code library…':null;if(path==='explorer')return 'Reading your project’s files…';let body={};try{body=JSON.parse(options.body||'{}')}catch(_){}
     const text=String(body.command||body.op||'');const words=[[/^\/project import|project\.import/,'Importing your project…'],[/--provider|\bask\b|explain|\bai /,'Asking the AI…'],[/^\/summary|code\.summary/,'Writing file summaries…'],[/^\/translate|code\.translate/,'Turning code into English…'],[/^\/board make/,'Building the whiteboard…'],[/^\/frontend start/,'Starting your app…'],[/^\/(security scan|endpoint scan)/,'Scanning the code…'],[/^\/(find|search|library)|library\./,'Searching the code library (the first search loads it, about 10 s)…'],[/^\/blocks|code\.blocks|generate/,'Breaking the code into blocks…']];
     for(const [re,label] of words)if(re.test(text))return label;return 'Working…'}
   /**
    * Input: label (string), delta (number)
    * Output: void
-   * Processing: Show or hide the busy pill; several slow calls at once show the newest.
-   * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Processing: Show or hide the busy pill; several slow calls at once show the newest that says what it does (a plain
+   *   "Working…" only when none does: calls queued behind the project sync must not hide "Reading your project's files…").
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
    */
   function busy(label,delta){busyNow.set(label,(busyNow.get(label)||0)+delta);if(busyNow.get(label)<=0)busyNow.delete(label);let pill=$('#busy');if(!pill){pill=document.createElement('div');pill.id='busy';pill.className='busy-pill';pill.setAttribute('role','status');document.body.append(pill)}
-    const labels=[...busyNow.keys()];pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc(labels[labels.length-1])}`}
+    const labels=[...busyNow.keys()],said=labels.filter(l=>l!=='Working…');pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc((said.length?said:labels).pop())}`}
   /**
    * Input: text (string), error (boolean)
    * Output: void
@@ -582,20 +584,44 @@ Date: 2026-11-14
    */
   function tilesReadable(kids,inner,z){const T=window.PlovaneLod?.titleFit;if(!T)return true;const cells=cellsOf(kids,inner);
     return cells.length===kids.length&&cells.every((c,i)=>{const name=String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(kids[i]):kids[i].name||kids[i].id),word=Math.max(0,...name.split(/\s+/).map(t=>t.length));return T(c.w,c.h,name.length,Math.min(c.w*.075,c.h*.24),word)*z>=11.5})}
+  /**
+   * Input: name (string), max (number: the most characters a chip on a row of its own holds)
+   * Output: string (the name, a shorter form with "…" in its middle, or '' when not even 8 characters fit)
+   * Processing: A definition name too long for its chip is cut in the middle at its camelCase, snake_case or space
+   *   boundaries: as many leading pieces and its last piece as fit ("cancelScheduled…Async"), then more trailing
+   *   pieces if they fit, or '' when not even its first piece fits; a name of one piece is cut between letters. Names
+   *   of 14 characters or fewer are never cut.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
+   */
+  function cutName(name,max){const t=String(name||'');if(t.length<=max||t.length<=14)return t;if(max<8)return '';
+    const parts=t.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[_\s-])/),last=parts.length-1,trim=h=>h.replace(/[_\s&,+-]+$/,'');
+    const build=lastFirst=>{let head='',tail='',i=0,j=last;if(lastFirst&&j>0&&parts[j].length+5<=max)tail=parts[j--];
+      while(i<=j&&trim(head+parts[i]).length+1+tail.length<=max)head+=parts[i++];
+      while(j>=i&&head&&trim(head).length+1+tail.length+parts[j].length<=max)tail=parts[j--]+tail;return head?trim(head)+'…'+tail:''};
+    const a=build(true),b=build(false),best=a&&a.length>=b.length*.75?a:b;if(best||last)return best;  // its last piece (Async, .kt) kept unless that loses a quarter of what shows; a name of pieces is never cut inside one
+    const tail=t.slice(-Math.max(1,Math.floor((max-1)/3)));return t.slice(0,max-1-tail.length)+'…'+tail}
   function briefHTML(b,r,font,z,lines,kids=null){const S=12.5/z,pad=font*.8,title=b.meta?.chain?b.meta.chain.name:b.name||b.id,inW=r.w-2*pad,head=font*(.55+1.22*titleLines(title,font,inW)),H=r.h-head-S*.6-pad*.6,lineH=S*1.4;
     const sum=String(cardSum(b)||'').replace(/``?/g,''),isFile=b.kind==='file'&&!kids,defs=kids?kids.map(k=>String(window.PlovaneSections?.shortName?window.PlovaneSections.shortName(k):k.name||k.id)):isFile?topDefs(lines):[],sig=!isFile&&!kids&&lines?signatureOf(lines):'';
     const perLine=Math.max(8,inW/(S*.5)),sumNeed=sum?Math.ceil(sum.length/perLine):0,sumLines=Math.max(0,Math.min(sumNeed,kids?2:defs.length?3:Math.max(sig?2:1,Math.floor((H-(sig?2*lineH+S*.5:0))/lineH)),sig?5:4,Math.floor(H/lineH)));
     let out=sum&&sumLines?`<p style="-webkit-line-clamp:${sumLines}">${esc(sum)}</p>`:'';const room=H-sumLines*lineH-(sum&&sumLines?S*.5:0);
     if(sig&&room>=lineH)out+=`<pre style="-webkit-line-clamp:${Math.min(3,Math.floor(room/lineH))}">${esc(sig)}</pre>`;
     if(defs.length&&room>=S*1.75+2){const chipH=S*1.75+2,gap=S*.35,rows=Math.floor((room+gap)/(chipH+gap)),label=kids?`${defs.length} inside`:`${defs.length} definition${defs.length===1?'':'s'}`,cw=n=>(String(n).length*.6+1.1)*S,more=k=>`+${k} more`;
-      let row=0,x=cw(label)/1.15+gap,shown=0;  // the label is drawn in the UI font, a little narrower than the chips
-      for(const n of defs){if(rows<1)break;const w=cw(n),left=defs.length-shown-1,tail=left?cw(more(left))+gap:0;
+      const fitChars=Math.floor((inW/S-1.1)/.6),shownAs=defs.map(n=>cutName(n,fitChars));  // a name wider than the card is cut in its middle, not dropped
+      let row=0,x=cw(label)/1.15+gap,shown=0,noLabel=false;  // the label is drawn in the UI font, a little narrower than the chips
+      for(const n of shownAs){if(rows<1||!n)break;const w=cw(n),left=defs.length-shown-1,tail=left?cw(more(left))+gap:0;
         if(x+w+tail<=inW){x+=w+gap;shown++;continue}
         if(row+1<rows&&w<=inW){row++;x=w+gap;shown++;continue}
+        // no row left and nothing shown yet: rather than the count alone, cut the first name to what is left beside the
+        // label, or, when that keeps under 10 characters or much less than the row would, drop the label (its count stays
+        // in "+N more" and the tooltip) and give the name the whole row
+        if(!shown){const chars=px=>Math.floor((px/S-1.1)/.6),beside=chars(inW-x-tail)>=12?cutName(defs[0],chars(inW-x-tail)):'',alone=cutName(defs[0],chars(inW-tail));
+          if(beside.length>=10&&beside.length>=alone.length*.75&&x+cw(beside)+tail<=inW){shownAs[0]=beside;x+=cw(beside)+gap;shown=1}
+          else if(alone.length>=10&&cw(alone)+tail<=inW){shownAs[0]=alone;x=cw(alone)+gap;shown=1;noLabel=true}}
         break}
       // the last row must still hold "+N more": take chips back until it does
-      while(shown<defs.length&&shown>0&&x+cw(more(defs.length-shown))>inW){shown--;x-=cw(defs[shown])+gap}
-      out+=`<div class="nb-fns" style="max-height:${Math.max(chipH,room)}px"><span class="nb-label">${label}</span>${defs.slice(0,shown).map(n=>`<code>${esc(n)}</code>`).join('')}${shown&&shown<defs.length?`<span class="nb-more">${more(defs.length-shown)}</span>`:''}</div>`}
+      while(shown<defs.length&&shown>0&&x+cw(more(defs.length-shown))>inW){shown--;x-=cw(shownAs[shown])+gap}
+      out+=`<div class="nb-fns" style="max-height:${Math.max(chipH,room)}px"${noLabel?` title="${label}"`:''}>${noLabel?'':`<span class="nb-label">${label}</span>`}${defs.slice(0,shown).map((n,k)=>shownAs[k]===n?`<code>${esc(n)}</code>`:`<code title="${esc(n)}">${esc(shownAs[k])}</code>`).join('')}${shown&&shown<defs.length?`<span class="nb-more">${more(defs.length-shown)}</span>`:''}</div>`}
     else if(isFile&&lines&&!defs.length&&room>=lineH)out+=`<div class="nb-fns"><span class="nb-label">${lines.length} line${lines.length===1?'':'s'}, no functions</span></div>`;
     if(!out)out=`<p class="nb-muted">${lines?`${lines.length} lines`:'Loading…'}</p>`;
     return {head,style:`--nb-min:${12.2/z}px;`,html:`<div class="nest-brief" style="margin:${S*.6}px ${pad}px ${pad*.6}px;font-size:${S}px">${out}</div>`}}
@@ -1695,14 +1721,17 @@ Date: 2026-11-14
    * Input: none
    * Output: Promise<boolean> (true: the boards changed, redraw)
    * Processing: Put the project's real folders and files on an empty board, once per project; an empty folder gets first-step help instead.
-   *   The loading card says "Drawing your project…" only once the sync has taken 700 ms; a reply with result.unchanged
-   *   (no file changed) draws nothing new: no loading card, no reload of the board list, false.
+   *   The loading card says "Reading your project's files…" only once the sync has taken 700 ms, then "Laying out N
+   *   files…" (N from the reply) while the board is fetched and drawn; a reply with result.unchanged (no file changed)
+   *   draws nothing new: no loading card, no reload of the board list, false.
    * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Date: 2026-12-23
    */
   // The main whiteboard starts empty: it shows what you and your AI build. The project's folders and files live on the
   // File explorer whiteboard, which the server fills from disk and keeps in step (POST explorer starts that, once).
-  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;const slow=setTimeout(()=>boardLoading('Drawing your project from its code…'),700);try{const data=await request('explorer',{method:'POST'});clearTimeout(slow);if(data?.result?.unchanged){autoImport.failures=0;return false}await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){clearTimeout(slow);autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
+  async function autoImport(){if(autoImport.started)return false;autoImport.started=true;const slow=setTimeout(()=>boardLoading('Reading your project’s files…'),700);try{const data=await request('explorer',{method:'POST'});clearTimeout(slow);if(data?.result?.unchanged){autoImport.failures=0;return false}
+    const found=+data?.files_found||0;if(found)boardLoading(`Laying out ${found.toLocaleString()} file${found===1?'':'s'}…`);  // the sync's reply counts the files; drawing them is the wait left
+    await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){clearTimeout(slow);autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
   window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},room:()=>roomOf(),refit(){if(!state.data)return;render();if(state.fitted)fit(false)},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
