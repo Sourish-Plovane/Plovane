@@ -123,9 +123,9 @@ Date: 2026-12-22
    * Output: object[] | null
    * Processing: The blocks as at most `max` units, or null when they already fit. A unit is a block, or a group
    *   {isGroup: true, key, name, summary, members} whose members are blocks or groups. Pure: the same blocks and
-   *   arrows always give the same groups.
+   *   arrows always give the same groups. Callers use group() (below), which keeps a level's groups as they were.
    */
-  function group(list, edges = [], max = MAX_CARDS, depth = 0) {
+  function fresh(list, edges = [], max = MAX_CARDS, depth = 0) {
     if (!Array.isArray(list) || list.length <= max) return null;
     const firstId = u => u.isGroup ? firstId(u.members[0]) : u.id;
     const order = new Map(list.map((b, i) => [firstId(b), i]));
@@ -222,7 +222,7 @@ Date: 2026-12-22
     if (!(groups.length && units.length > 1 && units.length < list.length)) return null;
     // A group still holding more than MAX_CARDS is grouped the same way inside, so every level fits (a smaller `max`
     // is for a crowded overview only: inside a group the usual limit holds).
-    for (const g of units) if (g.isGroup && g.members.length > MAX_CARDS && depth < 4) { const inner = group(g.members, edges, MAX_CARDS, depth + 1); if (inner) g.members = inner }
+    for (const g of units) if (g.isGroup && g.members.length > MAX_CARDS && depth < 4) { const inner = fresh(g.members, edges, MAX_CARDS, depth + 1); if (inner) g.members = inner }
     if (depth) return units;
     units = tidy(units, max);
     if (!units.some(u => u.isGroup)) return null;
@@ -345,7 +345,168 @@ Date: 2026-12-22
     }
   }
 
-  const api = { group, clusters, leafPaths, MAX_CARDS };
+
+  /* ---- Keeping a level's groups while a few blocks come or go ----
+   * On a shared board another person's new file used to regroup the whole level on everyone else's screen (12 -> 13
+   * cards folded four old cards into a new group). group() now remembers the last grouping of each level (keyed by
+   * the card limit; a level is found again as the remembered one closest to its blocks, so a top level whose blocks
+   * have different parents is found too) and, when only a few blocks were added or removed, keeps it: removed
+   * blocks leave their group, new blocks join the group they fit best or, when the level is full and none fits, a
+   * new group of two with the loose card they fit best. A fresh load (nothing remembered) groups exactly as fresh(). */
+  const remembered = new Map();   // card limit (or opts.level) -> [{ ids: Set<string>, tree }] newest first
+  const LEVELS = 300;             // groupings remembered per key, oldest dropped first
+  // Input: units (object[])  Output: (string|object)[]  Processing: A grouping kept as ids and group names only (no block objects, which change every board version).
+  const snap = units => units.map(u => u.isGroup ? { key: u.key, name: u.name, about: u.about || '', hub: u.hub ? u.hub.id : null, members: snap(u.members) } : u.id);
+  // Input: tree ((string|object)[])  Output: string[]  Processing: The block ids a kept grouping shows.
+  const treeIds = tree => tree.flatMap(n => typeof n === 'string' ? [n] : treeIds(n.members));
+  /*
+   * Input: tree ((string|object)[]), byId (Map)
+   * Output: object[]
+   * Processing: A kept grouping with today's blocks: blocks gone are dropped, and a group left with one block is just
+   *   that block, where the group was.
+   */
+  function rebuild(tree, byId) {
+    const out = [];
+    for (const n of tree) {
+      if (typeof n === 'string') { if (byId.has(n)) out.push(byId.get(n)); continue }
+      const members = rebuild(n.members, byId);
+      if (members.length < 2) { out.push(...members); continue }
+      const g = { isGroup: true, key: n.key, name: n.name, about: n.about, members };
+      if (n.hub && byId.has(n.hub)) g.hub = byId.get(n.hub);
+      out.push(g);
+    }
+    return out;
+  }
+
+  // Input: b (object)  Output: string | null  Processing: The role (tests, docs, config...) a block's name says it has.
+  const roleOf = b => (ROLES.find(([, , , test]) => test(nameOf(b), b)) || [])[0] || null;
+  // Input: b (object)  Output: string  Processing: The language group a block's name puts it in.
+  const langOf = b => (LANGUAGES.find(([re]) => re.test(nameOf(b))) || [null, 'Other files'])[1];
+  /*
+   * Input: b (object), u (object: a block or group), edges ([string, string][])
+   * Output: number
+   * Processing: How well a new block fits with a unit: the role it shares (Tests for a test file; a test file never
+   *   joins code), the word the group was made from (agent-x joins Agent), a file inside with its name or first word
+   *   (agent.js), its language and name range, how many files share its first word, and arrows to them. Higher is better; 40 or more is a plain fit.
+   */
+  function fit(b, u, edges) {
+    const name = nameOf(b), ws = wordsOf(name), role = roleOf(b), special = role && role !== 'package';
+    const inside = new Set(leaves(u).map(x => x.id));
+    let s = 0;
+    for (const [from, to] of edges || []) if (from === b.id && inside.has(to) || to === b.id && inside.has(from)) s += 10;
+    s = Math.min(50, s);
+    if (u.isGroup) {
+      const at = u.key.indexOf(':'), kind = u.key.slice(0, at), k = u.key.slice(at + 1), ls = leaves(u);
+      if (kind === 'role') s += k === role ? 100 : -60;
+      else if (special) s -= 60;
+      if (kind === 'word') s += stemOf(name) === k || ws[0] === k ? 80 : ws.includes(k) ? 40 : 0;
+      if (kind === 'lang') s += langOf(b) === k ? 30 : 0;
+      if (kind === 'range') { const ns = ls.map(nameOf).sort((x, y) => x.localeCompare(y)); if (name.localeCompare(ns[0]) >= 0 && name.localeCompare(ns[ns.length - 1]) <= 0) s += 20 }
+      // A file of the same name or first word inside (agent.js for agent-tools.js), as step 2 of fresh() would gather them.
+      s += ls.some(x => stemOf(nameOf(x)) === stemOf(name)) ? 80 : ws[0] && ls.some(x => wordsOf(nameOf(x))[0] === ws[0]) ? 50 : 0;
+      s += Math.round(30 * ls.filter(x => wordsOf(nameOf(x))[0] === ws[0]).length / ls.length);
+      s += Math.round(10 * ls.filter(x => langOf(x) === langOf(b)).length / ls.length);
+    } else {
+      const other = nameOf(u), r2 = roleOf(u);
+      if (stemOf(other) === stemOf(name)) s += 80; else if (ws[0] && wordsOf(other)[0] === ws[0]) s += 50;
+      if (role && r2 === role) s += 60; else if (special || r2 && r2 !== 'package') s -= 60;
+      if (langOf(u) === langOf(b)) s += 5;
+    }
+    return s;
+  }
+  // Input: level (object[]), b (object), order (Map)  Output: object[]  Processing: The level with b as a card of its own, where the level's order puts it.
+  const firstOf = u => u.isGroup ? firstOf(u.members[0]) : u.id;
+  function put(level, b, order) {
+    const mine = order.get(b.id) ?? Infinity, at = level.findIndex(u => (order.get(firstOf(u)) ?? -1) > mine);
+    const out = level.slice(); out.splice(at < 0 ? out.length : at, 0, b); return out;
+  }
+  /*
+   * Input: level (object[]), b (object), room (number: the most cards it may show), edges, order (Map)
+   * Output: object[]
+   * Processing: The level with a new block added, moving no card already there unless it must. A group the block
+   *   plainly fits (40+) takes it, at any depth; else it is a card of its own while the level has room. A full level
+   *   puts it in the group it fits best, or, when a loose card fits it clearly better (50+), pairs the two in a new
+   *   group in that card's place (the one card that moves). Group names stay as they were.
+   */
+  function insert(level, b, room, edges, order) {
+    const scored = level.map(u => ({ u, s: fit(b, u, edges) }));
+    const best = list => list.sort((x, y) => y.s - x.s || (x.u.isGroup ? leafCount(x.u) : 1) - (y.u.isGroup ? leafCount(y.u) : 1) || level.indexOf(x.u) - level.indexOf(y.u))[0];
+    const g = best(scored.filter(x => x.u.isGroup)), loose = best(scored.filter(x => !x.u.isGroup));
+    const roomy = level.length < room;
+    const pair = () => {
+      const members = [loose.u, b].sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
+      const twin = { isGroup: true, key: 'pair:' + loose.u.id, name: listName(members) || cap(nameOf(loose.u)), about: '', members };
+      return level.map(u => u === loose.u ? twin : u);
+    };
+    if (g && g.s >= 40 && !(loose && !roomy && loose.s >= 50 && loose.s > g.s)) { g.u.members = insert(g.u.members, b, MAX_CARDS, edges, order); return level }
+    if (roomy) return put(level, b, order);
+    if (loose && (!g || loose.s >= 50 && loose.s > g.s)) return pair();
+    g.u.members = insert(g.u.members, b, MAX_CARDS, edges, order);
+    return level;
+  }
+
+  /*
+   * Input: kept ({ ids, tree }), list (object[]), edges, max (number)
+   * Output: object[] | null | undefined
+   * Processing: The kept grouping brought up to date (see insert), null when the level now fits without groups,
+   *   undefined when too much changed (more than a fifth of the level, and more than three blocks) to keep it.
+   */
+  function keep(kept, list, edges, max) {
+    const ids = list.map(b => b.id), now = new Set(ids);
+    const added = list.filter(b => !kept.ids.has(b.id)), removed = [...kept.ids].filter(id => !now.has(id)).length;
+    const limit = Math.max(3, Math.ceil(kept.ids.size / 5));
+    if (added.length > limit || removed > limit) return undefined;
+    if (list.length <= max) return null;
+    const byId = new Map(list.map(b => [b.id, b])), order = new Map(ids.map((id, i) => [id, i]));
+    let level = rebuild(kept.tree, byId);
+    for (const b of added) level = insert(level, b, max, edges, order);
+    if (level.length > max || !level.some(u => u.isGroup)) return undefined;
+    describe(level);
+    return level;
+  }
+  // Input: key (string), ids (string[])  Output: object | null  Processing: The remembered grouping of this level closest to these blocks.
+  function recall(key, ids) {
+    const now = new Set(ids);
+    let pick = null, least = Infinity;
+    for (const e of remembered.get(key) || []) {
+      const most = Math.min(least, Math.max(3, Math.ceil(e.ids.size / 5)) * 2 + 1);   // farther than keep() allows: skip early
+      let d = 0; for (const id of ids) if (!e.ids.has(id) && ++d >= most) break;
+      if (d < most) for (const id of e.ids) if (!now.has(id) && ++d >= most) break;
+      if (d < most) { least = d; pick = e }
+    }
+    return pick;
+  }
+  // Input: key (string), units (object[]), used (object | null)  Output: void  Processing: Remembers how a level was shown, replacing the grouping it came from.
+  function remember(key, units, used) {
+    const tree = snap(units), ids = new Set(treeIds(tree));
+    const same = e => e === used || e.ids.size === ids.size && [...ids].every(id => e.ids.has(id));
+    remembered.set(key, [{ ids, tree }, ...(remembered.get(key) || []).filter(e => !same(e))].slice(0, LEVELS));
+  }
+  /*
+   * Input: list (object[]), edges ([string, string][]), max (number), opts ({ level?: string, previous?: object[] | null })
+   * Output: object[] | null
+   * Processing: The blocks as at most `max` units, or null when they already fit (see fresh). A level shown before
+   *   keeps its groups when only a few blocks came or went (see keep); otherwise, and on a fresh load, it is grouped
+   *   as fresh() groups it. opts.level names the level (default: whichever remembered level is closest);
+   *   opts.previous is the level as last shown (units, or its blocks when it was not grouped) instead of the
+   *   remembered one, and null groups afresh. A number as the fourth argument is fresh()'s depth.
+   */
+  function group(list, edges = [], max = MAX_CARDS, opts) {
+    if (typeof opts === 'number') return fresh(list, edges, max, opts);
+    if (!Array.isArray(list)) return null;
+    const o = opts || {}, key = o.level != null ? `${max}|${o.level}` : String(max);
+    let kept = null;
+    if (Array.isArray(o.previous)) { const tree = snap(o.previous); kept = { ids: new Set(treeIds(tree)), tree } }
+    else if (o.previous !== null) kept = recall(key, list.map(b => b.id));
+    let units = kept ? keep(kept, list, edges, max) : undefined;
+    if (units === undefined) units = fresh(list, edges, max);
+    remember(key, units || list, kept);
+    return units;
+  }
+  // Input: none  Output: void  Processing: Forgets every remembered grouping, so the next call groups afresh (a new board).
+  const forget = () => remembered.clear();
+
+  const api = { group, fresh, forget, clusters, leafPaths, MAX_CARDS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneGrouping = api;
 })(typeof window !== 'undefined' ? window : globalThis);
