@@ -2,31 +2,32 @@
 <!--
 Input: None (static page; the beta form posts through landing.js)
 Output: The Plovane landing page
-Processing: A light page whose hero is a live violet map; sections hang off one trace (landing.css, landing.js)
+Processing: Opens at night over a landscape of lights and turns to daylight as you scroll (landing.css, landing.js)
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plovane — Code with AI, confidently.</title>
-  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. A light, white page in violet and grey: a floating frosted-glass nav pill, a hero canvas where a violet dot wave settles into a live map of services and the paths between them, a fine violet trace that fills as you scroll, frosted glass panels over the changed files, the laptop photo and the template board, short looping whiteboard clips, a benefits carousel on mist, and a beta application form.">
+  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Opens on a night landscape of glowing green and violet dots with the headline on the left and a whiteboard assembling itself on the right; then, on plain dark, a short animation shows an AI fix deleting a login and strangers taking all the money in version 2; a green dawn brings a map with file names, and the rest of the page is white with violet and dark green sharing it: a laptop photo under glass, five 3D layers that lift apart, a list of benefits with one changing picture, a large template command, a world map, the teaser and a beta application form.">
   <meta name="description" content="Plovane shows you everything your AI builds. Every file, every call, every change, on one map. Apply for the private beta.">
   <meta property="og:title" content="Plovane — Code with AI, confidently.">
   <meta property="og:description" content="See everything your AI builds. Apply for the private beta.">
   <meta property="og:image" content="img/board.jpg">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#0b0722">
   <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preload" as="image" href="img/wb-zoom-01.jpg">
   <link rel="stylesheet" href="landing.css">
 </head>
-<body>
+<body class="home">
   <a class="skip" href="#main">Skip to content</a>
 
-  <!-- Nav: a floating glass pill; the section links fold into a menu on phones -->
-  <header class="nav" id="nav">
+  <!-- Nav: clear over the scene, then a slim glass strip whose bottom edge fills with the scroll -->
+  <header class="nav night" id="nav">
     <div class="nav-inner">
-      <a class="brand" href="#top" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <a class="brand" href="#top" aria-label="Plovane home"><img src="img/logo.png" alt="" width="26" height="26"><span>Plovane</span></a>
       <nav class="nav-links" id="nav-links" aria-label="Main">
         <a href="#product">Product</a>
         <a href="#features">Benefits</a>
@@ -37,207 +38,208 @@ Date: 2026-12-21
       <a class="nav-cta" href="#beta">Apply for beta</a>
       <button class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links"><span></span><span></span></button>
     </div>
+    <i class="nav-fill" aria-hidden="true"></i>
   </header>
 
+  <!-- Turns a picture's greys into the page's dark greens; used by the pictures marked "tint green" -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="to-green" color-interpolation-filters="sRGB"><feColorMatrix values=".3 .59 .11 0 0 .3 .59 .11 0 0 .3 .59 .11 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="table" tableValues=".02 .05 .18 .62 1"/><feFuncG type="table" tableValues=".15 .39 .57 .79 1"/><feFuncB type="table" tableValues=".10 .26 .41 .70 1"/></feComponentTransfer></filter></svg>
+
   <main id="main">
-    <!-- Hero: a dot wave settles into a live map of services while the headline comes in -->
-    <section class="hero lane" id="top" data-wire>
-      <canvas class="hero-map" aria-hidden="true"></canvas>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <h1 class="headline">
-        <span class="hl hl-1"><span>Code with AI,</span></span><br>
-        <span class="hl hl-2"><span>confidently.</span></span>
-      </h1>
-      <div class="hero-foot">
-        <p class="lede">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="#beta">Apply for the beta</a>
-          <button class="btn-link" data-play>Watch the teaser <span class="play-dot" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4 2.6v6.8L9.4 6z"/></svg></span></button>
+    <!-- Scene: one landscape of lights stays behind the hero, the statement and the product, from night to dawn -->
+    <div class="journey" id="journey">
+      <div class="scene-track">
+        <div class="scene" aria-hidden="true">
+          <i class="sky sky-night"></i><i class="sky sky-mid"></i><i class="sky sky-dawn"></i>
+          <canvas class="scene-canvas"></canvas>
+          <div class="scene-files">
+            <span>refunds/client.py</span><span>payments/charge.py</span><span>web/checkout.tsx</span><span>auth/session.ts</span>
+            <span>ledger/entries.sql</span><span>payments/refund.py</span><span>stripe/client.py</span><span>refunds/worker.py</span>
+            <span>tests/test_charge.py</span><span>auth/tokens.py</span><span>web/api.ts</span><span>payments/webhooks.py</span>
+            <span>refunds/retry.py</span><span>ledger/migrate.py</span>
+          </div>
         </div>
       </div>
-    </section>
 
-    <!-- Statement: the trace breaks; the 14 changed files sit blurred behind the glass -->
-    <section class="statement lane is-failing" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i>
-        <svg class="tangle" viewBox="0 0 60 600" preserveAspectRatio="none" focusable="false"><path pathLength="1" d="M30 0 V38 L46 54 V92 L14 124 V150 L50 186 V214 L22 242 L38 258 V300 L10 328 V352 L44 386 V410 L18 436 V470 L48 500 V528 L30 546 V600"/></svg>
-      </span>
-      <div class="changed" aria-hidden="true">
-        <span>refunds/client.py</span><span>payments/charge.py</span><span>web/checkout.tsx</span><span>auth/session.ts</span>
-        <span>ledger/entries.sql</span><span>payments/refund.py</span><span>stripe/client.py</span><span>refunds/worker.py</span>
-        <span>tests/test_charge.py</span><span>auth/tokens.py</span><span>web/api.ts</span><span>payments/webhooks.py</span>
-        <span>refunds/retry.py</span><span>ledger/migrate.py</span>
-      </div>
-      <div class="statement-box">
-        <p class="big-quote">Here's where vibe coding creates problems:</p>
-        <p class="statement-sub">A bug is found and you tell your AI to "fix it". It says:</p>
-        <p class="big-quote agent-says">“Done! 14 files changed.”</p>
-        <p class="statement-sub"><strong>The AI moved fast, but now you don't know what it did.</strong> Most likely, you'll only find errors your AI made way later when they can create vulnerabilities your project.</p>
-      </div>
-    </section>
-
-    <!-- Product: the real screenshot in a glass frame that levels out as it scrolls in -->
-    <section class="product lane centered" id="product" aria-labelledby="product-h" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <h2 class="product-h" id="product-h">With Plovane, see exactly what changed.</h2>
-      </div>
-      <figure class="hero-product sheet" data-grow>
-        <div class="reel" data-reel="zoom" data-frames="img/wb-zoom-01.jpg,img/wb-zoom-02.jpg,img/wb-zoom-03.jpg,img/wb-zoom-04.jpg,img/wb-zoom-05.jpg" data-hold="1700,1100,1100,1800,2800" data-pointer="-;-;-;-;-" data-click="0,0,0,0,0" data-zoom="0.2465,0.8455,1.34;0.2465,0.8455,1.57;0.222,0.826,1.8;-;-">
-          <img class="reel-frame" src="img/wb-zoom-01.jpg" alt="The Plovane whiteboard for the wb-demo payments project. A person scrolls to zoom into payments.py, opens it to see its functions, and then its code." width="1440" height="757" loading="lazy">
+      <!-- Hero: headline and description on the larger left side, the whiteboard assembling itself on the right -->
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <h1><span class="line"><span>Code with AI,</span></span> <span class="line"><span>confidently.</span></span></h1>
+          <p class="lede">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
+          <div class="cta-row">
+            <a class="btn btn-light" href="#beta">Apply for the beta</a>
+            <button class="btn btn-ghost" data-play><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.8v8.4L10 6z"/></svg>Watch the teaser</button>
+          </div>
         </div>
-        <figcaption> Zooming in from project-level to view contents of an individual file</figcaption>
-      </figure>
-    </section>
+        <div class="demo" id="demo">
+          <svg class="demo-feeds" viewBox="0 0 760 640" aria-hidden="true" focusable="false">
+            <path d="M760 40H640q-22 0-34 18L570 120"/><path class="g" d="M760 74H664q-22 0-34 18L604 132"/>
+            <path d="M150 640v-70q0-18 14-32l48-46"/><path class="g" d="M196 640v-58q0-18 14-32l42-40"/><path d="M560 640v-84q0-18-14-32l-30-30"/>
+          </svg>
+          <div class="demo-board">
+            <img class="demo-full" src="img/wb-zoom-01.jpg" alt="The Plovane whiteboard for a small payments project: services and what talks to what, above the project's files and the links between them" width="1440" height="757">
+          </div>
+        </div>
+      </section>
 
-    <!-- Agents: a glass card over the laptop photo -->
-    <section class="split lane" aria-labelledby="calm-h" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="split-copy">
+      <!-- Statement: the problem in words on the left; on the right, a seven-second story of an AI fix that costs wb-demo everything -->
+      <section class="statement" aria-label="The problem">
+        <div class="statement-copy">
+          <p class="big-quote">Here's where vibe coding creates problems:</p>
+          <p class="statement-sub">A bug is found and you tell your AI to "fix it". It says:</p>
+          <p class="agent-says">“Done! 14 files changed.”</p>
+          <p class="statement-sub"><strong>The AI moved fast, but now you don't know what it did.</strong> Most likely, you'll only find errors your AI made way later when they can create vulnerabilities in your project.</p>
+        </div>
+        <figure class="story" id="story">
+          <svg viewBox="0 0 600 450" role="img" aria-label="A short animation of the wb-demo payments project. Today a login stops a stranger from reaching the money. The AI's fix also deletes the login. In version 2, five strangers walk in and take everything, and the balance falls from $50,000 to $0.">
+            <path class="when-line" d="M10 16H590"/><path class="when-past" d="M10 16H590" pathLength="1" stroke-dasharray="1 1"/>
+            <circle class="when-stop" cx="10" cy="16" r="6"/><circle class="when-stop" cx="590" cy="16" r="6"/><circle class="when-now" cx="10" cy="16" r="11"/>
+            <text class="when" x="0" y="58">wb-demo today</text><text class="when when-next" x="600" y="58" text-anchor="end">wb-demo version 2</text>
+            <path class="room" d="M330 250V122q0-24 24-24H574q24 0 24 24V424q0 24-24 24H354q-24 0-24-24V320"/>
+            <text class="sum" x="465" y="168" text-anchor="middle">$0</text>
+            <g class="gone"><rect x="250" y="253" width="160" height="64" rx="18"/><text x="330" y="294" text-anchor="middle">No login</text></g>
+            <g class="bills"><g class="bill"><rect x="-62" y="-21" width="124" height="42" rx="8"/><circle r="10"/></g><g class="bill"><rect x="-62" y="-21" width="124" height="42" rx="8"/><circle r="10"/></g><g class="bill"><rect x="-62" y="-21" width="124" height="42" rx="8"/><circle r="10"/></g><g class="bill"><rect x="-62" y="-21" width="124" height="42" rx="8"/><circle r="10"/></g><g class="bill"><rect x="-62" y="-21" width="124" height="42" rx="8"/><circle r="10"/></g></g>
+            <g class="crowd"><g class="who"><circle cy="-17" r="16"/><path d="M-28 34q0-32 28-32t28 32z"/></g><g class="who"><circle cy="-17" r="16"/><path d="M-28 34q0-32 28-32t28 32z"/></g><g class="who"><circle cy="-17" r="16"/><path d="M-28 34q0-32 28-32t28 32z"/></g><g class="who"><circle cy="-17" r="16"/><path d="M-28 34q0-32 28-32t28 32z"/></g><g class="who"><circle cy="-17" r="16"/><path d="M-28 34q0-32 28-32t28 32z"/></g></g>
+            <g class="lock"><rect x="250" y="253" width="160" height="64" rx="18"/><path d="M279 283v-7a9 9 0 0 1 18 0v7"/><rect class="lock-body" x="274" y="282" width="28" height="21" rx="5"/><text x="314" y="295">Login</text></g>
+            <g class="fix"><rect x="262" y="180" width="136" height="60" rx="18"/><text x="330" y="219" text-anchor="middle">AI fix</text></g>
+          </svg>
+          <figcaption class="story-says" aria-hidden="true"><span>Today, a login protects the money.</span><span>The AI's fix also deletes the login.</span><span>In version 2, anyone can take it all.</span></figcaption>
+          <button class="story-again" type="button" hidden>Play again</button>
+        </figure>
+      </section>
+
+      <!-- Product: dawn; the fourteen changed files show up by name on a map, and the clip takes over -->
+      <section class="product" id="product" aria-labelledby="product-h">
+        <div class="rise"><h2 id="product-h">With Plovane, see exactly what changed.</h2></div>
+        <figure class="product-shot">
+          <div class="reel" data-reel="zoom" data-frames="img/wb-zoom-01.jpg,img/wb-zoom-02.jpg,img/wb-zoom-03.jpg,img/wb-zoom-04.jpg,img/wb-zoom-05.jpg" data-hold="1700,1100,1100,1800,2800" data-zoom="0.2465,0.8455,1.34;0.2465,0.8455,1.57;0.222,0.826,1.8;-;-">
+            <img class="reel-frame" src="img/wb-zoom-01.jpg" alt="The Plovane whiteboard for the wb-demo payments project. A person scrolls to zoom into payments.py, opens it to see its functions, and then its code." width="1440" height="757" loading="lazy" decoding="async">
+          </div>
+          <figcaption>Zooming in from project-level to view contents of an individual file</figcaption>
+        </figure>
+      </section>
+    </div>
+
+    <!-- Agents: the laptop photo edge to edge, with the copy on one glass panel -->
+    <section class="agents" aria-labelledby="calm-h">
+      <img class="agents-photo" src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" width="1920" height="1080" loading="lazy" decoding="async">
+      <div class="agents-copy">
         <h2 id="calm-h">Plovane works with the agents you already use.</h2>
         <p><strong>Plug Plovane into your coding agent in one command.</strong> As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
         <p class="fine">Works with Claude Code, Cursor and any MCP client, or use your own API key.</p>
       </div>
-      <figure class="split-media"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" width="1920" height="1080" loading="lazy"></figure>
     </section>
 
-    <!-- Layers: the stacked map, each layer named by a hairline trace, and a clip of layers turning on -->
-    <section class="showcase lane" id="see" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <h2>Every layer on one map.</h2>
-        <p><strong>Endpoints, agents, tests and security sit on the same map.</strong> Turn a layer on and see your system the way each team does.</p>
-      </div>
-      <figure class="showcase-media">
-        <div class="layers-pic">
-          <img src="img/layers.jpg" alt="The project map split into stacked layers: endpoints, agents, tests and security" width="1920" height="960" loading="lazy">
-          <ol class="callouts">
-            <li style="--y: 25.4%; --c: #6d5ff1">Cyber security</li>
-            <li style="--y: 36.4%; --c: #5b4cf0">Test health</li>
-            <li style="--y: 47.4%; --c: #4b3dda">Agent access</li>
-            <li style="--y: 54.2%; --c: #3a2fb0">API endpoints</li>
-            <li style="--y: 69.2%; --c: #221a6b">Whiteboard</li>
-          </ol>
+    <!-- Layers: five sheets lift apart with the scroll; choosing a name brings its sheet forward -->
+    <section class="layers" id="see" aria-labelledby="layers-h">
+      <div class="layers-pin">
+        <div class="layers-copy">
+          <h2 id="layers-h">Every layer on one map.</h2>
+          <p><strong>Endpoints, agents, tests and security sit on the same map.</strong> Turn a layer on and see your system the way each team does.</p>
         </div>
-        <div class="glass-window layers-window">
-          <div class="reel" data-reel="layers" data-frames="img/wb-layers-01.jpg,img/wb-layers-02.jpg,img/wb-layers-03.jpg,img/wb-layers-04.jpg,img/wb-layers-05.jpg" data-hold="1200,1000,1000,1800,2000" data-pointer="0.470,0.168;0.294,0.168;0.590,0.168;0.108,0.168;-" data-click="1,1,1,1,0">
-            <img class="reel-frame" src="img/wb-layers-04.jpg" alt="Overlay chips on the Plovane whiteboard switch on one after another, and the folder cards pick up untested and no-auth badges and numbered API request arrows." width="1600" height="841" loading="lazy">
+        <div class="stack" id="stack">
+          <svg class="stack-traces" aria-hidden="true" focusable="false"></svg>
+          <div class="stack-names" role="group" aria-label="Layers">
+            <button type="button" aria-pressed="false" data-layer="4">Cyber security</button>
+            <button type="button" aria-pressed="false" data-layer="3">Test health</button>
+            <button type="button" aria-pressed="false" data-layer="2">Agent access</button>
+            <button type="button" aria-pressed="false" data-layer="1">API endpoints</button>
+            <button type="button" aria-pressed="false" data-layer="0">Whiteboard</button>
+          </div>
+          <div class="stack-view" role="img" aria-label="The project map split into stacked layers: endpoints, agents, tests and security">
+            <div class="stack-turn">
+              <div class="sheet s-board" style="--i:0"><svg viewBox="0 0 770 460" aria-hidden="true" focusable="false"><path class="ln" d="M230 120H300M470 120H540M145 170V290M385 170V290M430 170V220q0 18 18 18h140q18 0 18 18v34M230 340H300"/><rect class="bk" x="60" y="70" width="170" height="100" rx="12"/><text class="t1" x="76" y="108">Web app</text><text class="t2" x="76" y="132">web/</text><rect class="bk" x="300" y="70" width="170" height="100" rx="12"/><text class="t1" x="316" y="108">Payments API</text><text class="t2" x="316" y="132">payments/</text><rect class="bk" x="540" y="70" width="170" height="100" rx="12"/><text class="t1" x="556" y="108">Auth</text><text class="t2" x="556" y="132">auth/</text><rect class="bk" x="60" y="290" width="170" height="100" rx="12"/><text class="t1" x="76" y="328">Refunds worker</text><text class="t2" x="76" y="352">refunds/</text><rect class="bk" x="300" y="290" width="170" height="100" rx="12"/><text class="t1" x="316" y="328">Stripe</text><text class="t2" x="316" y="352">external</text><rect class="bk" x="540" y="290" width="170" height="100" rx="12"/><text class="t1" x="556" y="328">Ledger DB</text><text class="t2" x="556" y="352">ledger/</text></svg><i class="pin"></i></div>
+              <div class="sheet s-api" style="--i:1"><svg viewBox="0 0 770 460" aria-hidden="true" focusable="false"><path class="ln2" d="M230 120H300M470 120H540M145 170V290M430 170V220q0 18 18 18h140q18 0 18 18v34"/><rect class="pl" x="203.0" y="81" width="124" height="30" rx="15"/><text class="pt" x="265" y="101">POST /charge</text><rect class="pl" x="443.0" y="81" width="124" height="30" rx="15"/><text class="pt" x="505" y="101">GET /session</text><rect class="pl" x="79.0" y="215" width="132" height="30" rx="15"/><text class="pt" x="145" y="235">POST /refunds</text><rect class="pl" x="458.0" y="223" width="124" height="30" rx="15"/><text class="pt" x="520" y="243">INSERT entry</text></svg><i class="pin"></i></div>
+              <div class="sheet s-agent" style="--i:2"><svg viewBox="0 0 770 460" aria-hidden="true" focusable="false"><rect class="ag" x="46" y="276" width="198" height="128" rx="22"/><rect class="agt" x="46" y="412" width="134" height="28" rx="14"/><text class="agx" x="59" y="431">refund-agent</text><rect class="ag" x="526" y="276" width="198" height="128" rx="22"/><rect class="agt" x="526" y="412" width="125" height="28" rx="14"/><text class="agx" x="539" y="431">test-writer</text><rect class="ag" x="286" y="56" width="198" height="128" rx="22"/><rect class="agt" x="286" y="192" width="98" height="28" rx="14"/><text class="agx" x="299" y="211">reviewer</text></svg><i class="pin"></i></div>
+              <div class="sheet s-test" style="--i:3"><svg viewBox="0 0 770 460" aria-hidden="true" focusable="false"><rect class="tk" x="60.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="81.8" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="103.5" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="125.2" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="147.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="168.8" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="190.5" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="212.2" y="158" width="17.8" height="12" rx="4"/><text class="tn" x="60" y="146">8 of 8 passing</text><rect class="tk" x="300.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="321.8" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="343.5" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="365.2" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="387.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="408.8" y="158" width="17.8" height="12" rx="4"/><rect class="to" x="430.5" y="158" width="17.8" height="12" rx="4"/><rect class="to" x="452.2" y="158" width="17.8" height="12" rx="4"/><text class="tn" x="300" y="146">6 of 8 passing</text><rect class="tk" x="540.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="561.8" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="583.5" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="605.2" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="627.0" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="648.8" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="670.5" y="158" width="17.8" height="12" rx="4"/><rect class="tk" x="692.2" y="158" width="17.8" height="12" rx="4"/><text class="tn" x="540" y="146">8 of 8 passing</text><rect class="tk" x="60.0" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="81.8" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="103.5" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="125.2" y="378" width="17.8" height="12" rx="4"/><rect class="to" x="147.0" y="378" width="17.8" height="12" rx="4"/><rect class="to" x="168.8" y="378" width="17.8" height="12" rx="4"/><rect class="to" x="190.5" y="378" width="17.8" height="12" rx="4"/><rect class="to" x="212.2" y="378" width="17.8" height="12" rx="4"/><text class="tn" x="60" y="366">4 of 8 passing</text><rect class="tk" x="540.0" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="561.8" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="583.5" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="605.2" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="627.0" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="648.8" y="378" width="17.8" height="12" rx="4"/><rect class="tk" x="670.5" y="378" width="17.8" height="12" rx="4"/><rect class="to" x="692.2" y="378" width="17.8" height="12" rx="4"/><text class="tn" x="540" y="366">7 of 8 passing</text></svg><i class="pin"></i></div>
+              <div class="sheet s-sec" style="--i:4"><svg viewBox="0 0 770 460" aria-hidden="true" focusable="false"><rect class="sc" x="526" y="56" width="198" height="128" rx="22"/><path class="sh" d="M625 84l26 10v20c0 18-11 31-26 38-15-7-26-20-26-38V94z"/><path class="sk" d="M625 101v14M625 125v.5"/><path class="ln3" d="M60 40H480q24 0 24 24v300q0 24-24 24H60"/><text class="st" x="526" y="212">No login check</text></svg><i class="pin"></i></div>
+            </div>
           </div>
         </div>
-      </figure>
-    </section>
-
-    <!-- Benefits: a carousel of light cards on mist -->
-    <section class="features lane" id="features" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <p>The benefits</p>
-        <h2>Less guessing and more shipping.</h2>
       </div>
-      <div class="rail" id="rail" tabindex="0" role="region" aria-label="The benefits">
-        <article class="card">
-          <div class="tile-copy">
-            <h3>Reuse what already works.</h3>
-            <p>Before your agent writes new code, Plovane checks verified building blocks from your library, GitHub and Hugging Face.</p>
-          </div>
-          <img src="img/agents.jpg" alt="An agent writing refunds/client.py with two steps reused from the verified library" width="1920" height="1080" loading="lazy">
-        </article>
-        <article class="card">
-          <div class="tile-copy">
-            <h3>Spend fewer tokens.</h3>
-            <p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p>
-          </div>
-          <img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" width="1240" height="775" loading="lazy">
-        </article>
-        <article class="card">
-          <div class="tile-copy">
-            <h3>A library that grows.</h3>
-            <p>Save what worked once. Every project starts further ahead.</p>
-          </div>
-          <img src="img/tree.jpg" alt="A tree whose leaves are reusable code blocks" width="1420" height="887" loading="lazy">
-        </article>
-        <article class="card">
-          <div class="tile-copy">
-            <h3>Read code in plain English.</h3>
-            <p>Each file explained step by step, with the risky line flagged.</p>
-          </div>
-          <img src="img/steps.jpg" alt="client.py explained in four plain-English steps, one flagged as failing" width="1360" height="850" loading="lazy">
-        </article>
-        <article class="card">
-          <div class="tile-copy">
-            <h3>Click a box. See the code.</h3>
-            <p>Every box opens the files behind it, with live call status.</p>
-          </div>
-          <div class="reel" data-reel="code" data-frames="img/wb-code-01.jpg,img/wb-code-02.jpg,img/wb-code-03.jpg,img/wb-code-04.jpg" data-hold="1100,1200,1300,2200" data-pointer="0.317,0.509;0.625,0.370;0.651,0.301;-" data-click="1,1,1,0">
-            <img class="reel-frame" src="img/wb-code-04.jpg" alt="On the Plovane whiteboard a person opens the auth folder, clicks the routes.py block and its code opens in a panel." width="1600" height="841" loading="lazy">
-          </div>
-        </article>
-        <article class="card">
-          <div class="tile-copy">
-            <h3>Weak spots, flagged as they happen.</h3>
-            <p>A security layer marks attacks and fragile code the moment it appears, not after an incident.</p>
-          </div>
-          <img src="img/security.jpg" alt="Security layer highlighted in orange over the project map" width="1560" height="877" loading="lazy">
-        </article>
-      </div>
-      <div class="rail-nav">
-        <button class="rail-btn" type="button" data-dir="-1" aria-label="Previous" aria-controls="rail"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
-        <button class="rail-btn" type="button" data-dir="1" aria-label="Next" aria-controls="rail"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
-      </div>
-    </section>
-
-    <!-- Templates: the board fills from a template while the command types itself -->
-    <section class="templates lane" id="templates" aria-labelledby="tpl-h" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <p>Templates</p>
-        <h2 id="tpl-h">Start from a proven blueprint.</h2>
-        <p><strong>Apply a whole architecture with one command.</strong> Your agent fills it in, one verified piece at a time.</p>
-      </div>
-      <code class="cmd"><span class="cmd-prompt" aria-hidden="true">›</span> <span class="cmd-text">/template apply payments-platform</span></code>
-      <figure class="tpl-media">
-        <div class="reel" data-reel="template" data-frames="img/wb-template-01.jpg,img/wb-template-02.jpg,img/wb-template-03.jpg,img/wb-template-04.jpg" data-hold="1300,1300,1500,2200" data-pointer="0.499,0.526;0.868,0.845;-;-" data-click="1,1,0,0">
-          <img class="reel-frame" src="img/wb-template-04.jpg" alt="A person picks the web-app template and runs it, and a new section with payments-web, payments-api and payments-db appears on the board." width="1600" height="841" loading="lazy">
+      <figure class="wide-clip">
+        <div class="reel" data-reel="layers" data-frames="img/wb-layers-01.jpg,img/wb-layers-02.jpg,img/wb-layers-03.jpg,img/wb-layers-04.jpg,img/wb-layers-05.jpg" data-hold="1200,1000,1000,1800,2000">
+          <img class="reel-frame" src="img/wb-layers-04.jpg" alt="Overlay chips on the Plovane whiteboard switch on one after another, and the folder cards pick up untested and no-auth badges and numbered API request arrows." width="1600" height="841" loading="lazy" decoding="async">
         </div>
       </figure>
     </section>
 
-    <!-- Teams: two views of the same map -->
-    <section class="teams lane" id="teams" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <p>For Teams</p>
-        <h2>One map.<br>Every team.</h2>
-        <p>Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
-      </div>
-      <div class="duo">
-        <figure><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" width="1920" height="1080" loading="lazy"><figcaption>Every view for one project</figcaption></figure>
-        <figure><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" width="1728" height="1080" loading="lazy"><figcaption>Work together from anywhere</figcaption></figure>
+    <!-- Benefits: six headlines, and one picture that changes as you move through them -->
+    <section class="features" id="features" aria-labelledby="features-h">
+      <h2 class="twin" id="features-h"><span>The benefits</span> Less guessing and more shipping.</h2>
+      <div class="benefits">
+        <article class="benefit">
+          <div class="benefit-copy"><h3>Reuse what already works.</h3><p>Before your agent writes new code, Plovane checks verified building blocks from your library, GitHub and Hugging Face.</p></div>
+          <div class="benefit-pic tint"><img src="img/agents.jpg" alt="An agent writing refunds/client.py with two steps reused from the verified library" width="1920" height="1080" loading="lazy" decoding="async"></div>
+        </article>
+        <article class="benefit">
+          <div class="benefit-copy"><h3>Spend fewer tokens.</h3><p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p></div>
+          <div class="benefit-pic tint green"><img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" width="1240" height="775" loading="lazy" decoding="async"></div>
+        </article>
+        <article class="benefit">
+          <div class="benefit-copy"><h3>A library that grows.</h3><p>Save what worked once. Every project starts further ahead.</p></div>
+          <div class="benefit-pic tint green"><img src="img/tree.jpg" alt="A tree whose leaves are reusable code blocks" width="1420" height="887" loading="lazy" decoding="async"></div>
+        </article>
+        <article class="benefit">
+          <div class="benefit-copy"><h3>Read code in plain English.</h3><p>Each file explained step by step, with the risky line flagged.</p></div>
+          <div class="benefit-pic tint"><img src="img/steps.jpg" alt="client.py explained in four plain-English steps, one flagged as failing" width="1360" height="850" loading="lazy" decoding="async"></div>
+        </article>
+        <article class="benefit">
+          <div class="benefit-copy"><h3>Click a box. See the code.</h3><p>Every box opens the files behind it, with live call status.</p></div>
+          <div class="benefit-pic">
+            <div class="reel" data-reel="code" data-frames="img/wb-code-01.jpg,img/wb-code-02.jpg,img/wb-code-03.jpg,img/wb-code-04.jpg" data-hold="1100,1200,1300,2200">
+              <img class="reel-frame" src="img/wb-code-04.jpg" alt="On the Plovane whiteboard a person opens the auth folder, clicks the routes.py block and its code opens in a panel." width="1600" height="841" loading="lazy" decoding="async">
+            </div>
+          </div>
+        </article>
+        <article class="benefit">
+          <div class="benefit-copy"><h3>Weak spots, flagged as they happen.</h3><p>A security layer marks attacks and fragile code the moment it appears, not after an incident.</p></div>
+          <div class="benefit-pic tint green"><img src="img/security.jpg" alt="Security layer lifted and highlighted over the project map" width="1560" height="877" loading="lazy" decoding="async"></div>
+        </article>
       </div>
     </section>
 
-    <!-- Film: the teaser on a lilac mat -->
-    <section class="film lane centered" id="film" data-wire>
-      <span class="wire" aria-hidden="true"><i class="node"></i></span>
-      <div class="section-head">
-        <h2>See it in two minutes.</h2>
+    <!-- Templates: the command types itself, then the board fills from it -->
+    <section class="templates" id="templates" aria-labelledby="tpl-h">
+      <h2 class="twin" id="tpl-h"><span>Templates</span> Start from a proven blueprint.</h2>
+      <p class="intro"><strong>Apply a whole architecture with one command.</strong> Your agent fills it in, one verified piece at a time.</p>
+      <code class="cmd"><span class="cmd-text">/template apply web-app</span></code>
+      <figure class="wide-clip">
+        <div class="reel" data-reel="template" data-wait data-frames="img/wb-template-01.jpg,img/wb-template-02.jpg,img/wb-template-03.jpg,img/wb-template-04.jpg" data-hold="1300,1300,1500,2200">
+          <img class="reel-frame" src="img/wb-template-04.jpg" alt="A person picks the web-app template and runs it, and a new section with payments-web, payments-api and payments-db appears on the board." width="1600" height="841" loading="lazy" decoding="async">
+        </div>
+      </figure>
+    </section>
+
+    <!-- Teams: the world map full width, the meeting room set over its edge -->
+    <section class="teams" id="teams" aria-labelledby="teams-h">
+      <div class="teams-copy">
+        <h2 class="twin" id="teams-h"><span>For Teams</span> One map.<br>Every team.</h2>
+        <p class="intro">Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
       </div>
-      <div class="film-frame" data-grow>
-        <video id="film-video" title="Plovane: Product Teaser" controls preload="none" poster="img/desk.jpg" playsinline>
+      <figure class="teams-world"><div class="tint green"><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" width="1728" height="1080" loading="lazy" decoding="async"></div><figcaption>Work together from anywhere</figcaption></figure>
+      <figure class="teams-room"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" width="1920" height="1080" loading="lazy" decoding="async"><figcaption>Every view for one project</figcaption></figure>
+    </section>
+
+    <!-- Film: the teaser grows to nearly full screen as it scrolls in -->
+    <section class="film" id="film" aria-labelledby="film-h">
+      <h2 id="film-h">See it in two minutes.</h2>
+      <div class="film-frame" id="film-frame">
+        <video id="film-video" title="Plovane: Product Teaser" controls preload="none" poster="img/board.jpg" playsinline>
           <source src="media/plovane-teaser.mp4" type="video/mp4">
         </video>
+        <button class="film-cover tint" id="film-cover" aria-label="Play the teaser" hidden><img src="img/board.jpg" alt="" width="1920" height="1080" loading="lazy" decoding="async"><i><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.8v8.4L10 6z"/></svg></i></button>
       </div>
     </section>
 
-    <!-- Beta application: where the trace ends -->
-    <section class="beta lane" id="beta" data-wire>
-      <span class="wire wire-end" aria-hidden="true"><i class="node"></i><i class="wire-cap"></i></span>
+    <!-- Beta application: the hills again, still and in daylight, behind the form -->
+    <section class="beta" id="beta">
+      <canvas class="beta-hills" aria-hidden="true"></canvas>
       <div class="beta-head">
         <img class="beta-logo" src="img/logo.png" alt="" width="72" height="72">
         <h2>Apply for the beta.</h2>
       </div>
 
-      <form class="apply sheet" id="apply" novalidate>
+      <form class="apply" id="apply" novalidate>
         <fieldset>
           <legend>About you</legend>
           <div class="row">
@@ -313,7 +315,7 @@ Date: 2026-12-21
   <!-- Footer -->
   <footer class="footer">
     <div class="footer-inner">
-      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <div class="brand"><img src="img/logo.png" alt="" width="24" height="24"><span>Plovane</span></div>
       <nav class="footer-links" aria-label="Site"><a href="about.html">About us</a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="cookies.html">Cookies</a></nav>
       <p>Startups, people and numbers shown are examples.</p>
       <p>© <span id="year">2026</span> Plovane</p>
@@ -321,7 +323,7 @@ Date: 2026-12-21
   </footer>
 
   <!-- Teaser modal -->
-  <div class="modal" id="modal" hidden>
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Plovane teaser" hidden>
     <button class="modal-close" aria-label="Close teaser">✕</button>
     <video id="modal-video" controls playsinline preload="none"><source src="media/plovane-teaser.mp4" type="video/mp4"></video>
   </div>

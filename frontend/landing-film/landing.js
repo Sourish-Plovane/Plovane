@@ -1,110 +1,375 @@
 /*
-Input: Scrolling, resizing, menu, carousel and play clicks, and the beta application form
-Output: The drawn wire, the current section in the nav, the benefits carousel, growing pictures,
-  the film player, and a sent application
-Processing: Settles the hero's dot wave into a live map, plays the whiteboard reels, types the template
-  command, tilts the product shot level, draws the wire down the page as you scroll and turns each section's node on once passed,
-  underlines the section you are reading in the nav, grows the product shot and film into place,
-  moves the benefits carousel a card at a time, opens the film, checks the form, then inserts it as a row
-  in the Supabase table beta_applications using the public key in supabase-config.js
+Input: Scrolling, resizing, the pointer, menu, layer and play clicks, and the beta application form
+Output: The night-to-dawn scene, the whiteboard assembling itself, the story of a costly AI fix, the moving sections,
+  and a sent application
+Processing: Draws one simple swell of dotted hills with WebGL and flattens it into a map with the scroll, builds the hero whiteboard
+  from pieces of a real screenshot, plays the story and the whiteboard clips, lifts the layers apart, then checks the form and
+  inserts it as a row in the Supabase table beta_applications using the public key in supabase-config.js
   (the same table as frontend/landing). With no key set, it says applications cannot be
   sent and points to email; nothing is kept in the browser.
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-22
 */
 
-document.documentElement.classList.add('js');
+const root = document.documentElement;
+root.classList.add('js');
+const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const clamp01 = (n) => Math.min(1, Math.max(0, n));
+const ramp = (a, b, n) => { const t = clamp01((n - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
 
-// Nav: mobile menu
-const toggle = document.querySelector('.nav-toggle');
-const links = document.getElementById('nav-links');
+// Nav: the menu on phones, the section being read, the colours of the sky behind it, and the fill along its edge
+const nav = $('#nav');
+const toggle = $('.nav-toggle');
+const links = $('#nav-links');
 const setMenu = (open) => {
   toggle.setAttribute('aria-expanded', String(open));
   toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   links.classList.toggle('open', open);
+  nav.classList.toggle('menu-open', open);
 };
 toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
 links.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
-// Nav: the glass sheen follows the pointer on devices that hover
-const pill = document.querySelector('.nav-inner');
-if (pill && window.matchMedia('(hover: hover)').matches) {
-  pill.addEventListener('pointermove', (e) => {
-    const r = pill.getBoundingClientRect();
-    pill.style.setProperty('--mx', `${e.clientX - r.left}px`); pill.style.setProperty('--my', `${e.clientY - r.top}px`);
-  }, { passive: true });
-  pill.addEventListener('pointerleave', () => { pill.style.removeProperty('--mx'); pill.style.removeProperty('--my'); });
-}
-
-const clamp01 = (n) => Math.min(1, Math.max(0, n));
-
-// The wire: how far you have scrolled (0 at the top, 1 at the bottom) is how far down the whole wire
-// is filled, so it is empty at the top of the page and full at the bottom. Each section's share of
-// the fill is its --p, and its node turns on once the fill passes it.
-const lanes = [...document.querySelectorAll('[data-wire]')];
-const wires = lanes.map((lane) => lane.querySelector('.wire'));
-const nodes = lanes.map((lane) => lane.querySelector('.node'));
-const navLinks = [...links.querySelectorAll('a')];
-const navTargets = navLinks.map((a) => document.querySelector(a.getAttribute('href')));
-const growers = [...document.querySelectorAll('[data-grow]')];
-const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-let ticking = false;
-const drawWire = () => {
-  ticking = false;
-  const vh = window.innerHeight;
-  const room = document.documentElement.scrollHeight - vh;
-  const done = room > 0 ? clamp01(window.scrollY / room) : 1;
-  const first = wires[0].getBoundingClientRect().top;
-  const last = wires[wires.length - 1].getBoundingClientRect().bottom;
-  const fill = first + done * (last - first);       // where the fill ends, in screen pixels
-  lanes.forEach((lane, i) => {
-    const w = wires[i].getBoundingClientRect();
-    const n = nodes[i].getBoundingClientRect();
-    lane.style.setProperty('--p', (w.height ? clamp01((fill - w.top) / w.height) : 0).toFixed(4));
-    lane.classList.toggle('on', done > 0 && fill >= n.top + n.height / 2);
-  });
-  // Nav: underline the last section whose top has passed 40% of the screen, until the beta form
+const navLinks = $$('a', links);
+const navTargets = navLinks.map((a) => $(a.getAttribute('href')));
+const beta = $('#beta');
+const drawNav = (vh, night) => {
+  const room = root.scrollHeight - vh;
+  nav.style.setProperty('--page', (room > 0 ? clamp01(window.scrollY / room) : 1).toFixed(4));
+  nav.classList.toggle('top', window.scrollY < 24);
+  nav.classList.toggle('night', night);
   let current = -1;
-  navTargets.forEach((el, i) => { if (el && el.getBoundingClientRect().top < vh * 0.4) current = i; });
-  const beta = document.getElementById('beta');
-  if (beta && beta.getBoundingClientRect().top < vh * 0.4) current = -1;
+  navTargets.forEach((el, i) => { if (el && el.getBoundingClientRect().top < vh * 0.45) current = i; });
+  if (beta.getBoundingClientRect().top < vh * 0.45) current = -1;
   navLinks.forEach((a, i) => {
     a.classList.toggle('on', i === current);
     if (i === current) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
   });
-  // Pictures grow from 88% to full size as their top rises from the bottom of the screen to 30% down
-  growers.forEach((el) => {
-    if (still.matches) { el.style.removeProperty('--g'); return; }
-    const top = el.parentElement.getBoundingClientRect().top + el.offsetTop;
-    el.style.setProperty('--g', (0.88 + 0.12 * clamp01((vh - top) / (vh * 0.7))).toFixed(4));
+};
+
+// Scene: rows of dots shaped into one slow, smooth swell of hills. The same dots flatten into the product's map:
+// `flat` runs from the hills (0) to straight down (1), `dawn` from night to day. Every dot is violet or green (`tone`)
+const TAN = Math.tan(Math.PI / 8);
+const TOP = { h: 9, z: -9 };
+const VERT = `
+attribute vec2 aLow, aFlat; attribute vec2 aInfo;
+uniform float uTime, uFlat, uDawn, uIntro, uPx, uAspect, uTan, uQuietK; uniform vec3 uCam; uniform vec2 uPitch, uTop; uniform vec4 uQuiet;
+varying vec4 vCol;
+float swell(vec2 p){ return sin(p.x*.34+p.y*.16+uTime*.1)*.6+sin(p.y*.42-p.x*.1-uTime*.07)*.4; }
+void main(){
+  float kind=aInfo.x, tone=aInfo.y, b=swell(aLow), dist=-aLow.y;
+  vec3 ink=mix(vec3(.36,.30,.94),vec3(.05,.40,.27),tone);
+  vec2 g=mix(aLow, vec2(aFlat.x*uTop.x, ${TOP.z.toFixed(1)}-aFlat.y*uTop.y), uFlat);
+  vec3 p=vec3(g.x,b*(.32+.155*dist)*(1.-uFlat),g.y)-uCam;
+  float vy=p.y*uPitch.x+p.z*uPitch.y, depth=p.y*uPitch.y-p.z*uPitch.x;
+  gl_Position=vec4(p.x/(uTan*uAspect), vy/uTan, 0., depth);
+  if(depth<.2){ gl_Position=vec4(2.,2.,2.,1.); }
+  vec2 ndc=gl_Position.xy/gl_Position.w;
+  float h=clamp(b*.5+.5,0.,1.), fog=1.-smoothstep(9.,24.,dist)*.75;
+  vec3 night=mix(mix(vec3(.38,.30,.95),vec3(.74,.69,1.),h),mix(vec3(.06,.46,.31),vec3(.36,.80,.59),h),tone);
+  vec3 day=mix(mix(mix(vec3(.72,.68,.98),vec3(.55,.80,.69),tone),ink,h*h),ink,uFlat);
+  float a=(.34+.66*h)*fog*smoothstep(0.,1.,uIntro*1.2-dist*.045), size=clamp((20.+6.*h)/depth,2.,6.);
+  a=mix(a,.17,uFlat); size=mix(size,1.7,uFlat);
+  if(kind>.5){ a=smoothstep(.9,1.,uFlat)*(kind>1.5?1.:.45); size=kind>1.5?8.5:1.9; }
+  vec2 q=smoothstep(uQuiet.xy-.16,uQuiet.xy,ndc)*(1.-smoothstep(uQuiet.zw,uQuiet.zw+.16,ndc));
+  a*=mix(1.,.2,q.x*q.y*uQuietK);
+  gl_PointSize=size*uPx;
+  vCol=vec4(mix(night,day,uDawn),a);
+}`;
+const FRAG = `
+precision mediump float; varying vec4 vCol;
+void main(){
+  float a=smoothstep(1.,.6,length(gl_PointCoord*2.-1.))*vCol.a;
+  gl_FragColor=vec4(vCol.rgb*a,a);
+}`;
+// The fourteen files on the flat map, in columns by folder: web, auth, payments, refunds, ledger, then the other two.
+// Each entry is [column, row]; payments, refunds and ledger are green, the rest violet
+const FILES = [[3, 1], [2, 0], [0, 0], [1, 0], [4, 0], [2, 1], [5, 1], [3, 0], [5, 0], [1, 1], [0, 1], [2, 2], [3, 2], [4, 1]];
+const FOLDER_GREEN = [0, 0, 1, 1, 1, 0];
+const spotFor = ([c, r], w) => {
+  if (w > 1080) return [0.05 + c * 0.16, 0.54 + r * 0.13];
+  if (w >= 760) return [0.08 + (c % 3) * 0.31, (c < 3 ? 0.42 : 0.7) + r * 0.08];
+  return [0.06 + (c % 2) * 0.475, [0.36, 0.53, 0.77][c >> 1] + r * 0.07];
+};
+const rand = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const makeHills = (canvas) => {
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
+  const hills = { w: 1, h: 1, count: 0, files: [], state: { time: 14, flat: 0, dawn: 0, intro: 9, cam: [0, 1.25, 0], pitch: 0.12, quiet: [0, 0, 0, 0], quietK: 0 } };
+  let u = null, dpr = 1;
+  if (gl) {
+    const prog = gl.createProgram();
+    [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]].forEach(([type, src]) => {
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+      gl.attachShader(prog, sh);
+    });
+    gl.linkProgram(prog);
+    if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      [['aLow', 0], ['aFlat', 8], ['aInfo', 16]].forEach(([name, off]) => { const at = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 24, off); });
+      u = new Proxy({}, { get: (seen, k) => (k in seen ? seen[k] : (seen[k] = gl.getUniformLocation(prog, k))) });
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
+    }
+  }
+  hills.live = Boolean(u);
+  hills.size = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight, narrow = w < 760, aspect = w / h;
+    dpr = Math.min(window.devicePixelRatio || 1, narrow ? 1.75 : 2);
+    hills.w = w; hills.h = h; hills.aspect = aspect;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    const out = [], spread = 0.5 * aspect + 0.12, put = (low, map, kind, tone) => out.push(low[0], low[1], map[0], map[1], kind, tone);
+    const cols = Math.round(Math.min(150, Math.max(56, w / 10))), rows = narrow ? 44 : 56, step = narrow ? 22 : 28;
+    for (let j = 0; j < rows; j += 1) {
+      const d = 2.4 + 22 * Math.pow(j / (rows - 1), 1.6);
+      for (let i = 0; i <= cols; i += 1) {
+        const x = (i / cols) * 2 - 1;
+        put([x * (1.4 + d * spread), -d], [(Math.round(((x * 1.04 + 1) / 2) * w / step) * step / w) * 2 - 1, 1 - (Math.round((1.04 - (j / (rows - 1)) * 1.08) * h / step) * step / h) * 2], 0, Number(x + (rand(i * 1.7 + j * 31.3) - 0.5) * 0.3 < 0.08));
+      }
+    }
+    // The map's lights, and one straight line down each folder
+    hills.files = FILES.map((f) => { const [x, y] = spotFor(f, w); return { folder: f[0], x: x * w, y: y * h, map: [x * 2 - 1, 1 - y * 2] }; });
+    const low = ([x, y]) => [x * 5 * aspect, -9 + y * 4];
+    FOLDER_GREEN.forEach((tone, c) => {
+      const col = hills.files.filter((f) => f.folder === c).sort((p, q) => p.y - q.y), top = col[0], end = col[col.length - 1], n = Math.round((end.y - top.y) / 1.5);
+      for (let i = 0; i <= n; i += 1) { const m = [top.map[0], mix(top.map[1], end.map[1], i / n)]; put(low(m), m, 1, tone); }
+      col.forEach((f) => put(low(f.map), f.map, 2, tone));
+    });
+    hills.count = out.length / 6;
+    if (u) { gl.viewport(0, 0, canvas.width, canvas.height); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); }
+  };
+  hills.draw = () => {
+    if (!u) return;
+    const s = hills.state;
+    gl.uniform1f(u.uTime, s.time); gl.uniform1f(u.uFlat, s.flat); gl.uniform1f(u.uDawn, ramp(0.5, 0.82, s.dawn)); gl.uniform1f(u.uIntro, s.intro);
+    gl.uniform1f(u.uPx, dpr); gl.uniform1f(u.uAspect, hills.aspect); gl.uniform1f(u.uTan, TAN); gl.uniform3fv(u.uCam, s.cam); gl.uniform2f(u.uPitch, Math.cos(s.pitch), Math.sin(s.pitch));
+    gl.uniform2f(u.uTop, TOP.h * TAN * hills.aspect, TOP.h * TAN); gl.uniform4fv(u.uQuiet, s.quiet); gl.uniform1f(u.uQuietK, s.quietK);
+    gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.POINTS, 0, hills.count);
+  };
+  return hills;
+};
+
+// Scene, hero to product: the hills belong to the hero and fade out with it; the statement is on plain dark; the
+// same dots come back after dawn as the product's map
+const journey = $('#journey');
+const scene = $('.scene');
+const hero = $('.hero');
+const heroCopy = $('.hero-copy');
+const rise = $('.rise');
+const shot = $('.product-shot');
+const canvas = $('.scene-canvas');
+const hills = makeHills(canvas);
+if (!hills.live) root.classList.add('no-gl');
+const fileBox = $('.scene-files');
+const fileTags = $$('span', fileBox);
+const aim = { flat: 0, dawn: 0, tags: 0, seen: true };
+const readJourney = (vh) => {
+  const top = rise.getBoundingClientRect().top, s = (vh - top) / vh / (rise.offsetHeight / vh / 2.5);
+  const here = ramp(0, 0.45, hero.getBoundingClientRect().bottom / vh), exit = clamp01((vh * 0.98 - shot.getBoundingClientRect().top) / (vh * 0.5));
+  const shown = Math.max(here, ramp(0.72, 1, s) * (1 - exit));
+  aim.dawn = ramp(0.3, 0.88, s);
+  aim.flat = still.matches ? Number(s > 0.5) : ramp(0.55, 1.3, s);
+  aim.tags = ramp(1.2, 1.5, s);
+  aim.seen = shown > 0 && journey.getBoundingClientRect().bottom > 0;
+  canvas.style.opacity = shown.toFixed(3); fileBox.style.opacity = (1 - exit).toFixed(3);
+  scene.style.setProperty('--here', here.toFixed(3)); root.classList.toggle('past-hero', here === 0);
+  scene.style.setProperty('--mid', ramp(0, 0.4, aim.dawn).toFixed(3)); scene.style.setProperty('--dawn', clamp01((aim.dawn - 0.2) / 0.8).toFixed(3));
+  rise.style.setProperty('--title', ramp(0.8, 1.05, s).toFixed(3));
+  fileTags.forEach((tag, i) => { tag.style.opacity = clamp01(aim.tags * 2.2 - i * 0.08); });
+  return aim.dawn < 0.88;
+};
+const placeQuiet = () => {
+  const r = heroCopy.getBoundingClientRect(), y = window.scrollY;
+  hills.state.quiet = [(r.left / hills.w) * 2 - 1, 1 - ((r.bottom + y) / hills.h) * 2, (r.right / hills.w) * 2 - 1.1, 1 - ((r.top + y) / hills.h) * 2];
+  hills.files.forEach((f, i) => { fileTags[i].style.transform = `translate(${(f.x + 12).toFixed(1)}px, ${(f.y - 6).toFixed(1)}px)`; });
+};
+// The hills drift at 30 frames a second. Flattening follows the scroll at full speed, and the finished map does not redraw
+const FRAME = 1000 / 30 - 4;
+let sceneRaf = 0, last = 0, began = 0;
+const drawScene = (now) => {
+  sceneRaf = 0;
+  const s = hills.state, moving = Math.abs(aim.flat - s.flat) > 0.0005 || Math.abs(aim.dawn - s.dawn) > 0.0005;
+  if (!moving && s.flat > 0.999) return;
+  if (!moving && !still.matches && now - last < FRAME) { wakeScene(); return; }
+  const dt = Math.min(0.05, (now - last) / 1000 || 0.016), k = still.matches ? 1 : 1 - Math.exp(-dt * 9);
+  last = now; began = began || now;
+  s.intro = still.matches ? 9 : (now - began) / 1000;
+  if (!still.matches) s.time += dt;
+  s.flat = mix(s.flat, aim.flat, k); s.dawn = mix(s.dawn, aim.dawn, k);
+  if (Math.abs(aim.flat - s.flat) < 0.0005) s.flat = aim.flat;
+  // Low over the hills, then straight up until it looks down on the map
+  const F = s.flat * s.flat * (3 - 2 * s.flat);
+  s.cam = [0, mix(1.7, TOP.h, F), mix(0, TOP.z, F)];
+  s.pitch = mix(0.13, -Math.PI / 2, F);
+  s.quietK = clamp01(1 - (window.scrollY / hills.h) * 2);
+  hills.draw();
+  if (!still.matches) wakeScene();
+};
+const wakeScene = () => { if (!sceneRaf && aim.seen && !document.hidden) sceneRaf = requestAnimationFrame(drawScene); };
+document.addEventListener('visibilitychange', wakeScene);
+// The hero's whiteboard leans a little toward the pointer
+if (window.matchMedia('(hover: hover)').matches && !still.matches) {
+  const demoEl = $('#demo');
+  hero.addEventListener('pointermove', (e) => {
+    demoEl.style.setProperty('--tx', ((e.clientX / window.innerWidth) * 2 - 1).toFixed(3)); demoEl.style.setProperty('--ty', ((e.clientY / window.innerHeight) * 2 - 1).toFixed(3));
+  }, { passive: true });
+}
+
+// Hero: once the words are up, lights rise off the hills and build the whiteboard from pieces of its real screenshot (4 seconds)
+const buildBoard = () => {
+  const board = $('.demo-board'), full = $('.demo-full'), W = 1440, H = 757;
+  const cards = [[683, 350, 141, 64], [417, 350, 141, 64], [948, 348, 142, 64], [266, 613, 174, 66], [266, 519, 174, 64], [471, 519, 174, 64], [725, 519, 151, 64], [907, 519, 151, 64], [1089, 519, 151, 64], [725, 614, 151, 64], [907, 614, 151, 64], [1089, 614, 151, 64]];
+  const wires = ['M557 381H683', 'M823 381H948', 'M440 646H487V590H801V583', 'M440 640H464V514H1164V519', 'M440 608H982V583', 'M353 679V684H892q10 0 10-10V646H907', 'M446 552V734H1164V678'];
+  const panels = [[0, 0, 1440, 57, 0, -60], [0, 57, 1440, 49, 0, -60], [0, 106, 1440, 43, 0, -60], [12, 352, 58, 112, -90, 0], [1279, 164, 144, 100, 170, 0], [250, 185, 1010, 100, 0, 24], [658, 709, 124, 35, 0, 60], [1315, 711, 108, 31, 130, 0]];
+  const bits = document.createElement('div'); bits.className = 'demo-bits'; bits.setAttribute('aria-hidden', 'true');
+  const put = ([x, y, w, h]) => {
+    const el = document.createElement('i'); el.className = 'demo-bit';
+    el.style.cssText = `left:${x / W * 100}%;top:${y / H * 100}%;width:${w / W * 100}%;height:${h / H * 100}%;background-image:url(${full.getAttribute('src')});background-size:${W / w * 100}% ${H / h * 100}%;background-position:${w === W ? 0 : x / (W - w) * 100}% ${y / (H - h) * 100}%`;
+    bits.append(el); return el;
+  };
+  const out = 'cubic-bezier(0.16, 1, 0.3, 1)', play = (el, frames, delay, duration, easing = out) => el.animate(frames, { delay, duration, easing, fill: 'both' });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'demo-lines');
+  wires.forEach((d, i) => {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d); p.setAttribute('pathLength', '1'); p.setAttribute('stroke-dasharray', '1 1'); if (i % 2) p.classList.add('g'); svg.append(p);
+    play(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], 1450 + i * 90, 750, 'ease-in-out');
+  });
+  bits.append(svg);
+  cards.forEach((c, i) => {
+    const cx = (c[0] + c[2] / 2) / W * 100, cy = (c[1] + c[3] / 2) / H * 100, spark = document.createElement('i');
+    spark.className = i % 2 ? 'demo-spark g' : 'demo-spark'; spark.style.left = `${cx}%`; spark.style.top = `${cy}%`; board.append(spark);
+    const dx = (rand(i + 3) - 0.6) * 260, dy = 230 + rand(i + 9) * 190;
+    play(spark, [{ opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.5)` }, { opacity: 1, offset: 0.25 }, { opacity: 1, transform: 'none', offset: 0.85 }, { opacity: 0, transform: 'scale(2.4)' }], i * 80, 820, 'cubic-bezier(0.5, 0, 0.2, 1)').onfinish = () => spark.remove();
+    play(put(c), [{ opacity: 0, transform: 'scale(0.2)' }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }], i * 80 + 640, 560);
+  });
+  panels.forEach((p, i) => play(put(p), [{ opacity: 0, transform: `translate(${p[4]}px, ${p[5]}px)` }, { opacity: 1, transform: 'none' }], 2250 + i * 70, 700));
+  board.append(bits);
+  play(full, [{ opacity: 0 }, { opacity: 1 }], 2950, 1050, 'ease-in-out').onfinish = () => { bits.remove(); full.getAnimations().forEach((a) => a.cancel()); full.style.opacity = ''; };
+};
+if (still.matches) hero.classList.add('lit');
+else {
+  const full = $('.demo-full'); full.style.opacity = '0';
+  let ready = false, near = false, built = false;
+  const go = () => { if (ready && near && !built) { built = true; buildBoard(); } };
+  setTimeout(() => hero.classList.add('lit'), 650);
+  Promise.all([new Promise((r) => setTimeout(r, 2000)), full.decode().catch(() => {})]).then(() => { ready = true; go(); });
+  new IntersectionObserver(([e]) => { near = e.isIntersecting; go(); }, { threshold: 0.4 }).observe($('.demo-board'));
+}
+
+// Statement: the story plays once when it is mostly in view and rests on its last frame; the button plays it again.
+// Every part shares one seven-second clock, so each line below reads as "at this moment, look like this"
+(() => {
+  const story = $('#story'), again = $('.story-again', story), svg = $('svg', story);
+  const homes = [[168, 285], [58, 196], [58, 388], [168, 164], [168, 406]], pile = [[504, 412], [504, 384], [504, 356], [504, 328], [504, 300]];
+  const at = (x, y, k = 1) => ({ transform: `translate(${x}px, ${y}px) scale(${k})` });
+  const who = $$('.who', story), bills = $$('.bill', story), sum = $('.sum', story);
+  // At rest: every stranger is back outside holding a note
+  who.forEach((el, i) => Object.assign(el.style, at(...homes[i])));
+  bills.forEach((el, i) => Object.assign(el.style, at(homes[i][0], homes[i][1] - 54, 0.5)));
+  if (still.matches) return;
+  const END = 7200, parts = [];
+  const track = (el, steps) => {
+    const all = steps[0][0] ? [[0, steps[0][1]], ...steps] : steps, end = all[all.length - 1];
+    if (end[0] < END) all.push([END, end[1]]);
+    const a = el.animate(all.map(([t, look, easing = 'ease-in-out']) => ({ offset: t / END, easing, ...look })), { duration: END, fill: 'both' });
+    a.pause(); parts.push(a); return a;
+  };
+  const off = { opacity: 0 }, on = { opacity: 1 }, says = $$('.story-says span', story);
+  track(says[0], [[0, on], [2200, on], [2400, off]]);
+  track(says[1], [[2350, off], [2600, on], [4250, on], [4450, off]]);
+  track(says[2], [[4400, off], [4650, on]]);
+  // Today: one stranger tries the door and the login turns them away
+  track($('.lock', story), [[1000, { opacity: 1, transform: 'none' }], [1090, { opacity: 1, transform: 'scale(1.09)' }], [1300, { opacity: 1, transform: 'none' }], [2950, { opacity: 1, transform: 'none' }], [3500, { opacity: 0, transform: 'translate(-30px, 120px) rotate(-24deg)' }, 'ease-in']]);
+  // The fix lands on the login and knocks it off
+  track($('.fix', story), [[2400, { opacity: 0, transform: 'translateY(-120px)' }], [2650, { opacity: 1, transform: 'translateY(-50px)' }, 'ease-in'], [2950, { opacity: 1, transform: 'translateY(12px)' }, 'ease-out'], [3150, { opacity: 1, transform: 'none' }], [3650, { opacity: 1, transform: 'none' }], [3950, { opacity: 0, transform: 'translateY(-40px)' }]]);
+  track($('.gone', story), [[3150, off], [3500, on]]);
+  // Time passes
+  track($('.when-now', story), [[3900, { transform: 'none' }], [4700, { transform: 'translateX(580px)' }]]);
+  track($('.when-past', story), [[3900, { strokeDashoffset: 1 }], [4700, { strokeDashoffset: 0 }]]);
+  track($('.when-next', story), [[4300, { fill: '#6d63b8' }], [4700, { fill: '#ffffff' }]]);
+  track($('text.when', story), [[3900, { fill: '#ffffff' }], [4500, { fill: '#6d63b8' }]]);
+  // Version 2: five strangers walk in, take a note each and walk out
+  const sums = [sum, ...[1, 2, 3, 4, 5].map((n) => { const el = sum.cloneNode(); el.textContent = `$${n}0,000`; svg.insertBefore(el, sum.nextSibling); return el; })];
+  const leaves = [];
+  who.forEach((el, i) => {
+    const go = 4650 + i * 230, grab = go + 640, [hx, hy] = homes[i], top = pile[4 - i], note = bills[i];
+    leaves.push(grab + 160);
+    const trip = [[go, at(hx, hy)], [go + 330, at(330, 300)], [grab, at(top[0] - 74, 330)], [go + 950, at(330, 300)], [go + 1300, at(hx, hy)]];
+    track(el, i ? [[4250, { ...at(hx - 26, hy), ...off }], [4550, { ...at(hx, hy), ...on }], ...trip.map(([t, look]) => [t, { ...look, ...on }])]
+      : [[450, at(hx, hy)], [1000, at(220, hy), 'ease-out'], [1350, at(hx - 16, hy)], [1550, at(hx, hy)], ...trip]);
+    track(note, [[grab, at(...top)], [go + 950, at(330, 246, 0.5)], [go + 1300, at(hx, hy - 54, 0.5)]]);
+  });
+  sums.forEach((el, n) => { const from = n === 5 ? 0 : leaves[4 - n], to = n ? leaves[5 - n] : END; track(el, [[0, n === 5 ? on : off, 'step-end'], ...(from ? [[from, on, 'step-end']] : []), ...(n ? [[to, off, 'step-end']] : [])]); });
+  track($('.room', story), [[0, { stroke: '#1f9166' }], [leaves[2], { stroke: '#1f9166' }], [leaves[4] + 300, { stroke: 'rgba(201, 194, 251, 0.34)' }]]);
+  const play = () => { again.hidden = true; parts.forEach((a) => { a.currentTime = 0; a.play(); }); };
+  parts[0].onfinish = () => { again.hidden = false; };
+  again.addEventListener('click', play);
+  new IntersectionObserver(([e], seen) => { if (e.isIntersecting) { seen.disconnect(); play(); } }, { threshold: 0.7 }).observe(svg);
+})();
+
+// Layers: the sheets lift apart as they scroll in; each name is joined to its sheet by a trace, and choosing one isolates it
+const stack = $('#stack');
+const sheets = $$('.sheet', stack);
+const names = $$('.stack-names button', stack);
+const traces = $('.stack-traces', stack);
+const NS = 'http://www.w3.org/2000/svg';
+const lines = names.map((b) => { const p = traces.appendChild(document.createElementNS(NS, 'path')), c = traces.appendChild(document.createElementNS(NS, 'circle')); c.setAttribute('r', '4'); if (Number(b.dataset.layer) % 2) [p, c].forEach((el) => el.classList.add('g')); return { p, c }; });
+let chosen = -1;
+const choose = (n) => {
+  chosen = n; stack.classList.toggle('solo', n >= 0);
+  sheets.forEach((s, i) => s.classList.toggle('on', i === n));
+  names.forEach((b, i) => { const on = Number(b.dataset.layer) === n; b.setAttribute('aria-pressed', String(on)); lines[i].p.classList.toggle('on', on); });
+};
+names.forEach((b) => b.addEventListener('click', () => choose(chosen === Number(b.dataset.layer) ? -1 : Number(b.dataset.layer))));
+const drawLayers = (vh) => {
+  const box = stack.getBoundingClientRect();
+  if (box.top > vh * 1.2 || box.bottom < -200) return;
+  stack.style.setProperty('--lift', (still.matches ? 1 : ramp(0.05, 0.85, (vh - box.top) / (box.height * 0.5 + vh * 0.5))).toFixed(4));
+  if (window.innerWidth <= 760) return;
+  const ends = names.map((b) => { const r = b.getBoundingClientRect(), q = $('.pin', sheets[Number(b.dataset.layer)]).getBoundingClientRect(); return { x: r.right - box.left + 14, y: r.top + r.height / 2 - box.top, X: q.left - box.left, Y: q.top - box.top }; });
+  const start = Math.max(...ends.map((e) => e.x)) + 10;
+  ends.forEach((e, i) => {
+    const up = e.Y < e.y, turn = Math.min(start + (up ? i : ends.length - 1 - i) * 14, e.X - 16), r = Math.min(14, Math.abs(e.Y - e.y) / 2), v = up ? -1 : 1;
+    lines[i].p.setAttribute('d', `M${e.x} ${e.y}H${turn - r}Q${turn} ${e.y} ${turn} ${e.y + v * r}V${e.Y - v * r}Q${turn} ${e.Y} ${turn + r} ${e.Y}H${e.X}`);
+    lines[i].c.setAttribute('cx', e.X); lines[i].c.setAttribute('cy', e.Y);
   });
 };
-const requestWire = () => { if (!ticking) { ticking = true; requestAnimationFrame(drawWire); } };
-window.addEventListener('scroll', requestWire, { passive: true });
-window.addEventListener('resize', requestWire);
-// Pictures that load late change the page's height without a scroll, so redraw when the page resizes
-if ('ResizeObserver' in window) new ResizeObserver(requestWire).observe(document.body);
 
-// Benefits carousel: the arrows move one card; each arrow turns off at its end
-const rail = document.getElementById('rail');
-const railBtns = [...document.querySelectorAll('.rail-btn')];
-const railEnds = () => {
-  const max = rail.scrollWidth - rail.clientWidth - 2;
-  railBtns.forEach((b) => { b.disabled = b.dataset.dir === '-1' ? rail.scrollLeft <= 2 : rail.scrollLeft >= max; });
+// Benefits: the headline nearest the middle of the screen is lit, and its picture shows
+const benefits = $$('.benefit');
+const drawBenefits = (vh) => {
+  let best = 0, gap = Infinity;
+  benefits.forEach((b, i) => { const r = b.firstElementChild.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - vh / 2); if (d < gap) { gap = d; best = i; } });
+  benefits.forEach((b, i) => b.classList.toggle('on', i === best));
 };
-railBtns.forEach((b) => b.addEventListener('click', () => {
-  const card = rail.querySelector('.card');
-  const step = card.getBoundingClientRect().width + parseFloat(getComputedStyle(rail).columnGap || 20);
-  rail.scrollBy({ left: Number(b.dataset.dir) * step, behavior: still.matches ? 'auto' : 'smooth' });
-}));
-rail.addEventListener('scroll', railEnds, { passive: true });
-window.addEventListener('resize', railEnds);
-railEnds();
 
-// Fonts change the page's height, so redraw the wire once they have loaded
-if (document.fonts) document.fonts.ready.then(drawWire);
-drawWire();
+// Film: the frame grows from a little over half the screen to nearly all of it
+const film = $('#film-frame');
+const drawFilm = (vh) => { film.style.setProperty('--g', still.matches ? 1 : (0.56 + 0.44 * ramp(0, 1, (vh - (film.parentElement.getBoundingClientRect().top + film.offsetTop)) / (vh * 0.85))).toFixed(4)); };
 
-// Film modal
+const filmCover = $('#film-cover');
+filmCover.hidden = false;
+filmCover.addEventListener('click', () => { const v = $('#film-video'); filmCover.hidden = true; v.focus(); v.play().catch(() => {}); });
+
+// One pass per scrolled frame moves everything above
+let queued = false;
+const drawAll = () => {
+  queued = false;
+  const vh = window.innerHeight;
+  drawNav(vh, readJourney(vh)); drawLayers(vh); drawBenefits(vh); drawFilm(vh); wakeScene();
+};
+const queueAll = () => { if (!queued) { queued = true; requestAnimationFrame(drawAll); } };
+window.addEventListener('scroll', queueAll, { passive: true });
+if ('ResizeObserver' in window) new ResizeObserver(queueAll).observe(document.body);
+let sizeTimer = 0;
+const sizeScene = () => { hills.size(); placeQuiet(); queueAll(); };
+window.addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (hills.w !== canvas.clientWidth || hills.h !== canvas.clientHeight) sizeScene(); else queueAll(); }, 120); });
+sizeScene();
+
+// Teaser window
 const modal = document.getElementById('modal');
 const modalVideo = document.getElementById('modal-video');
 let lastFocus = null;
@@ -119,7 +384,7 @@ const closeFilm = () => {
   modalVideo.pause();
   modal.hidden = true;
   document.body.style.overflow = '';
-  if (lastFocus) lastFocus.focus();
+  if (lastFocus) lastFocus.focus({ preventScroll: true });
 };
 document.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', openFilm));
 modal.querySelector('.modal-close').addEventListener('click', closeFilm);
@@ -232,142 +497,23 @@ form.addEventListener('submit', async (e) => {
 
 document.getElementById('year').textContent = new Date().getFullYear();
 
-// Hero: a violet dot wave settles into a live map of services and the paths between them,
-// and the map's nodes light as the headline comes in
+// Beta: the hills once more, drawn once and left still, in daylight
 (() => {
-  const hero = document.querySelector('.hero');
-  const canvas = hero && hero.querySelector('.hero-map');
-  if (!canvas || !canvas.getContext) { if (hero) hero.classList.add('lit'); return; }
-  const ctx = canvas.getContext('2d');
-  const MAP = [
-    ['web app', 0.58, 0.14], ['auth', 0.82, 0.14], ['payments API', 0.86, 0.40], ['Stripe', 0.93, 0.60],
-    ['refunds worker', 0.86, 0.72], ['ledger DB', 0.70, 0.94], ['checkout', 0.30, 0.94], ['tests', 0.94, 0.92],
-  ];
-  const LINKS = [[0, 1], [0, 2], [2, 3], [2, 4], [4, 5], [2, 5], [6, 0], [5, 7], [1, 3]];
-  const headline = hero.querySelector('.headline');
-  let w = 0, h = 0, dpr = 1, nodes = [], dots = [], paths = [], start = 0, raf = 0, seen = true, lit = false, quiet = null, blocks = [];
-  const ease = (t) => 1 - Math.pow(1 - t, 3);
-  const place = () => {
-    const narrow = w < 760;
-    nodes = MAP.map(([name, x, y]) => narrow
-      ? { name, x: (0.16 + ((x - 0.3) / 0.64) * 0.76) * w, y: (0.1 + y * 0.26) * h }
-      : { name, x: x * w, y: y * h });
-    // Each link is a circuit trace: across, then down, with one elbow
-    // A node (and its label) that lands on the headline or the frosted panel moves to the open row above or below it
-    nodes.forEach((n) => {
-      const lw = n.name.length * 6.6 + 20;
-      blocks.forEach((b) => {
-        if (!(n.x + lw > b.x0 && n.x - 10 < b.x1 && n.y + 12 > b.y0 && n.y - 12 < b.y1)) return;
-        const up = b.y0 - 22, down = b.y1 + 22;
-        const near = n.y - b.y0 < b.y1 - n.y ? [up, down] : [down, up];
-        const rows = [...near, near[0] + (near[0] === up ? -26 : 26), near[1] + (near[1] === up ? -26 : 26)];
-        const free = rows.filter((y) => y > 16 && y < h - 16 && !nodes.some((m) => m !== n && Math.abs(m.y - y) < 24 && Math.abs(m.x - n.x) < lw + 12));
-        n.y = (free[0] !== undefined ? free[0] : rows[0]);
-      });
-    });
-    paths = LINKS.map(([a, b]) => [nodes[a], { x: nodes[b].x, y: nodes[a].y }, nodes[b]]);
-    const count = Math.round(Math.min(narrow ? 260 : 720, (w * h) / 1800));
-    dots = [];
-    for (let i = 0; i < count; i += 1) {
-      let tx, ty;
-      if (i % 3 === 0) {               // a third of the dots gather into the nodes
-        const n = nodes[i % nodes.length], a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 16;
-        tx = n.x + Math.cos(a) * r; ty = n.y + Math.sin(a) * r;
-      } else {                         // the rest line up along the traces
-        const [p, q, s] = paths[i % paths.length], t = Math.random();
-        const lenA = Math.abs(q.x - p.x), lenB = Math.abs(s.y - q.y), d = t * (lenA + lenB);
-        if (d < lenA) { tx = p.x + Math.sign(q.x - p.x) * d; ty = p.y; } else { tx = q.x; ty = q.y + Math.sign(s.y - q.y) * (d - lenA); }
-      }
-      const sx = Math.random() * w;
-      dots.push({ sx, sy: h * 0.55 + Math.sin(sx / w * Math.PI * 3) * h * 0.12 + (Math.random() - 0.5) * h * 0.1,
-        tx, ty, delay: Math.random() * 0.5, r: 0.7 + Math.random() * 1.1, shade: Math.random() });
-    }
+  const canvas = $('.beta-hills');
+  const draw = () => {
+    const calm = draw.hills || (draw.hills = makeHills(canvas));
+    calm.size();
+    Object.assign(calm.state, { dawn: 1, cam: [0, 1.7, 0], pitch: 0.0, intro: 9 });
+    calm.draw();
   };
-  const size = () => {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    w = canvas.clientWidth; h = canvas.clientHeight;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Dots behind the headline stay faint so the words read cleanly
-    const c = canvas.getBoundingClientRect(), r = headline.getBoundingClientRect();
-    quiet = { x0: r.left - c.left - 12, x1: r.right - c.left + 12, y0: r.top - c.top - 8, y1: r.bottom - c.top + 8 };
-    const foot = hero.querySelector('.hero-foot'), f = foot ? foot.getBoundingClientRect() : null;
-    // Nodes keep clear of the headline's lines of text (not its full-width box) and of the frosted panel
-    const range = document.createRange(); range.selectNodeContents(headline);
-    blocks = [...range.getClientRects()].filter((l) => l.width > 40)
-      .map((l) => ({ x0: l.left - c.left - 12, x1: l.right - c.left + 12, y0: l.top - c.top - 8, y1: l.bottom - c.top + 8 }));
-    if (f) blocks.push({ x0: f.left - c.left - 14, x1: f.right - c.left + 14, y0: f.top - c.top - 14, y1: f.bottom - c.top + 14 });
-    place();
-  };
-  const draw = (time) => {
-    const t = (time - start) / 2400;                 // the settle takes 2.4 seconds
-    ctx.clearRect(0, 0, w, h);
-    const settled = ease(Math.min(1, Math.max(0, t)));
-    // Traces fade in under the dots as they settle
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = `rgba(91, 76, 240, ${0.16 * settled})`;
-    paths.forEach(([p, q, s]) => { ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.lineTo(s.x, s.y); ctx.stroke(); });
-    dots.forEach((d) => {
-      const k = ease(Math.min(1, Math.max(0, (t - d.delay) / (1 - d.delay * 0.6))));
-      const drift = Math.sin(time / 1400 + d.sx) * 1.2 * k;
-      const x = d.sx + (d.tx - d.sx) * k + drift, y = d.sy + (d.ty - d.sy) * k;
-      ctx.globalAlpha = x > quiet.x0 && x < quiet.x1 && y > quiet.y0 && y < quiet.y1 ? 0.28 : 1;
-      ctx.fillStyle = d.shade < 0.4 ? 'rgba(201, 194, 251, 0.9)' : d.shade < 0.8 ? 'rgba(91, 76, 240, 0.55)' : 'rgba(58, 47, 176, 0.7)';
-      ctx.beginPath(); ctx.arc(x, y, d.r, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.globalAlpha = 1;
-    // A call travels each trace once the map has settled
-    if (t > 1) {
-      paths.forEach(([p, q, s], i) => {
-        const u = ((time / 3200) + i * 0.37) % 1, lenA = Math.abs(q.x - p.x), lenB = Math.abs(s.y - q.y), d = u * (lenA + lenB);
-        const x = d < lenA ? p.x + Math.sign(q.x - p.x) * d : q.x, y = d < lenA ? p.y : q.y + Math.sign(s.y - q.y) * (d - lenA);
-        ctx.fillStyle = 'rgba(91, 76, 240, 0.8)'; ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
-      });
-    }
-    // Nodes light as the headline comes in
-    const glow = Math.min(1, Math.max(0, (t - 0.55) / 0.5));
-    if (glow > 0 && !lit) { lit = true; hero.classList.add('lit'); }
-    ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif';
-    nodes.forEach((n, i) => {
-      const g = Math.min(1, Math.max(0, glow * 1.6 - i * 0.07));
-      if (!g) return;
-      ctx.fillStyle = `rgba(255, 255, 255, ${g})`; ctx.strokeStyle = `rgba(91, 76, 240, ${0.85 * g})`; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(n.x, n.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = `rgba(91, 76, 240, ${g})`; ctx.beginPath(); ctx.arc(n.x, n.y, 2.5, 0, Math.PI * 2); ctx.fill();
-      if (w >= 760) { ctx.fillStyle = `rgba(110, 110, 115, ${g})`; const tw = ctx.measureText(n.name).width; ctx.fillText(n.name, n.x + 12 + tw > w - 8 ? n.x - 12 - tw : n.x + 12, n.y + 4); }
-    });
-  };
-  const loop = (time) => { raf = 0; draw(time); if (seen && !document.hidden) raf = requestAnimationFrame(loop); };
-  const play = () => { if (!raf && seen && !document.hidden) raf = requestAnimationFrame(loop); };
-  size();
-  if (still.matches) { start = -1e6; draw(0); hero.classList.add('lit'); window.addEventListener('resize', () => { size(); draw(0); }); return; }
-  start = performance.now();
-  play();
-  setTimeout(() => hero.classList.add('lit'), 2600);   // the headline shows even if no frame was drawn
-  let resizeTimer = 0;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { size(); play(); }, 150); });
-  if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => { seen = e.isIntersecting; play(); }).observe(hero);
-  document.addEventListener('visibilitychange', play);
+  new IntersectionObserver(([e], io) => { if (e.isIntersecting) { io.disconnect(); draw(); let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 160); }); } }, { rootMargin: '600px 0px' }).observe(canvas);
 })();
 
-// Product: the screenshot tilts back and levels out as it scrolls in
+// Templates: the command types itself once, then the clip under it starts
 (() => {
-  const shot = document.querySelector('.hero-product');
-  if (!shot || still.matches) return;
-  let queued = false;
-  const tilt = () => {
-    queued = false;
-    const top = shot.getBoundingClientRect().top, vh = window.innerHeight;
-    shot.style.setProperty('--t', clamp01((vh - top) / (vh * 0.75)).toFixed(4));
-  };
-  window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(tilt); } }, { passive: true });
-  tilt();
-})();
-
-// Templates: the command types itself once when it scrolls in
-(() => {
-  const cmd = document.querySelector('.cmd-text');
-  if (!cmd || still.matches || !('IntersectionObserver' in window)) return;
+  const cmd = $('.cmd-text'), clip = $('.reel[data-wait]');
+  const start = () => { clip.removeAttribute('data-wait'); clip.dispatchEvent(new Event('go')); };
+  if (still.matches) { start(); return; }
   const text = cmd.textContent;
   cmd.parentElement.setAttribute('aria-label', text);
   cmd.textContent = '';
@@ -375,78 +521,53 @@ document.getElementById('year').textContent = new Date().getFullYear();
     if (!e.isIntersecting) return;
     io.disconnect();
     let i = 0;
-    const type = () => { i += 1; cmd.textContent = text.slice(0, i); if (i < text.length) setTimeout(type, 38 + Math.random() * 40); };
-    setTimeout(type, 300);
-  }, { threshold: 0.8 });
+    const type = () => { i += 1; cmd.textContent = text.slice(0, i); if (i < text.length) setTimeout(type, 42 + Math.random() * 46); else setTimeout(start, 350); };
+    setTimeout(type, 250);
+  }, { threshold: 0.9 });
   io.observe(cmd.parentElement);
 })();
 
-// Reels: whiteboard clips as crossfading frames with a cursor that moves and clicks between them
+// Reels: whiteboard clips as crossfading frames; a zoom step pushes in toward the point being zoomed on
 (() => {
-  const CURSOR = '<svg viewBox="0 0 18 22" aria-hidden="true"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.2 2.9-1.3-2.7-6h5.8z" fill="#1d1d1f" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"/></svg><i></i>';
-  document.querySelectorAll('.reel').forEach((reel) => {
-    const list = (reel.dataset.frames || '').split(',').map((s) => s.trim()).filter(Boolean);
+  $$('.reel').forEach((reel) => {
+    const list = (reel.dataset.frames || '').split(',').map((f) => f.trim()).filter(Boolean);
     if (list.length < 2 || still.matches) return;
-    const poster = reel.querySelector('.reel-frame');
+    const poster = $('.reel-frame', reel);
     const holds = (reel.dataset.hold || '').split(',').map(Number);
-    const points = (reel.dataset.pointer || '').split(';').map((p) => (p.trim() === '-' || !p.trim() ? null : p.split(',').map(Number)));
-    const clicks = (reel.dataset.click || '').split(',').map((c) => c.trim() === '1');
     const zooms = (reel.dataset.zoom || '').split(';').map((p) => (p.trim() === '-' || !p.trim() ? null : p.split(',').map(Number)));
-    // Frames fill the reel with object-fit: cover from the top left, so map a frame point to reel pixels the same way
-    const at = (p) => {
-      const W = reel.clientWidth, H = reel.clientHeight;
-      const iw = poster.naturalWidth || Number(poster.getAttribute('width')) || W, ih = poster.naturalHeight || Number(poster.getAttribute('height')) || H;
-      const s = Math.max(W / iw, H / ih);
-      return [p[0] * iw * s, p[1] * ih * s];
-    };
-    const frames = list.map((src, i) => {
-      const img = i === 0 ? poster : document.createElement('img');
-      if (i > 0) { img.className = 'reel-frame'; img.alt = ''; img.decoding = 'async'; img.dataset.src = src; reel.appendChild(img); }
+    const frames = list.map((src, k) => {
+      const img = k === 0 ? poster : document.createElement('img');
+      if (k > 0) { img.className = 'reel-frame'; img.alt = ''; img.decoding = 'async'; img.dataset.src = src; reel.appendChild(img); }
       else if (poster.getAttribute('src') !== src) img.dataset.src = src;
       return img;
     });
-    // Frames that already show the real pointer get no drawn cursor
-    const cursor = document.createElement('span');
-    cursor.className = 'reel-cursor'; cursor.setAttribute('aria-hidden', 'true'); cursor.innerHTML = CURSOR;
-    if (points.some(Boolean)) reel.appendChild(cursor);
     let i = 0, timer = 0, visible = false, loaded = false, shown = false;
     const load = () => { if (loaded) return; loaded = true; frames.forEach((f) => { if (f.dataset.src) { f.src = f.dataset.src; delete f.dataset.src; } }); };
     const step = () => {
       timer = 0;
       if (!visible || document.hidden) return;
-      // A zoom step: the last frame pushes in toward the point being zoomed on as the next one fades in over it
-      const prev = (i + frames.length - 1) % frames.length, z = shown && zooms[prev] ? at(zooms[prev]) : null;
-      const r = z ? Math.min(zooms[prev][2] || 1.2, 1.2) : 1;   // capped so the app's fixed bars don't visibly double
-      const origin = z ? `${z[0]}px ${z[1]}px` : '';
+      const prev = (i + frames.length - 1) % frames.length, z = shown ? zooms[prev] : null;
       frames.forEach((f, k) => {
-        if (k === i) {
-          f.classList.add('show');
-        } else {
-          if (z && k === prev) {
-            f.style.transformOrigin = origin; f.style.transform = `scale(${r})`;
-            setTimeout(() => { f.style.transition = 'none'; f.style.transform = ''; void f.offsetWidth; f.style.transition = ''; }, 950);
-          }
-          f.classList.remove('show');
+        if (k === i) { f.classList.add('show'); return; }
+        if (z && k === prev) {
+          f.style.transformOrigin = `${z[0] * 100}% ${z[1] * 100}%`; f.style.transform = `scale(${Math.min(z[2] || 1.2, 1.2)})`;   // capped so the app's fixed bars don't visibly double
+          setTimeout(() => { f.style.transition = 'none'; f.style.transform = ''; void f.offsetWidth; f.style.transition = ''; }, 950);
         }
+        f.classList.remove('show');
       });
       shown = true;
-      const p = points[i];
-      if (p) { const [x, y] = at(p); cursor.style.transform = `translate(${x}px, ${y}px)`; }
       const hold = holds[i] || 1200;
-      if (clicks[i]) setTimeout(() => { cursor.classList.remove('press'); void cursor.offsetWidth; cursor.classList.add('press'); }, Math.min(900, hold * 0.6));
       i = (i + 1) % frames.length;
       timer = setTimeout(step, hold);
     };
     const run = () => {
-      const go = visible && !document.hidden;
-      reel.classList.toggle('playing', go);
+      const go = visible && !document.hidden && !reel.hasAttribute('data-wait');
       if (go && !timer) step();
       if (!go && timer) { clearTimeout(timer); timer = 0; }
     };
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(([e]) => { if (e.isIntersecting) load(); }, { rootMargin: '400px 0px' }).observe(reel);
-      new IntersectionObserver(([e]) => { visible = e.isIntersecting; run(); }, { threshold: 0.35 }).observe(reel);
-    } else { load(); visible = true; run(); }
+    new IntersectionObserver(([e]) => { if (e.isIntersecting) load(); }, { rootMargin: '400px 0px' }).observe(reel);
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting; run(); }, { threshold: 0.35 }).observe(reel);
     document.addEventListener('visibilitychange', run);
+    reel.addEventListener('go', run);
   });
 })();
