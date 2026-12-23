@@ -199,6 +199,7 @@ class Accounts:
         record = {"user": {"id": user.get("id"), "email": user.get("email"),
                            "is_verified": user.get("is_verified", True)},
                   "access_token": tokens.get("access_token"), "refresh_token": tokens.get("refresh_token"),
+                  "supabase_jwt": tokens.get("supabase_jwt"),
                   "access_expires": now + float(tokens.get("access_token_expires_in") or 900),
                   "session_id": result.get("session_id"), "created": now, "expires": now + SESSION_DAYS * 86400}
         with self.lock:
@@ -250,16 +251,16 @@ class Accounts:
         return self.sessions().get(key) if key else None
 
     # Input: key (str | None)
-    # Output: str | None
-    # Processing: A current access token for a stored session (by key), refreshed through the service when it has run out.
+    # Output: dict[str, Any] | None
+    # Processing: A stored session (by key) whose tokens are current, refreshed through the service when they have run out.
     # Changed by: Claude Opus 5.5
-    # Date: 2026-12-22
-    def access_token(self, key: str | None) -> str | None:
+    # Date: 2026-12-23
+    def fresh(self, key: str | None) -> dict[str, Any] | None:
         record = self.sessions().get(key or "")
         if record is None:
             return None
         if record.get("access_expires", 0) > self.clock() + 30 or not record.get("refresh_token"):
-            return record.get("access_token")
+            return record
         status, body = self.call("refresh", {"refresh_token": record["refresh_token"]})
         tokens = body.get("tokens") or {}
         if status != 200 or not tokens.get("access_token"):
@@ -270,9 +271,29 @@ class Accounts:
             if stored is not None:
                 stored["access_token"] = tokens["access_token"]
                 stored["refresh_token"] = tokens.get("refresh_token") or stored.get("refresh_token")
+                stored["supabase_jwt"] = tokens.get("supabase_jwt")
                 stored["access_expires"] = self.clock() + float(tokens.get("access_token_expires_in") or 900)
                 write_private(self.path, table)
-        return tokens["access_token"]
+                record = stored
+        return record
+
+    # Input: key (str | None)
+    # Output: str | None
+    # Processing: A current access token for a stored session (by key), refreshed through the service when it has run out.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def access_token(self, key: str | None) -> str | None:
+        record = self.fresh(key)
+        return record.get("access_token") if record else None
+
+    # Input: key (str | None)
+    # Output: str | None
+    # Processing: A current Supabase token (signed for the shared-board database) for a stored session, or None when the service gives none.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def supabase_token(self, key: str | None) -> str | None:
+        record = self.fresh(key)
+        return record.get("supabase_jwt") if record else None
 
     # Input: data (dict[str, Any])
     # Output: str
@@ -331,6 +352,20 @@ def current_access_token() -> str | None:
     cookie = request.cookies.get(COOKIE)
     key = digest(cookie) if accounts.session(cookie) else accounts.latest_key()
     return accounts.access_token(key)
+
+
+# Input: none
+# Output: str | None
+# Processing: The signed-in user's Supabase token (for shared whiteboards), server-side only; None when signed out or the service gives none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-23
+def current_supabase_jwt() -> str | None:
+    accounts = accounts_here()
+    if accounts is None or not accounts.enabled:
+        return None
+    cookie = request.cookies.get(COOKIE)
+    key = digest(cookie) if accounts.session(cookie) else accounts.latest_key()
+    return accounts.supabase_token(key)
 
 
 # Input: path (str)

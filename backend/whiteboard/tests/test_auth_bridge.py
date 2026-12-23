@@ -93,7 +93,7 @@ def test_register_code_signs_in_and_keeps_tokens_server_side(tmp_path: Path) -> 
     reply = post(client, "verify-email", {"email": EMAIL, "code": "123 456", "password": PASSWORD})
     assert reply.get_json()["data"]["signed_in"] is True
     text = reply.get_data(as_text=True)
-    assert "at-" not in text and "rt-" not in text and "access_token" not in text
+    assert "at-" not in text and "rt-" not in text and "access_token" not in text and "sb-" not in text
     cookie = reply.headers.get("Set-Cookie", "")
     assert cookie.startswith(COOKIE + "=") and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     path = tmp_path / "proj" / ".plovane" / auth_bridge.SESSIONS_FILE
@@ -231,6 +231,7 @@ def test_current_user_helper(tmp_path: Path) -> None:
         user = auth_bridge.current_user()
         assert user["email"] == EMAIL and user["id"].startswith("user-")
         assert auth_bridge.current_access_token().startswith("at-")
+        assert auth_bridge.current_supabase_jwt().startswith("sb-")
     with app.test_request_context("/x"):  # an agent or the CLI: no cookie
         assert auth_bridge.current_user()["email"] == EMAIL
     app.config["plovane_accounts"].mode = "local"
@@ -254,6 +255,7 @@ def test_access_token_refresh(tmp_path: Path) -> None:
     assert accounts.access_token(key) == "at-old"
     clock[0] += 120
     assert accounts.access_token(key) == "at-refreshed"
+    assert accounts.supabase_token(key) == "sb-refreshed"
     assert accounts.session(cookie)["refresh_token"] == "rt-refreshed"
     clock[0] += auth_bridge.SESSION_DAYS * 86400
     assert accounts.session(cookie) is None

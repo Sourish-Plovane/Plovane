@@ -57,7 +57,7 @@ def create_fake(otp: bool = False) -> Flask:
         return {"user": {"id": user["id"], "email": user["email"], "is_verified": user["verified"], "is_active": True,
                          "created_at": None},
                 "tokens": {"access_token": "at-" + secrets.token_hex(8), "refresh_token": "rt-" + secrets.token_hex(8),
-                           "access_token_expires_in": 900},
+                           "access_token_expires_in": 900, "supabase_jwt": "sb-" + secrets.token_hex(8)},
                 "session_id": "sess-" + secrets.token_hex(4), "email_verification_required": not user["verified"]}
 
     # Input: none
@@ -206,7 +206,7 @@ def create_fake(otp: bool = False) -> Flask:
     @app.post("/api/v1/auth/refresh")
     def refresh():
         return jsonify({"tokens": {"access_token": "at-refreshed", "refresh_token": "rt-refreshed",
-                                   "access_token_expires_in": 900}}), 200
+                                   "access_token_expires_in": 900, "supabase_jwt": "sb-refreshed"}}), 200
 
     return app
 
