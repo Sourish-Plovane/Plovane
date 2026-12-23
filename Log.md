@@ -68,3 +68,4 @@
 [2026-12-22 23:07] Claude Code — committed the landing page redesign and the whiteboard frontend fixes to aarav — issue #90 — frontend/landing-film (no issue), frontend/whiteboard
 [2026-12-22 23:13] Claude Code — opened and closed issue — issue #91 — landing page redesign (bfcf35c); assigned Aarav-Plovane; labels Frontend, enhancement
 [2026-12-22 23:13] Claude Code — updated issue — issue #90 — assigned Aarav-Plovane, type Bug
+[2026-12-23 12:07] Claude Code — moved the Research tab after Teaser in the top nav — no issue — frontend/landing-film/index.html, research.html; committed to aarav
