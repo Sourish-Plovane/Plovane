@@ -24,9 +24,16 @@ Date: 2026-12-22
 }
 .collab-avatar + .collab-avatar { margin-left:-7px; }
 .collab-avatar.me { outline:2px solid var(--c); outline-offset:1px; }
+/* "+N": the first few avatars are shown, the rest folded into a count (one avatar and the count when the bar is narrow). */
+.collab-avatar.collab-extra { display:none; }
+.collab-more {
+    display:none; place-items:center; min-width:28px; height:28px; margin-left:-7px; padding:0 6px; border-radius:14px;
+    background:#efe7d7; color:#2b2620; font:700 11px/1 inherit; border:2px solid #fff; box-sizing:border-box;
+}
+.collab-more.collab-more-wide { display:inline-grid; }
 
 .collab-panel {
-    position:fixed; top:52px; right:12px; z-index:1200; width:380px; max-width:calc(100vw - 24px);
+    position:fixed; top:52px; right:12px; /* share.js moves it under the Share button */ z-index:1200; width:380px; max-width:calc(100vw - 24px);
     max-height:calc(100vh - 70px); overflow:auto; padding:14px 16px 16px;
     background:#fffdf8; color:#2b2620; border:1px solid #e9e0cd; border-radius:12px;
     box-shadow:0 18px 50px rgba(43,38,32,.18); font-size:13px;
@@ -66,6 +73,8 @@ Date: 2026-12-22
 
 /* Other people's cursors, positioned in screen pixels over the board. */
 .collab-cursors { position:absolute; inset:0; pointer-events:none; z-index:40; overflow:hidden; }
+.collab-cursors { transition:opacity .12s ease; }
+.collab-cursors.is-blending { opacity:0; transition:none; } /* a zoom between levels is playing: gone at once */
 .collab-cursor { position:absolute; left:0; top:0; transition:transform .25s linear; }
 .collab-cursor span {
     position:absolute; left:14px; top:16px; padding:2px 7px; border-radius:6px;
@@ -87,3 +96,38 @@ Date: 2026-12-22
 .collab-readonly-pill[hidden] { display:none; }
 body.collab-readonly #prompt-input { background:#f3ecdf; cursor:not-allowed; }
 body.collab-readonly [data-action="undo"], body.collab-readonly [data-action="redo"] { opacity:.4; pointer-events:none; }
+/* Controls that change the board are hidden for viewers: rename, connect, new and deleted blocks, AI edits, code
+   edits, sub-whiteboards, imports. If one is reached anyway the server refuses it and share.js shows its sentence. */
+body.collab-readonly [data-action="edit"], body.collab-readonly [data-action="connect"],
+body.collab-readonly [data-action="generate-blocks"], body.collab-readonly [data-action="edit-code"],
+body.collab-readonly [data-action="split-functions"], body.collab-readonly [data-action="new-file"],
+body.collab-readonly [data-action="make-subboard"], body.collab-readonly [data-action="service-new"],
+body.collab-readonly [data-action="import"], body.collab-readonly [data-action="human-edit"],
+body.collab-readonly [data-action="snapshot"], body.collab-readonly [data-action="ai-run"],
+body.collab-readonly [data-action="ai-run-start"], body.collab-readonly [data-action="apply-compile"],
+body.collab-readonly [data-action="editor-save"], body.collab-readonly [data-action="delete"],
+body.collab-readonly [data-action^="delete-"], body.collab-readonly [data-action="remove"],
+body.collab-readonly #block-tray, body.collab-readonly .tray-toggle, body.collab-readonly .attach-btn,
+body.collab-readonly #send-prompt { display:none !important; }
+
+/* Narrow windows (about 900px): one avatar and "+N", and room made so the account chip stays on screen: the project
+   name (the board's tab says it) and the agents strip (the Agents panel lists them) step aside first. */
+@media (max-width: 1100px) {
+    .collab-avatar:not([data-i="0"]) { display:none; }
+    .collab-more { display:inline-grid; }
+    .collab-more.collab-more-wide { display:none; }
+    .collab-share-btn { padding:0 10px; }
+    .top-right .project-name { display:none; }
+    .top-right .pv-account, .top-right .pv-account-button { flex:none; }
+    .top-right .pv-account-email { max-width:120px; }
+}
+@media (max-width: 1000px) {
+    .top-right .agent-strip { display:none; }
+    .collab-readonly-pill { padding:0 7px; font-size:11px; }
+    .top-right .pv-account-email { max-width:96px; }
+}
+@media (max-width: 760px) {
+    .collab-share-btn { font-size:0; gap:0; padding:0 9px; }
+    .collab-share-btn span { font-size:13px; }
+    .top-right .pv-account-email { display:none; }
+}

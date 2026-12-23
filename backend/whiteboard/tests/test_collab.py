@@ -467,3 +467,121 @@ def test_sql_functions_locked_down_and_events_append_only() -> None:
 def test_sql_parses() -> None:
     pglast = pytest.importorskip("pglast")
     assert pglast.parse_sql(SQL.read_text())
+
+
+# ---------------------------------------------------------------- presence: cursors and leaving
+
+# Input: none
+# Output: None
+# Processing: A cursor is kept only as level, card and spot (clamped); the old raw board x/y and broken values are dropped.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_clean_cursor() -> None:
+    assert C.clean_cursor({"level": "svc/payments", "block": "redis", "fx": 0.25, "fy": 1.5, "x": 9}) == {
+        "level": "svc/payments", "block": "redis", "fx": 0.25, "fy": 1.5}
+    assert C.clean_cursor({"block": "a", "fx": 1e9, "fy": -1e9}) == {
+        "level": "", "block": "a", "fx": C.CURSOR_SPAN, "fy": -C.CURSOR_SPAN}
+    for bad in (None, {"x": 1, "y": 2}, {"block": "", "fx": 0, "fy": 0}, {"block": "a", "fx": float("nan"), "fy": 0},
+                {"block": "a", "fx": True, "fy": 0}, {"block": "a", "fx": "1", "fy": 0}, {"block": 3, "fx": 0, "fy": 0}):
+        assert C.clean_cursor(bad) is None
+    assert len(C.clean_cursor({"block": "b" * 999, "fx": 0, "fy": 0, "level": "l" * 999})["block"]) == 200
+
+
+# Input: none
+# Output: None
+# Processing: Presence goes within seconds, and at once after a bye; a bye from a stranger changes nothing.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_presence_bye_and_quick_expiry() -> None:
+    assert C.PRESENCE_SECONDS <= 5
+    store, clock, bid = shared_board()
+    add(store, bid, BOB, "editor")
+    store.heartbeat(BOB, bid, {})
+    assert {p["user_id"] for p in store.heartbeat(ALICE, bid, {})} == {ALICE["id"], BOB["id"]}
+    store.bye(BOB, bid)
+    assert [p["user_id"] for p in store.heartbeat(ALICE, bid, {})] == [ALICE["id"]]
+    with pytest.raises(CollabError):
+        store.bye(EVE, bid)  # not a member
+    store.heartbeat(BOB, bid, {})
+    clock[0] += 4.0
+    assert len(store.heartbeat(ALICE, bid, {})) == 2
+    clock[0] += 2.0
+    assert [p["user_id"] for p in store.heartbeat(ALICE, bid, {})] == [ALICE["id"]]
+
+
+# Input: none
+# Output: None
+# Processing: The Supabase adapter's bye deletes only the caller's own presence row on that board.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_supabase_bye_deletes_own_row() -> None:
+    sent = []
+
+    # Input: method (str), url (str), headers (dict), body (Any)
+    # Output: tuple[int, Any]
+    # Processing: Record the call; PostgREST answers 204 with no body.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def transport(method, url, headers, body):
+        sent.append((method, url, body))
+        return 204, None
+
+    store = C.SupabaseStore("https://example.supabase.co", "anon-public", transport=transport)
+    store.bye({"id": "usr_bob", "email": "b@x", "jwt": "jwt-of-bob"}, "b1")
+    method, url, body = sent[0]
+    assert method == "DELETE" and "board_presence?" in url and "board_id=eq.b1" in url and "user_id=eq.usr_bob" in url
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Through HTTP: cursors arrive as level, card and spot; a bye removes Bob from Alice's presence at once.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_routes_cursor_anchor_and_bye(tmp_path: Path) -> None:
+    pytest.importorskip("flask")
+    store = FakeStore()
+    a_ws, a, ah = person_app(tmp_path, store, ALICE, "alice")
+    b_ws, b, bh = person_app(tmp_path, store, BOB, "bob")
+    ok(a_ws, "/block add service auth")
+    call(a, ah, "POST", "share")
+    link = call(a, ah, "POST", "invite", json={"role": "editor"})[1]["data"]["link"]
+    file = call(b, bh, "POST", "join", json={"link": link})[1]["data"]["file"]
+    cursor = {"level": "", "block": "auth", "fx": 0.5, "fy": 0.25}
+    assert call(b, bh, "POST", "sync", board=file, json={"cursor": cursor, "selected": "auth"})[0] == 200
+    seen = {p["email"]: p for p in call(a, ah, "POST", "sync", json={})[1]["data"]["presence"]}
+    assert seen["bob@example.com"]["cursor"] == cursor
+    status, env = call(b, bh, "POST", "bye", board=file)
+    assert status == 200 and env["data"]["gone"]
+    emails = [p["email"] for p in call(a, ah, "POST", "sync", json={})[1]["data"]["presence"]]
+    assert emails == ["alice@example.com"]
+    assert call(b, bh, "POST", "bye")[0] == 404  # Bob's own main whiteboard is not shared
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A synced change keeps the blocks already there as they were (positions included) and adds only the new one.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_sync_keeps_existing_blocks_in_place(tmp_path: Path) -> None:
+    pytest.importorskip("flask")
+    store = FakeStore()
+    a_ws, a, ah = person_app(tmp_path, store, ALICE, "alice")
+    b_ws, b, bh = person_app(tmp_path, store, BOB, "bob")
+    for name in ("auth", "payments", "billing"):
+        ok(a_ws, f"/block add service {name}")
+    ok(a_ws, "/connect auth -> payments --type api")
+    call(a, ah, "POST", "share")
+    link = call(a, ah, "POST", "invite", json={"role": "editor"})[1]["data"]["link"]
+    file = call(b, bh, "POST", "join", json={"link": link})[1]["data"]["file"]
+    before = {k: dict(v) for k, v in a.get("/api/v1/whiteboard/board", headers=ah).get_json()["data"]["board"]["blocks"].items()}
+    arrows_before = a.get("/api/v1/whiteboard/board", headers=ah).get_json()["data"]["board"]["arrows"]
+    assert b.post("/api/v1/whiteboard/command", json={"command": "/block add service bobsvc"},
+                  headers=dict(bh, **{"X-Plovane-Board": file})).status_code == 200
+    call(b, bh, "POST", "sync", board=file, json={})
+    call(a, ah, "POST", "sync", json={})
+    after = a.get("/api/v1/whiteboard/board", headers=ah).get_json()["data"]["board"]
+    assert set(after["blocks"]) == set(before) | {"bobsvc"}
+    for item, record in before.items():
+        assert {k: after["blocks"][item][k] for k in ("x", "y", "w", "h", "name", "parent")} == \
+               {k: record[k] for k in ("x", "y", "w", "h", "name", "parent")}
+    assert after["arrows"] == arrows_before

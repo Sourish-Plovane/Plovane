@@ -23,6 +23,7 @@ Routes (person only, registered by ``register``):
     DELETE /api/v1/whiteboard/collab/members/<id>      owner only
     POST   /api/v1/whiteboard/collab/leave             stop being a member; the local copy stays as a plain whiteboard
     POST   /api/v1/whiteboard/collab/sync              {"cursor", "selected"} push, pull, presence; the page calls it each second
+    POST   /api/v1/whiteboard/collab/bye               I left (sign-out, tab closed): my presence goes at once
 
 A viewer's local server also refuses every change to the shared whiteboard
 (op, command, undo, redo, prompts) with FORBIDDEN.
@@ -61,7 +62,10 @@ WHOLE = "*"
 ROLES = ("owner", "editor", "viewer")
 INVITE_ROLES = ("editor", "viewer")
 WRITERS = ("owner", "editor")
-PRESENCE_SECONDS = 15.0
+PRESENCE_SECONDS = 5.0
+"""A page beats each second; someone not seen for this long is gone (a "bye" removes them at once)."""
+CURSOR_SPAN = 20.0
+"""A cursor is a spot on a card: fx, fy are fractions of its width and height, kept within this."""
 MAX_INVITE_DAYS = 30
 MAX_OPS = 500
 COLORS = ("#e11d48", "#2563eb", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d")
@@ -202,6 +206,25 @@ def color_for(user_id: str) -> str:
     return COLORS[int(hashlib.sha256(user_id.encode()).hexdigest(), 16) % len(COLORS)]
 
 
+# Input: raw (Any) a cursor from a page
+# Output: dict[str, Any] | None
+# Processing: {level, block, fx, fy}: the level (zoom path), the card, the spot in it; anything else or broken is None.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def clean_cursor(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("block"), str) or not raw["block"]:
+        return None
+    spot = []
+    for key in ("fx", "fy"):
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+            return None
+        spot.append(round(max(-CURSOR_SPAN, min(CURSOR_SPAN, float(value))), 4))
+    level = raw.get("level")
+    return {"level": str(level)[:400] if isinstance(level, str) else "", "block": raw["block"][:200],
+            "fx": spot[0], "fy": spot[1]}
+
+
 # Input: token (str)
 # Output: str
 # Processing: The SHA-256 hex of an invite token; only this is ever stored.
@@ -330,6 +353,14 @@ class CollabStore:
     # Changed by: Claude Opus 5.5
     # Date: 2026-12-22
     def heartbeat(self, user: dict, board_id: str, info: dict) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+    # Input: user (dict), board_id (str)
+    # Output: None
+    # Processing: Forget the caller's presence on a board now (they signed out or closed the page).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def bye(self, user: dict, board_id: str) -> None:
         raise NotImplementedError
 
 
@@ -561,6 +592,17 @@ class FakeStore(CollabStore):
                         "cursor": info.get("cursor"), "selected": info.get("selected"), "seen_at": self.clock()}
             now = self.clock()
             return [copy.deepcopy(p) for p in here.values() if now - p["seen_at"] <= PRESENCE_SECONDS]
+
+    # Input: user (dict), board_id (str)
+    # Output: None
+    # Processing: Drop the caller's presence row on a board (nothing to drop is fine).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def bye(self, user: dict, board_id: str) -> None:
+        me = self._me(user)
+        with self._txn() as data:
+            self._role(data, board_id, user)
+            data["presence"].get(board_id, {}).pop(me, None)
 
 
 class FileStore(FakeStore):
@@ -822,6 +864,15 @@ class SupabaseStore(CollabStore):
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - PRESENCE_SECONDS))
         return self._call(user, "GET", f"board_presence?select=user_id,email,color,cursor,selected"
                                         f"&board_id=eq.{self._q(board_id)}&seen_at=gt.{self._q(since)}") or []
+
+    # Input: user (dict), board_id (str)
+    # Output: None
+    # Processing: DELETE the caller's own presence row (RLS: "members clear own presence").
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def bye(self, user: dict, board_id: str) -> None:
+        self._call(user, "DELETE", f"board_presence?board_id=eq.{self._q(board_id)}"
+                                   f"&user_id=eq.{self._q(str(user.get('id')))}", prefer="return=minimal")
 
 
 # ---------------------------------------------------------------------------
@@ -1090,7 +1141,7 @@ class Collab:
                     raise
             finally:
                 gate.release()
-        clean = {"cursor": info.get("cursor") if isinstance(info.get("cursor"), dict) else None,
+        clean = {"cursor": clean_cursor(info.get("cursor")),
                  "selected": str(info["selected"])[:200] if info.get("selected") else None}
         presence = [{**p, "me": p["user_id"] == user["id"]} for p in store.heartbeat(user, link["board_id"], clean)]
         return {"role": link["role"], "seq": link["seq"], "changes": notes, "presence": presence,
@@ -1154,6 +1205,21 @@ class Collab:
                 raise
         self.links.put(file, None)
         return {"left": True, "file": file}
+
+    # Input: file (str)
+    # Output: dict[str, Any]
+    # Processing: The person left the page or signed out: drop their presence on this shared board now.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def bye(self, file: str) -> dict[str, Any]:
+        store, user = self.ready()
+        link = self.link(file)
+        try:
+            store.bye(user, link["board_id"])
+        except CollabError as exc:
+            if exc.code != "NOT_FOUND":
+                raise
+        return {"gone": True}
 
 
 # Input: ws (Any) a Workspace, state (dict) blocks and arrows
@@ -1415,6 +1481,15 @@ def register(app: Any, *, workspace: Any, lock: Any, open_board: Callable, curre
     @app.post(f"{base}/leave")
     def collab_leave():
         return answer(lambda: collab.leave(current().board_file))
+
+    # Input: none
+    # Output: tuple
+    # Processing: The page is going away or signing out: drop this person's presence now.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    @app.post(f"{base}/bye")
+    def collab_bye():
+        return answer(lambda: collab.bye(current().board_file))
 
     # Input: none
     # Output: tuple
