@@ -12,9 +12,11 @@ Processing: A small Sugiyama layout. Cycles are broken (greedy feedback-arc orde
   order wins, ties keep reading order. No randomness: the same input always gives the same positions, and a card with
   no arrows keeps its reading-order place, so a small change moves few cards.
   levelHeight shapes a zoomed-in level's frame like the window's free room, so the level fits at a readable zoom.
+  In a short wide level (or a tall narrow one) the gaps along the long side grow with the mean side, once rows and
+  order are chosen, so arrows between neighbours keep off the cards.
   Pure functions: whiteboard.js and sections.js call them (window.PlovaneLayout); node tests load them through module.exports.
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-23
 */
 (function (root) {
   'use strict';
@@ -142,15 +144,22 @@ Date: 2026-12-22
 
   /**
    * Input: box ({x, y, w, h}), opts ({pad?, gap?, arrows?: boolean})
-   * Output: {pad, gap, W, H}
+   * Output: {pad, gap, gx, gy, W, H} (gx between cards in a row, gy between rows; gap the smaller)
    * Processing: The margins the old grid used (so cards keep their size), unless opts sets them; with arrows the gap
-   *   is doubled so routed arrows have room beside the cards.
+   *   is doubled so routed arrows have room beside the cards, and in a box much wider than tall (or taller than wide)
+   *   the gaps along its long side grow with the box's mean side instead of its short one (those across it by at most half).
    */
   function frameOf(box, opts) {
     // A level with arrows gets twice the old grid's gap (unless opts sets one): its arrows are routed through the gaps,
     // and at 0.035 they ran ~15px wide on screen, the lines and heads hugging both cards' borders.
     const m = Math.min(box.w, box.h), pad = opts && opts.pad != null ? opts.pad : m * 0.05, gap = opts && opts.gap != null ? opts.gap : m * (opts && opts.arrows ? 0.07 : 0.035);
-    return { pad, gap, W: box.w - 2 * pad, H: box.h - 2 * pad };
+    // A short wide level (a 1280x720 window gives ~4:1) sized its gaps by its height alone: the gaps between cards in a
+    // row came out ~18px on screen, and two or three arrows leaving one card through such a gap ran 4px from the next
+    // card. Gaps along the long side use the geometric mean of the sides; the short side's gaps (between rows of a wide
+    // box) grow by at most half, as two arrows in one 18px row gap still ran 4px from a card, but each row of cards
+    // gives up only a few px of height. A square box is unchanged.
+    const long = opts && opts.gap == null && opts.arrows ? Math.max(gap, Math.sqrt(Math.max(0, box.w * box.h)) * 0.07) : gap, short = Math.min(long, gap * 1.5);
+    return { pad, gap, gx: box.w > box.h ? long : short, gy: box.h > box.w ? long : short, W: box.w - 2 * pad, H: box.h - 2 * pad };
   }
 
   /**
@@ -206,12 +215,12 @@ Date: 2026-12-22
    * Processing: Each row's slices side by side, the row centred; rows stack from the top, the block centred in the box.
    */
   function geometry(n, bands, rows, box, f, cw, ch) {
-    const rects = new Array(n), lines = rows.length;
-    const used = lines * ch + (lines - 1) * f.gap, top = box.y + f.pad + Math.max(0, (f.H - used) / 2);
+    const rects = new Array(n), lines = rows.length, gx = f.gx ?? f.gap, gy = f.gy ?? f.gap;
+    const used = lines * ch + (lines - 1) * gy, top = box.y + f.pad + Math.max(0, (f.H - used) / 2);
     rows.forEach((row, line) => {
-      const cards = row.flatMap(([l, a, b]) => bands[l].slice(a, b)), width = cards.length * cw + (cards.length - 1) * f.gap;
+      const cards = row.flatMap(([l, a, b]) => bands[l].slice(a, b)), width = cards.length * cw + (cards.length - 1) * gx;
       const left = box.x + f.pad + (f.W - width) / 2;
-      cards.forEach((v, i) => { rects[v] = { x: left + i * (cw + f.gap), y: top + line * (ch + f.gap), w: cw, h: ch }; });
+      cards.forEach((v, i) => { rects[v] = { x: left + i * (cw + gx), y: top + line * (ch + gy), w: cw, h: ch }; });
     });
     return rects;
   }
@@ -289,6 +298,7 @@ Date: 2026-12-22
     const g = indexGraph(ids, edges), layer = rank(n, g.edges), L = Math.max(...layer) + 1, f = frameOf(box, { ...opts, arrows: g.edges.length > 0 });
     const bands = Array.from({ length: L }, () => []);
     for (let v = 0; v < n; v++) bands[layer[v]].push(v);
+    const plain = { ...f, gx: f.gap, gy: f.gap };
     const sizes = bands.map(b => b.length), widest = Math.max(...sizes), shapes = [], seen = new Set();
     const addShape = rows => {
       const key = JSON.stringify(rows);
@@ -302,7 +312,7 @@ Date: 2026-12-22
       const shared = rows.reduce((a, r) => a + r.length - 1, 0), wraps = rows.filter(r => r.length === 1 && (r[0][1] > 0 || r[0][2] < sizes[r[0][0]])).length;
       const holes = (lines * across - n) / (lines * across);
       const shapeScore = Math.abs(Math.log(cw / ch / ratio)) + 0.12 * shared / L + 0.04 * wraps + 2.5 * holes;
-      shapes.push({ rows, cw, ch, shapeScore });
+      shapes.push({ rows, cw, ch, across, lines, shapeScore });
     };
     for (const pack of [false, true]) for (let cols = 1; cols <= Math.max(widest, pack ? n : 1); cols++) addShape(rowsOf(sizes, cols, pack));
     for (let lines = 1; lines <= n; lines++) addShape(flowRows(sizes, lines));
@@ -312,12 +322,16 @@ Date: 2026-12-22
     let best = null;
     for (const s of shapes.slice(0, 12)) {
       if (s.shapeScore > bestShape + 0.6) break;
-      const placeFn = bs => geometry(n, bs, s.rows, box, f, s.cw, s.ch);
+      const placeFn = bs => geometry(n, bs, s.rows, box, plain, s.cw, s.ch);
       const res = orderBands(bands, placeFn, g.edges, sweeps, n <= 12);
       const total = res.cost + SHAPE_WEIGHT * (s.shapeScore - bestShape);
-      if (!best || total < best.total - 1e-9) best = { total, rects: res.rects };
+      if (!best || total < best.total - 1e-9) best = { total, rects: res.rects, bands: res.bands, s };
     }
-    return best.rects;
+    // The shape and order are chosen with the plain gap (so a long box gets the same rows and order as before); only
+    // then are the cards spread by the long side's wider gaps (frameOf).
+    if (f.gx === f.gap && f.gy === f.gap) return best.rects;
+    const { s } = best, cw = (f.W - f.gx * (s.across - 1)) / s.across, ch = (f.H - f.gy * (s.lines - 1)) / s.lines;
+    return cw > 0 && ch > 0 ? geometry(n, best.bands, s.rows, box, f, cw, ch) : best.rects;
   }
 
   /**

@@ -7,7 +7,7 @@ Processing: On 200 seeded random DAGs (4-12 cards) the layered layout crosses fe
   arrow order and repeated arrows change nothing, and a card with no arrows leaves the other cards' layers alone.
 Run: node frontend/whiteboard/tests/layout.test.js
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-23
 */
 const assert = require('node:assert/strict');
 const { place, layers, rank, crossings, levelHeight, compactGrid } = require('../layout.js');
@@ -83,6 +83,25 @@ assert.deepEqual(place(ids, edges, box), place(ids.slice(), edges.map(e => e.sli
     const a = R[i], c = R[j], sameRow = Math.abs(a.y - c.y) < 1e-6, sameCol = Math.abs(a.x - c.x) < 1e-6;
     if (sameRow && c.x > a.x) assert.ok(c.x - (a.x + a.w) >= want - 1e-6, 'cards in a row keep the arrow gap');
     if (sameCol && c.y > a.y) assert.ok(c.y - (a.y + a.h) >= want - 1e-6, 'cards in a column keep the arrow gap');
+  }
+  // A short wide level (a 1280x720 window): gaps between cards in a row grow with the box's mean side, so arrows
+  // leaving a card through them keep off the next card; gaps between rows grow by at most half (0.07-0.105 x the short side).
+  const wideBox = { x: 0, y: 0, w: 1150, h: 265 }, Rw = place(ids7, e7, wideBox);
+  checkInside(Rw, wideBox);
+  const wantX = Math.sqrt(wideBox.w * wideBox.h) * 0.07, wantY = wideBox.h * 0.07;
+  let rowGaps = 0;
+  for (let i = 0; i < Rw.length; i++) for (let j = 0; j < Rw.length; j++) {
+    const a = Rw[i], c = Rw[j];
+    if (i === j) continue;
+    if (Math.abs(a.y - c.y) < 1e-6 && c.x > a.x) { rowGaps++; assert.ok(c.x - (a.x + a.w) >= wantX - 1e-6, `wide level: cards in a row ${(c.x - a.x - a.w).toFixed(1)} apart, want ${wantX.toFixed(1)}`); }
+    if (Math.abs(a.x - c.x) < 1e-6 && c.y > a.y && c.y - (a.y + a.h) < wantY * 2) assert.ok(c.y - (a.y + a.h) >= wantY - 1e-6 && c.y - (a.y + a.h) <= wantY * 1.5 + 1e-6, 'wide level: rows keep 0.07-0.105 x the short side apart');
+  }
+  assert.ok(rowGaps > 0, 'the wide level has cards side by side');
+  // A square box is laid out as before (mean side = short side).
+  const sq = { x: 0, y: 0, w: 800, h: 800 }, Rs = place(ids7, e7, sq);
+  for (let i = 0; i < Rs.length; i++) for (let j = 0; j < Rs.length; j++) {
+    const a = Rs[i], c = Rs[j];
+    if (i !== j && Math.abs(a.y - c.y) < 1e-6 && c.x > a.x && c.x - (a.x + a.w) < sq.w * 0.07 + 1) assert.ok(Math.abs(c.x - (a.x + a.w) - sq.w * 0.07) < 1e-6, 'square level keeps the 0.07 gap');
   }
   // A caller's own gap still wins (sections.js passes one for the diagram).
   const own = place(['a', 'b'], [['a', 'b']], { x: 0, y: 0, w: 1000, h: 200 }, { pad: 0, gap: 10 });
