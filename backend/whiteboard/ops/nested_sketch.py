@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 MAX_GROUPS = 12
+MAX_ARROWS = 15  # a level draws at most this many arrows; the rest are counted on the boxes (hover)
 MAX_NAME_WORDS = 3
 MAX_NAME_CHARS = 40
 MIN_REPAIR_COVER = 0.5  # a repaired answer must have grouped at least this share of the files itself
@@ -275,6 +276,51 @@ def count_edges(owner: dict[str, str], edges: Iterable[tuple[str, str]]) -> dict
         if a and b and a != b:
             counts[(a, b)] += 1
     return dict(counts)
+
+
+# Input: edges (dict[(a, b)] -> count, one entry per directed box pair, parallel links already merged), limit (int)
+# Output: (shown, hidden): two dicts of the same shape that split edges; shown has at most limit entries
+# Processing: Within the limit nothing is hidden; over it, drop arrows implied by a two-step path of drawn arrows at least as strong (weakest first, so reachability stays), then keep each linked box's strongest arrow and fill by count.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def tidy_edges(edges: dict[tuple[str, str], int], limit: int = MAX_ARROWS
+               ) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], int]]:
+    shown = {k: v for k, v in edges.items() if k[0] != k[1]}
+    if len(shown) <= limit:
+        return dict(sorted(shown.items())), {}
+    rank = lambda kv: (-kv[1], kv[0])  # noqa: E731  strongest first, ties by ids (stable output)
+    for (a, c), n in sorted(shown.items(), key=rank, reverse=True):  # weakest first
+        if len(shown) <= limit:
+            break
+        outs = {b for (x, b) in shown if x == a and b != c}
+        if any(min(shown[(a, b)], shown.get((b, c), 0)) >= n for b in outs if (b, c) in shown):
+            del shown[(a, c)]  # a -> b -> c is drawn and carries at least as much
+    if len(shown) > limit:
+        ordered, keep, covered = sorted(shown.items(), key=rank), {}, set()
+        for (a, b), n in ordered:  # every box that still has a link keeps its strongest arrow
+            if (a not in covered or b not in covered) and len(keep) < limit:
+                keep[(a, b)] = n
+                covered |= {a, b}
+        for k, n in ordered:
+            if len(keep) >= limit:
+                break
+            keep.setdefault(k, n)
+        shown = keep
+    hidden = {k: v for k, v in edges.items() if k not in shown and k[0] != k[1]}
+    return dict(sorted(shown.items())), dict(sorted(hidden.items()))
+
+
+# Input: hidden (dict[(a, b)] -> count), box (str)
+# Output: dict[str, int]: {"out", "out_count", "in", "in_count"}, or {} when none of this box's links is hidden
+# Processing: How many of a box's links were not drawn as arrows (and how many imports or calls they carry), for the hover note.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def hidden_of(hidden: dict[tuple[str, str], int], box: str) -> dict[str, int]:
+    out = [n for (a, _), n in hidden.items() if a == box]
+    into = [n for (_, b), n in hidden.items() if b == box]
+    if not out and not into:
+        return {}
+    return {"out": len(out), "out_count": sum(out), "in": len(into), "in_count": sum(into)}
 
 
 # Input: path (str), depth (int)

@@ -311,3 +311,34 @@ def test_unique_names_with_long_one_word_names() -> None:
     unique_names(groups)
     names = [g.name for g in groups]
     assert len(set(names)) == 3 and all(len(n) <= MAX_NAME_CHARS for n in names)
+
+
+# Input: none
+# Output: None
+# Processing: Check tidy_edges hides nothing within the limit, and over it drops a weaker arrow implied by a stronger two-step path first.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_tidy_edges_drops_implied_arrows_first():
+    edges = {("a", "b"): 3, ("b", "c"): 2, ("a", "c"): 1, ("c", "d"): 1}
+    assert nested_sketch.tidy_edges(edges, limit=4) == (edges, {})
+    shown, hidden = nested_sketch.tidy_edges(edges, limit=3)
+    assert hidden == {("a", "c"): 1} and set(shown) == {("a", "b"), ("b", "c"), ("c", "d")}
+    strong = {("a", "b"): 1, ("b", "c"): 1, ("a", "c"): 5, ("x", "y"): 1}  # a -> c carries more than its path: kept
+    shown, hidden = nested_sketch.tidy_edges(strong, limit=3)
+    assert ("a", "c") in shown and len(shown) == 3 and {"x", "y"} <= {n for pair in shown for n in pair}
+
+
+# Input: none
+# Output: None
+# Processing: Check over the limit with nothing implied, the strongest arrows stay, every linked box keeps one, and hidden_of counts the rest per box.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_tidy_edges_caps_and_keeps_every_box_linked():
+    edges = {("hub", f"n{i}"): 10 - i for i in range(8)} | {(f"n{i}", "hub"): 1 for i in range(8)}
+    edges[("lone", "other")] = 1
+    shown, hidden = nested_sketch.tidy_edges(edges, limit=10)
+    assert len(shown) == 10 and set(shown) | set(hidden) == set(edges) and not set(shown) & set(hidden)
+    assert ("lone", "other") in shown and all(("hub", f"n{i}") in shown for i in range(8)) and ("n0", "hub") in shown
+    assert nested_sketch.hidden_of(hidden, "hub") == {"out": 0, "out_count": 0, "in": 7, "in_count": 7}
+    assert nested_sketch.hidden_of(hidden, "n7") == {"out": 1, "out_count": 1, "in": 0, "in_count": 0}
+    assert nested_sketch.hidden_of(hidden, "lone") == {}

@@ -403,3 +403,31 @@ def test_inner_level_keeps_at_most_twelve_boxes(tmp_path, monkeypatch):
     assert core["source"] == "llm" and len(core["groups"]) == 10
     assert [s["id"] for s in core["stubs"]] == ["s0", "s1"]  # side0 is imported by all 20 files, side1 by 15
     assert {e["to"] for e in core["edges"]} <= {g["id"] for g in core["groups"]} | {"s0", "s1"}
+
+
+# Input: tmp_path, monkeypatch
+# Output: None
+# Processing: Check a busy level (12 groups, each importing every other) draws at most 15 arrows, keeps every box linked, and carries the rest as hidden_edges and per-box hover counts on the drawn blocks.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_busy_level_draws_at_most_fifteen_arrows(tmp_path, monkeypatch):
+    monkeypatch.setenv(nested_draw.ENV, "1")
+    files = {f"p{i}/a.py": "".join(f"from p{j}.b import f\n" for j in range(12) if j != i) + "def g():\n    pass\n"
+             for i in range(12)}
+    files.update({f"p{i}/b.py": "def f():\n    pass\n" for i in range(12)})
+    top = "".join(f'group p{i} "Part {i}" @p{i}/ +\n' for i in range(12))
+    ws = project(tmp_path, files, llm=ScriptedLLM(top))
+    reply = ok(ws, "/nested")
+    assert len(reply["groups"]) == 12 and len(reply["edges"]) <= 15
+    drawn = {(e["from"], e["to"]) for e in reply["edges"]}
+    hidden = {(e["from"], e["to"]) for e in reply["hidden_edges"]}
+    assert len(drawn) + len(hidden) == 12 * 11 and not drawn & hidden  # nothing lost: every link is drawn or counted
+    assert {x for pair in drawn for x in pair} == {g["id"] for g in reply["groups"]}  # no linked box left without an arrow
+    assert len([line for line in reply["sketch"] if "->" in line]) == len(drawn)
+    for g in reply["groups"]:
+        h = g["hidden"]
+        assert h["out"] + h["in"] == sum(1 for pair in hidden if g["id"] in pair) and h["out_count"] == h["out"]
+    ok(ws, "/nested --apply")
+    metas = [b.meta["nested"] for b in ws.board.blocks.values() if b.meta.get("nested")]
+    assert len(metas) == 12 and all(m["hidden"]["unit"] == "imports" for m in metas)
+    assert len(ws.board.arrows) == len(drawn)

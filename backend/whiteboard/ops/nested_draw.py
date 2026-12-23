@@ -326,7 +326,7 @@ def imports_label(n: int) -> str:
 
 # Input: level (Level), where (str), outside (dict[str, Group]) sibling groups by id, file_edges (list of (src, dst) paths)
 # Output: dict[str, Any]
-# Processing: A level as JSON for the frontend: groups with unique block names and kinds, directed import (or call) counts, at most MAX_GROUPS boxes in all (only the busiest stubs that fit; a stub whose id an inner group also uses is "^id" in edges, given as its key) and /sketch lines.
+# Processing: A level as JSON for the frontend: groups with unique block names and kinds, at most MAX_GROUPS boxes (busiest stubs that fit; a stub sharing an inner id is "^id", its key), at most MAX_ARROWS directed import/call arrows (rest in hidden_edges, counted per box) and /sketch lines.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def level_reply(level: Level, where: str, outside: dict[str, Any],
@@ -354,6 +354,7 @@ def level_reply(level: Level, where: str, outside: dict[str, Any],
         owner.update({p: key[sid] for p in getattr(outside.get(sid), "files", []) if p not in owner})
     edges = level.edges if level.kind == "functions" else {
         k: v for k, v in nested_sketch.count_edges(owner, file_edges).items() if k[0] in inside or k[1] in inside}
+    edges, hidden = nested_sketch.tidy_edges({k: v for k, v in edges.items() if k[0] in label and k[1] in label})
     prefix = f"{where}/" if where else ""
     groups = [{"id": g.id, "path": prefix + g.id, "name": g.name, "block": label[g.id], "more": g.more,
                "kind": g.kind, "file_count": len(g.files), "files": g.files[:MAX_LISTED_FILES],
@@ -364,12 +365,16 @@ def level_reply(level: Level, where: str, outside: dict[str, Any],
     for stub in stubs:
         if key[stub["id"]] != stub["id"]:
             stub["key"] = key[stub["id"]]  # the id its edges use
+    for box, k in [(g, g["id"]) for g in groups] + [(s, s.get("key", s["id"])) for s in stubs]:
+        if nested_sketch.hidden_of(hidden, k):
+            box["hidden"] = nested_sketch.hidden_of(hidden, k)  # links not drawn, shown on hover
     lines = [f'service "{label[g.id]}"' for g in level.groups] + [f'service "{s["block"]}"' for s in stubs]
     word = calls_label if level.kind == "functions" else imports_label
     lines += [f'"{label[a]}" -> "{label[b]}" "{word(n)}"' for (a, b), n in sorted(edges.items()) if a in label and b in label]
     return {"where": where, "kind": level.kind, "source": level.source, "tries": level.tries, "errors": level.errors[:10],
             "groups": groups, "stubs": stubs,
-            "edges": [{"from": a, "to": b, "count": n} for (a, b), n in sorted(edges.items())], "sketch": lines}
+            "edges": [{"from": a, "to": b, "count": n} for (a, b), n in sorted(edges.items())],
+            "hidden_edges": [{"from": a, "to": b, "count": n} for (a, b), n in hidden.items()], "sketch": lines}
 
 
 # Input: ctx (Context), where (str)
@@ -413,13 +418,15 @@ def apply_level(ctx: Context, reply: dict[str, Any]) -> list[str]:
 
 # Input: group (dict[str, Any]), reply (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: The meta.nested mark a group's block carries, so the frontend can open it (with its kind when it is a file or a function).
+# Processing: The meta.nested mark a group's block carries, so the frontend can open it (with its kind when it is a file or a function, and the links not drawn as arrows for the hover note).
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def nested_meta(group: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any]:
     meta = {"path": group["path"], "more": group["more"], "files": group["file_count"], "by": reply["mode"]}
     if group.get("kind", "group") != "group":
         meta["kind"] = group["kind"]
+    if group.get("hidden"):
+        meta["hidden"] = dict(group["hidden"], unit="calls" if reply.get("kind") == "functions" else "imports")
     return meta
 
 

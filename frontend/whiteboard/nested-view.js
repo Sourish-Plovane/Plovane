@@ -1,7 +1,8 @@
 /*
 Input: A whiteboard block being zoomed into (flyInto in whiteboard.js); blocks drawn by /nested carry meta.nested {path, more, files, by}
 Output: The inner level drawn on the board (GET diagram/nested/zoom, then POST diagram/nested/apply, once per path) and a small
-  badge saying "Grouped by AI", "Grouped by folder", "Files" (a group opened to its files) or "Functions" (a file opened)
+  badge saying "Grouped by AI", "Grouped by folder", "Files" (a group opened to its files) or "Functions" (a file opened);
+  hovering a box adds to its tooltip the links a busy level did not draw as arrows (meta.nested.hidden)
 Processing: Only blocks with meta.nested.more do anything. The zoom reply says whether the nested_ai_drawing setting is on;
   when it is off (or the route is missing or refuses), the feature switches itself off and does nothing more. Each path is
   asked for once: the reply (or the failure) is cached, so zooming in again draws nothing twice.
@@ -25,6 +26,23 @@ Date: 2026-12-22
     if (reply && reply.kind === 'functions') return 'Functions';
     return (reply && reply.mode === 'ai' && (reply.source === 'llm' || reply.source === 'repaired')) ? 'Grouped by AI' : 'Grouped by folder';
   };
+
+  // Input: n (number), unit ("imports"|"calls")  Output: string  Processing: "1 import", "3 imports", "1 call", "2 calls".
+  const countText = (n, unit) => `${n} ${unit === 'calls' ? 'call' : 'import'}${n === 1 ? '' : 's'}`;
+
+  // Input: nested (a block's meta.nested)  Output: string ('' when every link is drawn)
+  // Processing: The hover note for links a busy level did not draw as arrows (the server draws at most 15 per level):
+  //   "Not drawn: 2 links out (5 imports), 1 link in (1 import)". Changed by: Claude Opus 5.5, 2026-12-22.
+  const hiddenText = nested => {
+    const h = nested && nested.hidden;
+    if (!h || typeof h !== 'object') return '';
+    const part = (n, count, way) => (n > 0 ? `${n} link${n === 1 ? '' : 's'} ${way} (${countText(count || 0, h.unit)})` : '');
+    const parts = [part(h.out, h.out_count, 'out'), part(h.in, h.in_count, 'in')].filter(Boolean);
+    return parts.length ? `Not drawn: ${parts.join(', ')}` : '';
+  };
+
+  // Input: reply (object)  Output: number  Processing: How many links of a level were not drawn as arrows.
+  const hiddenCount = reply => (reply && Array.isArray(reply.hidden_edges) ? reply.hidden_edges.length : 0);
 
   // Input: reply (object)  Output: boolean  Processing: Whether the server says the nested_ai_drawing setting is on.
   const settingOn = reply => !!(reply && reply.setting && reply.setting.on);
@@ -95,7 +113,7 @@ Date: 2026-12-22
     return { open, state: () => ({ off, paths: [...cache.keys()] }) };
   }
 
-  const exported = { pathToOpen, badgeText, settingOn, createNested };
+  const exported = { pathToOpen, badgeText, settingOn, hiddenText, hiddenCount, createNested };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
@@ -116,7 +134,8 @@ Date: 2026-12-22
       host.append(badge);
     }
     const where = reply && reply.where ? ` · ${reply.where}` : '';
-    badge.textContent = text + where;
+    const more = hiddenCount(reply) ? ` · ${hiddenCount(reply)} more links on hover` : '';
+    badge.textContent = text + where + more;
     badge.title = text === 'Grouped by AI' ? 'The whiteboard AI grouped these files and named the groups'
       : text === 'Grouped by folder' ? 'These groups follow the project folders'
       : text === 'Files' ? 'One box per file in this group, named by the file'
@@ -140,6 +159,21 @@ Date: 2026-12-22
     const hit = Object.values(wb.blocks() || {}).find(b => b && b.meta && b.meta.nested && b.meta.nested.path === where);
     if (hit) wb.flyTo(hit.id);
   }
+
+  // Input: event (mouseover)  Output: void  Processing: Hovering a nested box adds its not-drawn links to the card's tooltip
+  //   (the card's own tooltip is kept first); cards are re-rendered often, so this is delegated and recomputed on each hover.
+  function hoverNote(event) {
+    const card = event.target && event.target.closest && event.target.closest('.nest-card[data-block]');
+    if (!card) return;
+    const block = (window.PlovaneWhiteboard?.blocks?.() || {})[card.dataset.block];
+    const note = hiddenText(block && block.meta && block.meta.nested);
+    if (card.dataset.hiddenNote === note) return;
+    const base = card.dataset.hiddenNote !== undefined ? card.dataset.baseTitle || '' : card.getAttribute('title') || '';
+    card.dataset.baseTitle = base;
+    card.dataset.hiddenNote = note;
+    card.setAttribute('title', [base, note].filter(Boolean).join('\n'));
+  }
+  document.addEventListener('mouseover', hoverNote, { passive: true });
 
   root.PlovaneNested = createNested({
     fetch: (url, init) => window.fetch(url, init),

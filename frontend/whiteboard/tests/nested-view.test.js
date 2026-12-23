@@ -4,13 +4,14 @@ Output: exit code 0 and "nested-view.js ok" when every check passes (node:assert
 Processing: Only blocks with meta.nested.more open anything (others get null at once); each path is asked for and applied once,
   then only shown again; with the
   nested_ai_drawing setting off nothing is applied and later zooms make no calls; 404 turns the feature off; 400 and
-  failed applies draw nothing; the badge says "Grouped by AI" only for a real model grouping, "Files" or "Functions" for those levels.
+  failed applies draw nothing; the badge says "Grouped by AI" only for a real model grouping, "Files" or "Functions" for those levels;
+  the hover note counts the links a busy level did not draw.
 Run: node frontend/whiteboard/tests/nested-view.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { pathToOpen, badgeText, createNested } = require('../nested-view.js');
+const { pathToOpen, badgeText, hiddenText, hiddenCount, createNested } = require('../nested-view.js');
 
 const API = 'http://x/api/v1/whiteboard';
 const level = (where, on = true, extra = {}) => ({ where, source: 'fallback', mode: 'folders', groups: [], stubs: [], edges: [], sketch: [], setting: { name: 'nested_ai_drawing', on }, ...extra });
@@ -44,6 +45,16 @@ const block = (path, more = true) => ({ id: path, meta: { nested: { path, more, 
   assert.equal(badgeText({ mode: 'ai', source: 'files', kind: 'files' }), 'Files');           // a group opened to its files
   assert.equal(badgeText({ mode: 'folders', source: 'functions', kind: 'functions' }), 'Functions');
   assert.equal(badgeText({ mode: 'ai', source: 'llm', kind: 'groups' }), 'Grouped by AI');
+
+  // Hover note for links a busy level did not draw as arrows.
+  assert.equal(hiddenText({ path: 'a', more: true }), '');
+  assert.equal(hiddenText(undefined), '');
+  assert.equal(hiddenText({ hidden: { out: 2, out_count: 5, in: 1, in_count: 1, unit: 'imports' } }), 'Not drawn: 2 links out (5 imports), 1 link in (1 import)');
+  assert.equal(hiddenText({ hidden: { out: 0, out_count: 0, in: 3, in_count: 4, unit: 'calls' } }), 'Not drawn: 3 links in (4 calls)');
+  assert.equal(hiddenText({ hidden: { out: 0, in: 0 } }), '');
+  assert.equal(hiddenCount({ hidden_edges: [{ from: 'a', to: 'b', count: 2 }] }), 1);
+  assert.equal(hiddenCount({ edges: [] }), 0);
+  assert.equal(hiddenCount(null), 0);
 
   // On: zoom then apply, once per path, with the badge.
   {
