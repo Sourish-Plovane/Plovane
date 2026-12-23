@@ -31,6 +31,10 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
     GET  /api/v1/whiteboard/providers   Claude / DeepSeek / OpenAI: configured or not
     POST /api/v1/whiteboard/explorer    person only: open the File explorer whiteboard and keep it in step with disk
     POST /api/v1/whiteboard/providers/<name>/key  person only: save an API key
+    GET  /api/v1/whiteboard/secrets     every provider's key state, masked (…last 4); see secret_store.py
+    PUT  /api/v1/whiteboard/secrets/<provider>    person only: {"key"} from the secure key box; DELETE removes it
+    POST /api/v1/whiteboard/secrets/<provider>/test  person only: {"confirm": true}, one real request to the provider
+    POST /api/v1/whiteboard/atlas/setup  person only: {"message"} or {"provider"}; Atlas's setup answer and card
     POST /api/v1/whiteboard/agent/run   person only: let Claude or DeepSeek work on the board
     GET  /api/v1/whiteboard/agent/runs[/<id>]     run status;  POST .../<id>/stop stops one
     GET  /api/v1/whiteboard/agents/<name>/chat     ?since=N, the chat with one agent
@@ -63,7 +67,7 @@ from typing import Any
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 
-from backend.whiteboard import board_ai, llm_agent
+from backend.whiteboard import board_ai, llm_agent, secret_store
 from backend.whiteboard.ops import legibility
 from backend.whiteboard.ops.agents import instructions_for
 from backend.whiteboard.agent_chat import AgentChat
@@ -160,9 +164,9 @@ def check_plan(text: str) -> tuple[str, list[str], str]:
 
 # Input: workspace (Workspace), chat (AgentChat | None), person_token (str | None), lock (threading.RLock | None), autopilot (Autopilot | None)
 # Output: Flask
-# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; tests inject chat and autopilot.
-# Changed by: Claude Code
-# Date: 2026-12-16
+# Processing: Build the Flask app over one project's workspace; with a person token every API call needs a token; accounts mode adds a sign-in page; tests inject chat and autopilot.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_token: str | None = None,
                lock: threading.RLock | None = None, autopilot: Any = None) -> Flask:
     app = Flask("plovane-whiteboard")
@@ -177,6 +181,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     pilot = autopilot or Autopilot(workspace, lock, chat)
     auth = Auth(workspace.store.dir, person_token) if person_token else None
+    from backend.whiteboard import auth_bridge
+
+    auth_bridge.install(app, frontend, workspace.store.dir)  # sign-in page, /auth routes, /me (accounts mode only)
     bus = EventBus()
     workspace.listeners.append(bus.publish)
     from backend.whiteboard import tasks as task_display
@@ -251,9 +258,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: Response | None
-    # Processing: Refuse API calls from a non-local Host or without a valid token; record who is calling.
-    # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Processing: Refuse API calls from a non-local Host or without a valid token (the sign-in routes excepted); record who is calling.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     @app.before_request
     def authenticate():
         g.actor = None
@@ -263,8 +270,8 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         if host not in LOCAL_HOSTS:
             return send({"ok": False, "data": None, "error": {"code": "FORBIDDEN",
                          "message": f"the whiteboard API only answers on 127.0.0.1, not {host!r}"}})
-        if auth is None:
-            return None
+        if auth is None or auth_bridge.open_path(request.path):
+            return None  # the sign-in routes answer before the person has a token
         header = request.headers.get("Authorization", "")
         token = header[7:].strip() if header.lower().startswith("bearer ") else request.args.get("token")
         kind, name = auth.identify(token)
@@ -1101,7 +1108,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: name (str)
     # Output: tuple
-    # Processing: Person only: save a provider's API key to ~/.plovane/keys.json and use it now.
+    # Processing: Person only: save a provider's API key in the secret store and use it now.
     # Changed by: Claude Code
     # Date: 2026-11-09
     @app.post("/api/v1/whiteboard/providers/<name>/key")
@@ -1117,6 +1124,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         except llm_agent.AgentError as exc:
             return fail("INVALID_ARGS", str(exc))
         return send({"ok": True, "data": {"provider": provider, "configured": True}, "error": None})
+
+    # The secure key box and Atlas's "set up my agents" answer (keys stay in the keychain or a private file).
+    secret_store.register(app, send=send, body=body, fail=fail, person_only=person_only)
 
     # Input: none
     # Output: tuple
@@ -1399,6 +1409,10 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
         return send({"ok": True, "data": {"project": str(workspace.root), "auth": auth is not None},
                      "error": None})
 
+    from backend.whiteboard.collab import register as register_collab  # shared boards: /api/v1/whiteboard/collab/*
+
+    register_collab(app, workspace=workspace, lock=lock, open_board=open_board, current=current, send=send,
+                    person_only=person_only)
     return app
 
 

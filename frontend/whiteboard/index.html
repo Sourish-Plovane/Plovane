@@ -86,12 +86,14 @@ Date: 2026-12-10
   <dialog id="modal" class="modal"><div class="modal-head"><div><span class="eyebrow" id="modal-eyebrow">PLOVANE</span><h2 id="modal-title">Details</h2></div><button class="icon-btn" data-action="close-modal" aria-label="Close">×</button></div><div id="modal-body" class="modal-body"></div></dialog>
   <script>
     // naming.js, grouping.js, nested-view.js (zoom into /nested groups), functions-view.js (a file's functions as cards), arrows.js, lod.js and layout.js, then whiteboard.js: the others use the window.PlovaneWhiteboard API it defines.
-    for (const name of ['naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'whiteboard', 'code-view', 'workbench', 'agent-studio', 'markdown', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
+    for (const name of ['naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'whiteboard', 'code-view', 'workbench', 'agent-studio', 'markdown', 'secret-box', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
       const script = document.createElement('script');
       script.src = `${whiteboardAssetRoot}${name}.js`;
       script.async = false; // run in this order
       document.body.append(script);
     }
   </script>
+  <script src="/whiteboard/account.js" defer></script><!-- signed-in account and Sign out (accounts mode only) -->
+  <script>addEventListener('load', () => { const s = document.createElement('script'); s.src = `${whiteboardAssetRoot}share.js`; document.body.append(s) })</script><!-- Share button, presence and live sync for shared whiteboards (share.js) -->
 </body>
 </html>

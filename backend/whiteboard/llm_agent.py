@@ -21,8 +21,8 @@ Providers, all plain HTTPS through urllib so no vendor SDK is needed:
     openai      chat completions, function calls   OPENAI_API_KEY
     plovane     your own trained model (draws only) ~/.config/plovane/model.json
 
-A key comes from the environment, or from ``~/.plovane/keys.json`` which
-``plovane connect`` writes. ``PLOVANE_<PROVIDER>_BASE_URL`` points a provider
+A key comes from the secret store (backend/whiteboard/secret_store.py): the environment,
+then the macOS keychain or a private file, filled by the secure key box or ``plovane connect``. ``PLOVANE_<PROVIDER>_BASE_URL`` points a provider
 at any compatible endpoint (a proxy, Azure, a local model server), and
 ``PLOVANE_<PROVIDER>_MODEL`` picks the model.
 """
@@ -151,15 +151,13 @@ def own_model() -> dict[str, str]:
 
 # Input: none
 # Output: dict[str, str]
-# Processing: Keys saved by ``plovane connect``, by provider.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Keys saved in the secret store (keychain, private file, or the old keys.json), by provider.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def saved_keys() -> dict[str, str]:
-    try:
-        raw = json.loads(KEYS_PATH.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
-    return {k: v for k, v in raw.items() if isinstance(v, str) and v} if isinstance(raw, dict) else {}
+    from backend.whiteboard import secret_store
+
+    return secret_store.all_stored()
 
 
 # Input: none
@@ -176,30 +174,33 @@ def load_saved_keys() -> None:
 
 # Input: provider (str), key (str)
 # Output: str
-# Processing: Save a provider's key to ~/.plovane/keys.json (mode 600), use it in this process, and return the provider.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Save a provider's key in the secret store (the keychain on macOS, else a private file), use it in this process, and return the provider.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def save_key(provider: str, key: str) -> str:
-    from backend.whiteboard.auth import write_private
+    from backend.whiteboard import secret_store
 
     provider = canonical(provider)
-    keys = saved_keys()
-    keys[provider] = key
-    write_private(KEYS_PATH, keys)
-    os.environ[KEY_NAMES[provider]] = key
-    return provider
+    if provider == OWN:
+        raise AgentError("your own model's key comes from where it is served, not from here")
+    try:
+        return secret_store.save(provider, key)["provider"]
+    except secret_store.SecretError as exc:
+        raise AgentError(str(exc)) from None
 
 
 # Input: provider (str)
 # Output: str | None
-# Processing: The API key for a provider, from the environment or keys.json; for the own model, from where it is served.
-# Changed by: Claude Code
-# Date: 2026-11-27
+# Processing: The API key for a provider, read only through the secret store (environment, keychain, private file); for the own model, from where it is served.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def api_key(provider: str) -> str | None:
+    from backend.whiteboard import secret_store
+
     provider = canonical(provider)
     if provider == OWN:
         return os.environ.get(KEY_NAMES[OWN]) or own_model().get("key")
-    return os.environ.get(KEY_NAMES[provider]) or saved_keys().get(provider)
+    return secret_store.get(provider)
 
 
 # Input: none

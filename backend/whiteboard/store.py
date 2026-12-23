@@ -18,6 +18,7 @@ Inside the project, under ``.plovane/``:
     submissions.jsonl blocks queued for the library by /save. Local.
     server.json       the running server's port, pid and person token. Local, mode 600.
     agent_tokens.json hashes of the agents' API tokens. Local, mode 600.
+    account_sessions.json signed-in account sessions (auth_bridge). Local, mode 600.
     lock              held while an operation runs, so two processes never interleave.
 
 The code itself stays where it is: Git is the source of truth, and the board
@@ -139,7 +140,7 @@ def code_dirs(folder: Path | str, dirs: list[str], root: Path | None = None) -> 
         d not in SKIP_DIRS or (d in BUILD_DIRS and not is_build_output(folder, d, root))))
 HISTORY_LIMIT = 50
 IGNORED = ("history.json", "log.jsonl", "compile/", "monitor/", "submissions.jsonl",
-           "server.json", "agent_tokens.json", "lock", "*.tmp", "board.json", "boards/",
+           "server.json", "agent_tokens.json", "account_sessions.json", "lock", "*.tmp", "board.json", "boards/",
            "translations.json", "security.log", "frontend.json", "frontend.log", "tasks.json")
 MAIN_BOARD = "whiteboard.plo"
 """The main whiteboard file. It holds the project's agents and their access; other .plo files share them."""

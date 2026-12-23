@@ -773,6 +773,39 @@ Tested end to end on a copy of this repository: after a file move, a file
 rename, a function rename and a package rename, its 658 tests still passed,
 and undoing all of it restored every file.
 
+## Shared whiteboards (several people on one board)
+
+Press **Share** in the top bar: it makes a shared copy of the open whiteboard, then
+**Create invite link** (Can edit / Can view, 1 to 30 days, one person, one use). The
+other person pastes the link into **Join a shared whiteboard** in their own Plovane, and
+the board opens as `shared/<name>.plo`. Everyone sees who is here (avatars), each other's
+cursor and selected card in their colour, and a toast when someone changes something.
+Viewers get a "View only" pill and their server refuses every change. The owner changes
+roles and removes people in the same panel; others can leave (their copy stays).
+
+How it works (`collab.py`): each local server diffs its whiteboard against the last synced
+state into per-field operations, pushes them to the shared store, pulls everyone's in
+order and folds them in: last writer wins per block field, with a version counter per
+field, so edits to different blocks (or different fields) never get lost.
+
+**Going live (Supabase), done once by the project owner:**
+
+1. Review `supabase/collab.sql`, then run it in the Supabase dashboard (SQL Editor, New
+   query, paste, Run). It is idempotent. It creates `boards`, `board_members`, `invites`
+   (token hashes only), `board_events` (append-only) and `board_presence`, with Row Level
+   Security on every table, nothing for `anon`, and functions callable only by signed-in users.
+2. Accounts come from plovane-auth. The policies read the caller from the JWT, so the
+   account service must give each signed-in person a token **signed for this Supabase
+   project** with `role: authenticated`, `sub: <plovane user id>`, `email`. The whiteboard
+   takes it from `auth_bridge` (`current_supabase_jwt()`, else `current_access_token()`),
+   or from `PLOVANE_SUPABASE_JWT`.
+3. On each computer set `PLOVANE_SUPABASE_URL` (https://<ref>.supabase.co) and
+   `PLOVANE_SUPABASE_ANON_KEY` (the public anon/publishable key), or put `url` and
+   `anon_key` in `~/.plovane/supabase.json`. The service_role key is never used.
+
+For development without Supabase, two local servers can share a file store:
+`PLOVANE_COLLAB_STORE=file:/tmp/collab.json PLOVANE_COLLAB_USER=usr_a:a@example.com`.
+
 ## Limits
 
 - `/block edit`, `/compile blocks-to-code`, `/blocks generate --provider` and `/explain` with AI need an LLM
