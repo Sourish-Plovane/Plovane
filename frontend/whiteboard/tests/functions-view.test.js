@@ -4,7 +4,9 @@ Output: exit code 0 and "functions-view.js ok" when every check passes (node:ass
 Processing: Summaries (doc markup such as ``x`` and :func:`x` taken out) come from the Processing comment line, else the doc's first sentence, else the first
   statement's verb-object phrase, else nothing (never the name echoed); a reply
   becomes function and class cards (methods inside their class), callers before callees, entry points marked, with one
-  calls arrow per pair; arrows.js merges method calls into one counted arrow at the class; a file with 30 functions is
+  calls arrow per pair; arrows.js merges method calls into one counted arrow at the class; a file that is one class
+  shows its methods at once; Java/Objective-C first statements (new X, [self setY:], typed declarations) read as
+  phrases; a file with 30 functions is
   gathered into at most 12 cards (entry points loose, the rest as Helpers of X / Shared / Private helpers); the
   store fetches once, answers children and merges blocks; function cards open the reader at their first line.
 Run: node frontend/whiteboard/tests/functions-view.test.js
@@ -196,10 +198,76 @@ assert.equal(F.entryLabel('registered by @_command'), 'Registered by @_command')
   assert.ok(helpers && /only (main|serve) calls these/.test(helpers.meta.summary), names.join());
   // A class with many methods is gathered too, its public methods kept first.
   const methods = Array.from({ length: 20 }, (_, i) => ({ name: i < 4 ? `api${i}` : `_in${i}`, kind: 'function', lines: [i + 2, i + 2], public: i < 4 }));
-  const cl = F.buildLevel({ file: 'c.js', text: '', calls: [], items: [{ name: 'Big', kind: 'class', lines: [1, 30], entry: 'exported', members: methods }] }, { id: 'c', path: 'c.js' });
+  const cl = F.buildLevel({ file: 'c.js', text: '', calls: [], items: [{ name: 'Big', kind: 'class', lines: [1, 30], entry: 'exported', members: methods }, { name: 'helper', kind: 'function', lines: [31, 32] }] }, { id: 'c', path: 'c.js' });
   const inside = cl.kids.get('fn:c:Big'), inNames = inside.map(k => cl.blocks[k].name);
   assert.ok(inside.length <= 12, inNames.join()); assert.ok(['api0', 'api1', 'api2', 'api3'].every(n => inNames.includes(n)), inNames.join());
   assert.ok(inNames.includes('Private methods'), inNames.join());
+}
+
+// A file that is one class shows its methods at once (no level holding a single "N inside" card), gathered to 12
+// like a class's own level, with the calls between them; calls to the class itself are dropped.
+{
+  const methods = Array.from({ length: 20 }, (_, i) => ({ name: i < 4 ? `api${i}` : `_in${i}`, kind: 'function', lines: [i + 2, i + 2], public: i < 4 }));
+  const calls = [{ from: 'Solo.api0', to: 'Solo._in4', count: 2 }, { from: 'Solo.api1', to: 'Solo', count: 1 }];
+  const lv = F.buildLevel({ file: 'Solo.java', text: '', calls, items: [{ name: 'Solo', kind: 'class', lines: [1, 30], members: methods }] }, { id: 's', path: 'Solo.java' });
+  const shown = lv.kids.get('s'), names = shown.map(k => lv.blocks[k].name);
+  assert.ok(shown.length > 1 && shown.length <= 12, names.join());
+  assert.ok(!lv.blocks['fn:s:Solo'] && !lv.kids.has('fn:s:Solo'), 'the lone class card is gone');
+  assert.ok(['api0', 'api1', 'api2', 'api3'].every(n => names.includes(n)) && names.includes('Private methods'), names.join());
+  assert.equal(lv.blocks['fn:s:Solo.api0'].parent, 's');
+  assert.deepEqual(lv.arrows.map(a => [a.source, a.target]), [['fn:s:Solo.api0', 'fn:s:Solo._in4']]);
+  assert.deepEqual(F.codeTarget(lv.blocks['fn:s:Solo.api2']), { path: 'Solo.java', line: 4 });
+  // One plain function (nothing inside) stays as it is.
+  const one = F.buildLevel({ file: 'o.py', text: '', calls: [], items: [{ name: 'main', kind: 'function', lines: [1, 2] }] }, { id: 'o', path: 'o.py' });
+  assert.deepEqual(one.kids.get('o'), ['fn:o:main']);
+}
+
+// Summaries fit a card: past 90 characters they end at the first sentence or a phrase boundary outside brackets.
+assert.equal(F.oneLine('Short and sweet.'), 'Short and sweet.');
+assert.equal(F.oneLine('Poll in the background until stopped; a failed update is reported live and watching goes on after it, always.'), 'Poll in the background until stopped');
+assert.equal(F.oneLine('Project files a source file imports (Python, JavaScript, TypeScript and Go are read), with the names each import brings in.'), 'Project files a source file imports (Python, JavaScript, TypeScript and Go are read)', 'never cut inside brackets');
+assert.equal(F.oneLine('Build the board: import the project from the code, then draw its main parts in one call and check them twice over.'), 'Build the board: import the project from the code', 'a dangling "then" and comma are dropped');
+assert.equal(F.oneLine('Load the tasks already running. Then follow new task events every few seconds and redraw the cards that changed.'), 'Load the tasks already running');
+assert.ok(F.oneLine('x'.repeat(40) + ' ' + 'y'.repeat(70)).endsWith('…'));
+{
+  const long = 'Clicks in the Tasks area and chip: go to a task\'s block or card, open the area, or dismiss a finished task card.';
+  assert.equal(F.summaryOf({ name: 'onClick', lines: [2, 3] }, [`// Processing: ${long}`, 'function onClick(e) {', '}']), 'Clicks in the Tasks area and chip: go to a task\'s block or card, open the area');
+}
+
+// Objective-C selectors of several parts show their first part (a narrow card would cut them in the middle); an
+// entry reason keeps its own casing ("exported to JavaScript as getAllAsync").
+assert.equal(F.shownName('setCategoryWithId:actions:options:'), 'setCategoryWithId:…');
+assert.equal(F.shownName('taskDidFinish:'), 'taskDidFinish:');
+assert.equal(F.shownName('load_file'), 'load_file');
+{
+  const lv = F.buildLevel({ file: 'M.m', text: '', calls: [], items: [{ name: 'getAllWithResolver:reject:', kind: 'function', lines: [3, 9], entry: 'exported to JavaScript as getAllAsync' }, { name: 'init', kind: 'function', lines: [10, 12] }] }, { id: 'm', path: 'M.m' });
+  const b = lv.blocks['fn:m:getAllWithResolver:reject:'];
+  assert.equal(b.name, '▶ getAllWithResolver:…'); assert.equal(b.meta.fn, 'getAllWithResolver:reject:');
+  assert.equal(b.meta.summary, 'Entry point: exported to JavaScript as getAllAsync');
+}
+
+// Undocumented Java, Kotlin, Objective-C and TypeScript bodies still say what they do from their first statement.
+{
+  const say = (src, name = 'f') => F.statementPhrase({ name, kind: 'function', lines: [1, src.length] }, src);
+  assert.equal(say(['protected File uuidFile() {', '    return new File(mContext.getNoBackupFilesDir(), NAME);', '}']), 'Creates File');
+  assert.equal(say(['public Bundle toBundle() {', '    Bundle result = new Bundle();', '}']), 'Creates Bundle');
+  assert.equal(say(['- (void)stopObserving', '{', '  [self setIsBeingObserved:NO];', '}']), 'Sets is being observed');
+  assert.equal(say(['- (void)setModuleRegistry:(EXModuleRegistry *)r', '{', '  _eventEmitter = [r getModuleImplementingProtocol:@protocol(X)];', '}']), 'Sets event emitter');
+  assert.equal(say(['- (id)shadowView', '{', '  return [RNCSafeAreaShadowView new];', '}']), 'Creates RNCSafeAreaShadowView');
+  assert.equal(say(['- (NSDateComponents *)components:(NSDictionary *)p', '{', '  NSString *name = [self readName:p];', '}']), 'Reads name');
+  assert.equal(say(['- (void)request:(id)r', '{', '  EX_WEAKIFY(self);', '  [self requestPermissions:r];', '}']), 'Requests permissions');
+  assert.equal(say(['function toast(text) {', '  if (!text) return;', '  showToast(text);', '}']), 'Shows toast');
+  assert.equal(say(['def f(x):', '    if not x: return None', '    return load_rows(x)']), 'Loads rows');
+  assert.equal(say(['public void setPriority(int p) {', '    mPriority = p;', '}']), 'Sets priority');
+  assert.equal(say(['override fun onAttachedToWindow() {', '    super.onAttachedToWindow()', '    mProviderView = findProvider()', '}']), 'Finds provider', 'a field keeps its value\'s verb');
+  assert.equal(say(['public Foo[] newArray(int size) {', '    return new Foo[size];', '}']), 'Creates Foo array');
+  assert.equal(say(['override fun onPreDraw(): Boolean {', '    maybeUpdateInsets()', '}']), 'Updates insets');
+  assert.equal(say(['- (NSDictionary *)serialize:(id)c', '{', '  NSMutableDictionary* out = [NSMutableDictionary dictionary];', '}']), 'Creates NSMutableDictionary');
+  assert.equal(say(['- (void)go', '{', '  NSString *s = [self.class convertToken:t];', '}']), 'Converts token');
+  assert.equal(say(['public int describeContents() {', '    return 0;', '}']), 'Returns 0');
+  assert.equal(say(['def to_json(self):', '    return json.dumps(self.x)']), 'Dumps json');
+  assert.equal(say(['function f(a) {', '  if (a > b) {', '    go()', '  }', '}']), '', 'a real branch is no summary');
+  assert.equal(say(['function f() {', '  total = count + 1', '}']), '', 'a plain assignment is no summary');
 }
 
 // The reader opens a function at its first line; groups open nothing.

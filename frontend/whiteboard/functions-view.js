@@ -9,9 +9,11 @@ Processing: buildLevel turns the reply into virtual blocks (meta.virtual, meta.f
   whiteboard.js draws and zooms them like any other level. Each level is ordered callers first with layout.js's
   layers (whiteboard.js pours a function level into rows in that order) and a level with more than 12 cards keeps its
   entry points loose and gathers the rest by who calls them ("Helpers of main", "Shared helpers", "Private
-  helpers"; gatherLevel). Each card's summary is the Processing line of the comment just
-  above it, else its docstring's first sentence, else its first statement's verb-object phrase, else none
-  (never the name echoed back). Calls become one arrow per
+  helpers"; gatherLevel). A file that is one class (most Java, Kotlin, Objective-C and Swift files) shows that class's
+  methods as its own level. Each card's summary is the Processing line of the comment just
+  above it, else its docstring's first sentence, else its first statement's verb-object phrase (Java/Objective-C
+  forms included: new X, [self setY:], typed declarations; one-line guards passed over), else none
+  (never the name echoed back). Objective-C selectors of several parts show their first part. Calls become one arrow per
   caller and callee pair; arrows.js merges them ("3 calls") when they climb to the same class or group card.
   Doc markup (``x``, :func:`x`, **x**) is taken out of summaries. Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s) and redraws.
 Changed by: Claude Opus 5.5
@@ -42,6 +44,26 @@ Date: 2026-12-22
     .replace(/\s*[-=~#*_]{3,}\s*/g, ' ')   // a "-- Syntax colours -----" ruler keeps its words only
     .replace(/\s+/g, ' ').trim().replace(/^[-=~#*_]{2,}\s+|\s+[-=~#*_]{2,}$/g, '');
 
+  // Input: text (string), max (number, default 90)  Output: string  Processing: A summary short enough for a card: past max
+  //   characters it ends at its first sentence, else at the last "; ", ": ", " — " or " (" before max outside brackets
+  //   (or the last ", " when that comes more than 15 characters later), keeping at least 30 and dropping a dangling
+  //   "then"/"or", else at a word with "…"; a card a third of the screen wide shows about 90 characters in four lines.
+  const oneLine = (text, max = 90) => {
+    const t = String(text || '').trim();
+    if (t.length <= max) return t;
+    const first = t.split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '');
+    if (first.length <= max && first.length >= 30) return first;
+    const head = t.slice(0, max + 1), open = i => (head.slice(0, i).match(/\(/g) || []).length - (head.slice(0, i).match(/\)/g) || []).length
+      || (head.slice(0, i).match(/"/g) || []).length % 2;   // inside brackets or quotes
+    // Input: i (number: where the boundary starts)  Output: string  Processing: The text before it, without a dangling "then" / "or" or comma.
+    const before = i => t.slice(0, i).replace(/[\s,;:—-]+$/, '').replace(/\s+(?:then|or|and|but|so|both|with|the|a|an)$/i, '').replace(/[\s,;:—-]+$/, '');
+    const at = re => { for (let i = head.length - 2; i >= 30; i--) if (re.test(head.slice(i, i + 3)) && open(i) === 0 && before(i).length >= 30) return i; return -1 };
+    const strong = at(/^(; |: | — | \()/), comma = at(/^, /);   // never inside brackets: "imports (Python, Go)" stays whole
+    const cut = strong >= 0 && (comma < 0 || comma - strong <= 15) ? strong : comma;   // a strong stop unless a comma comes well after it
+    if (cut >= 0) return before(cut);
+    return head.replace(/\s+\S*$/, '') + '…';
+  };
+
   // Input: text (string)  Output: string  Processing: The first sentence of a doc line, without a trailing full stop.
   const firstSentence = text => String(text || '').trim().split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '');
 
@@ -54,6 +76,12 @@ Date: 2026-12-22
     'ensure prepare process sync dump inspect walk visit lookup locate call invoke echo raise throw push pop flush reset clear init ' +
     'setup emit attach detach bind unbind lock unlock release acquire yield return log warn notify listen serve style wrap prompt ' +
     'confirm launch pause edit iterate enter exit request respond resume refresh restore store cache count select pick').split(' '));
+  // A typed declaration's type and name, so its value reads like any other: "final Bundle b = ", "NSString *s = ",
+  // "List<String> xs = ", "int n = ", "auto x = ".
+  const TYPED = /^(?:(?:final|static|const|auto|__block|__weak|__strong)\s+)*(?:[A-Z][\w$.]*(?:<[^=;]*>)?(?:\[\])*|int|long|double|float|short|char|bool|BOOL|NSInteger|NSUInteger|CGFloat|size_t)(?:\s+|\s*\*\s*)[A-Za-z_$][\w$]*\s*=(?!=)\s*/;
+  // Input: text (string: one statement)  Output: boolean  Processing: Lines that say nothing about what a function does:
+  //   one-line guards ("if (!x) return;", "if not x: return None", "guard let x = y else { return }") and MACRO(…) lines.
+  const passOver = text => /^(?:if\s*\(.*\)\s*\{?\s*(?:return|throw)\b[^{]*\}?\s*;?$|if\b[^:]*:\s*(?:return|raise)\b.*$|guard\b.*\belse\s*\{.*\}\s*$|[A-Z][A-Z0-9_]{2,}\s*\(.*\)\s*;?$)/.test(String(text || ''));
   const KEYWORDS = /^(if|elif|else|for|while|switch|try|catch|except|finally|with|do|case|default|import|from|assert|del|global|nonlocal|pass|break|continue)\b/;
 
   // Input: name (string)  Output: string[]  Processing: A code name as lower-case words: _getCachePath -> get, cache, path.
@@ -78,7 +106,10 @@ Date: 2026-12-22
    * Output: string
    * Processing: A verb-object phrase from the first statement of the body, past the signature, docstring and comments:
    *   a call whose name starts with a verb ("return self.stream.write(x)" -> "Writes stream"), "raise X" -> "Raises X",
-   *   "return name" -> "Returns name", "self.x = …" -> "Sets x"; "" for a class, a branch, a loop or anything else.
+   *   "return name" -> "Returns name", "self.x = …" / "mX = …" / "_x = …" -> "Sets x", "new File(…)" / "[X new]" ->
+   *   "Creates File"; typed declarations ("Bundle b = new Bundle()", "NSString *s = [self name]") and Objective-C
+   *   messages ("[self setListening:NO]" -> "Sets listening") read the same; one-line guards ("if (!x) return;") and
+   *   MACRO(…) lines are passed over; "" for a class, a branch, a loop or anything else.
    */
   function statementPhrase(item, lines) {
     const start = Number(item && item.lines && item.lines[0]) || 0, end = Number(item && item.lines && item.lines[1]) || start;
@@ -101,30 +132,41 @@ Date: 2026-12-22
       if (quote) { if (text.includes(quote)) quote = null; continue }
       const doc = /^[rbuRBU]?("""|''')/.exec(text);
       if (doc) { if (text.slice(doc[0].length).indexOf(doc[1]) < 0) quote = doc[1]; continue }
-      if (!text || COMMENT.test(text) || /^['"]use \w+['"];?$/.test(text) || /^(super\b|pass$|\.\.\.$|[{}()[\];,]+$)/.test(text)) continue;
+      if (!text || COMMENT.test(text) || /^['"]use \w+['"];?$/.test(text) || /^(super\b|pass$|\.\.\.$|[{}()[\];,]+$)/.test(text) || passOver(text)) continue;
       first = text;
     }
+    if (passOver(first)) return '';
     if (!first || KEYWORDS.test(first)) return '';
     const own = w => w.filter(x => !['self', 'this', 'cls', 'super'].includes(x));
     let m = /^(?:raise|throw)\s+(?:new\s+)?([A-Za-z_$][\w$.]*)/.exec(first);
     if (m) return `Raises ${m[1].split('.').pop()}`;
     m = /^(?:self|this)\.([A-Za-z_$][\w$]*)\s*=[^=]/.exec(first);
     if (m) return `Sets ${wordsOf(m[1]).join(' ')}`;
-    const expr = first.replace(/^(?:return|await|yield|const|let|var)\s+/, '').replace(/^(?:await|new)\s+/, '')
-      .replace(/^[A-Za-z_$][\w$.]*\s*(?::[^=]+)?=(?!=)\s*(?:await\s+|new\s+)?/, '');
-    const call = /^([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)\s*\(/.exec(expr);
+    m = /^(?:m(?=[A-Z])|_(?=[A-Za-z]))([A-Za-z_$][\w$]*)\s*=[^=]/.exec(first);   // a field (mProvider, _emitter): its value's verb, else "Sets"
+    const field = m ? `Sets ${wordsOf(m[1]).join(' ')}` : '';
+    const expr = first.replace(/^(?:return|await|yield|const|let|var|val)\s+/, '').replace(TYPED, '').replace(/^await\s+/, '')
+      .replace(/^[A-Za-z_$][\w$.]*\s*(?::[^=]+)?=(?!=)\s*(?:await\s+)?/, '');
+    m = /^new\s+([A-Za-z_$][\w$.]*)\s*[(<[]/.exec(expr) || /^\[+\s*([A-Z]\w*)\s+(?:new|alloc)\b/.exec(expr);
+    if (m) return `Creates ${m[1].split('.').pop()}${/^new\s+[\w$.]+\s*\[/.test(expr) ? ' array' : ''}`;
+    m = /^\[\s*([A-Z]\w*)\s+([a-z]\w*)\s*\]/.exec(expr);   // [NSMutableString string], [NSDate date]: a factory
+    if (m && m[1].toLowerCase().endsWith(m[2].toLowerCase())) return `Creates ${m[1]}`;
+    const send = /^\[\s*([A-Za-z_][\w.]*)\s+([A-Za-z_]\w*)\s*[:\]]/.exec(expr);   // Objective-C: [receiver selector:…]
+    const call = send ? [null, `${send[1]}.${send[2]}`] : /^([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)\s*\(/.exec(expr);
     if (call) {
       const parts = call[1].split(/\??\./), method = wordsOf(parts.pop()), receiver = own(parts.map(p => wordsOf(p).join(' ')).filter(Boolean));
+      if (method.length > 1 && /^(maybe|try|do)$/.test(method[0]) && VERBS.has(method[1])) method.shift();   // maybeUpdateInsets -> update insets
+      if (method.length && !VERBS.has(method[0]) && /s$/.test(method[0]) && VERBS.has(method[0].slice(0, -1))) method[0] = method[0].slice(0, -1);   // dumps -> dump
       if (method.length && VERBS.has(method[0])) {
         const thing = method.length > 1 ? method.slice(1).join(' ') : receiver.slice(-1).join(' ');
-        return thing ? `${thirdPerson(method[0])} ${thing}` : '';   // a bare list(x) or print() names no object
+        if (field && method[0] === 'get') return field;   // _emitter = [r getModule…]: what is kept matters more
+        return thing ? `${thirdPerson(method[0])} ${thing}` : field;   // a bare list(x) or print() names no object
       }
-      return '';
+      return field;
     }
-    m = /^return\s+((?:self\.|this\.)?[A-Za-z_$][\w$]*|True|False|None|true|false|null)\s*;?$/.exec(first);
-    if (m && /^(True|False|None|true|false|null)$/.test(m[1])) return `Returns ${m[1]}`;
+    m = /^return\s+((?:self\.|this\.)?[A-Za-z_$][\w$]*|True|False|None|true|false|null|YES|NO|nil|-?\d+(?:\.\d+)?)\s*;?$/.exec(first);
+    if (m && /^(True|False|None|true|false|null|YES|NO|nil|-?\d+(?:\.\d+)?)$/.test(m[1])) return `Returns ${m[1]}`;
     if (m) { const words = own(wordsOf(m[1].replace(/^(self|this)\./, ''))); return words.length ? `Returns ${words.join(' ')}` : '' }
-    return '';
+    return field;
   }
 
   /**
@@ -142,12 +184,12 @@ Date: 2026-12-22
         const text = lines[i];
         if (!COMMENT.test(text || '')) break;
         const m = /Processing:\s*(.+)$/.exec(text);
-        if (m) { const out = plainText(m[1].replace(/\s*\*\/\s*$/, '')); if (out && !echoesName(out, name)) return out.length > 160 ? out.slice(0, 157) + '…' : out }
+        if (m) { const out = plainText(m[1].replace(/\s*\*\/\s*$/, '')); if (out && !echoesName(out, name)) return oneLine(out) }
       }
     }
     const rawDoc = String((item && item.doc) || '').replace(/^\s*(\/\/+|#+|\/\*+|\*+)\s*/, '');   // a comment's own markers are no words
     const doc = rawDoc && !/^(Input|Output|Changed by|Date)\s*:/i.test(rawDoc) ? plainText(firstSentence(rawDoc)) : '';
-    if (doc && !echoesName(doc, name)) return doc;
+    if (doc && !echoesName(doc, name)) return oneLine(doc);
     const phrase = statementPhrase(item, lines);
     return phrase && !echoesName(phrase, name) ? phrase : '';
   }
@@ -240,6 +282,10 @@ Date: 2026-12-22
     }
     return best.order;
   }
+
+  // Input: name (string)  Output: string  Processing: The name a card shows: an Objective-C selector of several parts keeps
+  //   its first ("setCategoryWithId:actions:options:" -> "setCategoryWithId:…"), which a narrow card would otherwise cut in the middle.
+  const shownName = name => (/^[A-Za-z_]\w*:(?:\w*:)+$/.test(name) ? `${name.split(':')[0]}:…` : String(name));
 
   // Input: reason (string: functions.py's entry)  Output: string  Processing: The reason as a short card prefix: "used by 2 other files" -> "Used by 2 files".
   const entryLabel = reason => {
@@ -360,9 +406,9 @@ Date: 2026-12-22
       let id = prefix + qual;
       for (let n = 2; blocks[id]; n++) id = `${prefix}${qual}~${n}`;   // two definitions with one name (a redefinition) stay two cards
       const summary = summaryOf(item, lines), entry = item.entry ? entryLabel(item.entry) : '';
-      blocks[id] = { id, kind: item.kind === 'class' ? 'class' : 'function', name: (entry ? '▶ ' : '') + item.name, parent,
+      blocks[id] = { id, kind: item.kind === 'class' ? 'class' : 'function', name: (entry ? '▶ ' : '') + shownName(item.name), parent,
         meta: { virtual: true, fnview: true, fnfile: file.id, file: path, lines: item.lines, sig: item.sig, fn: item.name,
-          summary: entry ? (summary ? `${entry} · ${summary}` : `Entry point: ${entry.toLowerCase()}`) : summary,
+          summary: entry ? (summary ? `${entry} · ${summary}` : `Entry point: ${entry[0].toLowerCase()}${entry.slice(1)}`) : summary,
           entry: item.entry || undefined, public: item.public !== undefined ? !!item.public : !/^[_#]/.test(item.name),
           usedBy: item.used_by || undefined, count: (item.members || []).length || undefined } };
       if (!idOf.has(qual)) idOf.set(qual, id);
@@ -373,11 +419,18 @@ Date: 2026-12-22
       if (item.members && item.members.length) kids.set(id, item.members.map(m => add(m, id, `${item.name}.${m.name}`)));
       return id;
     });
-    kids.set(file.id, top);
+    // A file that is one class (most Java, Kotlin, Objective-C and Swift files) shows its methods at once: a level
+    // holding a single "12 inside" card would only ask for one more double-click.
+    const lone = top.length === 1 && blocks[top[0]].kind === 'class' && kids.has(top[0]) ? top[0] : null;
+    if (lone) {
+      const methods = kids.get(lone);
+      for (const id of methods) blocks[id].parent = file.id;
+      kids.delete(lone); delete blocks[lone]; kids.set(file.id, methods);
+    } else kids.set(file.id, top);
 
     for (const c of (data && data.calls) || []) {
       const s = idOf.get(c.from), t = idOf.get(c.to);
-      if (!s || !t || s === t) continue;
+      if (!s || !t || s === t || !blocks[s] || !blocks[t]) continue;
       const n = Number(c.count) || 1;
       arrows.push({ id: `fncall:${s}>${t}`, source: s, target: t, type: 'calls', status: 'fncall', label: n > 1 ? `${n}×` : '', meta: { count: n } });
     }
@@ -389,7 +442,7 @@ Date: 2026-12-22
       const holder = id => { let cur = id, guard = 0; while (cur && guard++ < 6) { if (levelSet.has(cur)) return cur; const b = blocks[cur]; if (!b) return null; cur = b.parent } return null };
       const edges = [];
       for (const a of arrows) { const s = holder(a.source), t = holder(a.target); if (s && t && s !== t) edges.push([s, t, a.meta.count]) }
-      const info = id => ({ name: blocks[id].meta.fn, kind: blocks[id].kind, entry: blocks[id].meta.entry, public: blocks[id].meta.public, leaf: blocks[id].kind === 'function' && !kids.has(id) });
+      const info = id => ({ name: shownName(blocks[id].meta.fn), kind: blocks[id].kind, entry: blocks[id].meta.entry, public: blocks[id].meta.public, leaf: blocks[id].kind === 'function' && !kids.has(id) });
       const tag = levelId === file.id ? '' : blocks[levelId].meta.fn + ':';
       // Input: u (unit), parent (string)  Output: string  Processing: A unit's block id, registering a group block and its members.
       const register = (u, parent) => {
@@ -400,7 +453,7 @@ Date: 2026-12-22
         kids.set(id, u.members.map(m => register(m, id)));
         return id;
       };
-      kids.set(levelId, gatherLevel(ids, edges, info, max, levelId !== file.id && blocks[levelId]?.kind === 'class', 0, { colsFor, deadline }).map(u => register(u, levelId)));
+      kids.set(levelId, gatherLevel(ids, edges, info, max, levelId === file.id ? !!lone : blocks[levelId]?.kind === 'class', 0, { colsFor, deadline }).map(u => register(u, levelId)));
     }
     return { blocks, kids, arrows };
   }
@@ -467,7 +520,7 @@ Date: 2026-12-22
   // Processing: Whether the level on screen is that file's, so it must be fitted again now that its cards exist.
   const refitOnReady = (focus, block) => !!block && !!focus && focus === block.id;
 
-  const exported = { phraseOf, plainText, refitOnReady, firstSentence, summaryOf, statementPhrase, echoesName, buildLevel, codeTarget, createStore, callerOrder, levelOrder, gridCost, gatherLevel, entryLabel, MAX_CARDS };
+  const exported = { phraseOf, shownName, oneLine, plainText, refitOnReady, firstSentence, summaryOf, statementPhrase, echoesName, buildLevel, codeTarget, createStore, callerOrder, levelOrder, gridCost, gatherLevel, entryLabel, MAX_CARDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 

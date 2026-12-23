@@ -149,3 +149,34 @@ def test_javascript_calls_and_entry_points(tmp_path):
     (tmp_path / "web" / "pen.js").write_text(SETTER)
     pen = file_functions(tmp_path, "web/pen.js")["items"][0]
     assert [m["name"] for m in pen["members"]] == ["colour", "make"]  # set colour(v): the name, not the keyword
+
+
+ENUM_JAVA = ("package a;\n\npublic enum Level {\n  LOW(1), HIGH(2);\n\n  private final int value;\n\n"
+             "  Level(int value) {\n    this.value = value;\n  }\n\n  public int getValue() {\n    return value;\n  }\n\n"
+             "  public static Level fromValue(int v) {\n    for (Level l : values()) {\n      if (l.getValue() == v) return l;\n"
+             "    }\n    return LOW;\n  }\n}\n")
+OBJECT_KT = ("package a\n\nobject Log {\n  fun info(text: String) {\n    write(text)\n  }\n\n"
+             "  fun write(text: String) {\n    println(text)\n  }\n}\n")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: A Java enum and a Kotlin object are classes named by their own name (not "enum" / "object") holding their methods, with the calls between them; name_of and is_class read Kotlin/Swift declarations.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_enums_and_kotlin_objects_hold_their_methods(tmp_path):
+    from backend.whiteboard.functions import file_functions, is_class, name_of
+
+    (tmp_path / "Level.java").write_text(ENUM_JAVA)
+    (tmp_path / "Log.kt").write_text(OBJECT_KT)
+    level = file_functions(tmp_path, "Level.java")["items"]
+    assert [(c["name"], c["kind"]) for c in level] == [("Level", "class")], level
+    assert {"getValue", "fromValue"} <= {m["name"] for m in level[0]["members"]}
+    log = file_functions(tmp_path, "Log.kt")
+    assert [(c["name"], c["kind"]) for c in log["items"]] == [("Log", "class")]
+    assert [m["name"] for m in log["items"][0]["members"]] == ["info", "write"]
+    assert ("Log.info", "Log.write") in {(c["from"], c["to"]) for c in log["calls"]}
+    assert (name_of("companion object"), is_class("companion object")) == ("Companion", True)
+    assert (name_of("companion object Factory"), name_of("enum class Mode"), name_of("data class Item(val a: Int)")) == ("Factory", "Mode", "Item")
+    assert is_class("protocol Delegate") and is_class("sealed interface R") and name_of("extension UIView") == "UIView"
+    assert (name_of("def object_names(code)"), is_class("def record(x)"), name_of("fun build(): X")) == ("object_names", False, "build")

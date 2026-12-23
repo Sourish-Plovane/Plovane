@@ -11,7 +11,9 @@ Processing: The outline comes from ml.serving.outline.outline_file. For language
   defs and names used under `if __name__ == "__main__"`; JavaScript export / module.exports / window.X = {...};
   and, for both, public names another project file of the same language uses (a file that names this module).
   Objective-C (.m, .mm, an ObjC .h) and Swift files come from backend.whiteboard.native_scan instead: methods by
-  selector, init and computed properties, their calls and RCT_EXPORT_METHOD entries.
+  selector, init and computed properties, their calls and RCT_EXPORT_METHOD entries. Kotlin/Java/Swift declarations
+  the outline keeps whole (enum X, object X, companion object, data class X, protocol X) are classes named X, so their
+  methods nest inside them.
   Used by GET /api/v1/whiteboard/code/functions, the whiteboard's last zoom level (a file's functions as cards).
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -25,8 +27,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-NAME = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:def|class|struct|interface|type|function\*?|fn|func|const|let|var)\s+)?\*?\s*([A-Za-z_$][\w$]*)")
+NAME = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:def|class|struct|interface|type|function\*?|fn|func|fun|const|let|var)\s+)?\*?\s*([A-Za-z_$][\w$]*)")
 COMMENT = ("#", "//", "/*", "*", "--")
+# Kotlin/Swift/Java type declarations the outline keeps whole: "enum Kind", "enum class Kind", "data class Item(",
+# "sealed interface R", "object Log", "companion object", "protocol P", "extension View", "record Point(".
+DECLARED = re.compile(r"^(?:(?:public|private|internal|protected|open|final|sealed|data|inner|abstract|annotation|enum|value|static)\s+)*"
+                      r"(?:(?:class|interface|enum|object|protocol|extension|record|actor|trait)\s+([A-Za-z_$][\w$]*)|companion\s+object(?:\s+([A-Za-z_$][\w$]*))?\b)")
 MAX_TEXT = 400_000
 METHOD = re.compile(r"^([ \t]+)(?:(?:static|async|get|set|public|private|protected|readonly|override)\s+)*\*?\s*(#?[A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{")
 NOT_METHODS = {"if", "for", "while", "switch", "catch", "function", "return", "with", "else"}
@@ -45,22 +51,27 @@ _scans: dict[str, tuple[float, list[Path]]] = {}
 
 # Input: sig (str)
 # Output: str
-# Processing: The declared name in an outline signature: "def load(path)" -> load, "class Board" -> Board, "go = () =>" -> go, "set cursorStyle(v)" -> cursorStyle.
+# Processing: The declared name in an outline signature: "def load(path)" -> load, "class Board" -> Board, "go = () =>" -> go, "set cursorStyle(v)" -> cursorStyle, "enum Kind" / "object Log" / "data class Item(" -> the name, "companion object" -> Companion.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def name_of(sig: str) -> str:
     sig = re.sub(r"^(?:(?:static|get|set|async|abstract)\s+)+(?=[#A-Za-z_$])", "", sig.strip())  # set cursorStyle(v) -> cursorStyle
+    kind = DECLARED.match(sig)
+    if kind:  # Kotlin, Swift and Java declarations the outline keeps with their keywords
+        return kind.group(1) or kind.group(2) or "Companion"
     m = NAME.match(sig)
     return m.group(1) if m else sig.split("(")[0].strip()[:40]
 
 
 # Input: sig (str)
 # Output: bool
-# Processing: Whether a signature declares a class (or struct, interface, type).
-# Changed by: Claude
+# Processing: Whether a signature declares a class (or struct, interface, type, enum, Kotlin object or companion object, Swift protocol or extension).
+# Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def is_class(sig: str) -> bool:
-    return bool(re.match(r"^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(class|struct|interface|type)\b", sig.strip()))
+    sig = sig.strip()
+    return bool(re.match(r"^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(class|struct|interface|type)\b", sig)
+                or DECLARED.match(sig))
 
 
 # Input: item (dict[str, Any])
