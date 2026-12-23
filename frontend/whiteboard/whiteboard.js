@@ -19,12 +19,20 @@ Date: 2026-11-14
   // whiteboard.plo; the arrow beside its tab shows the others.
   const MAIN_BOARD='whiteboard.plo',FILE_EXPLORER='whiteboards/files.plo';
   const tabs={all:[MAIN_BOARD],active:MAIN_BOARD,expanded:false};
-  const state = { data:null, commands:[], scale:.86, x:170, y:105, selected:null, tab:'files', online:false, lastPrompt:'', log:[], viewLevel:1, demo:false, drag:null, history:JSON.parse(localStorage.getItem('plovane-prompt-history')||'[]') };
-  const layout = { sideWidth:240, bottomHeight:190, overlap:0, sideOpen:false, bottomOpen:true, ...JSON.parse(localStorage.getItem('plovane-whiteboard-layout')||'{}'), sideOpen:false };
+  /**
+   * Input: key (string), fallback (any)
+   * Output: any
+   * Processing: Read one saved setting; a missing or damaged value gives the fallback, so bad storage never stops the page.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function store(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(_){return fallback}}
+  const state = { data:null, commands:[], scale:.86, x:170, y:105, selected:null, tab:'files', online:false, lastPrompt:'', log:[], viewLevel:1, demo:false, drag:null, planning:false, runTask:'' };
+  const layout = { sideWidth:240, bottomHeight:190, overlap:0, sideOpen:false, bottomOpen:true, ...store('plovane-whiteboard-layout',{}), sideOpen:false };
   // The prompt panel needs room for its header, the box and its footer; older builds let a drag shut it
   // with no visible way back, so layouts saved before version 2 open it again once.
   const PROMPT_MIN=150;layout.bottomHeight=Math.max(PROMPT_MIN,layout.bottomHeight||190);layout.bottomOpen=true;layout.version=3  // the prompt is how you use Plovane: it always opens with the page
-  const preferences = { gridVisible:true, gridSpacing:20, gridContrast:1, zoomSensitivity:1, panMode:'drag', codeFontSize:12, codeTheme:'auto', ...JSON.parse(localStorage.getItem('plovane-whiteboard-preferences')||'{}') };
+  const preferences = { gridVisible:true, gridSpacing:20, gridContrast:1, zoomSensitivity:1, panMode:'drag', codeFontSize:12, codeTheme:'auto', ...store('plovane-whiteboard-preferences',{}) };
   // The grid shows by default. A build briefly turned it off; settings saved then get it back once (Settings › Show grid).
   if(preferences.gridVersion===2){preferences.gridVisible=true;delete preferences.gridVersion}
   let spacePressed=false;
@@ -101,7 +109,49 @@ Date: 2026-11-14
    */
   function busy(label,delta){busyNow.set(label,(busyNow.get(label)||0)+delta);if(busyNow.get(label)<=0)busyNow.delete(label);let pill=$('#busy');if(!pill){pill=document.createElement('div');pill.id='busy';pill.className='busy-pill';pill.setAttribute('role','status');document.body.append(pill)}
     const labels=[...busyNow.keys()];pill.hidden=!labels.length;if(labels.length)pill.innerHTML=`<span class="busy-spin" aria-hidden="true"></span>${esc(labels[labels.length-1])}`}
-  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3200)}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put a showing message in the browser's top layer, above any dialog, sheet or Mission Control.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function raiseToast(){const t=$('#toast');if(!t.showPopover)return;try{t.popover='manual';if(t.matches(':popover-open'))t.hidePopover();t.showPopover()}catch(_){}}
+  /**
+   * Input: text (string), error (boolean)
+   * Output: void
+   * Processing: Show a short message for a few seconds.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function toast(text,error=false){const t=$('#toast');t.textContent=text;t.classList.toggle('error',error);raiseToast();t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.classList.remove('show');toast.timer=setTimeout(()=>{try{t.hidePopover?.()}catch(_){}},220)},3200)}
+  /**
+   * Input: title (string), options ({label, value, placeholder, ok, allowEmpty})
+   * Output: Promise<string|null>
+   * Processing: Ask for one line of text in the page (the desktop app has no window.prompt); null when cancelled or empty.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function askText(title,{label='',value='',placeholder='',ok='OK',allowEmpty=false}={}){return new Promise(done=>{const box=document.createElement('dialog');let answer=null;box.className='modal ask-box';
+    box.innerHTML=`<form><div class="modal-head"><h2>${esc(title)}</h2></div><div class="modal-body"><label class="settings-control">${esc(label)}<input value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="${esc(label||title)}" autocomplete="off" spellcheck="false"></label><div class="modal-actions"><button type="button" class="secondary">Cancel</button><button type="submit">${esc(ok)}</button></div></div></form>`;
+    const input=$('input',box);$('.secondary',box).onclick=()=>box.close();$('form',box).onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(!text&&!allowEmpty){input.focus();return}answer=text;box.close()};
+    box.addEventListener('close',()=>{box.remove();done(answer)});document.body.append(box);box.showModal();input.focus();input.select()})}
+  /**
+   * Input: target (Element)
+   * Output: boolean
+   * Processing: Whether the person is typing in a field, so single-key shortcuts and board undo must stay out of the way.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function isEditing(target){return !!target?.closest?.('input,textarea,select,[contenteditable="true"]')}
+  /**
+   * Input: none
+   * Output: boolean
+   * Processing: Whether a dialog, sheet, menu or popover is open above the board.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function layerOpen(){return $$('dialog[open],#mission-control,.studio-sheet,.lib-sheet,.quick-open,.ov-pop,.dc-menu,.connect-pick,.grant-pop,.sp-name,.menu-wrap.open').some(n=>!n.hidden&&n.getClientRects().length>0)}
   function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function styleFor(b){return state.data?.block_styles?.[b.id]||{}}
   function savePreferences(){localStorage.setItem('plovane-whiteboard-preferences',JSON.stringify(preferences))}
@@ -128,15 +178,29 @@ Date: 2026-11-14
    * inside it. Zooming into a card until it fills the screen makes it the
    * focus and remaps the camera, so the tiles simply become cards. A block
    * with no children shows its code. Zooming out past the frame goes up. */
-  const FRAME_W=1600,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
+  const FRAME_W=1600,ENTER_AT=.6,LEAVE_AT=.42,HIDDEN=new Set(['agent','scan']);
   const KIND_ORDER={service:0,server:0,endpoint:1,database:1,queue:1,external:1,folder:2,slot:2,file:3,class:4,function:4,group:4,step:4,code:5,note:6};
-  const nest={stack:[],items:new Map(),code:{},target:null,anim:0};
+  const nest={stack:[],items:new Map(),code:{},target:null,anim:0,anchor:null,hold:false,wheelAt:0};
   // Multi-whiteboard: the main board plus sub-whiteboards promoted from folders. Each remembers its
   // own zoom path and camera. Switching boards saves the current one's view and restores the next.
-  const boardsStore=(()=>{try{return JSON.parse(localStorage.getItem('plovane-boards')||'')||{}}catch(_){return {}}})();
-  const boards={list:boardsStore.list||[{id:'main',name:'Main whiteboard',root:null,parent:null,at:Date.now()}],active:boardsStore.active||'main',views:boardsStore.views||{}};
-  if(!boards.list.find(b=>b.id===boards.active))boards.active='main';
-  function saveBoards(){localStorage.setItem('plovane-boards',JSON.stringify(boards))}
+  const boards={list:[{id:'main',name:'Main whiteboard',root:null,parent:null,at:Date.now()}],active:'main',views:{}};let boardsKey='';
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Remember the folder sub-whiteboards of the open project in this browser.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function saveBoards(){if(boardsKey)try{localStorage.setItem(boardsKey,JSON.stringify(boards))}catch(_){}}
+  /**
+   * Input: project (string)
+   * Output: void
+   * Processing: Load the project's own sub-whiteboards, once; a list saved before they were kept per project moves to the first project opened.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function useProject(project){const key=`plovane-boards:${project||''}`;if(!project||key===boardsKey)return;boardsKey=key;let saved=store(key,null);if(!saved){saved=store('plovane-boards',null);try{localStorage.removeItem('plovane-boards')}catch(_){}}
+    const list=Array.isArray(saved?.list)?saved.list.filter(b=>b&&b.id):[];if(list.some(b=>b.id==='main'))boards.list=list;boards.views=saved?.views||{};const open=boards.list.find(b=>b.id===saved?.active);boards.active=open&&(!open.root||boardBlocks()[open.root])?open.id:'main';saveBoards()}
   function currentBoard(){return boards.list.find(b=>b.id===boards.active)||boards.list[0]}
   // The top of the open whiteboard tab: its folder sub-board's name on the main whiteboard, else the tab's own name.
   function rootTitle(){const b=currentBoard();return tabs.active===MAIN_BOARD?(b.parent?b.name:'Whiteboard'):boardLabel(tabs.active).replace(/^▤ /,'')}
@@ -146,7 +210,7 @@ Date: 2026-11-14
     if(saved&&saved.stack&&saved.stack.length){nest.stack=saved.stack.map(e=>({...e}));state.scale=saved.scale;state.x=saved.x;state.y=saved.y;render()}
     else{const ratio=Math.max(.45,Math.min(1,(v.clientHeight||600)/(v.clientWidth||1000)));nest.stack=target.root&&all[target.root]?[{id:target.root,w:FRAME_W,h:FRAME_W*ratio}]:[];focusEntry();render();fit(animate)}
     saveBoards();fadeIn()}
-  function createSubBoard(folderBlock){if(!folderBlock)return null;const found=subboardFor(folderBlock.id);if(found)return found;const id='wb-'+Math.random().toString(36).slice(2,8);const board={id,name:folderBlock.name||folderBlock.id,root:folderBlock.id,parent:boards.active,at:Date.now()};boards.list.push(board);saveBoards();return board}
+  function createSubBoard(folderBlock){if(!folderBlock)return null;const found=subboardFor(folderBlock.id);if(found)return found;const id='wb-'+Math.random().toString(36).slice(2,8);const board={id,name:folderBlock.name||folderBlock.id,root:folderBlock.id,plo:tabs.active,parent:boards.active,at:Date.now()};boards.list.push(board);saveBoards();return board}
   function deleteSubBoard(id){const i=boards.list.findIndex(b=>b.id===id);if(i<1)return;boards.list.splice(i,1);delete boards.views[id];if(boards.active===id)boards.active='main';saveBoards()}
   function boardChain(id){const chain=[];let cur=boards.list.find(b=>b.id===id),g=0;while(cur&&g++<20){chain.unshift(cur);cur=cur.parent?boards.list.find(b=>b.id===cur.parent):null}return chain}
   /**
@@ -273,6 +337,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-10
    */
+  function pinMark(b){const held=b?.meta?.pinned||[];return held.length?`<span class="nest-pin" title="You arranged this (${esc(held.join(', '))}), so the whiteboard AI leaves it alone. Click the block to unpin it.">📌</span>`:''}
   function badgeOf(b){if(b.meta?.source==='ai')return `<span class="nest-badge ai">✦ ${esc({anthropic:'claude',user:'you'}[b.meta.by]||b.meta.by||'AI')}</span>`;if(['generated','new','unverified'].includes(b.status))return '<span class="nest-badge gen">Generated</span>';if(b.status==='missing')return '<span class="nest-badge gen">Missing</span>';return ''}
   /**
    * Input: name (string)
@@ -313,7 +378,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function tileHTML(b,r){const font=Math.min(r.w*.075,r.h*.24),n=childrenOf(b.id).length,hint=n?`${n} inside`:codeSource(b)?'{ } code':'',o=overlayOf(b);
-    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(b.name||b.id)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
+    return `<div class="nest-tile ${esc(b.kind)}-tile${o.cls}" data-tile="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${font}px"><b>${iconOf(b)} ${esc(b.name||b.id)}${pinMark(b)}</b>${o.html}<small>${esc(hint)}</small>${agentChips(b.id,2)}</div>`}
   /**
    * Input: b (object)
    * Output: object
@@ -334,7 +399,7 @@ Date: 2026-11-14
     else if(codeSource(b))inside=codeHTML(codeSource(b),inner,false).html;
     else inside=`<div class="nest-empty" style="left:${inner.x}px;top:${inner.y+inner.h*.35}px;width:${inner.w}px;font-size:${font*.7}px">${esc(summaryOf(b)||b.kind)}</div>`;
     const o=overlayOf(b);
-    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header></article>${inside}`}
+    return `<article class="nest-card ${esc(b.kind)}-card ${state.selected===b.id?'selected':''}${o.cls}" data-block="${esc(b.id)}" title="${esc(o.tip)}" style="${o.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"><header style="height:${inner.head}px;font-size:${font}px"><span class="nest-icon">${iconOf(b)}</span><span class="nest-name">${esc(b.name||b.id)}</span>${pinMark(b)}${badgeOf(b)}${o.html}${agentChips(b.id)}<small>${esc(b.kind)}${summaryOf(b)?' · '+esc(summaryOf(b)):''}</small></header></article>${inside}`}
   /**
    * Input: none
    * Output: object
@@ -408,7 +473,7 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   function renderFocusBar(){const top=nest.stack[nest.stack.length-1],b=top?.id?boardBlocks()[top.id]:null,bar=$('#focus-bar');if(!bar)return;const src=b&&(b.path||b.meta?.file),code=b&&(codeSource(b)||b.kind==='file'),folderSub=b&&b.kind==='folder'&&subboardFor(b.id);const canLeave=nest.stack.length>1||!!currentBoard().parent;
-    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (creates a .plo marker). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b?'<button data-action="focus-info">ⓘ</button>':''}`}
+    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (kept in this browser). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b?'<button data-action="focus-info">ⓘ</button>':''}`}
   /**
    * Input: none
    * Output: object
@@ -438,11 +503,11 @@ Date: 2026-11-14
    * Input: s (number)
    * Output: number
    * Processing: Keep the zoom where the focus is still findable and code still readable (a folder
-   *   stops at 8x the screen, so zooming into a gap cannot run away).
+   *   stops at 8x the screen, or once its smallest card fills the screen, so zooming into a gap cannot run away).
    * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Date: 2026-12-22
    */
-  function clampScale(s){const top=focusEntry(),v=viewSize(),canLeave=nest.stack.length>1||!!currentBoard().parent,min=canLeave?1e-6:v.w*.25/top.w,max=top.leaf?40/(top.w/95):v.w*8/top.w;return Math.max(min,Math.min(max,s))}
+  function clampScale(s){const top=focusEntry(),v=viewSize(),canLeave=nest.stack.length>1||!!currentBoard().parent,min=canLeave?1e-6:v.w*.25/top.w,smallest=Math.min(...[...nest.items.values()].filter(it=>it.level===1).map(it=>it.rect.w),top.w),max=top.leaf?40/(top.w/95):Math.max(v.w*8/top.w,v.w*1.2/smallest);return Math.max(min,Math.min(max,s))}
   /**
    * Input: f (number), dx (number), dy (number)
    * Output: void
@@ -477,15 +542,20 @@ Date: 2026-11-14
    */
   function fadeIn(){const b=$('#blocks');b.classList.remove('nest-fade');void b.offsetWidth;b.classList.add('nest-fade')}
   /**
-   * Input: dir (number), ax (number), ay (number)
+   * Input: dir (number)
    * Output: void
-   * Processing: After zooming, enter the card under the pointer (or the nearest one, when the pointer
-   *   is over a gap) once it fills the screen, or leave once the frame is small.
+   * Processing: After zooming, enter the card under the pointer (or one right beside it, when the pointer is over
+   *   a gap) once it fills most of the screen, or leave once the frame is small. Only a person's own zoom
+   *   (nest.anchor) enters a card; the camera gliding to fit does not.
    * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Date: 2026-12-22
    */
   function checkDepth(dir){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
     if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){leave();return}
+    if(dir<=0||!nest.anchor)return;
+    const wx=(nest.anchor[0]-state.x)/state.scale,wy=(nest.anchor[1]-state.y)/state.scale;let best=null,bestGap=Infinity;
+    for(const [id,it] of nest.items){if(it.level!==1)continue;const r=it.rect,gap=Math.hypot(Math.max(r.x-wx,0,wx-r.x-r.w),Math.max(r.y-wy,0,wy-r.y-r.h));if(gap<bestGap&&gap<r.w/2){best=[id,r];bestGap=gap}}
+    if(best&&enterable(best[0])&&(best[1].w*state.scale>ENTER_AT*v.w||best[1].h*state.scale>ENTER_AT*v.h)){nest.anchor=null;enter(...best);nest.hold=!!focusEntry().leaf}
   }
   /**
    * Input: none
@@ -500,19 +570,20 @@ Date: 2026-11-14
    * Output: void
    * Processing: Zoom around a screen point, eased over a few frames, entering or leaving blocks on the way.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-22
    */
   function zoomAt(next,cx,cy,smooth=!reducedMotion()){const v=viewSize(),px=cx??v.w/2,py=cy??v.h/2,base=nest.target||{x:state.x,y:state.y,scale:state.scale},s=clampScale(next/state.scale*base.scale),wx=(px-base.x)/base.scale,wy=(py-base.y)/base.scale;
-    nest.target={x:px-wx*s,y:py-wy*s,scale:s};if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale));return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+    nest.target={x:px-wx*s,y:py-wy*s,scale:s};nest.anchor=[px,py];nest.pendingEnter=null;if(!smooth){Object.assign(state,nest.target);nest.target=null;applyCamera();checkDepth(Math.sign(s-base.scale));return}if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: none
    * Output: void
-   * Processing: One animation frame of the camera easing toward its target.
+   * Processing: One animation frame of the camera easing toward its target. Position moves in step with the scale, so
+   *   what is under the pointer stays under it the whole way and the card entered is the one pointed at.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-22
    */
-  function stepCamera(){nest.anim=0;const t=nest.target;if(!t)return;const before=state.scale,k=.28;state.scale=Math.exp(Math.log(state.scale)+(Math.log(t.scale)-Math.log(state.scale))*k);state.x+=(t.x-state.x)*k;state.y+=(t.y-state.y)*k;
-    const done=Math.abs(Math.log(t.scale/state.scale))<.002&&Math.abs(t.x-state.x)<.5&&Math.abs(t.y-state.y)<.5;if(done){Object.assign(state,t);nest.target=null;const id=nest.pendingEnter;nest.pendingEnter=null;const it=id&&nest.items.get(id);if(it&&it.level===1){enter(id,it.rect);return}}applyCamera();checkDepth(Math.sign(state.scale-before));if(nest.target)nest.anim=requestAnimationFrame(stepCamera)}
+  function stepCamera(){nest.anim=0;const t=nest.target;if(!t)return;const before=state.scale,k=.28;state.scale=before*Math.pow(t.scale/before,k);const span=t.scale-before,move=Math.abs(span)<before*1e-4?k:(state.scale-before)/span;state.x+=(t.x-state.x)*move;state.y+=(t.y-state.y)*move;
+    const done=Math.abs(Math.log(t.scale/state.scale))<.002&&Math.abs(t.x-state.x)<.5&&Math.abs(t.y-state.y)<.5;if(done){Object.assign(state,t);nest.target=null;const id=nest.pendingEnter;nest.pendingEnter=null;const it=id&&nest.items.get(id);if(it&&it.level===1){enter(id,it.rect);return}}applyCamera();checkDepth(Math.sign(state.scale-before));if(nest.target&&!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: animate (boolean)
    * Output: void
@@ -520,16 +591,25 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-21
    */
-  function fit(animate=false){if(!state.data)return;state.fitted=true;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),head=104,pal=$('.studio-palette'),vp=$('#canvas-viewport').getBoundingClientRect(),left=pal&&pal.offsetParent?Math.max(12,pal.getBoundingClientRect().right-vp.left+10):12,room={w:v.w-left-12,h:Math.max(120,v.h-head-16)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:left+(room.w-top.w*s)/2,y:head+(top.leaf?0:(room.h-top.h*s)/2)};
+  /**
+   * Input: none
+   * Output: number
+   * Processing: Pixels at the top of the board covered by the toolbar, overlay bar and editor tabs.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function headRoom(){return Math.max(104,(parseFloat($('#canvas-viewport').style.getPropertyValue('--focus-top'))||0)+3)}
+  document.addEventListener('plovane:bars',()=>{if(state.data&&state.fitted&&headRoom()!==fit.head)fit()});
+  function fit(animate=false){if(!state.data)return;state.fitted=true;nest.anchor=null;if(reducedMotion())animate=false;const top=focusEntry(),v=viewSize(),head=fit.head=headRoom(),pal=$('.studio-palette'),vp=$('#canvas-viewport').getBoundingClientRect(),left=pal&&pal.offsetParent&&pal.getBoundingClientRect().left-vp.left<vp.width/2?Math.max(12,pal.getBoundingClientRect().right-vp.left+10):12,room={w:v.w-left-12,h:Math.max(120,v.h-head-16)},visibleH=top.leaf?Math.min(top.h,top.w*room.h/room.w):top.h,s=Math.min(room.w/top.w,room.h/visibleH),goal={scale:s,x:left+(room.w-top.w*s)/2,y:head+(top.leaf?0:(room.h-top.h*s)/2)};
     if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera()}}
   /**
    * Input: id (string)
    * Output: void
    * Processing: Zoom smoothly into a card in view until it becomes the focus.
    * Changed by: Claude Code
-   * Date: 2026-11-10
+   * Date: 2026-12-22
    */
-  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=104,rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
+  function flyInto(id){const it=nest.items.get(id);if(reducedMotion()&&it&&it.level===1&&enterable(id)){enter(id,it.rect);fit();return}if(!it||!enterable(id)){openBlock(id);return}if(it.level!==1){flyTo(id);return}const v=viewSize(),r=it.rect,head=headRoom(),rh=Math.max(120,v.h-head-16),s=clampScale(Math.min((v.w-24)/r.w,rh/r.h));nest.target={scale:s,x:v.w/2-(r.x+r.w/2)*s,y:head+rh/2-(r.y+r.h/2)*s};nest.pendingEnter=id;nest.anchor=null;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}
   /**
    * Input: id (string)
    * Output: void
@@ -634,7 +714,7 @@ Date: 2026-11-14
       host.innerHTML=`<div class="side-section-title">SERVICES <button data-action="service-new" title="Add a service">＋</button></div>${svcs.map(s=>`<div class="service-card"><b>${iconOf(s)} &nbsp;${esc(s.name)}</b><small>${esc(s.meta?.language||s.kind)} · ${Object.values(board.endpoints||{}).filter(e=>e.service===s.id).length||'—'} endpoints</small></div>`).join('')||'<div class="empty-state">No services on this layer.</div>'}`;
     }else{
       const code=blocks.filter(b=>['file','function','code'].includes(b.kind));
-      host.innerHTML=`<div class="side-section-title">CODE & PROVENANCE <button data-command="/history">◷</button></div>${code.map(b=>`<div class="code-card"><div class="tree-row" data-open="${esc(b.id)}"><span class="tree-icon file">${kinds[b.kind]}</span>${esc(b.name)}<span class="tree-count">${b.status==='generated'?'NEW':'✓'}</span></div><small style="display:block;padding:2px 7px;color:#a1a6b0;font-size:8px">${esc(b.path||'Prompt: '+(b.meta?.prompt||'verified library'))} · ${Number(b.meta?.tokens||0)} tokens</small></div>`).join('')||'<div class="empty-state">Select a file to inspect its source.</div>'}`;
+      host.innerHTML=`<div class="side-section-title">CODE & PROVENANCE <button data-command="/history">◷</button></div>${code.map(b=>`<div class="code-card"><div class="tree-row" data-open="${esc(b.id)}"><span class="tree-icon file">${kinds[b.kind]}</span>${esc(b.name)}<span class="tree-count">${b.status==='generated'?'NEW':'✓'}</span></div><small style="display:block;padding:2px 7px;color:#a1a6b0;font-size:8px">${esc(b.path||(b.meta?.prompt?`Prompt: ${b.meta.prompt}`:b.meta?.library?'Verified library':b.kind))} · ${Number(b.meta?.tokens||0)} tokens</small></div>`).join('')||'<div class="empty-state">Select a file to inspect its source.</div>'}`;
     }
     host.onclick=e=>{if(e.target.closest('[data-action],[data-command]'))return;const open=e.target.closest('[data-open]');if(open)flyTo(open.dataset.open)};
   }
@@ -645,9 +725,9 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-21
    */
-  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.left=`${Math.max(8,Math.min(v.width-360,r.left-v.left))}px`;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button>':''}${codeSource(b)?.path?'<button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show')}
-  function openModal(title,body,eyebrow='PLOVANE'){ $('#modal-title').textContent=title;$('#modal-eyebrow').textContent=eyebrow;$('#modal-body').innerHTML=body;$('#modal').showModal() }
-  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=(state.data.arrows||Object.values(board.arrows||{})).filter(a=>a.source===id||a.target===id);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${arrows.map(a=>`${esc(a.type)} · ${esc(a.endpoint||`${a.source} → ${a.target}`)} · ${esc(a.status)}`).join('<br>')||'No connections'}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':'Verified library code'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
+  function showSelection(node,id=node.dataset.block){const p=$('#selection-popup'),r=node.getBoundingClientRect(),v=$('#canvas-viewport').getBoundingClientRect(),b=boardBlocks()[id];if(!b)return;p.style.top=`${Math.max(52,r.top-v.top-40)}px`;p.innerHTML=`${enterable(id)?`<button data-action="zoom-into" data-block="${esc(id)}">⤢ Zoom in</button>`:''}<button data-action="info">ⓘ Details</button>${(b.path||b.meta?.file)?'<button data-action="generate-blocks">✦ AI blocks</button>':''}${codeSource(b)?.path?'<button data-action="edit-code">✎ Code</button>':''}<button data-action="edit">Rename</button><button data-action="connect">↗ Connect</button>`;p.classList.add('show');const side=$('.op-panel'),limit=side?side.offsetLeft:v.width;p.style.left=`${Math.max(8,Math.min(limit-p.offsetWidth-8,r.left-v.left))}px`}
+  function openModal(title,body,eyebrow='PLOVANE'){ $('#modal-title').textContent=title;$('#modal-eyebrow').textContent=eyebrow;$('#modal-body').innerHTML=body;if(!$('#modal').open)$('#modal').showModal();if($('#toast').classList.contains('show'))raiseToast() }
+  function openBlock(id){const board=state.data.board||state.data,b=board.blocks?.[id];if(!b)return;state.selected=id;const p=position(b),arrows=(state.data.arrows||Object.values(board.arrows||{})).filter(a=>a.source===id||a.target===id);let body=`<div class="row"><b>${esc(b.kind)}</b> · ${esc(b.status||'verified')}<br><span class="muted">${esc(b.path||b.id)} · Layer ${b.layer}</span></div><div class="row">Position ${Math.round(p.x)}, ${Math.round(p.y)} · ${p.w||b.w} × ${p.h||b.h}</div>`;if(b.kind==='code'||b.kind==='function')body+=`<div class="row">Source · ${esc(b.path||b.meta?.file||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Show code</button>`;if(b.kind==='file')body+=`<div class="row">Source · ${esc(b.path||b.name)}</div><button data-action="open-code" data-block="${esc(id)}">Open source</button>`;body+=`<div class="row"><b>Connections (${arrows.length})</b><br>${arrows.map(a=>`${esc(a.type)} · ${esc(a.endpoint||`${a.source} → ${a.target}`)} · ${esc(a.status)}`).join('<br>')||'No connections'}</div><div class="row">Provenance · ${b.status==='generated'?'Generated code awaiting approval':b.meta?.library?'Verified library code':b.meta?.source==='ai'?'Drawn by the whiteboard AI':b.path||b.meta?.file?'Your project\'s own code':'Drawn on the whiteboard'}<br><span class="muted">${esc(b.meta?.prompt||'Prompt provenance available in project history')} · ${Number(b.meta?.tokens||0)} tokens</span></div>`;openModal(b.name,body,'BLOCK DETAILS');render()}
   function record(prompt,data){const entry={prompt,at:new Date().toISOString(),tokens:Math.max(1,Math.ceil(prompt.trim().split(/\s+/).length*1.35)),result:data?.result?.message||data?.result?.id||'Command completed',kind:'prompt'};state.log.unshift(entry);state.log=state.log.slice(0,100);state.lastPrompt=prompt;localStorage.setItem('plovane-prompt-history',JSON.stringify(state.log));$('#token-count').textContent=`${state.log.reduce((n,x)=>n+x.tokens,0)} tokens`;$('#change-count').textContent=`${state.log.length} recent ${state.log.length===1?'change':'changes'}`;render()}
   /**
    * Input: result (object: what a command returned)
@@ -666,8 +746,31 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-21
    */
-  async function runCommand(command,confirm=false,prompt=command){if(/^\/history$/i.test(command.trim()))return showHistory();try{const data=await request('command',{method:'POST',body:JSON.stringify({command,confirm})});if(data.status==='needs_confirmation'){openModal('Review before applying',`<p>${esc(data.message||'This command needs confirmation.')}</p><pre>${esc(JSON.stringify(data.preview||{},null,2))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-command" data-command="${esc(command)}">Review & apply</button></div>`,'CONFIRMATION REQUIRED');return}record(prompt,data);await refresh();const changed=Object.keys(data.changes||{}).length>0;if(!changed&&data.result&&!(data.result.diff||data.diff)){openModal(command.split(' ').slice(0,2).join(' '),`${data.notes?`<div class="row">${esc([].concat(data.notes).join(' '))}</div>`:''}${resultHTML(data.result)}`,'RESULT');return}toast(resultSentence(command,data.result));const result=data.result||{};if(result.diff||data.diff){const diff=result.diff||data.diff,next=result.next||'';openModal('Review generated changes',`<p>Review this generated diff before it changes project files. Affected tests run in the backend sandbox.</p><pre>${esc(diff)}</pre>${result.tests?`<div class="row">Tests · ${result.tests.passed===false?'failed':'passed'} · ${esc(JSON.stringify(result.tests))}</div>`:''}<div class="modal-actions"><button class="secondary" data-action="close-modal">Keep reviewing</button>${next.startsWith('/compile apply')?`<button data-action="apply-compile" data-command="${esc(next)}">Approve & apply</button>`:''}</div>`,'GENERATED CODE');}}catch(e){toast(e.message,true)}}
-  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}return false}}
+  async function runCommand(command,confirm=false,prompt=command){if(/^\/history$/i.test(command.trim())){showHistory();return true}try{const data=await request('command',{method:'POST',body:JSON.stringify({command,confirm})});if(data.status==='needs_confirmation'){openModal('Review before applying',`<p>${esc(data.message||'This command needs confirmation.')}</p><pre>${esc(JSON.stringify(data.preview||{},null,2))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-command" data-command="${esc(command)}">Review & apply</button></div>`,'CONFIRMATION REQUIRED');return false}record(prompt,data);await refresh();const changed=Object.keys(data.changes||{}).length>0;if(!changed&&data.result&&!(data.result.diff||data.diff)){openModal(command.split(' ').slice(0,2).join(' '),`${data.notes?`<div class="row">${esc([].concat(data.notes).join(' '))}</div>`:''}${resultHTML(data.result)}`,'RESULT');return true}toast(resultSentence(command,data.result));const result=data.result||{};if(result.diff||data.diff){const diff=result.diff||data.diff,next=result.next||'';openModal('Review generated changes',`<p>Review this generated diff before it changes project files. Affected tests run in the backend sandbox.</p><pre>${esc(diff)}</pre>${result.tests?`<div class="row">Tests · ${result.tests.passed===false?'failed':'passed'} · ${esc(JSON.stringify(result.tests))}</div>`:''}<div class="modal-actions"><button class="secondary" data-action="close-modal">Keep reviewing</button>${next.startsWith('/compile apply')?`<button data-action="apply-compile" data-command="${esc(next)}">Approve & apply</button>`:''}</div>`,'GENERATED CODE');}return true}catch(e){toast(e.message,true);return false}}
+  async function refresh(){let data;try{data=await request('board')}catch(error){goOffline(error);return false}
+    state.data=data;state.online=true;state.demo=false;clearTimeout(goOffline.timer);const banner=$('#offline-banner');if(banner)banner.hidden=true;useProject(data.project);$('#breadcrumbs').title=data.project||'';showProject();renderTabs();window.PlovaneStudio?.refresh?.();if(data.file_error&&data.file_error!==refresh.lastError)toast(data.file_error,true);refresh.lastError=data.file_error;
+    if(await autoImport())try{state.data=await request('board')}catch(_){}
+    if(tabs.active===MAIN_BOARD)try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}
+    render();applyFlash();return true}
+  /**
+   * Input: error (Error)
+   * Output: void
+   * Processing: The board could not be loaded: keep what is on screen (or show a saved copy, or the example), say so in a banner, and keep trying.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function goOffline(error){state.online=false;if(!state.data){const cached=store(BOARD_CACHE_KEY,null);if(cached){state.data=cached;$('#breadcrumbs').title=cached.project||''}else state.data=demoBoard();render()}
+    let banner=$('#offline-banner');if(!banner){banner=document.createElement('div');banner.id='offline-banner';banner.className='offline-banner';banner.setAttribute('role','alert');document.body.append(banner)}
+    banner.innerHTML=`<span><b>${state.demo?'This is an example, not your project.':'Not connected: this may be out of date.'}</b> ${esc(error.message)}</span><button data-action="reconnect">Try again</button>`;banner.hidden=false;
+    clearTimeout(goOffline.timer);goOffline.timer=setTimeout(reconnect,5000)}
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Load the board again after a failure, and start whatever needs the server.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function reconnect(){if(!state.commands.length)try{state.commands=(await request('commands')).commands||[]}catch(_){}if(!state.data||state.demo)await loadBoards();const first=state.demo;if(!await refresh())return;if(first){nest.stack=[];render();fit()}connectEvents();if(!providerList.length)loadProviders()}
   /**
    * Input: action (string)
    * Output: Promise<void>
@@ -696,21 +799,21 @@ Date: 2026-11-14
     const v=text.trim();if(!v)return;
     if(v.startsWith('/'))return v;
     let m=v.match(/\b(?:add|create)\s+(?:a\s+)?(service|server|database|queue|external|folder|group|agent)\s+(?:called|named)\s+["“]?([^"”]+?)["”]?\s*$/i);
-    if(m){const kind=m[1].toLowerCase(),name=m[2].trim();if(kind==='folder')return `/folder create ${name}`;if(kind==='agent')return `/agent add "${name}"`;const layer=['service','server','database','queue','external'].includes(kind)?1:2;return `/block add ${kind} "${name}" --layer ${layer}`}
-    m=v.match(/\b(?:add|create)\s+(?:a\s+)?file\s+(?:at\s+)?["“]?([\w./-]+)["”]?\s*$/i);if(m)return `/file create ${m[1]}`;
-    m=v.match(/\bconnect\s+["“]?([\w./-]+)["”]?\s+to\s+["“]?([\w./:-]+)["”]?/i);if(m)return `/connect ${m[1]} -> ${m[2]} --type api`;
+    if(m){const kind=m[1].toLowerCase(),name=m[2].trim();if(kind==='folder')return `/folder create ${quoteArg(name)}`;if(kind==='agent')return `/agent add "${name}"`;const layer=['service','server','database','queue','external'].includes(kind)?1:2;return `/block add ${kind} "${name}" --layer ${layer}`}
+    m=v.match(/\b(?:add|create)\s+(?:a\s+)?file\s+(?:at\s+)?["“]?([\w./-]+)["”]?\s*$/i);if(m)return `/file create ${quoteArg(m[1])}`;
+    m=v.match(/\bconnect\s+["“]?([\w./-]+)["”]?\s+to\s+["“]?([\w./:-]+)["”]?/i);if(m)return `/connect ${quoteArg(m[1])} -> ${quoteArg(m[2])} --type api`;
     if(/\b(scan|security scan|check for vulnerabilities)\b/i.test(v))return '/scan';
     if(state.selected)return `/block edit ${state.selected} "${v.replaceAll('"','\\"')}"`;
     return `/rank "${v.replaceAll('"','\\"')}" --k 5`;
   }
-  function submitPrompt(){const input=$('#prompt-input'),text=input.value.trim();if(!text)return;if(/^\/filetree\b/i.test(text)){input.value='';resizePrompt();$('#autocomplete').hidden=true;layout.sideOpen=!layout.sideOpen;applyLayout();toast(`File tree ${layout.sideOpen?'opened':'closed'}.`);return}if(/^\/whiteboards?\b/i.test(text)){input.value='';resizePrompt();$('#autocomplete').hidden=true;openMissionControl();return}if(/^\/agent\s+add\b/i.test(promptCommand(text)||'')){input.value='';resizePrompt();openCli(promptCommand(text)+' ');toast('Agents are added in the Plovane CLI. Press Enter there to add it.');return}input.value='';resizePrompt();$('#autocomplete').hidden=true;if(text.startsWith('/'))runCommand(text,false,text);else planPrompt(text)}
+  function submitPrompt(){const input=$('#prompt-input'),text=input.value.trim();if(!text)return;if(!text.startsWith('/')&&state.planning){toast('Plovane is still working on your last request. Your new one stays in the box.',true);return}if(/^\/filetree\b/i.test(text)){input.value='';resizePrompt();$('#autocomplete').hidden=true;layout.sideOpen=!layout.sideOpen;applyLayout();toast(`File tree ${layout.sideOpen?'opened':'closed'}.`);return}if(/^\/whiteboards?\b/i.test(text)){input.value='';resizePrompt();$('#autocomplete').hidden=true;openMissionControl();return}if(/^\/agent\s+add\b/i.test(promptCommand(text)||'')){input.value='';resizePrompt();openCli(promptCommand(text)+' ');toast('Agents are added in the Plovane CLI. Press Enter there to add it.');return}input.value='';resizePrompt();$('#autocomplete').hidden=true;if(text.startsWith('/'))runCommand(text,false,text);else planPrompt(text)}
   // A plain-English prompt runs straight away: the server gives the AI the code as background context, applies its
   // whiteboard commands as one undoable change, and only stops to ask before deleting something.
   // Each step is announced as a "plovane:prompt" event, so the bottom chat (agent-chat.js) can show the conversation.
   function promptEvent(detail){document.dispatchEvent(new CustomEvent('plovane:prompt',{detail}))}
-  async function planPrompt(prompt){promptEvent({prompt,status:'sent'});state.history.unshift(prompt);state.history=state.history.slice(0,40);localStorage.setItem('plovane-prompt-history',JSON.stringify(state.history));try{const data=await request('prompt/run',{method:'POST',body:JSON.stringify({prompt,provider:$('#provider-select')?.value||'anthropic'})});await promptDone(prompt,data)}catch(error){promptEvent({prompt,status:'error',text:error.message});toast(error.message,true)}}
-  async function promptDone(prompt,data){if(data.status==='needs_confirmation'){promptEvent({prompt,status:'needs_confirmation',text:data.message||'This change removes something.',commands:data.commands||[],run_id:data.run_id});state.pendingPrompts=state.pendingPrompts||{};state.pendingPrompts[data.run_id]={prompt,tokens:data.tokens||{}};openModal('Confirm before deleting',`<p>${esc(data.message||'This change removes something.')}</p><pre>${esc((data.commands||[]).join('\n'))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-prompt-plan" data-plan-id="${esc(data.run_id)}">Confirm</button></div>`,'CONFIRMATION REQUIRED');return}if($('#modal').open)$('#modal').close();const usage=data.tokens||{},tokens=Number(usage.input_tokens||0)+Number(usage.output_tokens||0);state.log.unshift({prompt,at:new Date().toISOString(),tokens,token_usage:usage,kind:'prompt',result:data.summary||'Applied'});state.log=state.log.slice(0,100);localStorage.setItem('plovane-prompt-history',JSON.stringify(state.log));$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;await refresh();promptEvent({prompt,status:'done',text:data.summary||'Done.',commands:data.commands||[]});toast(data.status==='unchanged'?(data.summary||'Nothing to change on the board.'):`${data.summary||'Done.'} (⌘Z undoes it)`)}
-  async function applyPromptPlan(runId,confirm=false){const pending=state.pendingPrompts?.[runId];if(!pending)return;try{const data=await request('prompt/run',{method:'POST',body:JSON.stringify({run_id:runId,confirm:true})});delete state.pendingPrompts[runId];await promptDone(pending.prompt,data)}catch(error){promptEvent({prompt:pending.prompt,status:'error',text:error.message});toast(error.message,true)}}
+  async function planPrompt(prompt){if(state.planning){toast('Plovane is still working on your last request.',true);return false}state.planning=true;$('#send-prompt').classList.add('busy');promptEvent({prompt,status:'sent'});try{const data=await request('prompt/run',{method:'POST',body:JSON.stringify({prompt,provider:$('#provider-select')?.value||'anthropic'})});await promptDone(prompt,data)}catch(error){promptEvent({prompt,status:'error',text:error.message});toast(error.message,true)}finally{state.planning=false;$('#send-prompt').classList.remove('busy')}return true}
+  async function promptDone(prompt,data,runId){if(data.status==='needs_confirmation'){promptEvent({prompt,status:'needs_confirmation',text:data.message||'This change removes something.',commands:data.commands||[],run_id:data.run_id});state.pendingPrompts=state.pendingPrompts||{};state.pendingPrompts[data.run_id]={prompt,tokens:data.tokens||{}};openModal('Confirm before deleting',`<p>${esc(data.message||'This change removes something.')}</p><pre>${esc((data.commands||[]).join('\n'))}</pre><div class="modal-actions"><button class="secondary" data-action="close-modal">Cancel</button><button data-action="confirm-prompt-plan" data-plan-id="${esc(data.run_id)}">Confirm</button></div>`,'CONFIRMATION REQUIRED');return}if($('#modal').open)$('#modal').close();const usage=data.tokens||{},tokens=Number(usage.input_tokens||0)+Number(usage.output_tokens||0);state.log.unshift({prompt,at:new Date().toISOString(),tokens,token_usage:usage,kind:'prompt',result:data.summary||'Applied'});state.log=state.log.slice(0,100);localStorage.setItem('plovane-prompt-history',JSON.stringify(state.log));$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;await refresh();promptEvent({prompt,status:'done',text:data.summary||'Done.',commands:data.commands||[],run_id:runId});toast(data.status==='unchanged'?(data.summary||'Nothing to change on the board.'):`${data.summary||'Done.'} (⌘Z undoes it)`)}
+  async function applyPromptPlan(runId,confirm=false){const pending=state.pendingPrompts?.[runId];if($('#modal').open)$('#modal').close();if(!pending){toast('That change was already applied, or is too old to confirm. Ask again if you still want it.',true);return}if(pending.running)return;pending.running=true;try{const data=await request('prompt/run',{method:'POST',body:JSON.stringify({run_id:runId,confirm:true})});delete state.pendingPrompts[runId];await promptDone(pending.prompt,data,runId)}catch(error){pending.running=false;promptEvent({prompt:pending.prompt,status:'error',text:error.message});toast(error.message,true)}}
   function applyLayout(){const root=document.documentElement;root.style.setProperty('--sidebar-width',`${layout.sideWidth}px`);root.style.setProperty('--sidebar-visible-width',`${layout.sideOpen?layout.sideWidth:0}px`);root.style.setProperty('--prompt-height',`${layout.bottomOpen?layout.bottomHeight:0}px`);root.style.setProperty('--corner-overlap',`${layout.sideOpen&&layout.bottomOpen?layout.overlap:0}px`);$('#sidebar').classList.toggle('collapsed',!layout.sideOpen);$('.prompt-dock').classList.toggle('closed',!layout.bottomOpen);const reopen=$('#prompt-reopen');if(reopen)reopen.hidden=layout.bottomOpen;if(!layout.bottomOpen){$('#cli-panel').classList.remove('open');$('.prompt-dock').classList.remove('cli-open');document.body.classList.remove('cli-open');const button=$('[data-action="toggle-cli"]');button.classList.remove('active');button.setAttribute('aria-expanded','false')}localStorage.setItem('plovane-whiteboard-layout',JSON.stringify(layout))}
   function toggleSide(){layout.sideOpen=!layout.sideOpen;applyLayout()}
   function toggleBottom(){layout.bottomOpen=!layout.bottomOpen;applyLayout()}
@@ -721,12 +824,12 @@ Date: 2026-11-14
   function bottomResizeBounds(){const header=$('.topbar').getBoundingClientRect().height,chat=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chat-h'))||0,available=Math.max(0,innerHeight-header-chat),min=Math.min(PROMPT_MIN,Math.max(80,available*.45)),canvasMin=Math.min(220,Math.max(0,available-min));return{min,max:Math.max(min,available-canvasMin)}}
   function bindBottomResize(handle){let drag=null;const stop=e=>{if(!drag||(e?.pointerId!=null&&e.pointerId!==drag.id))return;drag=null;window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',stop,true);window.removeEventListener('pointercancel',stop,true);window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',onVisibility)};const move=e=>{if(!drag||e.pointerId!==drag.id)return;drag.lastY=e.clientY;const bounds=bottomResizeBounds();layout.bottomOpen=true;layout.bottomHeight=Math.max(bounds.min,Math.min(bounds.max,drag.height+drag.y-e.clientY));applyLayout()};const onVisibility=()=>{if(document.hidden)stop()};const resize=()=>{const height=bottomResizeBounds(),next=Math.max(height.min,Math.min(height.max,layout.bottomHeight));if(next!==layout.bottomHeight){layout.bottomHeight=next;if(drag){drag.height=next;drag.y=drag.lastY}applyLayout()}};handle.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();drag={id:e.pointerId,y:e.clientY,lastY:e.clientY,height:layout.bottomHeight};try{handle.setPointerCapture(e.pointerId)}catch(_){}window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',stop,true);window.addEventListener('pointercancel',stop,true);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',onVisibility)});window.addEventListener('resize',resize);new ResizeObserver(resize).observe($('.workspace'));resize()}
   function bindPanelResize(handle,kind){if(kind==='bottom'){bindBottomResize(handle);return}let start=null;handle.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();start={x:e.clientX,y:e.clientY,width:layout.sideWidth,height:layout.bottomHeight,overlap:layout.overlap};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!start)return;if(kind==='side'){const width=start.width+e.clientX-start.x;if(width<80){layout.sideOpen=false}else{layout.sideOpen=true;layout.sideWidth=Math.max(180,Math.min(440,width))}}else{layout.overlap=Math.max(0,Math.min(180,start.overlap+start.x-e.clientX))}applyLayout()});const stop=()=>{start=null};handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop)}
-  bindPanelResize($('#side-resize'),'side');bindPanelResize($('#bottom-resize'),'bottom');bindPanelResize($('#corner-resize'),'corner');applyLayout();setTheme(localStorage.getItem('plovane-theme')||'light');setAccent(localStorage.getItem('plovane-accent')||'purple');applyCodePreferences();$('#workspace-name').textContent=localStorage.getItem('plovane-workspace-name')||'Payments API';
+  bindPanelResize($('#side-resize'),'side');bindPanelResize($('#bottom-resize'),'bottom');bindPanelResize($('#corner-resize'),'corner');applyLayout();setTheme(localStorage.getItem('plovane-theme')||'light');setAccent(localStorage.getItem('plovane-accent')||'purple');applyCodePreferences();$('#workspace-name').textContent=localStorage.getItem('plovane-workspace-name')||'Workspace';
   function setTab(tab){state.tab=tab;$$('.side-tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));renderSidebar()}
-  function menuClick(action){if(action==='toggle-cli'){const panel=$('#cli-panel'),open=!panel.classList.contains('open'),button=$('[data-action="toggle-cli"]');panel.classList.toggle('open',open);$('.prompt-dock').classList.toggle('cli-open',open);document.body.classList.toggle('cli-open',open);button.classList.toggle('active',open);button.setAttribute('aria-expanded',String(open));if(open)$('#cli-panel iframe').contentWindow.postMessage({type:'plovane-cli-focus'},location.origin)}else if(action==='home'){if(window.plovaneDesktop?.goHome)window.plovaneDesktop.goHome().catch(error=>toast(error.message,true));else toast('Home page opens inside the Plovane desktop app.',true)}else if(action==='undo'||action==='redo')history(action);else if(action==='zoom-in')zoomAt(state.scale*1.18);else if(action==='zoom-out')zoomAt(state.scale/1.18);else if(action==='fit')fit(true);else if(action==='toggle-sidebar')toggleSide();else if(action==='toggle-bottom-bar')toggleBottom();else if(action==='settings')openSettings();else if(action==='edit-workspace-name'){const current=$('#workspace-name').textContent,name=prompt('Workspace name',current);if(name?.trim()){const value=name.trim();$('#workspace-name').textContent=value;localStorage.setItem('plovane-workspace-name',value)}}else if(action==='close-modal')$('#modal').close();else if(action==='snapshot')runCommand('/snapshot "whiteboard snapshot"');else if(action==='import')runCommand('/project import');else if(action==='new-file'){const path=prompt('New file path','src/new_module.py');if(path)runCommand(`/file create ${path}`)}else if(action==='save')runCommand('/snapshot "whiteboard snapshot"');else if(action==='github')showGit();else if(action==='human-edit'){const note=prompt('Describe the edit you made by hand','Manual edit');if(note!==null)runCommand(`/snapshot "human edit: ${(note||'manual edit').replaceAll('"','\'')}"`)}else if(action==='commands'||action==='command-list')showCommands();else if(action==='history')showHistory();else if(action==='shortcuts')openModal('Keyboard shortcuts','<div class="row">Enter · Run prompt</div><div class="row">/ · Browse slash commands</div><div class="row">/filetree · Toggle the file tree sidebar (closed by default)</div><div class="row">/whiteboards · Open Mission Control</div><div class="row">⌃⇧ Space · Toggle Mission Control (all whiteboards)</div><div class="row">⌘ Z · Undo</div><div class="row">⇧ ⌘ Z · Redo</div><div class="row">Scroll · Zoom canvas</div><div class="row">Drag canvas · Pan</div><div class="row">Drag a block\'s title bar · Move it into a folder or service (moves the file too)</div><div class="row">Drag a block\'s edge dot · Connect it to another block</div>','HELP');else if(action==='about')openModal('Plovane Whiteboard','<p>An agentic coding workspace. Verified library code, the project graph, and your prompts meet on one infinite canvas.</p>','ABOUT');else if(action==='attach')showAttach();else if(action==='sidebar-menu')openModal('Workspace options','<button data-command="/project import">Import existing project</button> &nbsp; <button data-command="/history">View project history</button>','WORKSPACE');else if(action==='approve-change'){$('#modal').close();toast('Approval flow requires a previewed compile. Use /compile then /compile apply.')}else if(action==='connect'&&state.selected){const from=state.selected,to=prompt('Connect to block (name or id):');if(to)runCommand(`/connect ${from} -> ${to} --type api`)}else if(action==='edit'&&state.selected){const b=state.data.board.blocks[state.selected],name=prompt('New block name',b?.name||'');if(name)runCommand(`/block rename ${state.selected} "${name}"`)}else if(action==='info'&&state.selected)openBlock(state.selected);else if(action==='open-code'&&state.selected)showCode(state.selected)}
+  function menuClick(action){if(action==='toggle-cli'){const panel=$('#cli-panel'),open=!panel.classList.contains('open'),button=$('[data-action="toggle-cli"]');panel.classList.toggle('open',open);$('.prompt-dock').classList.toggle('cli-open',open);document.body.classList.toggle('cli-open',open);button.classList.toggle('active',open);button.setAttribute('aria-expanded',String(open));if(open)$('#cli-panel iframe').contentWindow.postMessage({type:'plovane-cli-focus'},location.origin)}else if(action==='home'){if(window.plovaneDesktop?.goHome)window.plovaneDesktop.goHome().catch(error=>toast(error.message,true));else toast('Home page opens inside the Plovane desktop app.',true)}else if(action==='undo'||action==='redo')history(action);else if(action==='zoom-in')zoomAt(state.scale*1.18);else if(action==='zoom-out')zoomAt(state.scale/1.18);else if(action==='fit')fit(true);else if(action==='toggle-sidebar')toggleSide();else if(action==='toggle-bottom-bar')toggleBottom();else if(action==='settings')openSettings();else if(action==='edit-workspace-name'){const current=$('#workspace-name').textContent,save=value=>{if(value){$('#workspace-name').textContent=value;localStorage.setItem('plovane-workspace-name',value)}};askText('Workspace name',{value:current,ok:'Save'}).then(save)}else if(action==='close-modal')$('#modal').close();else if(action==='snapshot')runCommand('/snapshot "whiteboard snapshot"');else if(action==='import')runCommand('/project import');else if(action==='new-file')askText('New file',{label:'Path in the project',value:'src/new_module.py',ok:'Create'}).then(path=>path&&runCommand(`/file create ${quoteArg(path)}`));else if(action==='save')runCommand('/snapshot "whiteboard snapshot"');else if(action==='github')showGit();else if(action==='human-edit')askText('Record a hand edit',{label:'What did you change?',value:'Manual edit',ok:'Record'}).then(note=>note&&runCommand(`/snapshot "human edit: ${note.replaceAll('"','\'')}"`));else if(action==='commands'||action==='command-list')showCommands();else if(action==='history')showHistory();else if(action==='shortcuts')openModal('Keyboard shortcuts','<div class="row">Enter · Run prompt</div><div class="row">/ · Browse slash commands</div><div class="row">/filetree · Toggle the file tree sidebar (closed by default)</div><div class="row">/whiteboards · Open Mission Control</div><div class="row">⌃⇧ Space · Toggle Mission Control (all whiteboards)</div><div class="row">⌘ Z · Undo</div><div class="row">⇧ ⌘ Z · Redo</div><div class="row">Scroll · Zoom canvas</div><div class="row">Drag canvas · Pan</div><div class="row">Drag a block\'s title bar · Move it into a folder or service (moves the file too)</div><div class="row">Drag a block\'s edge dot · Connect it to another block</div>','HELP');else if(action==='about')openModal('Plovane Whiteboard','<p>An agentic coding workspace. Verified library code, the project graph, and your prompts meet on one infinite canvas.</p>','ABOUT');else if(action==='attach')showAttach();else if(action==='sidebar-menu')openModal('Workspace options','<button data-command="/project import">Import existing project</button> &nbsp; <button data-command="/history">View project history</button>','WORKSPACE');else if(action==='connect'&&state.selected){const from=state.selected;askText('Connect to a block',{label:'Name or id of the other block',ok:'Connect'}).then(to=>to&&runCommand(`/connect ${quoteArg(from)} -> ${quoteArg(to)} --type api`))}else if(action==='edit'&&state.selected){const id=state.selected;askText('Rename block',{label:'New name',value:state.data.board.blocks[id]?.name||'',ok:'Rename'}).then(name=>name&&runCommand(`/block rename ${quoteArg(id)} ${quoteArg(name)}`))}else if(action==='info'&&state.selected)openBlock(state.selected);else if(action==='open-code'&&state.selected)showCode(state.selected)}
   function showCommands(){const list=state.commands;openModal('Slash commands',list.length?list.map(c=>`<div class="row"><code>${esc(c.command)}</code> <span class="muted">${esc(c.summary||'')}</span><br><button data-run-example="${esc(c.example||c.command)}">${esc(c.example||c.command)}</button></div>`).join(''):'<p>Connect to the whiteboard backend to load its full command reference.</p>','COMMAND REFERENCE')}
   async function showHistory(){try{const result=await request('log?last=100'),entries=result.entries||[];const rows=entries.map(x=>({prompt:x.args?.prompt||x.op||'Operation',tokens:x.args?.token_usage?.input_tokens||0,at:x.at,kind:x.op==='prompt.provenance'?'Prompt':'operation'}));const all=[...state.log,...rows].sort((a,b)=>new Date(b.at||0)-new Date(a.at||0));openModal('Project history',all.map(x=>`<div class="row"><b>${x.kind==='human'?'Human edit':x.kind==='operation'?'Backend operation':'Prompt'}</b> · ${esc(x.tokens||0)} tokens<br>${esc(x.prompt||'')}<br><span class="muted">${x.at?new Date(x.at).toLocaleString():''}</span></div>`).join('')||'<p>No project changes recorded yet.</p>','SERVER HISTORY')}catch(error){toast(error.message,true)}}
-  function handleAction(node){if(extraAction(node))return;if(node.dataset.action==='confirm-prompt-plan')applyPromptPlan(node.dataset.planId,true);else if(node.dataset.action==='confirm-command'||node.dataset.action==='apply-compile')runCommand(node.dataset.command,node.dataset.action==='confirm-command'||node.dataset.action==='apply-compile');else if(node.dataset.command)runCommand(node.dataset.command);else if(node.dataset.action)menuClick(node.dataset.action);else if(node.dataset.runExample)runCommand(node.dataset.runExample)}
+  function handleAction(node){if(extraAction(node))return;if(node.dataset.action==='confirm-prompt-plan')applyPromptPlan(node.dataset.planId,true);else if(node.dataset.action==='confirm-command'||node.dataset.action==='apply-compile'){$('#modal').close();runCommand(node.dataset.command,true)}else if(node.dataset.command)runCommand(node.dataset.command);else if(node.dataset.action)menuClick(node.dataset.action);else if(node.dataset.runExample)runCommand(node.dataset.runExample)}
   function resizePrompt(){const t=$('#prompt-input');t.style.height='auto';t.style.height=`${Math.min(78,t.scrollHeight)}px`}
   /**
    * Input: none (reads the prompt input)
@@ -738,7 +841,7 @@ Date: 2026-11-14
   function autocomplete(){const input=$('#prompt-input'),box=$('#autocomplete'),v=input.value;if(!v.startsWith('/')){box.hidden=true;return}const groupAliases={blocks:'block',endpoints:'endpoint',layers:'layer',agents:'agent',services:'service',files:'file',folders:'folder',arrows:'arrow',templates:'template',connections:'connection'};const normalize=value=>{const [head,...tail]=value.toLowerCase().split(/\s+/);return [`/${groupAliases[head.slice(1)]||head.slice(1)}`,...tail].join(' ')};const q=normalize(v);const isGroupQuery=[...Object.keys(groupAliases),...Object.values(groupAliases)].includes(q.slice(1));const limit=isGroupQuery?30:9;const typing=state.commands.filter(c=>q.startsWith(normalize(c.command)+' ')).sort((x,y)=>y.command.length-x.command.length).slice(0,1);const list=typing.length?typing:state.commands.filter(c=>normalize(c.command).startsWith(q)||c.command.toLowerCase().includes(v.toLowerCase())||c.summary?.toLowerCase().includes(v.toLowerCase())).slice(0,limit);box.innerHTML=(list.length?list.map(c=>`<button data-example="${esc(typing.length?v:(c.example||c.command))}"><span>${esc(c.command)} <small>${esc(c.summary||'')}</small></span><small>↵</small></button>`):[`/rank "${esc(v.slice(1))}" --k 5`].map(c=>`<button data-example="${esc(c)}"><span>${esc(c)} <small>Search verified library</small></span><small>↵</small></button>`)).join('');const anchor=$('.prompt-box')?.getBoundingClientRect();if(anchor?.width){box.style.left=`${Math.round(anchor.left)}px`;box.style.bottom=`${Math.round(innerHeight-anchor.top+6)}px`;box.style.width=`${Math.round(Math.min(anchor.width,560))}px`}box.hidden=false;$$('button',box).forEach(b=>b.onclick=()=>{input.value=b.dataset.example;box.hidden=true;input.focus()})}
   function closeMenus(){ $$('.menu-wrap').forEach(w=>{w.classList.remove('open');$('.menu-trigger',w).setAttribute('aria-expanded','false')}) }
   function openMenu(wrap){closeMenus();wrap.classList.add('open');$('.menu-trigger',wrap).setAttribute('aria-expanded','true')}
-  document.addEventListener('click',e=>{const trigger=e.target.closest('.menu-trigger');if(trigger){const wrap=trigger.closest('.menu-wrap');if(wrap.classList.contains('open'))closeMenus();else openMenu(wrap);return}if(!e.target.closest('.menu-wrap'))closeMenus();const tab=e.target.closest('.side-tab');if(tab)setTab(tab.dataset.tab);const action=e.target.closest('[data-action],[data-command],[data-run-example]');if(action)handleAction(action);if(e.target.id==='canvas-viewport'||e.target.id==='connections'||e.target.id==='blocks'){hidePopup();state.selected=null;render()}});
+  document.addEventListener('click',e=>{const trigger=e.target.closest('.menu-trigger');if(trigger){const wrap=trigger.closest('.menu-wrap');if(wrap.classList.contains('open'))closeMenus();else openMenu(wrap);return}if(!e.target.closest('.menu-wrap')||e.target.closest('.menu-pop button'))closeMenus();const tab=e.target.closest('.side-tab');if(tab)setTab(tab.dataset.tab);const action=e.target.closest('[data-action],[data-command],[data-run-example]');if(action)handleAction(action);if(e.target.id==='canvas-viewport'||e.target.id==='connections'||e.target.id==='blocks'){hidePopup();state.selected=null;render()}});
   document.addEventListener('change',e=>{if(e.target.id==='theme-toggle')setTheme(e.target.checked?'dark':'light')});
   $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))$('#modal').close()});
   $('#modal-body').addEventListener('input',e=>{const id=e.target.id;if(id==='grid-spacing'){preferences.gridSpacing=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.gridSpacing}px`;updateGrid()}else if(id==='grid-contrast'){preferences.gridContrast=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`;updateGrid()}else if(id==='zoom-sensitivity'){preferences.zoomSensitivity=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`}else if(id==='code-font-size'){preferences.codeFontSize=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.codeFontSize}px`;applyCodePreferences()}if(['grid-spacing','grid-contrast','zoom-sensitivity','code-font-size'].includes(id))savePreferences()});
@@ -748,9 +851,15 @@ Date: 2026-11-14
     if($$('.menu-wrap.open').length)openMenu(wrap)
   }));
   document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenus()});
-  const workspaceName=$('#workspace-name');workspaceName.addEventListener('blur',()=>{const value=workspaceName.textContent.trim()||'Payments API';workspaceName.textContent=value;localStorage.setItem('plovane-workspace-name',value)});workspaceName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();workspaceName.blur()}if(e.key==='Escape'){workspaceName.textContent=localStorage.getItem('plovane-workspace-name')||'Payments API';workspaceName.blur()}});
-  $('#send-prompt').onclick=submitPrompt;$('#prompt-input').addEventListener('input',()=>{resizePrompt();autocomplete()});$('#prompt-input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitPrompt()}if(e.key==='Escape')$('#autocomplete').hidden=true});$('#autocomplete').onclick=e=>{const b=e.target.closest('[data-example]');if(b){$('#prompt-input').value=b.dataset.example;$('#autocomplete').hidden=true;$('#prompt-input').focus()}};
-  const viewport=$('#canvas-viewport');viewport.addEventListener('wheel',e=>{e.preventDefault();state.fitted=false;const r=viewport.getBoundingClientRect(),top=focusEntry();if(top.leaf&&!e.ctrlKey&&!e.metaKey){nest.target=null;state.x-=e.deltaX;state.y-=e.deltaY;applyCamera();return}zoomAt(state.scale*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*preferences.zoomSensitivity),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+  const workspaceName=$('#workspace-name');workspaceName.addEventListener('blur',()=>{const value=workspaceName.textContent.trim()||projectName();workspaceName.textContent=value;if(value===projectName())localStorage.removeItem('plovane-workspace-name');else localStorage.setItem('plovane-workspace-name',value)});workspaceName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();workspaceName.blur()}if(e.key==='Escape'){workspaceName.textContent=localStorage.getItem('plovane-workspace-name')||projectName();workspaceName.blur()}});
+  $('#send-prompt').onclick=submitPrompt;$('#prompt-input').addEventListener('input',()=>{resizePrompt();autocomplete()});$('#prompt-input').addEventListener('keydown',e=>{const box=$('#autocomplete'),rows=box.hidden?[]:$$('button',box),at=rows.findIndex(b=>b.classList.contains('active'));
+    if(rows.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const next=at<0?(e.key==='ArrowDown'?0:rows.length-1):(at+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((b,i)=>b.classList.toggle('active',i===next));rows[next].scrollIntoView({block:'nearest'});return}
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();const typed=e.target.value.trim(),known=/^\/(filetree|whiteboards?|history)$/i.test(typed)||state.commands.some(c=>c.command.toLowerCase()===typed.toLowerCase()),pick=rows[at]||(/^\/\S*$/.test(typed)&&!known?rows.find(b=>!b.classList.contains('dc-suggest')):null);if(pick)pick.click();else submitPrompt()}
+    if(e.key==='Escape')box.hidden=true});$('#autocomplete').onclick=e=>{const b=e.target.closest('[data-example]');if(b){$('#prompt-input').value=b.dataset.example;$('#autocomplete').hidden=true;$('#prompt-input').focus()}};
+  const viewport=$('#canvas-viewport');viewport.addEventListener('wheel',e=>{e.preventDefault();
+    // The scroll that opened a file keeps coming for a moment; drop it so the code stays put until the next gesture.
+    const now=performance.now(),same=now-nest.wheelAt<180;nest.wheelAt=now;if(nest.hold&&same&&e.deltaY<=0)return;nest.hold=false;
+    state.fitted=false;const r=viewport.getBoundingClientRect(),top=focusEntry();if(top.leaf&&!e.ctrlKey&&!e.metaKey){nest.target=null;state.x-=e.deltaX;state.y-=e.deltaY;applyCamera();return}zoomAt(state.scale*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*preferences.zoomSensitivity),e.clientX-r.left,e.clientY-r.top)},{passive:false});
   viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.zoom-controls,.minimap,.selection-popup,.focus-bar,button,.code-editor')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
   viewport.addEventListener('pointermove',e=>{const d=state.drag;if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;if(!d.moved){d.moved=true;state.fitted=false;viewport.classList.add('panning');viewport.setPointerCapture(d.id);hidePopup()}state.x=d.sx+e.clientX-d.x;state.y=d.sy+e.clientY-d.y;applyTransform()});
   viewport.addEventListener('pointerup',()=>{if(state.drag?.moved){const stop=ev=>{ev.stopPropagation();ev.preventDefault()};window.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',stop,{capture:true}),0)}state.drag=null;viewport.classList.remove('panning')});
@@ -764,9 +873,26 @@ Date: 2026-11-14
    * Date: 2026-11-21
    */
   let lastViewport={w:0,h:0};new ResizeObserver(()=>{viewCache={w:viewport.clientWidth||1000,h:viewport.clientHeight||600};const v=viewCache;if(Math.abs(v.w-lastViewport.w)<2&&Math.abs(v.h-lastViewport.h)<2)return;lastViewport=v;if(!state.data||state.fitted===false)return;if(nest.stack.length===1)nest.stack=[];render();fit(false)}).observe(viewport);
-  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{if(nest.stack.length===1)nest.stack=[];render()});window.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){spacePressed=true;if(preferences.panMode==='space')e.preventDefault()}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();history(e.shiftKey?'redo':'undo')}if(e.key==='/'&&document.activeElement!==$('#prompt-input')){$('#prompt-input').focus();$('#prompt-input').value='/';autocomplete()}if(e.key==='Escape'){$$('.menu-wrap').forEach(x=>x.classList.toggle('open',false));if(!$('#mission-control').hidden){closeMissionControl();return}if(!$('#modal').open&&$('#code-editor').hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&leave())fit(true)}if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#mission-control').hidden?openMissionControl():closeMissionControl()}});window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});
-  const promptHistory=state.history;state.log=promptHistory.slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
-  (async()=>{try{state.commands=(await request('commands')).commands||[]}catch(_){}await loadBoards();await refresh();fit();if(!state.online)toast('Demo graph shown. Run "plovane open" in your project to load it.',true);else{connectEvents();loadProviders()}})();
+  viewport.addEventListener('dblclick',e=>{if(!e.target.closest('.nest-card,.nest-tile,.focus-bar'))fit(true)});window.addEventListener('resize',()=>{hidePopup();if(nest.stack.length===1)nest.stack=[];render()});
+  // Whether Escape was pressed with something open above the board: that layer closes, and the board stays put.
+  let escapedLayer=false;window.addEventListener('keydown',e=>{if(e.key==='Escape')escapedLayer=layerOpen()},true);
+  /**
+   * Input: e (KeyboardEvent)
+   * Output: void
+   * Processing: The board's shortcuts. They never act while the person types in a field or a dialog or sheet is open.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function boardKey(e){const editing=isEditing(e.target),mod=e.metaKey||e.ctrlKey,mission=$('#mission-control');
+    if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!editing){e.preventDefault();mission.hidden?openMissionControl():closeMissionControl();return}
+    if(e.key==='Escape'){if($('dialog[open]'))return;if(!mission.hidden){closeMissionControl();return}if(escapedLayer){window.PlovaneLibrary?.close();$$('.connect-pick,.grant-pop').forEach(n=>n.remove());return}if(!editing&&$('#code-editor').hidden&&leave())fit(true);return}
+    if(editing||layerOpen())return;
+    if(e.code==='Space'){spacePressed=true;if(preferences.panMode==='space'&&!e.target.closest?.('button,[role=button],a'))e.preventDefault()}
+    else if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();history(e.shiftKey?'redo':'undo')}
+    else if(e.key==='/'&&!mod){e.preventDefault();if(!layout.bottomOpen){layout.bottomOpen=true;applyLayout()}const input=$('#prompt-input');input.focus();if(!input.value.trim()){input.value='/';input.dispatchEvent(new Event('input'))}}}
+  window.addEventListener('keydown',boardKey);window.addEventListener('keyup',e=>{if(e.code==='Space')spacePressed=false});
+  state.log=[].concat(store('plovane-prompt-history',[])).filter(x=>x&&typeof x==='object').slice(0,100);$('#token-count').textContent=`${state.log.reduce((n,x)=>n+(x.tokens||0),0)} tokens`;
+  (async()=>{try{state.commands=(await request('commands')).commands||[]}catch(_){}await loadBoards();await refresh();fit();if(state.online){connectEvents();loadProviders()}})();
 
   /* ---- Live updates, AI agents and connectors ---- */
   /**
@@ -832,13 +958,15 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-09
    */
-  function connectEvents(){if(!window.EventSource)return;const source=new EventSource(`${API}/events${TOKEN?`?token=${encodeURIComponent(TOKEN)}`:''}`);
+  function connectEvents(){if(!window.EventSource||connectEvents.source)return;const source=connectEvents.source=new EventSource(`${API}/events${TOKEN?`?token=${encodeURIComponent(TOKEN)}`:''}`);
     const schedule=()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(refresh,120)};
-    source.addEventListener('hello',()=>liveStatus('● Live','on'));
+    // One stream for the whole page: every module listens for "plovane:event" instead of opening its own.
+    ['change','external','agent','live','task'].forEach(kind=>source.addEventListener(kind,ev=>{try{document.dispatchEvent(new CustomEvent('plovane:event',{detail:{kind,...JSON.parse(ev.data)}}))}catch(_){}}));
+    source.addEventListener('hello',()=>{state.live=true;liveStatus('● Live','on');if(!state.online)schedule()});
     source.addEventListener('change',ev=>{const e=JSON.parse(ev.data);pushActivity(e);if(e.op==='board.new'||e.op==='board.make')loadBoards();if(e.board&&e.board!==tabs.active&&!e.changes?.agents){if(e.actor&&e.actor!=='user')toast(`${e.actor} in ${boardLabel(e.board)}: ${e.command||e.op}`);return}(e.changes?.files||[]).forEach(f=>delete nest.code[f]);const b=e.changes?.blocks||{};[...(b.added||[]),...(b.changed||[])].forEach(id=>flashIds.add(id));if(e.actor&&e.actor!=='user')toast(`${e.actor}: ${e.command||e.op}`);schedule()});
     source.addEventListener('external',ev=>{const e=JSON.parse(ev.data);pushActivity(e);loadBoards();if(e.board&&e.board!==tabs.active&&e.board!==MAIN_BOARD)return;nest.code={};schedule()});
     source.addEventListener('agent',ev=>agentEvent(JSON.parse(ev.data)));
-    source.onerror=()=>liveStatus('○ Reconnecting…','off')}
+    source.onerror=()=>{state.live=false;liveStatus('○ Reconnecting…','off');if(source.readyState===2)connectEvents.source=null}}
   /**
    * Input: event (object)
    * Output: void
@@ -894,7 +1022,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-12
    */
-  async function showConnections(){await loadProviders();openModal('AI providers and connections',`<div class="settings-section"><b>API keys</b><small>Used for plain-English prompts and AI agent runs. Saved on this machine in ~/.plovane/keys.json, readable only by you.</small>${providerList.filter(p=>!p.own).map(p=>`<div class="provider-row"><span><b>${esc(p.label)}</b> <span class="muted">${esc(p.model)}</span><br><small class="${p.configured?'ok-text':'muted'}">${p.configured?'Connected':'No key'}</small></span><input type="password" id="key-${esc(p.provider)}" placeholder="${p.configured?'Replace key':'Paste API key'}" autocomplete="off"><button data-action="save-key" data-provider="${esc(p.provider)}">Save</button></div>`).join('')}</div><div class="settings-section"><b>Claude Code, Claude Desktop or Cursor</b><small>Only Plovane changes the whiteboard. Code those tools write is picked up from your files, and Plovane's AI redraws the diagram from it. They can search Plovane's code library over MCP:</small><pre>claude mcp add plovane -- plovane mcp</pre></div><div class="settings-section"><b>From the terminal</b><pre>plovane agent run "add a payments service" --provider deepseek\nplovane wb "/block add service payments"</pre><b>Your own code (HTTP API)</b><small>Get a key with Connect on an agent, then send it as a Bearer token:</small><pre>curl -X POST http://127.0.0.1:8700/api/v1/whiteboard/command \\\n  -H "Authorization: Bearer plv_…" \\\n  -d '{"command": "/block add service payments"}'</pre></div>`,'CONNECTIONS')}
+  async function showConnections(){await loadProviders();openModal('AI providers and connections',`<div class="settings-section"><b>API keys</b><small>Used for plain-English prompts and AI agent runs. Saved on this machine in ~/.plovane/keys.json, readable only by you.</small>${providerList.filter(p=>!p.own).map(p=>`<div class="provider-row"><span><b>${esc(p.label)}</b> <span class="muted">${esc(p.model)}</span><br><small class="${p.configured?'ok-text':'muted'}">${p.configured?'Connected':'No key'}</small></span><input type="password" id="key-${esc(p.provider)}" placeholder="${p.configured?'Replace key':'Paste API key'}" autocomplete="off"><button data-action="save-key" data-provider="${esc(p.provider)}">Save</button></div>`).join('')}</div><div class="settings-section"><b>Claude Code, Claude Desktop or Cursor</b><small>Only Plovane changes the whiteboard. Code those tools write is picked up from your files, and Plovane's AI redraws the diagram from it. They can search Plovane's code library over MCP:</small><pre>claude mcp add plovane -- plovane mcp</pre></div><div class="settings-section"><b>From the terminal</b><pre>plovane agent run "add a payments service" --provider deepseek\nplovane wb "/block add service payments"</pre><b>Your own code (HTTP API)</b><small>Get a key with Connect on an agent, then send it as a Bearer token:</small><pre>curl -X POST ${esc(API)}/ask \\\n  -H "Authorization: Bearer plv_…" \\\n  -H "Content-Type: application/json" \\\n  -d '{"message": "Add a payments service and connect it to orders"}'</pre></div>`,'CONNECTIONS')}
   /**
    * Input: none
    * Output: Promise<void>
@@ -902,7 +1030,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-09
    */
-  async function showRunDialog(){await loadProviders();const chosen=$('#provider-select')?.value||'anthropic',task=$('#prompt-input').value.trim();openModal('Let an AI build on the whiteboard',`<label class="settings-control">Provider<select id="run-provider">${providerList.filter(p=>!p.own).map(p=>`<option value="${esc(p.provider)}" ${p.provider===chosen?'selected':''}>${esc(p.label)} · ${esc(p.model)}${p.configured?'':' (no key — add one first)'}</option>`).join('')}</select></label>${agentNames().length?`<label class="settings-control">Agent<select id="run-agent">${agentNames().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>`:'<div class="row">No agents yet. Add one in the Plovane CLI first, e.g. <code>plovane agent add claude</code>, then come back.</div>'}<label class="settings-control">Access<select id="run-access"><option value="read-write">Read and write the whole project</option><option value="read">Read only</option><option value="existing">Keep the agent's current access</option></select></label><label class="settings-control">Task<textarea id="run-task" rows="4" placeholder="Add a payments service with a POST /charge endpoint and connect it to orders">${esc(task)}</textarea></label><div class="modal-actions"><button class="secondary" data-action="connections">API keys…</button><button class="secondary" data-action="close-modal">Cancel</button>${agentNames().length?'<button data-action="ai-run-start">Start</button>':'<button data-action="agent-new">Open the CLI</button>'}</div>`,'AI AGENT')}
+  async function showRunDialog(){await loadProviders();const chosen=$('#provider-select')?.value||'anthropic',task=state.runTask||$('#prompt-input').value.trim();state.runTask='';openModal('Let an AI build on the whiteboard',`<label class="settings-control">Provider<select id="run-provider">${providerList.filter(p=>!p.own).map(p=>`<option value="${esc(p.provider)}" ${p.provider===chosen?'selected':''}>${esc(p.label)} · ${esc(p.model)}${p.configured?'':' (no key — add one first)'}</option>`).join('')}</select></label>${agentNames().length?`<label class="settings-control">Agent<select id="run-agent">${agentNames().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>`:'<div class="row">You need an agent for this, and there are none yet. Add one now; your task is kept for when you come back.</div>'}<label class="settings-control">Access<select id="run-access"><option value="read-write">Read and write the whole project</option><option value="read">Read only</option><option value="existing">Keep the agent's current access</option></select></label><label class="settings-control">Task<textarea id="run-task" rows="4" placeholder="Add a payments service with a POST /charge endpoint and connect it to orders">${esc(task)}</textarea></label><div class="modal-actions"><button class="secondary" data-action="connections">API keys…</button><button class="secondary" data-action="close-modal">Cancel</button>${agentNames().length?'<button data-action="ai-run-start">Start</button>':'<button data-action="agent-new">Add an agent…</button>'}</div>`,'AI AGENT')}
   /**
    * Input: none
    * Output: Promise<void>
@@ -910,7 +1038,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-09
    */
-  async function startRun(){const task=$('#run-task').value.trim();if(!task){toast('Describe the task first.',true);return}const provider=$('#run-provider').value,agent=$('#run-agent')?.value;if(!agent){toast('Add an agent in the Plovane CLI first.',true);return}try{const run=await request('agent/run',{method:'POST',body:JSON.stringify({prompt:task,provider,agent,access:$('#run-access').value})});runs[run.id]={id:run.id,agent:run.agent,provider:run.provider,status:'running',steps:0,prompt:run.prompt};$('#modal').close();$('#prompt-input').value='';setTab('activity');toast(`${run.agent} is working with ${providerLabel(run.provider)}.`)}catch(e){toast(e.message,true)}}
+  async function startRun(){const task=$('#run-task').value.trim();if(!task){toast('Describe the task first.',true);return}const provider=$('#run-provider').value,agent=$('#run-agent')?.value;if(!agent){toast('Add an agent first.',true);return}try{const run=await request('agent/run',{method:'POST',body:JSON.stringify({prompt:task,provider,agent,access:$('#run-access').value})});runs[run.id]={id:run.id,agent:run.agent,provider:run.provider,status:'running',steps:0,prompt:run.prompt};$('#modal').close();$('#prompt-input').value='';setTab('activity');toast(`${run.agent} is working with ${providerLabel(run.provider)}.`)}catch(e){toast(e.message,true)}}
   /**
    * Input: agent (string)
    * Output: void
@@ -934,7 +1062,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-11-09
    */
-  async function connectAgent(agent){try{const data=await request(`agents/${encodeURIComponent(agent)}/token`,{method:'POST',body:'{}'});openModal(`Connect ${agent}`,`<p>This key is shown once. Anything using it acts as <b>${esc(agent)}</b>, limited to: ${esc(grantsText({grants:data.grants}))}.</p><pre class="token-box">${esc(data.token)}</pre><button data-action="copy-token" data-token="${esc(data.token)}">Copy key</button><div class="row"><b>HTTP API</b><pre>curl -X POST ${esc(API)}/command \\\n  -H "Authorization: Bearer ${esc(data.token)}" \\\n  -d '{"command": "/block add service payments"}'</pre></div>`,'AGENT KEY');render()}catch(e){toast(e.message,true)}}
+  async function connectAgent(agent){try{const data=await request(`agents/${encodeURIComponent(agent)}/token`,{method:'POST',body:'{}'});openModal(`Connect ${agent}`,`<p>This key is shown once. Anything using it acts as <b>${esc(agent)}</b>, limited to: ${esc(grantsText({grants:data.grants}))}.</p><pre class="token-box">${esc(data.token)}</pre><button data-action="copy-token" data-token="${esc(data.token)}">Copy key</button><div class="row"><b>HTTP API</b><pre>curl -X POST ${esc(API)}/ask \\\n  -H "Authorization: Bearer ${esc(data.token)}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"message": "Add a payments service and connect it to orders"}'</pre><small>Plovane\'s AI makes the change on the whiteboard; agents cannot edit it directly.</small></div>`,'AGENT KEY');render()}catch(e){toast(e.message,true)}}
   /**
    * Input: id (string)
    * Output: Promise<void>
@@ -992,10 +1120,10 @@ Date: 2026-11-14
       +(tabs.expanded?'<button class="board-tab-add" data-action="board-open" title="Open or create a whiteboard" aria-label="Open or create a whiteboard">+</button>':'')}
   async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active))tabs.active=MAIN_BOARD;renderTabs()}
   async function toggleBoards(){tabs.expanded=!tabs.expanded;if(tabs.expanded)await loadBoards();else renderTabs()}
-  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);if(file!==MAIN_BOARD)tabs.expanded=true;tabs.active=file;nest.stack=[];nest.code={};state.selected=null;renderTabs();await refresh();fit()}
+  async function switchPlo(file){if(!file)return;if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);hidePopup();const before=tabs.active;if(file!==MAIN_BOARD)tabs.expanded=true;tabs.active=file;renderTabs();if(!await refresh()){tabs.active=before;renderTabs();return}if(file!==before){boards.active='main';delete boards.views.main;saveBoards()}nest.stack=[];nest.code={};state.selected=null;render();fit()}
   async function openBoardMenu(){let known=[];try{known=(await request('boards')).boards||[]}catch(e){toast(e.message,true);return}tabs.all=known;const rows=known.map(f=>`<button class="board-pick ${f===tabs.active?'open':''}" data-action="board-tab" data-board="${esc(f)}"><b>${esc(boardLabel(f))}</b><small>${esc(f)}${f===MAIN_BOARD?' · main':''}${f===tabs.active?' · showing':''}</small></button>`).join('');openModal('Open a whiteboard',`<p>Each whiteboard is a .plo file in the project. The main one, whiteboard.plo, opens first; the arrow beside it shows the others. They share the project's code and agents.</p><div class="board-picks">${rows}</div><div class="modal-actions"><button class="secondary" data-action="board-import">Import a .plo file…</button><button data-action="board-new">New whiteboard…</button></div>`,'WHITEBOARDS')}
-  async function newBoard(fromMission=false){const name=prompt('Name the new whiteboard (saved as NAME.plo in the project):','designs/new');if(!name?.trim())return;try{const data=await request('command',{method:'POST',body:JSON.stringify({command:`/board new ${JSON.stringify(name.trim())}`})});if(fromMission)closeMissionControl();await switchPlo(data.result.board);toast(`Created ${data.result.board}.`)}catch(e){toast(e.message,true)}}
-  function importBoardFile(){const input=document.createElement('input');input.type='file';input.accept='.plo,.json';input.onchange=async()=>{const file=input.files[0];if(!file)return;try{const content=await file.text();const name=prompt('Save it in the project as:',file.name.replace(/\.(plo|json)$/,''));if(!name)return;const data=await request('op',{method:'POST',body:JSON.stringify({op:'board.new',args:{path:name.trim(),content}})});await switchPlo(data.result.board);toast(`Opened ${file.name} as ${data.result.board}.`)}catch(e){toast(e.message,true)}};input.click()}
+  async function newBoard(fromMission=false){const name=await askText('New whiteboard',{label:'Name (saved as NAME.plo in the project)',value:'designs/new',ok:'Create'});if(!name)return;try{const data=await request('command',{method:'POST',body:JSON.stringify({command:`/board new ${JSON.stringify(name.trim())}`})});if(fromMission)closeMissionControl();await switchPlo(data.result.board);toast(`Created ${data.result.board}.`)}catch(e){toast(e.message,true)}}
+  function importBoardFile(){const input=document.createElement('input');input.type='file';input.accept='.plo,.json';input.onchange=async()=>{const file=input.files[0];if(!file)return;try{const content=await file.text();const name=await askText('Import a whiteboard',{label:'Save it in the project as',value:file.name.replace(/\.(plo|json)$/,''),ok:'Import'});if(!name)return;const data=await request('op',{method:'POST',body:JSON.stringify({op:'board.new',args:{path:name.trim(),content}})});await switchPlo(data.result.board);toast(`Opened ${file.name} as ${data.result.board}.`)}catch(e){toast(e.message,true)}};input.click()}
   /**
    * Input: node (HTMLElement)
    * Output: boolean
@@ -1005,7 +1133,7 @@ Date: 2026-11-14
    */
   function extraAction(node){const a=node.dataset.action,d=node.dataset;if(!a)return false;
     if(a==='library'&&window.PlovaneLibrary){window.PlovaneLibrary.open();return true}
-    if(a==='use-template'){$('#modal').close();if(!layout.bottomOpen){layout.bottomOpen=true;applyLayout()}const input=$('#prompt-input');input.value=`/template apply ${d.template} --name `;resizePrompt();input.focus();input.setSelectionRange(input.value.length,input.value.length);autocomplete();return true}
+    if(a==='use-template'){$('#modal').close();if(!layout.bottomOpen){layout.bottomOpen=true;applyLayout()}const input=$('#prompt-input');input.value=`/template apply ${quoteArg(d.template)} --name `;resizePrompt();input.focus();input.setSelectionRange(input.value.length,input.value.length);autocomplete();return true}
     if(a==='board-save'){saveBoardFile();return true}
     if(a==='board-open'){openBoardMenu();return true}
     if(a==='board-new'){newBoard();return true}
@@ -1019,7 +1147,8 @@ Date: 2026-11-14
     if(a==='connections'){showConnections();return true}
     if(a==='account'){showConnections();return true}
     if(a==='stop-run'){request(`agent/runs/${d.run}/stop`,{method:'POST',body:'{}'}).then(()=>toast('Stopping after the current step.')).catch(e=>toast(e.message,true));return true}
-    if(a==='agent-new'){if(window.PlovaneStudio)window.PlovaneStudio.newAgent();else{openCli('/agent add ');toast('Agents are added in the Plovane CLI: type a name and press Enter.')}return true}
+    if(a==='agent-new'){if($('#modal').open){state.runTask=$('#run-task')?.value.trim()||'';$('#modal').close()}if(window.PlovaneStudio)window.PlovaneStudio.newAgent();else{openCli('/agent add ');toast('Agents are added in the Plovane CLI: type a name and press Enter.')}return true}
+    if(a==='reconnect'){reconnect();return true}
     if(a==='agent-grant'){if(window.PlovaneStudio)window.PlovaneStudio.permissions(d.agent);else showGrant(d.agent);return true}
     if(a==='agent-grant-apply'){const path=$('#grant-path').value.trim()||'.',mode=$('#grant-mode').value;$('#modal').close();runCommand(`/agent grant ${quoteArg(d.agent)} ${quoteArg(path)} --mode ${mode}`,true);return true}
     if(a==='agent-connect'){connectAgent(d.agent);return true}
@@ -1029,7 +1158,7 @@ Date: 2026-11-14
     if(a==='attach-path'){const input=$('#prompt-input');input.value=`${input.value.trim()} @${d.path}`.trim()+' ';$('#modal').close();input.focus();resizePrompt();return true}
     if(a==='open-code'&&d.block){showCode(d.block);return true}
     if(a==='scan'){const b=state.selected&&state.data?.board?.blocks?.[state.selected],path=b&&(b.path||b.meta?.file);runCommand(path?`/security scan ${quoteArg(path)}`:'/security scan');return true}  // weak spots show as ⚠ badges on the files
-    if(a==='find-code'){const q=prompt('What code do you need? (searches the verified library)',$('#prompt-input').value.trim()||'retry a failed request');if(q&&q.trim())runCommand(`/rank ${quoteArg(q.trim())} --k 5`);return true}
+    if(a==='find-code'){askText('Find verified code',{label:'What code do you need?',value:$('#prompt-input').value.trim(),placeholder:'retry a failed request',ok:'Search'}).then(q=>q&&runCommand(`/rank ${quoteArg(q)} --k 5`));return true}
     if(a==='zoom-into'){hidePopup();flyInto(d.block||state.selected);return true}
     if(a==='zoom-up'){if(leave())fit(true);return true}
     if(a==='crumb'){nest.stack=nest.stack.slice(0,Number(d.crumb)+1);state.selected=null;render();fit();fadeIn();return true}
@@ -1039,7 +1168,7 @@ Date: 2026-11-14
     if(a==='mission-control'){openMissionControl();return true}
     if(a==='mission-close'){closeMissionControl();return true}
     if(a==='mission-new-board'){newBoard(true);return true}
-    if(a==='mission-pick'){closeMissionControl();switchBoard(d.board);return true}
+    if(a==='mission-pick'){openBoardCard(d.plo,d.board);return true}
     if(a==='mission-delete'){if(confirm(`Delete sub-whiteboard "${(boards.list.find(b=>b.id===d.board)||{}).name||d.board}"? Its own content is removed; the folder remains.`)){deleteSubBoard(d.board);renderMissionControl()}return true}
     if(a==='generate-blocks'){hidePopup();generateBlocks(actionBlock());return true}
     if(a==='split-functions'){splitFunctions(actionBlock());return true}
@@ -1047,7 +1176,7 @@ Date: 2026-11-14
     if(a==='focus-info'){const top=nest.stack[nest.stack.length-1];if(top?.id)openBlock(top.id);return true}
     if(a==='editor-save'){saveCode();return true}
     if(a==='editor-close'){closeEditor();return true}
-    if(a==='service-new'){const name=prompt('Service name','new-service');if(name&&name.trim())runCommand(`/block add service ${quoteArg(name.trim())}`);return true}
+    if(a==='service-new'){askText('New service',{label:'Name',value:'new-service',ok:'Add'}).then(name=>name&&runCommand(`/block add service ${quoteArg(name)}`));return true}
     return false}
   $('#provider-select')?.addEventListener('change',e=>localStorage.setItem('plovane-provider',e.target.value));
   /**
@@ -1059,14 +1188,46 @@ Date: 2026-11-14
    */
   function hidePopup(){$('#selection-popup').classList.toggle('show',false)}
   /**
+   * Input: blocks (object), root (string|null)
+   * Output: object[]
+   * Processing: The blocks at the top of a whiteboard, or directly inside one folder of it.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function previewBlocks(blocks,root){return Object.values(blocks||{}).filter(b=>!HIDDEN.has(b.kind)&&(root?b.parent===root:!b.parent||!blocks[b.parent]))}
+  /**
    * Input: none
    * Output: void
-   * Processing: Build the Mission Control grid: a card per whiteboard with a live preview of its blocks.
+   * Processing: Draw a card for every whiteboard: each .plo file in the project, then the folder sub-whiteboards kept in this browser.
    * Changed by: Claude Code
-   * Date: 2026-11-15
+   * Date: 2026-12-22
    */
-  function renderMissionControl(){const host=$('#mc-grid');if(!host)return;const all=boardBlocks();boards.views[boards.active]=captureView();host.innerHTML=boards.list.map(b=>{const rootId=b.root,root=rootId?all[rootId]:null,kids=rootId?childrenOf(rootId):childrenOf(null),W=300,H=180,pad=12;const preview=kids.slice(0,12),cells=preview.length?grid(preview.length,{x:pad,y:pad,w:W-2*pad,h:H-2*pad}):[];const tiles=preview.map((k,i)=>{const c=cells[i];return `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="4" class="mc-rect ${esc(k.kind||'block')}"></rect><text x="${c.x+c.w/2}" y="${c.y+c.h/2+3}" text-anchor="middle" class="mc-label">${esc((k.name||k.id||'').slice(0,14))}</text>`}).join('');const parents=boardChain(b.id).slice(0,-1).map(x=>x.name).join(' › '),isActive=b.id===boards.active;return `<article class="mc-card ${isActive?'active':''}" data-action="mission-pick" data-board="${esc(b.id)}" tabindex="0" role="button" aria-label="Open ${esc(b.name)}"><div class="mc-preview"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${preview.length?tiles:`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="mc-empty">Empty</text>`}</svg></div><footer><div><b>▦ ${esc(b.name)}</b>${isActive?'<span class="mc-badge">Active</span>':''}</div><small>${parents?esc(parents)+' · ':''}${preview.length} blocks${root?' · '+esc(root.path||root.kind):''}</small></footer>${b.id!=='main'?`<button class="mc-del" data-action="mission-delete" data-board="${esc(b.id)}" aria-label="Delete">×</button>`:''}</article>`}).join('')}
-  function openMissionControl(){renderMissionControl();const mc=$('#mission-control');mc.hidden=false;mc.setAttribute('aria-hidden','false');document.body.classList.add('mission-open')}
+  function renderMissionControl(){const host=$('#mc-grid');if(!host)return;const W=300,H=180,pad=12,held=host.contains(document.activeElement)?document.activeElement.dataset.key:null;mission.blocks[tabs.active]=boardBlocks();
+    const cards=[...tabs.all.map(file=>({plo:file,id:'main',name:boardLabel(file).replace(/^▤ /,''),root:null,note:file})),...boards.list.filter(b=>b.root).map(b=>({plo:b.plo||(boardBlocks()[b.root]?tabs.active:FILE_EXPLORER),id:b.id,name:b.name,root:b.root,note:'Folder sub-whiteboard'}))];
+    host.innerHTML=cards.map(c=>{const blocks=mission.blocks[c.plo],kids=blocks?previewBlocks(blocks,c.root):[],shown=kids.slice(0,12),cells=shown.length?grid(shown.length,{x:pad,y:pad,w:W-2*pad,h:H-2*pad}):[],active=c.plo===tabs.active&&c.id===boards.active;
+      const tiles=shown.map((k,i)=>{const r=cells[i];return `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" class="mc-rect ${esc(k.kind||'block')}"></rect><text x="${r.x+r.w/2}" y="${r.y+r.h/2+3}" text-anchor="middle" class="mc-label">${esc((k.name||k.id||'').slice(0,14))}</text>`}).join('');
+      return `<article class="mc-card ${active?'active':''}" data-action="mission-pick" data-key="${esc(c.plo+'|'+c.id)}" data-plo="${esc(c.plo)}" data-board="${esc(c.id)}" tabindex="0" role="button" aria-label="Open ${esc(c.name)}"><div class="mc-preview"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${shown.length?tiles:`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="mc-empty">${blocks?'Empty':'Click to open'}</text>`}</svg></div><footer><div><b>▦ ${esc(c.name)}</b>${active?'<span class="mc-badge">Active</span>':''}</div><small>${esc(c.note)}${blocks?` · ${kids.length} block${kids.length===1?'':'s'}`:''}</small></footer>${c.root?`<button class="mc-del" data-action="mission-delete" data-board="${esc(c.id)}" aria-label="Delete ${esc(c.name)}">×</button>`:''}</article>`}).join('');
+    if(held)$$('.mc-card',host).find(n=>n.dataset.key===held)?.focus()}
+  const mission={blocks:{}};
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Show every whiteboard, then fill in previews for the ones that are not open.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function openMissionControl(){const mc=$('#mission-control');mission.blocks={};renderMissionControl();mc.hidden=false;mc.setAttribute('aria-hidden','false');document.body.classList.add('mission-open');($('.mc-card.active',mc)||$('.mc-card',mc))?.focus();
+    await loadBoards();if(mc.hidden)return;renderMissionControl();
+    for(const file of tabs.all.filter(x=>x!==tabs.active).slice(0,8)){try{const data=await request('board',{headers:{'X-Plovane-Board':file}});mission.blocks[file]=(data.board||data).blocks||{}}catch(_){continue}if(mc.hidden)return;renderMissionControl()}}
+  /**
+   * Input: plo (string), id (string)
+   * Output: Promise<void>
+   * Processing: Open the whiteboard behind a card: its file first, then the folder sub-whiteboard in it.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function openBoardCard(plo,id){closeMissionControl();if(plo&&plo!==tabs.active){await switchPlo(plo);if(tabs.active!==plo)return}if(id!==boards.active)switchBoard(id)}
+  $('#mission-control').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!e.ctrlKey&&e.target.classList.contains('mc-card')){e.preventDefault();e.target.click()}});
   function closeMissionControl(){const mc=$('#mission-control');mc.hidden=true;mc.setAttribute('aria-hidden','true');document.body.classList.remove('mission-open')}
   $('#mission-control').addEventListener('click',e=>{if(!e.target.closest('.mc-card'))closeMissionControl()})
   /**
@@ -1081,6 +1242,6 @@ Date: 2026-11-14
   async function autoImport(){if(autoImport.started)return false;autoImport.started=true;try{await request('explorer',{method:'POST'});await loadBoards();if(autoImport.retry){clearTimeout(autoImport.retry);autoImport.retry=null}autoImport.failures=0;return true}catch(_){autoImport.started=false;autoImport.failures=(autoImport.failures||0)+1;if(!autoImport.retry)autoImport.retry=setTimeout(async()=>{autoImport.retry=null;if(await autoImport())await refresh()},Math.min(30000,2000*2**Math.min(autoImport.failures-1,4)));return false}}
   const editorArea=$('#code-editor textarea');editorArea.addEventListener('input',syncGutter);editorArea.addEventListener('scroll',syncGutter);editorArea.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCode()}else if(e.key==='Escape'){e.preventDefault();closeEditor()}else if(e.key==='Tab'){e.preventDefault();editorArea.setRangeText('    ',editorArea.selectionStart,editorArea.selectionEnd,'end');syncGutter()}e.stopPropagation()});
   // Used by code-view.js (file panel, quick open) and agent-chat.js (chat with an agent).
-  window.PlovaneWhiteboard={request,refresh,runCommand,plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get focus(){const top=nest.stack[nest.stack.length-1];return top?.id||null},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
+  window.PlovaneWhiteboard={request,refresh,runCommand,askText,layerOpen,loadProviders,showConnections,pinMark,get planning(){return state.planning},get live(){return !!state.live},get providers(){return providerList},plan:planPrompt,applyPlan:applyPromptPlan,render,position,toast,flyTo,quoteArg,openModal,blocks:()=>boardBlocks(),get items(){return nest.items},get plo(){return tabs.active},switchBoard:file=>switchPlo(file),FILE_EXPLORER,MAIN_BOARD,get focus(){return focusEntry().id||null},get board(){return state.data},get commands(){return state.commands},get view(){return{scale:state.scale,x:state.x,y:state.y}},setView(x,y,scale){state.x=x;state.y=y;state.scale=scale;applyTransform()}};
   if(!window.plovaneDesktop?.goHome)$('[data-action="home"]')?.setAttribute('hidden','');  // the home page exists only in the desktop app
 })();

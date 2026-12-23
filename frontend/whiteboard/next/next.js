@@ -14,6 +14,7 @@ Date: 2026-11-23
 (() => {
   const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || ''
   const API = '/api/v1/whiteboard'
+  let board = 'whiteboards/files.plo' // the File explorer whiteboard: the project's folders and files live there
   const $ = (s, root = document) => root.querySelector(s)
   const $$ = (s, root = document) => [...root.querySelectorAll(s)]
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -54,7 +55,7 @@ Date: 2026-11-23
     try {
       reply = await fetch(`${API}/${path}`, {
         method: body ? 'POST' : 'GET',
-        headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) },
+        headers: { 'Content-Type': 'application/json', 'X-Plovane-Board': board, ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       })
     } catch (_) { throw new Error("Can't reach the whiteboard server. Start it with: plovane open") }
@@ -506,5 +507,19 @@ Date: 2026-11-23
 
   setSpace(0)
   $('#board').innerHTML = `<div class="head"><div><h1>Opening your project…</h1><p>Reading folders, files and connections.</p></div></div><div class="grid">${Array.from({ length: 8 }, (_, i) => `<div class="tile skeleton" style="--i:${i}"><span class="glyph"></span><b>&nbsp;</b><p>&nbsp;</p></div>`).join('')}</div>`
-  refresh(true).then(() => scan(true))
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Have the server fill the File explorer whiteboard first; use the main one if it cannot.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function start() {
+    const files = board
+    board = 'whiteboard.plo'
+    try { await api('explorer', {}); board = files } catch (_) { /* keep the main whiteboard */ }
+    await refresh(true)
+    scan(true)
+  }
+  start()
 })()

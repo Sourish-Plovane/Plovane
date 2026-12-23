@@ -1,26 +1,21 @@
 /*
 Input: Current whiteboard view and selected file
 Output: Plain-English file blocks and code panel
-Processing: Draws file details at the right zoom level and opens the code view
-Changed by: Aarav
-Date: 2026-11-14
+Processing: Colours code, finds files by name and opens the code view
+Changed by: Claude Code
+Date: 2026-12-22
 */
 
-// Code view (issue #64): zoom into a file card and it fades into plain-English blocks; zoom
-// past the blocks and they fade into the file's real code. Also the read-only code panel the
-// Files tab opens. whiteboard.js calls focus() and draw() on every render.
+// Code colouring and quick open (⌘P), plus the code panel (issue #64), which opens files only when
+// the editor (workbench.js) is not loaded.
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
   const $ = s => document.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-  const WIDTH = 760               // natural width of a file's detail, in CSS pixels
   const MAX_HIGHLIGHT_CHARS = 120000
   const MAX_HIGHLIGHT_LINES = 2500
-  const STEPS_IN = [0.45, 0.7]    // file width ÷ view width over which the card fades into blocks
-  const CODE_IN = [1.1, 1.4]      // ...and over which the blocks fade into code
-  const smooth = (v, [a, b]) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
 
   // -- Board data ---------------------------------------------------------------------------
   const board = () => { const d = wb.board || {}; return d.board || d }
@@ -142,67 +137,6 @@ Date: 2026-11-14
       const number = index + 1, note = starts.get(number), band = owner.get(number)
       return `<div class="fd-line${band ? ' in-step ' + band : ''}"><span class="fd-ln">${number}</span><code>${highlight(text, language, state) || ' '}</code>${note ? `<span class="fd-note"><i>${note.n}</i>${esc(note.text)}</span>` : '<span></span>'}</div>`
     }).join('')}</div>`
-  }
-
-  function headHTML(block, path) {
-    const steps = functionsOf(path).reduce((n, fn) => n + fn.steps.length, 0)
-    return `<div class="fd-head"><span class="fd-file-icon">▧</span><div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
-      <span class="fd-muted">${esc(path)}</span></div><span class="fd-chip">${LABELS[languageOf(path)]}</span>
-      ${steps ? `<span class="fd-chip soft">${steps} steps</span>` : ''}
-      <button class="fd-btn" data-fd="panel" data-path="${esc(path)}">Open code panel</button></div>`
-  }
-
-  // -- Zooming into a file -------------------------------------------------------------------
-  // The file nearest the middle of the view is the one you are zooming into.
-  function focus(files, view) {
-    const cx = view.vw / 2, cy = view.vh / 2
-    let best = null
-    for (const { b, p } of files) {
-      const w = (p.w || b.w || 160) * view.scale, h = (p.h || b.h || 60) * view.scale
-      const x = (p.x || 0) * view.scale + view.x, y = (p.y || 0) * view.scale + view.y
-      if (x > view.vw || y > view.vh || x + w < 0 || y + h < 0) continue
-      const inside = cx >= x && cx <= x + w && cy >= y && cy <= y + h
-      const distance = inside ? 0 : Math.hypot(Math.max(x - cx, 0, cx - x - w), Math.max(y - cy, 0, cy - y - h))
-      if (!best || distance < best.distance) best = { block: b, p, distance, fill: w / view.vw }
-    }
-    if (!best) return null
-    best.steps = smooth(best.fill, STEPS_IN)
-    best.code = smooth(best.fill, CODE_IN)
-    return best.steps > 0.001 ? best : null
-  }
-
-  // Deep enough to read the code of the narrowest file comfortably.
-  function maxScale(vw) {
-    const widths = blocks().filter(b => b.kind === 'file' && b.path).map(b => b.w || 160)
-    return widths.length ? (CODE_IN[1] * 1.6 * vw) / Math.min(...widths) : 0
-  }
-
-  let shown = { key: '', el: null }
-  function draw(f) {
-    let el = $('#file-detail')
-    if (!f) { if (el) el.hidden = true; return }
-    if (!el) {
-      el = document.createElement('div')
-      el.id = 'file-detail'; el.className = 'file-detail'
-      $('#canvas-world').append(el)
-    }
-    const path = f.block.path, entry = texts.get(path)
-    const key = [path, functionsOf(path).map(fn => fn.steps.map(s => s.id + (s.meta.english || '')).join()).join('|'),
-      f.code > 0.001 ? (entry?.text?.length ?? -1) + (entry?.error || '') : 'no-code'].join('#')
-    if (shown.key !== key || shown.el !== el) {
-      el.innerHTML = `${headHTML(f.block, path)}<div class="fd-stack"><section class="fd-steps">${stepsHTML(path)}</section>
-        <section class="fd-code">${f.code > 0.001 ? codeHTML(path) : ''}</section></div>`
-      shown = { key, el }
-    }
-    const scale = (f.p.w || f.block.w || 160) / WIDTH
-    el.hidden = false
-    el.style.cssText = `left:${f.p.x || 0}px;top:${f.p.y || 0}px;width:${WIDTH}px;transform:scale(${scale});opacity:${f.steps.toFixed(3)}`
-    el.style.pointerEvents = f.steps > 0.5 ? 'auto' : 'none'
-    const steps = el.querySelector('.fd-steps'), code = el.querySelector('.fd-code')
-    steps.style.opacity = (1 - f.code).toFixed(3)
-    steps.style.pointerEvents = f.code < 0.5 ? 'auto' : 'none'
-    code.style.opacity = f.code.toFixed(3)
-    code.style.pointerEvents = f.code >= 0.5 ? 'auto' : 'none'
   }
 
   // -- Code panel (#64 view, #65 edit) -----------------------------------------------------
@@ -372,12 +306,11 @@ Date: 2026-11-14
     else if (action === 'blocks') {
       button.disabled = true
       try {
-        await wb.runCommand(`/blocks ${path}`)
+        await wb.runCommand(`/blocks ${wb.quoteArg(path)}`)
         if (panel.path === path) { panel.tab = 'steps'; showPanel() }
       } finally { button.disabled = false }
     }
   }
-  document.addEventListener('click', e => { if (e.target.closest('#file-detail')) onClick(e) })
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && panel.editing) { e.preventDefault(); save() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) { e.preventDefault(); quickOpen() }
@@ -440,25 +373,6 @@ Date: 2026-11-14
   function closeQuick() { if (quick.el) quick.el.hidden = true }
   document.addEventListener('click', e => { if (e.target.closest('[data-action="open-file"]')) { e.preventDefault(); e.stopPropagation(); document.querySelectorAll('.menu-pop').forEach(m => m.closest('.menu-wrap')?.classList.remove('open')); quickOpen() } }, true)
 
-  // -- Files tab -----------------------------------------------------------------------------
-  function filesTree(all) {
-    const files = all.filter(b => b.kind === 'file' && b.path).sort((a, b) => a.path.localeCompare(b.path))
-    if (!files.length) return '<div class="side-section-title">PROJECT FILES</div><div class="empty-state">No files on the board yet. Use File › Import project.</div>'
-    const withSteps = new Set(all.filter(b => b.kind === 'step').map(b => b.meta?.file))
-    let last = []
-    const rows = files.map(f => {
-      const parts = f.path.split('/'), folders = parts.slice(0, -1)
-      let html = ''
-      folders.forEach((name, depth) => {
-        if (last[depth] !== name) html += `<div class="tree-row" style="padding-left:${10 + depth * 14}px"><span class="tree-icon">▰</span>${esc(name)}</div>`
-      })
-      last = folders
-      return html + `<div class="tree-row${panel.path === f.path ? ' selected' : ''}" data-open="${esc(f.id)}" style="padding-left:${10 + folders.length * 14}px" title="${esc(f.path)}">
-        <span class="tree-icon file">▧</span>${esc(parts[parts.length - 1])}${withSteps.has(f.path) ? '<span class="tree-count" title="Has plain-English blocks">◆</span>' : ''}</div>`
-    }).join('')
-    return `<div class="side-section-title">PROJECT FILES <button data-action="open-file" title="Open any file (⌘P)">⌕</button></div>${rows}`
-  }
-
-  window.PlovaneCodeView = { focus, draw, maxScale, open, close, show, filesTree, highlight, quickOpen }
+  window.PlovaneCodeView = { open, close, show, highlight, quickOpen }
   if (wb.board) wb.render()
 })()

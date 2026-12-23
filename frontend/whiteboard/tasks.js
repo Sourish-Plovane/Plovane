@@ -6,8 +6,9 @@
 (() => {
   const NOTIFY_KEY = 'plovane.notify'
   const FLY_GAP_MS = 8000
+  const HANDS_OFF_MS = 10000 // after the person last touched the board
   const SHOW_FINISHED = 4
-  const st = { tasks: new Map(), seq: null, lastFly: 0, highlight: null }
+  const st = { tasks: new Map(), seq: null, lastFly: 0, lastTouch: 0, highlight: null }
   const $ = s => document.querySelector(s)
   const wb = () => window.PlovaneWhiteboard
 
@@ -279,7 +280,9 @@
     const typing = document.activeElement?.matches?.('input, textarea, [contenteditable="true"]')
     // Move only for a change of place: a task starting or ending, or moving to another block.
     // Progress alone only shows the message, so many agents at once do not keep pulling the camera.
-    if (!notifyOn() || typing || !moved || Date.now() - st.lastFly < FLY_GAP_MS) return
+    // Nor while they are using the board, reading a block's panel or answering a dialog.
+    const busy = Date.now() - st.lastTouch < HANDS_OFF_MS || wb()?.layerOpen?.() || document.querySelector('.op-panel.show') || window.PlovaneWorkbench?.shown
+    if (!notifyOn() || typing || busy || !moved || Date.now() - st.lastFly < FLY_GAP_MS) return
     st.lastFly = Date.now()
     if (e.go_to && wb()?.blocks()?.[e.go_to]) goToBlock(e.go_to)
     else goToZone(task.id)
@@ -301,7 +304,7 @@
         const listed = await wb().request('command', { method: 'POST', body: JSON.stringify({ command: '/task list' }) })
         for (const task of listed?.result?.tasks || []) st.tasks.set(task.id, task)
         render()
-      } else if (!document.hidden) {
+      } else if (!document.hidden && !wb().live) { // with live events on, updates arrive by themselves
         const recent = await wb().request(`events/recent?after=${st.seq}`)
         st.seq = recent.seq ?? st.seq
         for (const e of recent.events || []) if (e.kind === 'task') onTask(e)
@@ -331,6 +334,8 @@
 
   follow()
   poll()
+  document.addEventListener('plovane:event', ({ detail }) => { if (detail.seq) st.seq = Math.max(st.seq || 0, detail.seq); if (detail.kind === 'task') onTask(detail) })
+  for (const type of ['pointerdown', 'wheel']) $('#canvas-viewport')?.addEventListener(type, () => { st.lastTouch = Date.now() }, { capture: true, passive: true })
   setInterval(poll, 3000)
   setInterval(tick, 1000)
   window.PlovaneTasks = { goToZone, goToBlock, render, get tasks() { return [...st.tasks.values()] } }

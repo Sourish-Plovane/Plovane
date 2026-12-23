@@ -54,8 +54,14 @@
         renderBubbles()
       } catch (_) { /* offline or demo board: keep the last answer */ }
     }
-    setTimeout(pollPresence, 4000)
+    clearTimeout(pollPresence.timer)
+    pollPresence.timer = setTimeout(pollPresence, wb.live ? 15000 : 4000)
   }
+  // An agent coming online or doing something arrives as a live event, so the slow check above is enough.
+  document.addEventListener('plovane:event', ({ detail }) => {
+    if (detail.kind !== 'agent' || pollPresence.soon) return
+    pollPresence.soon = setTimeout(() => { pollPresence.soon = 0; pollPresence() }, 1000)
+  })
 
   // -- Where a path is reachable for an agent: the most specific grant wins ------------------
   function accessOf(agent, path) {
@@ -109,7 +115,9 @@
     const up = ev => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
       viewport.classList.remove('studio-dropping')
+      if (ev.type === 'pointercancel') { ghost?.remove(); return }
       const v = viewport.getBoundingClientRect()
       let x = ev.clientX, y = ev.clientY
       if (ghost) {
@@ -120,6 +128,7 @@
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   })
 
   function drop(kind, x, y) {
@@ -178,10 +187,10 @@
     if (key === lastKey) return
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
-      const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
+      const place = a.place && a.place.x != null ? a.place : { x: .9, y: .3 + i * .13 }
       const conn = connectionOf(a), via = conn.text
       const reach = (a.grants || []).length
-      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
+      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:min(${(place.x * 100).toFixed(2)}%, calc(100% - 270px));top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
@@ -229,8 +238,10 @@
     const up = ev => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
       bubble.classList.remove('dragging')
       document.body.classList.remove('agent-over-dock')
+      if (ev.type === 'pointercancel') { lastKey = ''; renderBubbles(); return } // the system took the pointer: put it back
       if (!moved) { selected = selected === name ? null : name; lastKey = ''; renderBubbles(); showReach(selected); return }
       if (overPrompt(ev)) {
         // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
@@ -243,6 +254,7 @@
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   })
   layer.addEventListener('click', e => {
     const part = e.target.closest('[data-ab]')?.dataset.ab, bubble = e.target.closest('.agent-bubble')
@@ -285,16 +297,18 @@
     const up = ev => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
       link.classList.remove('show')
       target?.classList.remove('link-target')
       showReach(selected)
-      if (!target) return
+      if (!target || ev.type === 'pointercancel') return
       const block = blockById(target.dataset.block), filePath = pathOf(block)
       if (!filePath) { wb.toast(`${block?.name || 'That block'} has no files behind it. Drop the arrow on a folder or file.`, true); return }
       grantPopover(name, filePath, ev.clientX - v.left, ev.clientY - v.top)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
     move(e)
   }
 
@@ -332,7 +346,19 @@
   sheet.className = 'studio-sheet'
   sheet.hidden = true
   document.body.append(sheet)
-  const closeSheet = () => { sheet.hidden = true; sheet.innerHTML = '' }
+  sheet.setAttribute('role', 'dialog')
+  sheet.setAttribute('aria-modal', 'true')
+  let returnTo = null // what had focus before the sheet opened
+  const openSheet = () => { if (sheet.hidden) returnTo = document.activeElement; sheet.hidden = false }
+  const closeSheet = () => { sheet.hidden = true; sheet.innerHTML = ''; if (returnTo?.isConnected) returnTo.focus(); returnTo = null }
+  // Tab stays inside the open sheet.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || sheet.hidden || document.querySelector('dialog[open]')) return
+    const stops = $$('button, input, textarea, select', sheet).filter(n => !n.disabled && n.getClientRects().length)
+    if (!stops.length) return
+    const first = stops[0], last = stops[stops.length - 1], at = document.activeElement
+    if (!sheet.contains(at) || (e.shiftKey ? at === first : at === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus() }
+  })
   sheet.addEventListener('pointerdown', e => { if (e.target === sheet) closeSheet() })
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden && !e.defaultPrevented) closeSheet() })
 
@@ -348,20 +374,21 @@
     const used = new Set(agents().map(a => a.name))
     let n = 1
     while (used.has(`agent-${n}`)) n++
-    const state = { name: `agent-${n}`, connection: 'api', provider: list.find(p => p.configured)?.provider || 'anthropic', place }
-    sheet.hidden = false
+    const state = { name: `agent-${n}`, connection: 'api', provider: list.find(p => p.configured && PROVIDERS.some(x => x.id === p.provider))?.provider || 'anthropic', place, added: '', keyless: false }
+    openSheet()
     const draw = () => {
       const p = list.find(x => x.provider === state.provider) || {}
       sheet.innerHTML = `<form class="ss-card ss-new" aria-label="Add an AI agent">
         <header><span class="ss-badge">✦</span><div><h2>Add an AI agent</h2><p>It works on this board within the access you give it.</p></div>
           <button type="button" class="ss-close" data-ss="close" aria-label="Close">×</button></header>
-        <label class="ss-field"><span>Name</span><input name="name" value="${esc(state.name)}" autocomplete="off" spellcheck="false" maxlength="40" required>
+        <label class="ss-field"><span>Name</span><input name="name" value="${esc(state.name)}" autocomplete="off" spellcheck="false" maxlength="40" required ${state.added ? 'readonly' : ''}>
           <small>Letters, numbers and dashes. You will see it on the board and in its activity.</small></label>
         <div class="ss-field"><span>Provider</span><small>Plovane runs the AI for you with your Claude, DeepSeek or OpenAI key.</small><div class="ss-seg">${PROVIDERS.map(x => `<button type="button" data-provider="${x.id}" class="${state.provider === x.id ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div></div>
         <label class="ss-field"><span>${esc(providerLabel(state.provider))} API key</span><input name="key" type="password" autocomplete="off" spellcheck="false"
           placeholder="${p.configured ? 'Saved on this Mac. Paste a new key to replace it.' : 'Paste your key'}">
           <small>Kept in ~/.plovane/keys.json on this computer, readable only by you. Never shown again.</small></label>
-        <footer><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">Add agent</button></footer>
+        ${state.added ? `<p class="ss-warn" role="alert">${esc(state.added)} was added, but its setup did not finish. Fix the problem and press Finish setup.</p>` : state.keyless ? `<p class="ss-warn" role="alert">There is no ${esc(providerLabel(state.provider))} key yet, so ${esc(state.name)} can't answer. Paste one above, or add the agent now and the key later.</p>` : ''}
+        <footer><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">${state.added ? 'Finish setup' : state.keyless ? 'Add without a key' : 'Add agent'}</button></footer>
       </form>`
       $('input[name=name]', sheet).focus()
     }
@@ -372,24 +399,32 @@
       if (t.dataset.ss === 'close') return closeSheet()
       const nameInput = $('input[name=name]', sheet)
       if (nameInput) state.name = nameInput.value
-      if (t.dataset.provider) { state.provider = t.dataset.provider; draw() }
+      if (t.dataset.provider) { state.provider = t.dataset.provider; state.keyless = false; draw() }
     }
     sheet.onsubmit = async e => {
       e.preventDefault()
       const form = e.target, name = form.name.value.trim().replace(/\s+/g, '-')
       if (!/^[A-Za-z0-9][\w-]{0,39}$/.test(name)) { wb.toast('Use letters, numbers and dashes for the name.', true); return }
-      if (used.has(name)) { wb.toast(`There is already an agent called ${name}.`, true); return }
+      if (!state.added && used.has(name)) { wb.toast(`There is already an agent called ${name}.`, true); return }
       const key = form.key?.value.trim(), submit = $('.ss-primary', form)
+      if (!key && !state.keyless && !list.find(p => p.provider === state.provider)?.configured) { Object.assign(state, { name, keyless: true }); draw(); $('input[name=key]', sheet).focus(); return }
       submit.disabled = true
       try {
-        await command(`/agent add ${quote(name)}`)
+        if (!state.added) { await command(`/agent add ${quote(name)}`); Object.assign(state, { name, added: name }) }
         if (key) await wb.request(`providers/${state.provider}/key`, { method: 'POST', body: JSON.stringify({ key }) })
         await op('agent.configure', { agent: name, connection: 'api', provider: state.provider, ...(state.place ? { place: state.place } : {}) })
+        if (key) wb.loadProviders()
         await wb.refresh()
         selected = name
         lastKey = ''
         permissions(name, { created: true })
-      } catch (err) { submit.disabled = false; wb.toast(err.message, true) }
+      } catch (err) {
+        wb.toast(err.message, true)
+        if (!state.added) { submit.disabled = false; return }
+        draw() // the agent exists now: keep the sheet open to finish it
+        $('input[name=key]', sheet).value = key || ''
+        wb.refresh()
+      }
     }
   }
 
@@ -416,7 +451,7 @@
       picking: false, query: '',
     }
     const options = await folderOptions()
-    sheet.hidden = false
+    openSheet()
     const via = connectionOf(a, true).text
     const draw = (focusSel) => {
       const matches = options.filter(o => !draft.query || o.path.toLowerCase().includes(draft.query.toLowerCase())).slice(0, 40)

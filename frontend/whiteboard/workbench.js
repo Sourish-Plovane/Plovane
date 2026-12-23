@@ -21,8 +21,17 @@
   const icon = p => { const [t, c] = ICONS[ext(p)] || ['▧', '#8a919d']; return `<span class="wb-ficon" style="--c:${c}">${t}</span>` }
   const indentUnit = p => languageOf(p) === 'python' ? '    ' : '  '
 
+  /**
+   * Input: none
+   * Output: string[]
+   * Processing: The folders left open last time; none when the saved list is missing or damaged.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function savedFolders() { try { return [].concat(JSON.parse(localStorage.getItem('plovane-wb-open')) || []) } catch (_) { return [] } }
+
   // -- State ------------------------------------------------------------------------------------
-  const st = { files: null, loading: false, open: new Set(JSON.parse(localStorage.getItem('plovane-wb-open') || '[]')), tabs: [], active: null, shown: false, explorer: '' }
+  const st = { files: null, loading: false, open: new Set(savedFolders()), tabs: [], active: null, shown: false, explorer: '' }
   const tabOf = path => st.tabs.find(t => t.path === path)
   const dirty = t => t && t.draft != null && t.draft !== t.text
   const saveOpenState = () => localStorage.setItem('plovane-wb-open', JSON.stringify([...st.open]))
@@ -31,7 +40,7 @@
   async function loadFiles(force = false) {
     if (st.loading || (st.files && !force)) return
     st.loading = true
-    try { st.files = ((await op('file.list', {})).result || {}).files || [] } catch (err) { st.files = []; st.error = err.message }
+    try { st.files = ((await op('file.list', {})).result || {}).files || []; st.error = '' } catch (err) { st.files = st.files || []; st.error = err.message }
     st.loading = false
     paintExplorer()
   }
@@ -52,13 +61,13 @@
     let html = ''
     for (const [name, dir] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
       const open = st.open.has(dir.path)
-      html += `<div class="wb-row wb-dir" data-wb="toggle" data-path="${esc(dir.path)}" style="--d:${depth}" role="treeitem" aria-expanded="${open}">
+      html += `<div class="wb-row wb-dir" data-wb="toggle" data-path="${esc(dir.path)}" style="--d:${depth}" role="treeitem" tabindex="0" aria-expanded="${open}">
         <span class="wb-chev${open ? ' open' : ''}">›</span><span class="wb-folder">${open ? '▱' : '▰'}</span>${esc(name)}</div>`
       if (open) html += rows(dir, depth + 1)
     }
     for (const f of node.files.sort((a, b) => a.path.localeCompare(b.path))) {
       const t = tabOf(f.path)
-      html += `<div class="wb-row wb-file${st.active === f.path && st.shown ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" title="${esc(f.path)}">
+      html += `<div class="wb-row wb-file${st.active === f.path && st.shown ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" tabindex="0" title="${esc(f.path)}">
         <span class="wb-chev"></span>${icon(f.path)}<span class="wb-fname">${esc(f.path.split('/').pop())}</span>${dirty(t) ? '<i class="wb-dot"></i>' : f.on_board ? '<i class="wb-onboard" title="On the board">◆</i>' : ''}</div>`
     }
     return html
@@ -83,8 +92,10 @@
     const host = $('#sidebar-content')
     if (host && $('.side-tab.active')?.dataset.tab === 'files') {
       const scroll = $('.wb-tree', host)?.scrollTop || 0
+      const held = host.contains(document.activeElement) ? document.activeElement.dataset.path : null
       host.innerHTML = explorerHTML()
       const t = $('.wb-tree', host); if (t) t.scrollTop = scroll
+      if (held) $(`.wb-row[data-path="${CSS.escape(held)}"]`, host)?.focus({ preventScroll: true })
     }
   }
 
@@ -117,10 +128,11 @@
     tabStrip.innerHTML = `<button class="wb-tab wb-board${boardActive ? ' active' : ''}" data-wb="board" role="tab" aria-selected="${boardActive}" title="Back to the whiteboard"><span>◇</span>Whiteboard</button>` +
       st.tabs.map(t => {
         const active = st.shown && t.path === st.active
-        return `<div class="wb-tab${active ? ' active' : ''}" role="tab" aria-selected="${active}" data-wb="tab" data-path="${esc(t.path)}" title="${esc(t.path)}">
+        return `<div class="wb-tab${active ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${active}" data-wb="tab" data-path="${esc(t.path)}" title="${esc(t.path)}">
           ${icon(t.path)}<span>${esc(t.path.split('/').pop())}</span><button class="wb-close${dirty(t) ? ' dirty' : ''}" data-wb="close" data-path="${esc(t.path)}" aria-label="Close ${esc(t.path)}">${dirty(t) ? '●' : '×'}</button></div>`
       }).join('')
     tabStrip.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    document.dispatchEvent(new CustomEvent('plovane:bars'))
   }
   function paintCrumbs(t) {
     const parts = t.path.split('/')
@@ -233,10 +245,45 @@
   async function reload() {
     const t = tabOf(st.active)
     if (!t || (dirty(t) && !window.confirm('Reload from disk? Your unsaved edits will be lost.'))) return
-    const r = (await op('code.open', { target: t.path })).result || {}
-    Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
-    showTab(t.path)
+    try {
+      const r = (await op('code.open', { target: t.path })).result || {}
+      Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
+      showTab(t.path)
+    } catch (err) { wb.toast(`Could not reload ${t.path}: ${err.message}`, true) }
   }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits and warn on the ones that have some.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function catchUp() {
+    if (st.files) loadFiles(true)
+    for (const t of [...st.tabs]) {
+      if (t.text == null) continue
+      let r
+      try { r = (await op('code.open', { target: t.path })).result || {} } catch (_) { continue }
+      if (r.version === t.version || !st.tabs.includes(t)) continue
+      const active = st.shown && st.active === t.path
+      if (active) t.draft = input.value
+      if (dirty(t) && r.content !== t.draft) t.notice = 'This file changed on disk while you were editing it. Copy your edits, then reload.'
+      else Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
+      if (!active) continue
+      const at = [input.selectionStart, input.selectionEnd], top = scroller.scrollTop
+      $('.wb-notice', shell).hidden = !t.notice
+      $('.wb-notice', shell).innerHTML = t.notice ? `<span>${esc(t.notice)}</span><button data-wb="reload">Reload from disk</button>` : ''
+      if (!t.notice) { input.value = t.text; paintCode(); input.setSelectionRange(...at); scroller.scrollTop = top; paintStatus() }
+    }
+  }
+  let catching = 0
+  document.addEventListener('plovane:event', ({ detail }) => {
+    if (!['change', 'external'].includes(detail.kind)) return
+    if (detail.kind === 'change' && !detail.changes?.files?.length && !detail.changes?.blocks) return
+    clearTimeout(catching)
+    catching = setTimeout(catchUp, 500)
+  })
 
   // -- Editing: indentation like VS Code ----------------------------------------------------------
   input.addEventListener('input', () => {
@@ -279,17 +326,24 @@
     else if (action === 'refresh') { st.files = null; loadFiles(true) }
     else if (action === 'quick') window.PlovaneCodeView?.quickOpen()
     else if (action === 'new-file') {
-      const name = window.prompt('New file path (from the project root)', 'src/new_file.py')
-      if (name && name.trim()) wb.runCommand(`/file create ${name.trim()}`).then(() => { st.files = null; loadFiles(true).then(() => open(name.trim().replace(/^\//, ''))) })
+      wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create' }).then(async name => {
+        if (!name || !await wb.runCommand(`/file create ${wb.quoteArg(name)}`)) return
+        await loadFiles(true)
+        open(name.replace(/^\//, ''))
+      })
     }
     else if (action === 'board') show(false)
     else if (action === 'tab') { if (!e.target.closest('[data-wb=close]')) { if (!st.shown) show(true); showTab(path) } }
     else if (action === 'close') { e.stopPropagation(); close(path) }
     else if (action === 'reload') reload()
   })
+  // Rows and tabs are reached with Tab; Enter or Space opens them.
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.wb-row, .wb-tab[tabindex]')) { e.preventDefault(); e.target.click() }
+  })
   tabStrip.addEventListener('auxclick', e => { const t = e.target.closest('[data-wb=tab]'); if (t && e.button === 1) close(t.dataset.path) })
   window.addEventListener('beforeunload', e => { if (st.tabs.some(t => dirty(t) || (t.path === st.active && input.value !== t.text && t.text != null))) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)
 
-  window.PlovaneWorkbench = { open, show, explorerHTML, refreshFiles: () => { st.files = null; loadFiles(true) }, get shown() { return st.shown } }
+  window.PlovaneWorkbench = { open, show, explorerHTML, refreshFiles: catchUp, get shown() { return st.shown } }
 })()

@@ -268,6 +268,7 @@
    * Date: 2026-11-18
    */
   async function setDegree (path, value, provider) {
+    const before = degree[path]
     degree[path] = value === 'summary' || value === 'lines' ? value : Number(value)
     try {
       if (value === 'summary') {
@@ -285,9 +286,9 @@
         wb.toast(`${free}% of lines worded free${r.needs_ai ? `; ${r.needs_ai} need the AI (✦)` : ''}${r.usage && Object.keys(r.usage).length ? ' · AI used' : ''}`)
         wb.render()
       } else {
-        await wb.runCommand(`/blocks view ${q(path)} --detail ${value} --discard`)
+        if (!await wb.runCommand(`/blocks view ${q(path)} --detail ${value} --discard`)) { degree[path] = before; wb.render() }
       }
-    } catch (e) { wb.toast(e.message, true) }
+    } catch (e) { degree[path] = before; wb.toast(e.message, true); wb.render() }
   }
 
   /**
@@ -509,14 +510,14 @@
     if (!view || $('#block-tray')) return
     view.insertAdjacentHTML('beforeend', `<div id="block-tray" class="block-tray"><button class="tray-toggle" data-live="tray" title="Drag new blocks onto the board">＋ Blocks</button><div class="tray-items">${KINDS.map(([kind, icon, label]) => `<div class="tray-item" draggable="true" data-kind="${kind}" title="Drag onto the board or into a block">${icon} ${label}</div>`).join('')}<button class="tray-views" data-live="views" title="Whiteboards built for one job">▦ Make a whiteboard…</button></div></div>`)
     view.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/plovane-kind')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } })
-    view.addEventListener('drop', e => {
+    view.addEventListener('drop', async e => {
       const kind = e.dataTransfer?.getData('text/plovane-kind')
       if (!kind) return
       e.preventDefault()
       const into = blockAt(e.clientX, e.clientY) || wb.focus
       const label = KINDS.find(k => k[0] === kind)?.[2] || kind
-      const name = prompt(`Name for the new ${label.toLowerCase()}${into ? ` inside ${wb.blocks()[into]?.name || into}` : ''}`, kind === 'file' ? 'new_module.py' : `new-${kind}`)
-      if (!name || !name.trim()) return
+      const name = await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add' })
+      if (!name) return
       wb.runCommand(`/block add ${kind} ${q(name.trim())}${into ? ` --inside ${q(into)}` : ''}`)
     })
   }
@@ -609,17 +610,12 @@
 
   // Live events: agents working, requests, attacks. Refresh soon after, a few at a time.
   let pending = null
-  if (window.EventSource) {
-    const token = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || ''
-    const origin = window.PLOVANE_API_ORIGIN || (location.pathname.startsWith('/whiteboard') ? location.origin : 'http://127.0.0.1:8700')
-    const source = new EventSource(`${origin}/api/v1/whiteboard/events${token ? `?token=${encodeURIComponent(token)}` : ''}`)
-    source.addEventListener('live', ev => {
-      const e = JSON.parse(ev.data)
-      if (e.what === 'orchestration') wb.toast(`${e.agent} is orchestrating ${e.folder || 'the project'}${e.task ? ': ' + e.task : ''}`)
-      if (e.what === 'traffic' && e.threats) wb.toast(`⚠ ${e.threats} suspicious request${e.threats > 1 ? 's' : ''} seen`, true)
-      clearTimeout(pending); pending = setTimeout(() => wb.refresh(), 250)
-    })
-  }
+  document.addEventListener('plovane:event', ({ detail: e }) => {
+    if (e.kind !== 'live') return
+    if (e.what === 'orchestration') wb.toast(`${e.agent} is orchestrating ${e.folder || 'the project'}${e.task ? ': ' + e.task : ''}`)
+    if (e.what === 'traffic' && e.threats) wb.toast(`⚠ ${e.threats} suspicious request${e.threats > 1 ? 's' : ''} seen`, true)
+    clearTimeout(pending); pending = setTimeout(() => wb.refresh(), 250)
+  })
 
   window.PlovaneLive = { afterRender, setDegree, explain }
   if (wb.board) wb.render()

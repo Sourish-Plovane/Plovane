@@ -136,3 +136,6 @@ body[data-theme="dark"] .op-trace-btn { background:#22252d; } body[data-theme="d
 body[data-theme="dark"] .op-fix, body[data-theme="dark"] .op-fix-code, body[data-theme="dark"] .op-fix-none { background:#22252d; }
 body[data-theme="dark"] .op-fix { border-color:#383c47; }
 body[data-theme="dark"] .op-tk { color:#c79bff; } body[data-theme="dark"] .op-ts { color:#7fd99a; }
+
+.op-pin { margin-top:10px; padding:8px 11px; border-radius:9px; background:var(--accent-soft); color:var(--ink); font-size:12px; line-height:1.5; }
+body[data-theme="dark"] .op-pin { background:#2a2442; color:#e5e7ee; }

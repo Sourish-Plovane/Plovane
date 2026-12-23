@@ -3,13 +3,14 @@ Input: Browser request for the whiteboard page
 Output: Whiteboard interface structure and controls
 Processing: Loads the whiteboard markup, styles, and script
 Changed by: Claude Code
-Date: 2026-12-10
+Date: 2026-12-22
 -->
 
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" type="image/png" href="/whiteboard/brand-mark.png">
   <meta name="theme-color" content="#f7f8fa"><title>Plovane — Whiteboard</title>
   <script>
     // Served by the whiteboard server under /whiteboard/, or opened straight from disk (file://).
@@ -39,7 +40,7 @@ Date: 2026-12-10
   <main class="workspace">
     <aside class="sidebar" id="sidebar">
       <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize side bar" title="Drag to resize or close"></div>
-      <div class="sidebar-heading"><div><span class="eyebrow">Workspace</span><strong id="workspace-name" contenteditable="true" role="textbox" aria-label="Workspace name" spellcheck="false">Payments API</strong><small class="workspace-name-note">Changing workspace name does not change repository name</small></div><button class="icon-btn" data-action="sidebar-menu" aria-label="Workspace options">···</button></div>
+      <div class="sidebar-heading"><div><span class="eyebrow">Workspace</span><strong id="workspace-name" contenteditable="true" role="textbox" aria-label="Workspace name" spellcheck="false">Workspace</strong><small class="workspace-name-note">Changing workspace name does not change repository name</small></div><button class="icon-btn" data-action="sidebar-menu" aria-label="Workspace options">···</button></div>
       <div class="sidebar-tabs" role="tablist"><button class="side-tab active" data-tab="files">▤<span>Files</span></button><button class="side-tab" data-tab="overlays" title="Overlays: security, endpoints, tests and more on top of the board">◫<span>Overlays</span></button><button class="side-tab" data-tab="agents">◉<span>Agents</span></button><button class="side-tab" data-tab="services">⬡<span>Services</span></button><button class="side-tab" data-tab="code">⌘<span>Code</span></button><button class="side-tab" data-tab="activity">◷<span>Activity</span><i id="activity-badge" class="tab-badge" hidden></i></button></div>
       <section class="sidebar-content" id="sidebar-content"></section>
       <div class="sidebar-bottom"><button class="github-card" data-action="github" title="Git status"><span class="github-icon">◉</span><div><b>Git</b><small>Checking…</small></div></button><button class="library-link" data-action="library" title="Search every verified function (⌘K)">Verified library <span class="link-arrow">⌕</span></button></div>

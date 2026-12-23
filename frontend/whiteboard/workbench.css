@@ -152,3 +152,5 @@ body[data-theme="dark"] .wb-row { color:#c9cdd6; background-image:linear-gradien
 body[data-theme="dark"] .wb-row:hover { background-color:#2b2840; }
 body[data-theme="dark"] .wb-row.active { background-color:#342f55; color:#d8d0ff; }
 body[data-theme="dark"] .wb-project { color:#9aa1ad; }
+
+.wb-row:focus-visible, .wb-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }

@@ -29,6 +29,7 @@ Date: 2026-11-23
   const RISK_NAME = { shell: 'Command injection', sql_from_text: 'SQL injection', secret_in_code: 'Secret in code', eval: 'Runs text as code', unsafe_html: 'Unsafe HTML', html_injection: 'Unsafe HTML', pickle: 'Unsafe loading', weak_hash: 'Weak hashing', no_verify: 'TLS check turned off', tls_off: 'TLS check turned off', path_traversal: 'Path from user input' }
   // Short query sent to library.rank for each risk, chosen to match verified helpers people would actually swap in.
   const FIX_QUERY = { shell: 'run a shell command safely without shell injection', sql_from_text: 'safely build a SQL query with parameters', secret_in_code: 'read a secret from an environment variable', eval: 'parse JSON safely instead of eval', unsafe_html: 'escape HTML to prevent XSS', html_injection: 'escape HTML to prevent XSS', pickle: 'load JSON or YAML safely', weak_hash: 'hash a password with bcrypt or argon2', no_verify: 'make an HTTPS request with certificate verification', tls_off: 'make an HTTPS request with certificate verification', path_traversal: 'validate a file path stays inside a base directory' }
+  const PIN_NAME = { x: 'place', y: 'place', w: 'size', h: 'size', parent: 'container', preset: 'style' }
   const MAX_CODE = 40
 
   const st = { open: null, apis: false, scan: null, risks: {}, explain: {}, lines: {}, seq: null,
@@ -175,19 +176,23 @@ Date: 2026-11-23
   // ----------------------------------------------------------- Risk scan -----
 
   async function scan() {
+    st.scanError = ''
     try {
       const r = await op('security.scan')
       st.scan = r; st.risks = {}
       for (const w of r.weak_spots || []) (st.risks[w.file] ||= []).push(w)
       if (st.apis) renderApis()
       if (st.open) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : render(st.open)
-    } catch (_) { }
+    } catch (e) {
+      st.scanError = e.message
+      if (st.open && !st.open.startsWith('ep:')) render(st.open)
+    }
   }
 
   // ---------------------------------------------------------- Open panel -----
 
-  function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null }
-  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan) scan(); loadTrace() }
+  function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null; $('#selection-popup')?.classList.remove('show') }
+  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (!st.scan && !st.scanError) scan(); loadTrace() }
 
   /**
    * Input: id (block id or null)
@@ -257,7 +262,7 @@ Date: 2026-11-23
     const kids = Object.values(all).filter(x => x.parent === id)
     const untested = isFolder ? Object.entries(tests()).filter(([k, r]) => r.own && r.status === 'untested' && inside(k, id)).length : 0
     const folders = kids.filter(k => k.kind === 'folder').length, files = kids.length - folders
-    const about = b.meta?.summary || (isFile ? st.explain[b.path] : null)
+    const about = (isFile && st.asked?.[b.path]) || b.meta?.summary || (isFile ? st.explain[b.path] : null)
       || (isFolder ? `A folder with ${[folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' and ') || 'nothing in it yet'}.` : null)
       || (b.kind === 'external' ? `An outside API${usedBy.length ? `, called from ${plural(new Set(usedBy).size, 'place')} in your code` : ' that no code is connected to yet'}.` : null)
     const kind = isFile ? (b.meta?.language || 'file') : (KIND_NAME[b.kind] || b.kind)
@@ -266,13 +271,15 @@ Date: 2026-11-23
         <div class="op-actions"><button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
         <p class="op-about${about ? '' : ' loading'}" id="op-about">${esc(about || (isFile ? 'Reading what this file does…' : `${kind[0].toUpperCase()}${kind.slice(1)} on your whiteboard.`))}</p>
+        ${isFile ? `<button class="op-fix-btn" data-op-explain="${esc(id)}" ${st.explaining === b.path ? 'disabled' : ''}>${st.explaining === b.path ? 'Asking the AI…' : '✦ Explain with AI'}</button>` : ''}
+        ${b.meta?.pinned?.length ? `<div class="op-pin">📌 You set its ${esc(b.meta.pinned.map(f => PIN_NAME[f] || f).filter((f, i, a) => a.indexOf(f) === i).join(', '))}, so the whiteboard AI leaves that alone. <button class="op-fix-btn" data-op-unpin="${esc(id)}">Unpin</button></div>` : ''}
         <div class="op-sec"><h4>Connections</h4>
           <div class="op-label">Uses (${new Set(uses).size})</div>${chips(uses)}
           <div class="op-label">Used by (${new Set(usedBy).size})</div>${chips(usedBy)}
           ${serves.length ? `<div class="op-label">Serves these endpoints (${serves.length})</div>${endpointChips(serves)}` : ''}
           ${calls.length ? `<div class="op-label">Calls these endpoints (${new Set(calls).size})</div>${endpointChips(calls)}` : ''}
           ${isFolder && kids.length ? `<div class="op-label">Inside (${kids.length})</div>${chips(kids.map(k => k.id))}` : ''}</div>
-        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${st.scan ? 'Nothing risky found.' : 'Scanning…'}</div>`}</div>` : ''}
+        ${isFile || isFolder ? `<div class="op-sec"><h4>Risky code <span>${risks.length || ''}</span></h4>${risks.length ? risks.slice(0, 30).map(w => riskRow(w, isFile, b)).join('') + (risks.length > 30 ? `<div class="op-none">+${risks.length - 30} more</div>` : '') : `<div class="op-none">${st.scan ? 'Nothing risky found.' : st.scanError ? `The scan failed: ${esc(st.scanError)} <button class="op-fix-btn" data-op-rescan>Try again</button>` : 'Scanning…'}</div>`}</div>` : ''}
         ${test?.own ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge ${test.status === 'tested' ? 'ok' : ''}">${test.status === 'tested' ? '✓ Tested' : 'No tests'}</span></div>` : isFolder && untested ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge">${plural(untested, 'file')} with no tests</span></div>` : ''}
         ${isFile ? `<div class="op-sec"><h4>What each line does <button class="op-trace-btn" data-op-trace title="Run a pytest file under coverage and mark the lines that didn't run">${st.traceRunning ? 'Tracing…' : (traceFor(b.path) ? '↻ Re-run trace' : '▶ Trace with…')}</button></h4>${traceSummary(b)}<ol class="op-reader" id="op-reader"><li><span class="en">Loading…</span></li></ol></div>` : ''}
       </div>`
@@ -310,9 +317,25 @@ Date: 2026-11-23
 
   async function loadAbout(b) {
     if (b.meta?.summary || st.explain[b.path] !== undefined) return
-    try { st.explain[b.path] = String((await op('code.explain', { target: b.path })).explanation || '').split('\n')[0] }
+    try { st.explain[b.path] = String((await op('code.explain', { target: b.path, ai: false })).explanation || '').split('\n')[0] }
     catch (_) { st.explain[b.path] = '' }
     const el = $('#op-about'); if (el && st.open === b.id) { el.textContent = st.explain[b.path] || 'No description yet.'; el.classList.remove('loading') }
+  }
+
+  /**
+   * Input: id (string)
+   * Output: Promise<void>
+   * Processing: Ask the AI what a file does, only when the person presses the button.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  async function explain(id) {
+    const b = blocks()[id]; if (!b?.path || st.explaining) return
+    st.explaining = b.path; render(id)
+    try { (st.asked ||= {})[b.path] = String((await op('code.explain', { target: b.path })).explanation || '').trim() }
+    catch (e) { wb.toast(e.message, true) }
+    st.explaining = null
+    if (st.open === id) render(id)
   }
 
   async function loadLines(b, line) {
@@ -486,10 +509,13 @@ Date: 2026-11-23
     if (d.opOpen) return focusOn(d.opOpen, Number(d.opLine) || 0)
     if (d.opTrace !== undefined) {
       const guess = st.lastTest || guessTestFor(st.open) || 'tests/'
-      const ans = window.prompt('Trace which test file? (will run under coverage.py)', guess)
-      if (ans) runTrace(ans.trim())
+      const ans = await wb.askText('Trace a test', { label: 'Test file to run under coverage.py', value: guess, ok: 'Run' })
+      if (ans) runTrace(ans)
       return
     }
+    if (d.opRescan !== undefined) { st.scanError = ''; if (st.open) render(st.open); return scan() }
+    if (d.opExplain) return explain(d.opExplain)
+    if (d.opUnpin) { if (await wb.runCommand(`/unpin ${wb.quoteArg(d.opUnpin)}`) && st.open === d.opUnpin) render(d.opUnpin); return }
     if (d.opFix) { e.stopPropagation(); return loadFix(d.opFix, d.opFixKind) }
     if (d.opFixInsert) { e.stopPropagation(); return insertFix(d.opFixEntry, d.opFixInto) }
     if (d.ovCommand) { try { await wb.request('command', { method: 'POST', body: JSON.stringify({ command: d.ovCommand }) }); await wb.refresh(); renderApis(); wb.toast('Done.') } catch (err) { wb.toast(err.message, true) } }
@@ -497,7 +523,7 @@ Date: 2026-11-23
 
   // Esc closes the panel first, then the API diagram; only then does it go up a zoom level.
   window.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || $('#modal')?.open) return
+    if (e.key !== 'Escape' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || wb.layerOpen()) return // whatever is on top closes first
     if (panel.classList.contains('show')) { e.stopImmediatePropagation(); e.preventDefault(); hide() }
     else if (st.apis) { e.stopImmediatePropagation(); e.preventDefault(); setApis(false) }
   }, true)

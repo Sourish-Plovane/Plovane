@@ -80,8 +80,10 @@ Date: 2026-12-21
     const hasBlocks = Object.values(boardBlocks()).some(b => b.kind !== 'agent')
     bar.hidden = !s || !(onFiles || hasBlocks)
     viewport.classList.toggle('ex-has-bar', !bar.hidden)
+    const top = toolbar ? toolbar.offsetTop + toolbar.offsetHeight : 48
+    if (!bar.hidden) bar.style.top = `${top}px`
+    placeFocusBar(top)
     if (bar.hidden) return
-    bar.style.top = `${toolbar ? toolbar.offsetTop + toolbar.offsetHeight : 48}px`
     const drawing = Object.entries(s.defs).filter(([, spec]) => spec.source !== 'group')
     const order = [...FIRST.map(([id]) => id).filter(id => s.defs[id]), ...drawing.map(([id]) => id).filter(id => !SHORT[id])]
     const chip = id => {
@@ -93,10 +95,25 @@ Date: 2026-12-21
     }
     const security = order.filter(id => s.defs[id]?.parent === 'cyber_security')
     const rest = order.filter(id => s.defs[id]?.parent !== 'cyber_security')
-    bar.innerHTML = `<span class="ex-label">${onFiles ? 'Show on your files' : 'Overlays'}</span>`
+    const html = `<span class="ex-label">${onFiles ? 'Show on your files' : 'Overlays'}</span>`
       + (security.length ? `<span class="ex-group" title="Cyber security">${security.map(chip).join('')}</span>` : '')
       + rest.map(chip).join('')
       + `<button class="ex-chip ex-ai" data-ex-suggest ${st.suggesting ? 'disabled' : ''} title="Let Plovane's AI look at this project and design overlays for it">${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button>`
+    if (html !== st.barHTML) { st.barHTML = html; bar.innerHTML = html } // an unchanged bar keeps its buttons, so a click is never lost
+  }
+
+  /**
+   * Input: top (number)
+   * Output: void
+   * Processing: Keep the "Up / where you are" bar just under the toolbar and overlay bar, however many bars are open.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function placeFocusBar(top) {
+    const below = `${top + (bar.hidden ? 0 : bar.offsetHeight) - viewport.offsetTop + 10}px`
+    if (viewport.style.getPropertyValue('--focus-top') === below) return
+    viewport.style.setProperty('--focus-top', below)
+    document.dispatchEvent(new CustomEvent('plovane:bars'))
   }
 
   async function toggle(id) {
@@ -105,7 +122,7 @@ Date: 2026-12-21
   }
 
   async function suggest() {
-    const focus = window.prompt('What should the new overlays help you see? (leave empty to let the AI decide)', '')
+    const focus = await wb.askText('New overlay with AI', { label: 'What should it help you see? Leave empty to let the AI decide.', placeholder: 'e.g. files without tests', ok: 'Design it', allowEmpty: true })
     if (focus === null) return
     st.suggesting = true; renderBar()
     try {
@@ -136,7 +153,7 @@ Date: 2026-12-21
     start.hidden = !empty
     viewport.classList.toggle('ex-empty', !!empty)
     if (!empty) return
-    start.innerHTML = `<div class="ex-card">
+    const html = `<div class="ex-card">
       <header><img src="/whiteboard/plovane-mark.svg" alt=""><div><h2>Start building</h2><p>This whiteboard is empty. Plovane's AI draws each service, file and API call here, with arrows for every call.</p></div></header>
       <ol>
         <li><b>Tell Plovane's AI what to build</b><span>It uses your Claude, DeepSeek or OpenAI key.</span>
@@ -145,6 +162,7 @@ Date: 2026-12-21
           <div class="ex-row"><button class="ex-btn" data-ex-draw ${st.drawing ? 'disabled' : ''} title="Plovane's AI reads your code and draws the parts of the project and the calls between them">${st.drawing ? 'Reading your code…' : '✦ Draw from my code'}</button></div></li>
         <li><b>Your files</b><span>They are in <button class="ex-link" data-ex-files>▤ File explorer</button>, with overlays for vulnerabilities, leaked secrets and more.</span></li>
       </ol></div>`
+    if (html !== st.startHTML) { st.startHTML = html; start.innerHTML = html }
   }
 
   async function drawFromCode() {
@@ -361,18 +379,33 @@ Date: 2026-12-21
   }
 
   function queueDraw() {
+    queueArrows()
+    if (st.barQueued) return
+    st.barQueued = true
+    requestAnimationFrame(() => { st.barQueued = false; renderBar(); renderStart() })
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: While the camera moves, redraw only the arrows, once per frame.
+   * Changed by: Claude Code
+   * Date: 2026-12-22
+   */
+  function queueArrows() {
     if (st.drawQueued) return
     st.drawQueued = true
-    requestAnimationFrame(() => { drawArrows(); renderBar(); renderStart() })
+    requestAnimationFrame(drawArrows)
   }
 
   // Redraw whenever the board redraws (its arrow layer is rewritten each time) or the camera moves.
   const conn = $('#connections')
   if (conn) new MutationObserver(queueDraw).observe(conn, { childList: true, attributes: true })
-  if (world) new MutationObserver(queueDraw).observe(world, { attributes: true, attributeFilter: ['style'] })
+  if (world) new MutationObserver(queueArrows).observe(world, { attributes: true, attributeFilter: ['style'] })
   const blocksHost = $('#blocks')
   if (blocksHost) new MutationObserver(queueDraw).observe(blocksHost, { childList: true })
   window.addEventListener('resize', queueDraw)
+  document.addEventListener('plovane:bars', () => { if (!st.barQueued) queueDraw() })
 
   // ------------------------------------------------------------------ Events -----
 

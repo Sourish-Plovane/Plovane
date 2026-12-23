@@ -203,6 +203,24 @@ Date: 2026-12-12
     return [provider, model].filter(Boolean).join(' · ') || 'Default AI';
   }
 
+  // Input: text (string)
+  // Output: string
+  // Processing: Say what to do about an agent's error instead of showing the raw exception.
+  function plainError(text) {
+    const module = String(text).match(/No module named '([\w.]+)'/);
+    if (module) return `The AI can't run yet: the Python package \`${module[1]}\` is missing. Install it with \`pip install ${module[1]}\` where Plovane runs, then start Plovane again.`;
+    return String(text).replace(/\b[A-Z]\w*(?:Error|Exception): /, '');
+  }
+
+  // Input: name (string)
+  // Output: boolean
+  // Processing: Whether Plovane runs this agent with a provider that has no key yet.
+  function needsKey(name) {
+    const agent = agentMap()[name] || {};
+    const provider = (wb.providers || []).find(p => p.provider === agent.provider);
+    return agent.connection === 'api' && Boolean(provider) && !provider.configured;
+  }
+
   // Input: name (string), event (object), labelled (boolean)
   // Output: string
   // Processing: One chat event as HTML; in All, each line says who it is from or for.
@@ -214,7 +232,7 @@ Date: 2026-12-12
         ? `<details class="dc-commands"><summary>${event.commands.length} command${event.commands.length === 1 ? '' : 's'}</summary><pre>${esc(event.commands.join('\n'))}</pre></details>` : '';
       return `<div class="dc-row">${labelled ? avatar(name) : ''}<div class="chat-msg chat-agent">${who}${window.PlovaneMarkdown ? `<div class="dc-md">${window.PlovaneMarkdown.render(event.text)}</div>` : format(event.text)}${list}</div></div>`;
     }
-    if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(event.text)}</div>`;
+    if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(plainError(event.text))}${event.key ? ' <button type="button" data-dc="keys">Add a key…</button>' : ''}</div>`;
     if (event.role === 'tool') {
       const state = event.needs_confirmation ? 'wait' : event.ok ? 'ok' : 'fail';
       const mark = { ok: '✓', fail: '✕', wait: '⏸' }[state];
@@ -233,8 +251,8 @@ Date: 2026-12-12
   function renderTabs() {
     const tab = (key, label, closable) => {
       const busy = key !== ALL && convo(key).running ? '<i class="dc-busy" title="Working"></i>' : '';
-      return `<button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
-        ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}${closable ? `<i class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</i>` : ''}</button>`;
+      return `<span class="dc-tabwrap"><button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
+        ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}</button>${closable ? `<button type="button" class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</button>` : ''}</span>`;
     };
     $('.dc-tabs', root).innerHTML = tab(ALL, 'All', false) + tab(WHITEBOARD, 'Whiteboard', false) +
       ui.tabs.map(name => tab(name, name, true)).join('');
@@ -368,13 +386,15 @@ Date: 2026-12-12
   // Input: none
   // Output: void
   // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
-  const MIN_BOARD = 160; // px of whiteboard always left above the chat and prompt
+  const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
   function size() {
     const style = document.documentElement.style;
     const closed = dock.classList.contains('closed');
     // The prompt box must always stay on screen: the chat history gives up height first in a short window.
     const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
-    const room = innerHeight - 58 - prompt - MIN_BOARD;
+    const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
+    let room = innerHeight - 58 - prompt - bars - MIN_BOARD;
+    if (room < 110) room = BAR;  // too short to read: show only the tab bar
     const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
     style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${ui.open ? height : BAR}px` : '0px');
@@ -553,12 +573,26 @@ Date: 2026-12-12
     }
   }
 
+  // Input: name (string), text (string), typed (string)
+  // Output: Promise<void>
+  // Processing: Send what was typed to an agent; when it cannot answer now, say why and leave the text in the box.
+  async function deliver(name, text, typed) {
+    const c = convo(name);
+    if (c.running || c.sending) { note(name, `${name} is still answering. Your message is still in the box; send it when it finishes.`); return; }
+    c.sending = true;
+    try {
+      if (needsKey(name)) await wb.loadProviders();  // it may have been added elsewhere
+      if (needsKey(name)) { note(name, `${name} can't answer yet: it has no ${PROVIDERS[agentMap()[name].provider] || 'AI'} key.`, { key: true }); return; }
+      if (input.value.trim() === typed) { input.value = ''; input.dispatchEvent(new Event('input')); }
+      await sendTo(name, text);
+    } finally { c.sending = false; }
+  }
+
   // Input: name (string), text (string)
   // Output: Promise<void>
   // Processing: Send one agent a message and start polling for its reply.
   async function sendTo(name, text) {
     const c = convo(name);
-    if (c.running) { note(name, `${name} is still answering. Wait for it to finish.`); return; }
     if (!c.loaded) await poll(name);
     try {
       apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'POST', body: JSON.stringify({ message: text }) }));
@@ -571,8 +605,8 @@ Date: 2026-12-12
   // Input: name (string), text (string)
   // Output: void
   // Processing: Show an error line in one conversation (kept only in this browser).
-  function note(name, text) {
-    convo(name).events.push({ role: 'error', text, at: new Date().toISOString() });
+  function note(name, text, extra = {}) {
+    convo(name).events.push({ role: 'error', text, at: new Date().toISOString(), ...extra });
     redraw();
   }
 
@@ -598,6 +632,8 @@ Date: 2026-12-12
   document.addEventListener('plovane:prompt', ({ detail }) => {
     const at = new Date().toISOString();
     const add = event => whiteboard.events.push({ at, ...event });
+    // Confirmed in the dialog or here: the other Confirm button goes away.
+    if (detail.status === 'done' && detail.run_id) whiteboard.events.forEach(e => { if (e.run_id === detail.run_id) Object.assign(e, { needs_confirmation: false, ok: true, run_id: null }); });
     if (detail.status === 'sent') { add({ role: 'user', text: detail.prompt }); whiteboard.running = true; }
     else if (detail.status === 'done') { add({ role: 'assistant', text: detail.text, commands: detail.commands }); whiteboard.running = false; }
     else if (detail.status === 'needs_confirmation') {
@@ -619,18 +655,20 @@ Date: 2026-12-12
   function intercept(event) {
     const text = input.value.trim();
     if (!text) return;
+    if (event.type === 'keydown' && $('#autocomplete .active') && !$('#autocomplete').hidden) return;  // Enter picks the highlighted suggestion
     const routed = route(text);
     if (!routed || (routed.to === WHITEBOARD && !routed.prefixed)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     $('#autocomplete').hidden = true;
     if (routed.unknown) { note(ui.active === ALL ? WHITEBOARD : ui.active, `No agent called ${routed.unknown}. /agent add ${routed.unknown} places one.`); return; }
+    if (routed.text && routed.to !== WHITEBOARD) { ui.open = true; deliver(routed.to, routed.text, text); render(); return; }
+    if (routed.text && wb.planning) { note(WHITEBOARD, 'The whiteboard AI is still working. Your message is still in the box; send it when it finishes.'); return; }
     input.value = '';
     input.dispatchEvent(new Event('input'));
     if (!routed.text) { show(routed.to); input.focus(); return; }  // "/name" alone opens its tab
     ui.open = true;
-    if (routed.to === WHITEBOARD) wb.plan(routed.text);
-    else sendTo(routed.to, routed.text);
+    wb.plan(routed.text);
     render();
   }
   // Capture phase, so this runs before whiteboard.js treats the text as a command or a planner prompt.
@@ -650,7 +688,7 @@ Date: 2026-12-12
     if (!names.length) return;
     $$('.dc-suggest', box).forEach(n => n.remove());
     box.insertAdjacentHTML('afterbegin', names.map(n => `<button class="dc-suggest" data-example="/${esc(n)} "><span>/${esc(n)} <small>${n === WHITEBOARD ? 'Change the drawing' : `Talk to ${esc(n)} · ${esc(runsOn(n))}`}</small></span><small>↵</small></button>`).join(''));
-    $$('.dc-suggest', box).forEach(b => { b.onclick = () => { input.value = b.dataset.example; box.hidden = true; renderTarget(); input.focus(); }; });
+    $$('.dc-suggest', box).forEach(b => { b.onclick = e => { e.stopPropagation(); input.value = b.dataset.example; box.hidden = true; renderTarget(); input.focus(); }; });
     box.hidden = false;
   });
 
@@ -726,6 +764,7 @@ Date: 2026-12-12
     else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
     else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);
     else if (action === 'grant') wb.runCommand(`/agent grant ${wb.quoteArg(ui.active)} . --mode read-write`);
+    else if (action === 'keys') wb.showConnections();
     else if (action === 'new-agent' && studio().newAgent) studio().newAgent();
     else if (action === 'add-tab') {
       const box = e.target.closest('[data-dc]').getBoundingClientRect();
@@ -754,6 +793,8 @@ Date: 2026-12-12
     if (name) show(name);
   });
   $('#provider-select')?.addEventListener('change', redraw);
+  // An agent's bubble dropped on the prompt panel (agent-studio.js): write to that agent.
+  window.addEventListener('plovane:address-agent', ({ detail }) => { if (agentMap()[detail.agent]) address(detail.agent); });
 
   // -- Keeping current ----------------------------------------------------------
 
@@ -774,5 +815,11 @@ Date: 2026-12-12
   mount();
   render();
   const boot = setInterval(() => { if (!wb.board) return; clearInterval(boot); sync(); }, 200);
-  setInterval(sync, 3000);
+  // Live events say when an agent did something; the slow check covers what they miss. Hidden tabs stay quiet.
+  let soon = null;
+  document.addEventListener('plovane:event', ({ detail }) => { if (detail.kind !== 'agent') return; clearTimeout(soon); soon = setTimeout(sync, 400); });
+  let ticks = 0;
+  setInterval(() => { if (!document.hidden && (!wb.live || ++ticks % 5 === 0)) sync(); }, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  document.addEventListener('plovane:bars', size);
 })();

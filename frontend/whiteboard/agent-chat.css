@@ -130,15 +130,19 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
 .dc-tab:hover { background:#f0f1f5; color:var(--ink); }
 .dc-tab.active { background:var(--accent-soft); color:var(--accent); font-weight:600; }
 .dc-tab .dc-avatar { width:15px; height:15px; font-size:7px; }
+.dc-tabwrap { display:flex; align-items:center; flex-shrink:0; }
 .dc-close {
-    font-style:normal;
-    margin:0 -3px 0 1px;
+    border:0;
+    background:none;
+    font-size:11px;
+    line-height:1.4;
+    margin:0 2px 0 -5px;
     padding:0 3px;
     border-radius:4px;
     color:#a2a7b2;
     opacity:0;
 }
-.dc-tab:hover .dc-close, .dc-tab.active .dc-close { opacity:1; }
+.dc-tabwrap:hover .dc-close, .dc-tab.active + .dc-close, .dc-close:focus-visible { opacity:1; }
 .dc-close:hover { background:#20242c14; color:var(--ink); }
 .dc-busy {
     width:6px;

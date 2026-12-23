@@ -103,7 +103,7 @@ Date: 2026-12-20
       ${r.needs?.length ? `<div class="lib-warn"><b>Needs code from ${esc(r.repo || 'its project')}</b> It imports other files of its original project, so a copy alone will not run until you bring those in or rewrite these lines:<code>${r.needs.map(esc).join('<br>')}</code></div>` : ''}
       <pre class="lib-code"><code>Loading…</code></pre>
       <div class="lib-insert"><label>Insert into <input name="into" value="${esc(defaultInto())}" placeholder="folder, e.g. src/utils" spellcheck="false"></label>
-        <div class="lib-actions"><button data-lib="copy" class="secondary">Copy code</button><button data-lib="insert">Insert ↵</button></div>
+        <div class="lib-actions"><button data-lib="copy" class="secondary">Copy code</button><button data-lib="insert">Insert</button></div>
         <small>Copies the exact tested code into the project, with its licence and source.</small></div>`
     try {
       const full = await op('library.show', { entry: r.block_id })
@@ -130,7 +130,9 @@ Date: 2026-12-20
     return localStorage.getItem('plovane-lib-into') || 'lib'
   }
   async function insert() {
-    const r = st.rows[st.selected]; if (!r) return
+    const r = st.rows[st.selected]; if (!r || st.inserting) return
+    const button = $('[data-lib=insert]', detail)
+    st.inserting = true; if (button) { button.disabled = true; button.textContent = 'Inserting…' }
     const into = ($('input[name=into]', detail)?.value || '').trim().replace(/^\/+/, '') || 'lib'
     localStorage.setItem('plovane-lib-into', into)
     try {
@@ -138,6 +140,7 @@ Date: 2026-12-20
       wb.toast(`Inserted ${r.name} into ${done.file}`)
       close(); await wb.refresh?.()
     } catch (e) { wb.toast(e.message, true) }
+    finally { st.inserting = false; if (button) { button.disabled = false; button.textContent = 'Insert' } }
   }
   async function copy() {
     const code = st.detail?.code; if (!code) return
@@ -161,7 +164,7 @@ Date: 2026-12-20
     if (e.key === 'Escape') { e.preventDefault(); close() }
     else if (e.key === 'ArrowDown') { e.preventDefault(); select(st.selected + 1) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); select(st.selected - 1) }
-    else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (st.rows.length) insert(); else meaning() }
+    else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (st.rows.length) { select(st.selected); $('input[name=into]', detail)?.focus() } else meaning() } // Enter only picks; Insert writes the file
     e.stopPropagation()
   })
   sheet.addEventListener('click', e => {
