@@ -209,4 +209,23 @@ assert.equal(pathTail('a/b/c/d.py', 'x/y/z.py'), 'a/b/c/d.py');
 assert.equal(pathTail('', 'a/b/c'), '');
 assert.equal(pathTail('kotlin', undefined), 'kotlin');
 
+// A lead word most of the level's file names share (test_) names none of them: test_plc.py counts plc as a whole word.
+const leadNames = nameGroups([
+  { paths: ['test_outside_apis.py', 'test_overlays.py', 'test_own_model.py', 'test_plc.py'] },
+  { paths: ['test_board_ai.py', 'test_board_file.py', 'test_board_sync.py'] },
+  { paths: ['test_nested_sketch.py', 'test_nested_view.py', 'test_sketch.py'] }]);
+assert.ok(!/test/i.test(leadNames.join(' ')), `lead word left out: ${leadNames}`);
+assert.match(leadNames[0], /^(Overlays|Plc)\b/i);   // whole file names (overlays, plc) before parts of names (outside apis)
+// A word every sibling's summaries mention (but only one group's paths) still names that group.
+const said = nameGroups([
+  { paths: ['test_whiteboard_engine.py', 'test_whiteboard_live.py', 'test_whiteboard_ops.py'], summaries: ['Tests the whiteboard engine', '', ''] },
+  { paths: ['test_board_ai.py', 'test_board_file.py', 'test_sketch.py'], summaries: ['Tests the whiteboard AI', '', ''] },
+  { paths: ['test_nested_a.py', 'test_nested_b.py', 'test_trace.py'], summaries: ['Tests nested whiteboard views', '', ''] }]);
+assert.equal(said[0], 'Whiteboard');
+// listName: the lead word goes, a word most names carry names them alone, a group's name among files leads.
+assert.equal(listName(['workbench.css', 'workbench.js', 'zoom-blend.js']), 'Workbench');
+assert.equal(listName(['test_secret_store.py', 'test_tasks.py', 'test_trace.py', 'Whiteboard', 'test_zoom_detail.py']), 'Whiteboard & tasks');
+assert.equal(listName(['Makefile', 'build.py', 'deploy.py']), 'Makefile & build');
+assert.equal(listName(['agent_chat.py', 'board.py']), 'Agent chat & board');   // two names, nothing shared: as before
+
 console.log('naming.js ok');

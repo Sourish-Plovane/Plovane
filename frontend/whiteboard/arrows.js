@@ -199,15 +199,17 @@ Date: 2026-12-22
    * Input: text (string: an arrow's label, such as "15 imports · 3 back")
    * Output: string
    * Processing: The short form of a label for an arrow with no room for the full one: each part keeps its count
-   *   ("15 imports · 3 back" -> "15 · 3", "3 calls" -> "3"); a part with no count keeps its first word, cut to 10
-   *   letters ("POST /api/v1/recommendations" -> "POST…"). The full label shows on hover.
+   *   ("15 imports · 3 back" -> "15 · 3", "3 calls" -> "3"); an API route keeps its verb ("POST /api/v1/recommendations"
+   *   -> "POST…"); any other part stays whole ("web module" cut to "web…" told nothing), so a label with no short form
+   *   waits for a hover when its full form has no room. The full label shows on hover.
    */
   function shortLabel(text) {
     return String(text).split(' · ').map(part => {
       const n = part.trim().match(/^\d[\d,.]*[kKmM]?/);
       if (n) return n[0];
+      // An API route keeps its verb ("POST…"); any other word alone ("web…" for "web module") says nothing: no short form.
       const w = part.trim().split(/\s+/)[0] || '';
-      return (w.length > 10 ? w.slice(0, 9) : w) + (w.length > 10 || part.trim() !== w ? '…' : '');
+      return /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|WS)$/i.test(w) && part.trim() !== w ? `${w}…` : part.trim();
     }).join(' · ');
   }
 

@@ -72,6 +72,23 @@ const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const edges = [['a', 'c'], ['b', 'd'], ['c', 'e'], ['d', 'e'], ['a', 'f'], ['f', 'g'], ['b', 'g'], ['h', 'a']];
 assert.deepEqual(place(ids, edges, box), place(ids.slice(), edges.map(e => e.slice()), { ...box }));
 
+// A level with arrows leaves them room: neighbouring cards are at least 0.07 x the box's short side apart (the old
+// grid's 0.035 left ~15px on screen, arrows hugging both borders).
+{
+  const ids7 = ['a', 'b', 'c', 'd', 'e', 'f', 'g'], e7 = [['b', 'a'], ['b', 'c'], ['b', 'd'], ['d', 'e'], ['f', 'e'], ['g', 'd']];
+  const R = place(ids7, e7, box), want = Math.min(box.w, box.h) * 0.07;
+  checkInside(R, box);
+  for (let i = 0; i < R.length; i++) for (let j = 0; j < R.length; j++) {
+    if (i === j) continue;
+    const a = R[i], c = R[j], sameRow = Math.abs(a.y - c.y) < 1e-6, sameCol = Math.abs(a.x - c.x) < 1e-6;
+    if (sameRow && c.x > a.x) assert.ok(c.x - (a.x + a.w) >= want - 1e-6, 'cards in a row keep the arrow gap');
+    if (sameCol && c.y > a.y) assert.ok(c.y - (a.y + a.h) >= want - 1e-6, 'cards in a column keep the arrow gap');
+  }
+  // A caller's own gap still wins (sections.js passes one for the diagram).
+  const own = place(['a', 'b'], [['a', 'b']], { x: 0, y: 0, w: 1000, h: 200 }, { pad: 0, gap: 10 });
+  assert.ok(Math.abs(Math.abs(own[1].x - own[0].x) - own[0].w - 10) < 1e-6 || Math.abs(Math.abs(own[1].y - own[0].y) - own[0].h - 10) < 1e-6, 'opts.gap is kept');
+}
+
 // Cycles: a ring, 2-cycles and self-loops still place every card, without overlaps, deterministically.
 const ring = ['p', 'q', 'r', 's', 't'], ringEdges = [['p', 'q'], ['q', 'r'], ['r', 's'], ['s', 't'], ['t', 'p'], ['q', 'p'], ['r', 'r']];
 const placed = place(ring, ringEdges, box);

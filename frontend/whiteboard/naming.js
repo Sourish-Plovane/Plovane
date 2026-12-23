@@ -14,6 +14,10 @@ Processing: Every path is cut into words (folders, then the file name without it
   CamelCase with acronyms splits with the acronyms shown in capitals (XMLParser -> XML parser) and a vendor prefix
   (NS, UI, RCT, RNC, EX, ABI49_0_0, or one most of the level's files share) is dropped: RNCSafeAreaView -> Safe area view.
   A card line that is only a deep path keeps its last two parts (pathTail: …/notifications/service).
+  A word most of the level's file names start with (test_ in a tests folder) is left out of them, so test_plc.py is
+  named by plc as a whole word; only words every sibling carries on a path (not just in a summary) count for nothing.
+  listName leaves that lead word out too, names files by a word most of them carry (workbench.css, workbench.js,
+  zoom-blend.js -> "Workbench") and lets a group's name among file names lead ("Whiteboard & tasks").
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
@@ -106,14 +110,26 @@ Date: 2026-12-22
   // Input: word (string)  Output: boolean  Processing: Whether a word can name something (not a stopword, number or single letter).
   const meaningful = word => word.length >= 2 && !/^\d+$/.test(word) && !STOPWORDS.has(word) && !STOPWORDS.has(stem(word));
 
-  // Input: path (string)  Output: {folders: string[], file: string[]}  Processing: The words of a path's folders and of its file name (extensions dropped).
-  function pathWords(path, learned) {
+  // Input: path (string), learned (vendor prefixes), lead (string, optional)  Output: {folders: string[], file: string[]}
+  //   Processing: The words of a path's folders and of its file name (extensions dropped); a lead word most of the
+  //   level's file names start with (test_ in a tests folder, see learnLead) is left out while the name has others.
+  function pathWords(path, learned, lead) {
     // A version is not a word: ts5.6 and python3.11 are named by their letters, never "ts5" cut from "ts5.6".
     const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean).map(p => p.replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1'));
     const name = (parts.pop() || '').replace(/^\.+/, '');
     const bare = name.includes('.') ? name.slice(0, name.indexOf('.')) || name : name;
     const drop = learned || true;
-    return { folders: parts.flatMap(p => words(p, drop)).filter(meaningful), file: words(bare, drop).filter(meaningful) };
+    const file = words(bare, drop).filter(meaningful);
+    return { folders: parts.flatMap(p => words(p, drop)).filter(meaningful), file: lead && file.length > 1 && stem(file[0]) === lead ? file.slice(1) : file };
+  }
+  // Input: paths (string[]), learned (vendor prefixes)  Output: string  Processing: The word (stem) that leads most of the
+  //   file names (at least 3 and more than half): test_plc.py, test_overlays.py, test_trace.py -> test. It says what
+  //   kind of file every one is, so it names none of them and must not make plc.py a part of a longer name.
+  function learnLead(paths, learned) {
+    const counts = new Map();
+    (paths || []).forEach(p => { const f = pathWords(p, learned).file; if (f.length > 1) counts.set(stem(f[0]), (counts.get(stem(f[0])) || 0) + 1) });
+    const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] >= 3 && best[1] > (paths || []).length / 2 ? best[0] : '';
   }
 
   // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js and utils.py name nothing).
@@ -199,7 +215,34 @@ Date: 2026-12-22
         return phrase[0].toUpperCase() + phrase.slice(1);
       }
     }
-    return fit(list.map(x => x.ws.join(' ')));
+    // A word most names start with (test_ in a tests folder) says what kind each is, not what it is about: left out
+    // while a name has other words. A word most names carry names them alone; else a group's name among file names
+    // (it speaks for several files), or a word some names carry, leads, before the names that lack it, the shortest
+    // first: "Whiteboard & tasks" for a Whiteboard group beside test_secret_store.py, test_tasks.py, test_trace.py.
+    const leads = new Map();
+    list.forEach(x => { if (x.ws.length > 1) leads.set(stem(x.ws[0]), (leads.get(stem(x.ws[0])) || 0) + 1) });
+    const lead = [...leads].find(([, c]) => c >= 3 && c > list.length / 2);
+    const own = lead ? list.map(x => x.ws.length > 1 && stem(x.ws[0]) === lead[0] ? { ...x, ws: x.ws.slice(1) } : x) : list;
+    const counts = new Map();
+    own.forEach(x => new Set(x.ws.filter(meaningful).map(stem)).forEach(k => counts.set(k, (counts.get(k) || 0) + 1)));
+    const common = [...counts].filter(([, c]) => c >= 2 && c < own.length).sort((a, b) => b[1] - a[1])[0];
+    if (common && own.length >= 3) {
+      // Carried by most names, the word alone names them (workbench.css, workbench.js, zoom-blend.js -> "Workbench").
+      const forms = own.flatMap(x => x.ws.filter(v => stem(v) === common[0])), word = forms.find(v => v !== common[0] && v.endsWith('s')) || forms[0];
+      if (common[1] > own.length / 2) return fit([word]);
+    }
+    // A group's name: capitalised, no extension, not a file (Makefile), among two or more file names with extensions.
+    const groups = own.filter(x => /^[A-Z][a-z]/.test(x.raw) && !x.raw.includes('.') && !WHOLE.has(x.raw.toLowerCase()) && !/^(readme|license|licence|changelog|notice|authors|copying)$/i.test(x.raw));
+    if (groups.length === 1 && own.filter(x => x.raw.includes('.')).length >= 2) {
+      const rest = own.filter(x => x !== groups[0]).sort((a, b) => a.ws.length - b.ws.length);
+      return fit([groups[0].ws.join(' '), ...rest.map(x => x.ws.join(' '))]);
+    }
+    if (common && own.length >= 3) {
+      const forms = own.flatMap(x => x.ws.filter(v => stem(v) === common[0])), word = forms.find(v => v !== common[0] && v.endsWith('s')) || forms[0];
+      const rest = own.filter(x => !x.ws.some(v => stem(v) === common[0])).sort((a, b) => a.ws.length - b.ws.length);
+      return fit([word, ...rest.map(x => x.ws.join(' '))]);
+    }
+    return fit([...new Set(own.map(x => x.ws.join(' ')))]);
   }
 
   /*
@@ -210,7 +253,7 @@ Date: 2026-12-22
    *   summary counts only when the group holds nothing else. forms counts the spellings seen, so the
    *   name shows "sessions" when the files say sessions.
    */
-  function termWeights(group, learned) {
+  function termWeights(group, learned, lead) {
     const paths = (group && group.paths) || [], summaries = (group && group.summaries) || [];
     const weights = new Map(), forms = new Map(), carried = [];
     const size = Math.max(1, paths.length);
@@ -225,7 +268,7 @@ Date: 2026-12-22
         if (!forms.has(key)) forms.set(key, new Map());
         forms.get(key).set(word, (forms.get(key).get(word) || 0) + 1);
       };
-      const { folders, file } = pathWords(path, learned);
+      const { folders, file } = pathWords(path, learned, lead);
       folders.forEach(w => add(w, FOLDER_WEIGHT));
       file.forEach(w => add(w, file.length > 1 ? FILE_WEIGHT * PART_WEIGHT : FILE_WEIGHT));
       carried.push(new Set(best.keys()));   // a name speaks for a file when its path says so (summaries only rank words)
@@ -257,14 +300,19 @@ Date: 2026-12-22
     try { return nameGroupsOf(groups, avoid, learned) } finally { seenUpper = prev }
   }
   function nameGroupsOf(groups, avoid, learned) {
-    const list = (groups || []).map(g => termWeights(g, learned));
+    const lead = learnLead((groups || []).flatMap(g => (g && g.paths) || []), learned);
+    const list = (groups || []).map(g => termWeights(g, learned, lead));
     const df = new Map();
     list.forEach(g => g.weights.forEach((w, key) => { if (w > 0) df.set(key, (df.get(key) || 0) + 1) }));
+    // How many groups carry a word on a file's path (not only in summaries): "whiteboard" said in some summary of every
+    // group of a whiteboard's tests still names the one group whose files are test_whiteboard_*.
+    const pathDf = new Map();
+    list.forEach(g => new Set(g.carried.flatMap(c => [...c])).forEach(key => pathDf.set(key, (pathDf.get(key) || 0) + 1)));
     const n = list.length;
     const ranked = list.map(g => [...g.weights].map(([key, tf]) => {
       const idf = n > 1 ? Math.log(1 + n / df.get(key)) / Math.log(1 + n) : 1;   // 1 for a word only this group has
-      // A word every one of three or more siblings carries (test in a tests folder) sets none of them apart.
-      return [key, n >= 3 && df.get(key) === n ? 0 : tf * idf];
+      // A word every one of three or more siblings carries on a path (test in a tests folder) sets none of them apart.
+      return [key, n >= 3 && pathDf.get(key) === n ? 0 : tf * idf];
     }).filter(([, score]) => score > 0.05).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
       // Words a file's path carries name the group; words only summaries carry ("plain English") rank below them all,
       // and name it only when no path word sets it apart.
@@ -283,12 +331,12 @@ Date: 2026-12-22
     // files carry one of them. When no words do: the group's common folder, else (two or three files) the files
     // themselves ("App & theme"), else the words that cover the most.
     const majority = g => Math.floor(g.size / 2) + 1;
-    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p, learned).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
+    const stemsOf = i => (groups[i].paths || []).map(p => { const f = pathWords(p, learned, lead).file; return f.length ? f.join(' ') : String(p).split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0] });
     // A one-word name whose word always comes with another in the same file names (dismissNotificationAsync,
     // DismissAllNotificationsAsync) takes that word too, as a phrase in the files' order: "Dismiss notifications".
     const shared = (i, key) => {
       const g = list[i], top = ranked[i][0][1];
-      const named = (groups[i].paths || []).map(p => pathWords(p, learned).file.map(stem)).filter(f => f.includes(key));
+      const named = (groups[i].paths || []).map(p => pathWords(p, learned, lead).file.map(stem)).filter(f => f.includes(key));
       if (named.length < 2) return '';
       const next = ranked[i].find(([k, sc]) => k !== key && sc >= top * KEEP_RATIO && named.every(f => f.includes(k)));
       if (!next) return '';

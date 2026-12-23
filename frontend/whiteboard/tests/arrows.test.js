@@ -135,7 +135,9 @@ assert.equal(distToPath([3, 4], [[0, 0], [10, 0]]), 4);
 assert.equal(shortLabel('15 imports · 3 back'), '15 · 3');
 assert.equal(shortLabel('3 calls'), '3');
 assert.equal(shortLabel('POST /api/v1/recommendations'), 'POST…');
-assert.equal(shortLabel('health and project calls'), 'health…');
+assert.equal(shortLabel('health and project calls'), 'health and project calls');
+assert.equal(shortLabel('web module'), 'web module', 'a lone first word ("web…") says nothing: no short form');
+assert.equal(shortLabel('4 calls · admits entries'), '4 · admits entries');
 // The only free stretch of the line is short: the full label would have to sit on a card; the title band forbids the
 // card's top, so the short label goes on the free stretch.
 const tcard = { x: 100, y: 0, w: 200, h: 100 };

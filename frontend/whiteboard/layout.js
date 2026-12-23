@@ -141,12 +141,15 @@ Date: 2026-12-22
   }
 
   /**
-   * Input: box ({x, y, w, h}), opts ({pad?, gap?})
+   * Input: box ({x, y, w, h}), opts ({pad?, gap?, arrows?: boolean})
    * Output: {pad, gap, W, H}
-   * Processing: The margins the old grid used (so cards keep their size and spacing), unless opts sets them.
+   * Processing: The margins the old grid used (so cards keep their size), unless opts sets them; with arrows the gap
+   *   is doubled so routed arrows have room beside the cards.
    */
   function frameOf(box, opts) {
-    const m = Math.min(box.w, box.h), pad = opts && opts.pad != null ? opts.pad : m * 0.05, gap = opts && opts.gap != null ? opts.gap : m * 0.035;
+    // A level with arrows gets twice the old grid's gap (unless opts sets one): its arrows are routed through the gaps,
+    // and at 0.035 they ran ~15px wide on screen, the lines and heads hugging both cards' borders.
+    const m = Math.min(box.w, box.h), pad = opts && opts.pad != null ? opts.pad : m * 0.05, gap = opts && opts.gap != null ? opts.gap : m * (opts && opts.arrows ? 0.07 : 0.035);
     return { pad, gap, W: box.w - 2 * pad, H: box.h - 2 * pad };
   }
 
@@ -283,7 +286,7 @@ Date: 2026-12-22
     const n = ids.length;
     if (!n) return [];
     const ratio = (opts && opts.ratio) || 1.6, sweeps = (opts && opts.sweeps) || 4;
-    const g = indexGraph(ids, edges), layer = rank(n, g.edges), L = Math.max(...layer) + 1, f = frameOf(box, opts);
+    const g = indexGraph(ids, edges), layer = rank(n, g.edges), L = Math.max(...layer) + 1, f = frameOf(box, { ...opts, arrows: g.edges.length > 0 });
     const bands = Array.from({ length: L }, () => []);
     for (let v = 0; v < n; v++) bands[layer[v]].push(v);
     const sizes = bands.map(b => b.length), widest = Math.max(...sizes), shapes = [], seen = new Set();
