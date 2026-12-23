@@ -10,7 +10,8 @@ Processing: The top of a project under the Files base (no diagram, folders below
   wide window reflows into wider rows (a smaller density) and fills it, instead of a narrow column with blank sides.
   A run of one-folder folders is folded into one named by the run; a section header's small print is worded to fit;
   a title that would be cut takes width from neighbours with room to spare. A long word in a card summary gets
-  break chances at its camel-case humps and underscores.
+  break chances at its camel-case humps and underscores. The File explorer's top keeps to 12 cards (real folders as
+  lists past that) and is the same whether the tab or only the data says it is the File explorer.
 Run: node frontend/whiteboard/tests/sections.test.js
 Changed by: Claude
 Date: 2026-12-22
@@ -259,6 +260,39 @@ assert.match(rule('.part-card > small'), /margin:\s*0 [\d.]+em [\d.]+em/);
   assert.ok(ws[2] > 200 && ws[0] >= 150 && ws[1] >= 150, `the long name gets width: ${Array.from(ws)}`);
   assert.deepEqual(Array.from(S.giveRoom(['a', 'b'], [200, 200], 150, 10)), [200, 200], 'all fit: unchanged');
   assert.deepEqual(Array.from(S.moveRoom([300, 0], [200, 200], [300, 190])), [210, 190], 'only what there is to spare moves');
+}
+
+// The File explorer's top is the same whichever way the page got there, and never more than 12 cards. Plovane's own
+// copy drew 41 (every top folder's own entries) once the tab and the File explorer's data agreed, and 12 when the
+// data was drawn while the tab still read as another board (the explorer rule was taken from the tab, not the data).
+{
+  // Plovane's shape: big top folders (6 to 12 entries each), two small ones and a few loose files.
+  const plovane = [...folder('backend', 9), ...folder('frontend', 10), ...folder('ml', 12), ...folder('cli', 6), ...folder('docs', 7),
+    ...folder('spec', 2), ...folder('supabase', 1), ...['README.md', 'conftest.py', 'Log.md', 'package.json'].map(id => ({ id, kind: 'file', name: id, parent: null }))];
+  const FE = 'whiteboards/files.plo';
+  // Input: plo (the tab), file (the board the data came from)  Output: the layout  Processing: The top as drawn then.
+  const draw = (plo, file) => {
+    const window = { PlovaneWhiteboard: { plo, FILE_EXPLORER: FE, board: { file, bases: { view: { spec: { top: 'flow', bottom: 'parts' } }, hidden: [] } } } };
+    const context = { window, document: { getElementById: () => null, addEventListener() {} } };
+    vm.createContext(context); vm.runInContext(SRC, context);
+    return window.PlovaneSections.layout(plovane.filter(b => !b.parent), FRAME, INNER, { ...helpers(plovane), fit: fitter }, []);
+  };
+  const ids = o => Array.from(o.cards, c => c.id).join(',');
+  const base = draw(FE, FE);
+  assert.ok(base.cards.length <= 12, `File explorer top keeps to 12 cards: ${base.cards.length} (${ids(base)})`);
+  for (const f of ['backend', 'frontend', 'ml', 'cli', 'docs']) assert.match(base.html, new RegExp(`data-section="section-${f}"|whole-card" data-block="${f}"`), `${f} keeps its section (or its list card)`);
+  assert.ok(!base.cards.some(c => /^g:(backend|frontend|ml|cli|docs):/.test(c.id)), `real folders, not topic groups made of them: ${ids(base)}`);
+  assert.equal(ids(draw(FE, FE)), ids(base), 'same top on every draw');
+  // The data says which board it is: the same top while the tab still reads as the main board (the race) or before
+  // the data names its board (only the tab then).
+  assert.equal(ids(draw('whiteboard.plo', FE)), ids(base), 'File explorer data under a tab not yet switched draws the File explorer top');
+  assert.equal(ids(draw(FE, undefined)), ids(base), 'data that does not name its board: the tab decides');
+  // The main board's data under the File explorer tab is drawn by the main board's rules, as under its own tab.
+  assert.equal(ids(draw(FE, 'whiteboard.plo')), ids(draw('whiteboard.plo', 'whiteboard.plo')), 'main board data keeps its own rules');
+  // A small project's File explorer still shows its folders' own entries (nothing over 12 to cut).
+  const small = [...folder('src', 6), ...folder('lib', 4, 'src'), { id: 'x.md', kind: 'file', name: 'x.md', parent: null }];
+  const sm = load(FILES, [], { plo: FE }).layout(small.filter(b => !b.parent), FRAME, INNER, { ...helpers(small), fit: fitter }, []);
+  assert.ok(sm.cards.length <= 12 && sm.cards.some(c => c.id === 'src-f0'), `a small File explorer mirrors its folders: ${ids(sm)}`);
 }
 
 console.log('sections.js ok');

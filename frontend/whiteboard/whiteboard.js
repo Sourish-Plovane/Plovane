@@ -1098,7 +1098,19 @@ Date: 2026-11-14
     if(!list.length){note?.remove();return}if(!note){note=document.createElement('span');note.id='hidden-build-note';note.className='hidden-build-note';host.append(note)}
     const total=list.reduce((n,r)=>n+r.files,0),first=list[0].folder,where=list.length===1?`${first}/`:`${first}/ and ${list.length-1} more folder${list.length>2?'s':''}`;
     note.textContent=` · ${total} file${total===1?'':'s'} in ${where} hidden (build output)`;note.title=list.map(r=>`${r.folder}/: ${r.files} code file${r.files===1?'':'s'}`).join('\n')}
-  async function refresh(){try{state.data=await request('board');state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport())state.data=await request('board');try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();boardLoading(false);return true}catch(e){let cached=state.data&&!state.demo?state.data:null;if(!cached){try{cached=JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null')}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
+  /**
+   * Input: none
+   * Output: Promise<object|null>
+   * Processing: The open whiteboard's data, or null when the tab changed while it was on its way: an answer asked for
+   *   before a tab switch (the first load's, a poll's, autoImport's) can land after the new tab's own answer, and drawn
+   *   then it put the main board under the File explorer tab, or the File explorer under the main board's rules. When
+   *   the first import finishes after a tab switch, the open tab is asked again (its first answer may predate the import);
+   *   a dropped answer still starts that import, so the open tab is drawn at once rather than after it.
+   * Changed by: Claude
+   * Date: 2026-12-22
+   */
+  async function boardOfTab(){const asked=tabs.active,data=await request('board');return tabs.active===asked?data:null}
+  async function refresh(){const asked=tabs.active;try{const fresh=await boardOfTab();if(!fresh)return await autoImport()?refresh():true;state.data=fresh;state.online=true;state.demo=false;$('#breadcrumbs').title=state.data.project||'';showProject();showHiddenNote();renderTabs();window.PlovaneStudio?.refresh?.();if(state.data.file_error&&state.data.file_error!==refresh.lastError)toast(state.data.file_error,true);refresh.lastError=state.data.file_error;if(await autoImport()){const again=await boardOfTab();if(!again)return refresh();state.data=again}try{localStorage.setItem(BOARD_CACHE_KEY,JSON.stringify(state.data))}catch(_){}render();applyFlash();boardLoading(false);return true}catch(e){if(tabs.active!==asked)return false;const ofTab=d=>d&&(!d.file||d.file===tabs.active)?d:null;let cached=state.data&&!state.demo?ofTab(state.data):null;if(!cached){try{cached=ofTab(JSON.parse(localStorage.getItem(BOARD_CACHE_KEY)||'null'))}catch(_){}}if(cached){state.data=cached;state.online=false;state.demo=false;$('#breadcrumbs').title=state.data.project||'';render()}else{state.data=demoBoard();state.online=false;render()}boardLoading(false);return false}}
   /**
    * Input: on (boolean)
    * Output: void

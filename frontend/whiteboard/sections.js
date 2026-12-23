@@ -285,7 +285,10 @@
     let cardW = frame.w * 0.125, cardH = frame.w * 0.058 // a card's name stays readable at the overview zoom
     // The base says what this sheet draws: the diagram on top (or not), and under it what each part does, the folders, or nothing.
     const wbApi = window.PlovaneWhiteboard, B = wbApi?.board?.bases
-    const onFiles = wbApi?.plo === (wbApi?.FILE_EXPLORER || 'whiteboards/files.plo')
+    // Which board this is comes from the data being drawn (the board answer names its .plo), the tab only when the data
+    // does not say: a tab switch and that board's answer do not land together, and the File explorer drawn under the
+    // other board's rules came out 12 cards on one load and 41 on the next.
+    const onFiles = (wbApi?.board?.file || wbApi?.plo) === (wbApi?.FILE_EXPLORER || 'whiteboards/files.plo')
     const base = onFiles || !B ? { top: 'flow', bottom: 'folders' } : (B.view?.spec || { top: 'flow', bottom: 'parts' })
     const hidden = new Set(onFiles ? [] : (B?.hidden || []))
     const kidsOf = id => h.childrenOf(id).filter(k => !hidden.has(k.id))
@@ -311,9 +314,10 @@
     const below = [...(base.bottom === 'parts' ? partFolders : folders).map(f => ({ key: f.id, size: files(f) })), ...(loose.length ? [{ key: '', size: loose.length }] : [])]
     const quota = new Map(quotas(below.map(u => u.size), MAX_CARDS - arch.length).map((q, i) => [below[i].key, q]))
     // The File explorer mirrors the folders: each section shows its folder's own entries, grouped only past MAX_CARDS
-    // (childrenOf already groups a crowded folder), never fitted into topic groups to share the screen.
-    const fit = (id, cards, q) => onFiles ? (h.fit && cards.length > MAX_CARDS ? h.fit(id, cards, MAX_CARDS) : cards)
-      : h.fit && cards.length > q ? h.fit(id, cards, Math.max(2, q)) : cards
+    // (childrenOf already groups a crowded folder), never fitted into topic groups to share the screen; when all of them
+    // together come to more than MAX_CARDS, the sections show their folders as lists instead (below).
+    const fitTo = (id, cards, q) => h.fit && cards.length > q ? h.fit(id, cards, Math.max(2, q)) : cards
+    const fit = (id, cards, q) => fitTo(id, cards, onFiles ? MAX_CARDS : q)
     // Spread a folder out: while it shows few cards, open its biggest folder card into what is inside (up to its quota).
     const spread = f => {
       let cards = kidsOf(f.id)
@@ -341,9 +345,15 @@
       if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose, quota.get('')), parts: true })
     }
     // Grouping cannot always come down to a quota (h.fit keeps at least two cards, and some groups stay apart): while the
-    // top still holds too many cards, the smallest folder section showing more than one shows its folder alone.
-    if (!onFiles) {
-      const count = () => arch.length + code.reduce((n, s) => n + s.cards.length, 0)
+    // top still holds too many cards, the smallest folder section showing more than one shows its folder alone. The File
+    // explorer comes down the same way once its folders' own entries add up to more than MAX_CARDS (its loose files
+    // first fitted to their quota): real folders as lists, not a wall of 41 cards with their names cut.
+    const count = () => arch.length + code.reduce((n, s) => n + s.cards.length, 0)
+    if (onFiles && count() > MAX_CARDS) {
+      const more = code.find(s => s.id === 'section-more')
+      if (more) more.cards = fitTo('', rest, quota.get('') ?? 2)
+    }
+    if (!onFiles || count() > MAX_CARDS) {
       for (let guard = 0; count() > MAX_CARDS && guard < code.length; guard++) {
         const s = code.filter(c => c.folder && c.cards.length > 1).sort((a, b) => a.cards.length - b.cards.length || files(a.folder) - files(b.folder))[0]
         if (!s) break
