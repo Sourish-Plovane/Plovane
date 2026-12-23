@@ -302,3 +302,73 @@ def test_settings_from_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     accounts = Accounts(tmp_path)
     assert accounts.enabled and accounts.origin == "http://auth.test:9000"
     assert accounts.app_id == auth_bridge.DEFAULT_APP_ID
+
+
+# Input: client (FlaskClient), path (str)
+# Output: int
+# Processing: The status of a GET without any bearer token (the event stream is closed unread).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def status_without_token(client, path: str) -> int:
+    response = client.get(path)
+    status = response.status_code
+    response.close()
+    return status
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: The page sets an httpOnly events cookie that opens only GET /events (no ?token=); sign-out closes it in accounts mode.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_events_cookie_replaces_query_token(tmp_path: Path) -> None:
+    from backend.whiteboard.server import EVENTS_COOKIE, EVENTS_PATH
+
+    app, client, fake = board(tmp_path, mode="local")
+    assert status_without_token(client, EVENTS_PATH) == 401  # no page loaded yet: no cookie
+    page = client.get("/whiteboard")
+    header = next(h for h in page.headers.getlist("Set-Cookie") if h.startswith(EVENTS_COOKIE + "="))
+    assert "HttpOnly" in header and "SameSite=Strict" in header and f"Path={EVENTS_PATH}" in header
+    assert PERSON not in header  # an HMAC of the person token, never the token itself
+    assert status_without_token(client, EVENTS_PATH) == 200
+    assert status_without_token(client, EVENTS_PATH + "/recent") == 200
+    assert client.get("/api/v1/whiteboard/board").status_code == 401  # the cookie opens the stream only
+    value = header.split(";", 1)[0].split("=", 1)[1]
+    assert client.get("/api/v1/whiteboard/board", headers={"Authorization": f"Bearer {value}"}).status_code == 401
+    other = app.test_client()
+    other.set_cookie(EVENTS_COOKIE, "forged", path=EVENTS_PATH)
+    assert status_without_token(other, EVENTS_PATH) == 401
+    assert status_without_token(other, f"{EVENTS_PATH}?token={PERSON}") == 200  # other-origin pages still work
+
+    app, client, fake = board(tmp_path / "accounts")
+    signed_up(client, fake)
+    client.get("/whiteboard")
+    assert status_without_token(client, EVENTS_PATH) == 200
+    post(client, "logout")
+    assert status_without_token(client, EVENTS_PATH) == 401
+
+
+# Input: none
+# Output: None
+# Processing: The werkzeug access log line of a ?token= or reset-link request shows [redacted], not the token.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_request_log_redacts_tokens() -> None:
+    import logging
+
+    from backend.whiteboard.server import RedactTokens, install_log_redaction, redact_url_secrets
+
+    install_log_redaction()
+    install_log_redaction()
+    logger = logging.getLogger("werkzeug")
+    assert sum(isinstance(f, RedactTokens) for f in logger.filters) == 1
+    secret = "s3cr3t-person-token"
+    record = logger.makeRecord("werkzeug", logging.INFO, __file__, 1, '127.0.0.1 - - [x] "%s" %s %s',
+                               (f"GET /api/v1/whiteboard/events?after=4&token={secret} HTTP/1.1", "200", "-"), None)
+    for f in logger.filters:
+        f.filter(record)
+    line = record.getMessage()
+    assert secret not in line and "token=[redacted]" in line and "after=4" in line
+    assert redact_url_secrets("GET /reset-password/abc.def HTTP/1.1") == "GET /reset-password/[redacted] HTTP/1.1"
+    assert redact_url_secrets("GET /x?a=1&access_token=zzz&b=2") == "GET /x?a=1&access_token=[redacted]&b=2"
+    assert redact_url_secrets("GET /api/v1/whiteboard/board HTTP/1.1") == "GET /api/v1/whiteboard/board HTTP/1.1"

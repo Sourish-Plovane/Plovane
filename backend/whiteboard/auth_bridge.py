@@ -52,6 +52,9 @@ DEFAULT_APP_ID = "HstO3jPPl0KyVB5hx0GEBW16ksVo_KTW"
 AUTH_PREFIX = "/api/v1/whiteboard/auth/"
 ME_PATH = "/api/v1/whiteboard/me"
 GATED_PAGES = ("/whiteboard", "/whiteboard/", "/whiteboard/next", "/cli/")
+EVENTS_COOKIE = "plovane_events"
+EVENTS_PATH = "/api/v1/whiteboard/events"
+"""httpOnly cookie, scoped to the event stream, that server.page_with_token sets so EventSource needs no ?token=; cleared on sign-out."""
 
 Transport = Callable[[str, str, dict[str, Any], dict[str, str]], tuple[int, dict[str, Any]]]
 """(method, url, json body, headers) -> (HTTP status, JSON body); status 0 when the service cannot be reached."""
@@ -609,7 +612,7 @@ def install(app: Flask, frontend: Path, state_dir: Path, accounts: Accounts | No
 
     # Input: none
     # Output: tuple
-    # Processing: Sign this browser out: end the service session, forget the tokens here and clear the cookie.
+    # Processing: Sign this browser out: end the service session, forget the tokens here and clear the session and events cookies.
     # Changed by: Claude Opus 5.5
     # Date: 2026-12-22
     @app.post(AUTH_PREFIX + "logout")
@@ -620,6 +623,7 @@ def install(app: Flask, frontend: Path, state_dir: Path, accounts: Accounts | No
             accounts.call("logout", {"session_id": record["session_id"]})  # best effort: signed out here regardless
         response, status = ok({"signed_in": False})
         response.delete_cookie(COOKIE, path="/")
+        response.delete_cookie(EVENTS_COOKIE, path=EVENTS_PATH)  # set by server.page_with_token for EventSource
         return response, status
 
     return app.config["plovane_accounts"]

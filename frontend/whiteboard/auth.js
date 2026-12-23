@@ -2,8 +2,9 @@
 Input: auth.html's form, window.PlovaneAuthForm (auth-form.js), the whiteboard server's /api/v1/whiteboard/auth/* routes
 Output: A working sign-in page: sign in, create account, email code, sign-in code, forgot and reset password
 Processing: Shows the fields of the current step, checks them, posts JSON to the local server (which holds the
-  account service's tokens and sets an httpOnly cookie), shows errors next to the field they concern, disables the
-  form while waiting, and reloads into the board once signed in. The password is kept only in this page's memory
+  account service's tokens and sets an httpOnly cookie), shows errors next to the field they concern, sends each
+  form once at a time (single-flight: a duplicate submit while one is pending is ignored), disables the
+  form while waiting, re-enables it on an error, and reloads into the board once signed in. The password is kept only in this page's memory
   between "Create account" and the code, so the code can sign in at once.
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -18,7 +19,7 @@ Date: 2026-12-22
     signin: ['email', 'password'], register: ['email', 'password'], verify: ['code'], otp: ['code'],
     forgot: ['email'], 'forgot-sent': [], reset: ['password', 'confirm'], 'reset-done': [],
   };
-  const state = { step: 'signin', email: '', password: '', token: null, busy: false };
+  const state = { step: 'signin', email: '', password: '', token: null, busy: false, done: false };
 
   // Input: route (string), payload (object)  Output: Promise<{ok, data, error}>  Processing: POST JSON to the local server; a network failure becomes an error envelope.
   async function api(route, payload) {
@@ -121,10 +122,17 @@ Date: 2026-12-22
     location.replace(target);
   }
 
-  // Input: event (SubmitEvent)  Output: Promise<void>  Processing: Check the step's fields, send them, then follow the answer or show its error.
-  async function submit(event) {
+  // Input: event (SubmitEvent)  Output: none  Processing: Stop the browser's own submit and send the form once (single-flight).
+  function submit(event) {
     event.preventDefault();
-    if (state.busy) return;
+    if (state.busy || state.done) return;
+    sendOnce();
+  }
+
+  // Input: none  Output: Promise<void>  Processing: Check the step's fields, send them, then follow the answer or show its error.
+  //   Runs inside F.singleFlight: a second submit (auto-submit on the 6th digit plus Enter or a click) while one is
+  //   pending is ignored; the form stays disabled until the answer, is re-enabled on an error, and stays disabled once signed in.
+  async function send() {
     const step = state.step;
     const fields = { email: inputs.email.value, password: inputs.password.value, confirm: inputs.confirm.value, code: inputs.code.value };
     clearErrors();
@@ -134,6 +142,8 @@ Date: 2026-12-22
     if (step === 'signin' || step === 'register') state.password = fields.password;
     setBusy(true);
     const reply = await api(F.routeFor(step), F.payloadFor(step, { ...state, ...fields, email: state.email || fields.email, password: step === 'reset' ? fields.password : state.password, token: state.token }));
+    const next = reply.ok ? F.nextStep(step, reply.data) : null;
+    if (next && next.done) { state.done = true; state.password = ''; openBoard(); return; } // stays disabled while the board loads
     setBusy(false);
     if (!reply.ok) {
       const placed = F.placeError(reply.error, step);
@@ -148,10 +158,10 @@ Date: 2026-12-22
       }
       return;
     }
-    const next = F.nextStep(step, reply.data);
-    if (next.done) { state.password = ''; openBoard(); return; }
     show(next.step, { email: next.email !== undefined ? next.email : state.email, notice: next.notice });
   }
+
+  const sendOnce = F.singleFlight(send);
 
   // Input: action (string)  Output: string  Processing: The short lead-in shown beside a helpful link under a field error.
   function actionLead(action) {
@@ -211,7 +221,7 @@ Date: 2026-12-22
     const clean = F.digits(inputs.code.value);
     if (inputs.code.value !== clean) inputs.code.value = clean;
     if (clean.length < 6) fieldError('code', '');
-    if (clean.length === 6 && !state.busy) form.requestSubmit();
+    if (clean.length === 6 && !state.busy && !state.done && !sendOnce.pending()) form.requestSubmit();
   });
   Object.entries(inputs).forEach(([name, input]) => input.addEventListener('input', () => {
     if (name !== 'code' && input.getAttribute('aria-invalid')) fieldError(name, '');

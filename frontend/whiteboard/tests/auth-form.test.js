@@ -4,7 +4,8 @@ Output: exit code 0 and "auth-form.js ok" when every check passes (node:assert t
 Processing: The sign-in page's state logic: checks before sending (email, 8-character passwords, matching reset
   passwords, 6-digit codes), code digits from pasted text, where each server error is shown and which link it
   offers, which step each answer leads to (register -> code -> board, login -> sign-in code -> board, unverified,
-  forgot -> sent, reset -> done), the JSON each step sends, and the token of a reset link.
+  forgot -> sent, reset -> done), the JSON each step sends, the token of a reset link, and the single-flight
+  guard that sends a code once when auto-submit and Enter/click race.
 Run: node frontend/whiteboard/tests/auth-form.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -71,4 +72,27 @@ assert.equal(F.resetToken('/reset-password/abc%2Bdef', ''), 'abc+def');
 assert.equal(F.resetToken('/reset-password/', '?token=xyz'), 'xyz');
 assert.equal(F.resetToken('/whiteboard', ''), null);
 
-console.log('auth-form.js ok');
+// Single-flight submit: the auto-submit on the 6th digit plus Enter/click sends the code once; an error lets it retry.
+(async () => {
+  let calls = 0;
+  let release;
+  const sendOnce = F.singleFlight(code => { calls += 1; return new Promise(resolve => { release = () => resolve(`sent ${code}`); }); });
+  const first = sendOnce('123456');            // auto-submit on the 6th digit
+  assert.equal(sendOnce.pending(), true);
+  const enter = await sendOnce('123456');      // Enter while the first is pending
+  const click = await sendOnce('123456');      // button click while pending
+  assert.deepEqual(enter, { skipped: true, value: undefined });
+  assert.equal(click.skipped, true);
+  assert.equal(calls, 1, 'one request while pending');
+  release();
+  assert.deepEqual(await first, { skipped: false, value: 'sent 123456' });
+  assert.equal(sendOnce.pending(), false);
+  const failing = F.singleFlight(async () => { calls += 1; throw new Error('CODE_INVALID'); });
+  await assert.rejects(failing(), /CODE_INVALID/);
+  assert.equal(failing.pending(), false, 'an error re-enables sending');
+  const retry = sendOnce('654321');
+  release();
+  assert.equal((await retry).value, 'sent 654321');
+  assert.equal(calls, 3);
+  console.log('auth-form.js ok');
+})().catch(error => { console.error(error); process.exit(1); });

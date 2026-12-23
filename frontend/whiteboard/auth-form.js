@@ -3,7 +3,8 @@ Input: The sign-in page's fields and the whiteboard server's answers ({ok, data,
 Output: window.PlovaneAuthForm (and module.exports for node tests): pure helpers with no DOM
 Processing: Which step the page is on (signin, register, verify, otp, forgot, forgot-sent, reset, reset-done),
   the words each step shows, checks a form before it is sent, where an error belongs (which field, which
-  link to offer) and which step an answer leads to. auth.js wires these to the page.
+  link to offer), which step an answer leads to, and a single-flight guard so a form is sent once at a time.
+  auth.js wires these to the page.
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
 */
@@ -112,5 +113,19 @@ Date: 2026-12-22
     return match ? decodeURIComponent(match[1]) : null;
   }
 
-  return { MIN_PASSWORD, copy, digits, validate, placeError, nextStep, routeFor, payloadFor, resetToken };
+  // Input: task (async function)  Output: function returning Promise<{skipped, value}> with .pending()
+  // Processing: Single-flight: a call made while an earlier one is still running is ignored ({skipped: true}),
+  //   so the auto-submit on the 6th digit plus Enter or a click sends the code once; the next call runs after it settles.
+  function singleFlight(task) {
+    let pending = false;
+    const run = async function (...args) {
+      if (pending) return { skipped: true, value: undefined };
+      pending = true;
+      try { return { skipped: false, value: await task.apply(this, args) }; } finally { pending = false; }
+    };
+    run.pending = () => pending;
+    return run;
+  }
+
+  return { MIN_PASSWORD, copy, digits, validate, placeError, nextStep, routeFor, payloadFor, resetToken, singleFlight };
 });

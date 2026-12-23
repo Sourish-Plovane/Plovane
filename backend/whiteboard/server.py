@@ -23,7 +23,8 @@ board, board/file, command, op, undo, redo and prompt/* act on one whiteboard: t
 
     GET  /api/v1/whiteboard/board/file   person only: the board as a .plo file of commands (#72)
     GET  /api/v1/whiteboard/boards       every whiteboard (.plo file) in the project, for the tabs
-    GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (?token= for EventSource)
+    GET  /api/v1/whiteboard/events      live changes as Server-Sent Events (httpOnly events cookie set with the
+                                        page; ?token= still works for pages on another origin, and is never logged)
     GET  /api/v1/whiteboard/events/recent  ?after=SEQ, the same events as JSON
     GET  /api/v1/whiteboard/agents/presence       which outside agents are online right now
     POST /api/v1/whiteboard/agents/<name>/token   person only: make an agent and its API token
@@ -56,7 +57,10 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import hashlib
+import hmac
 import json
+import logging
 import re
 import sys
 import threading
@@ -72,6 +76,7 @@ from backend.whiteboard.ops import legibility
 from backend.whiteboard.ops.agents import instructions_for
 from backend.whiteboard.agent_chat import AgentChat
 from backend.whiteboard.auth import Auth, new_token, remove_server_file, write_server_file
+from backend.whiteboard.auth_bridge import EVENTS_COOKIE, EVENTS_PATH
 from backend.whiteboard import explorer
 from backend.whiteboard.engine import BOARD_AI, USER, Workspace, board_name
 from backend.whiteboard.registry import OpError
@@ -85,6 +90,57 @@ STATUS = {"INVALID_ARGS": 400, "INVALID_COMMAND": 400, "UNKNOWN_COMMAND": 400, "
           "UNAUTHENTICATED": 401, "INVALID_PLAN": 422, "LLM_UNAVAILABLE": 503, "MODEL_UNAVAILABLE": 503}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 """Host headers the API answers to; anything else is a DNS-rebinding attempt from a web page."""
+SECRET_IN_URL = re.compile(r"([?&](?:token|access_token|refresh_token|key)=)[^&\s\"#]*|(/reset-password/)[^\s?\"#]+",
+                           re.IGNORECASE)
+"""A token in a query string (?token=, &access_token=...) or a reset link's path: what the request log must not show."""
+
+
+# Input: text (str)
+# Output: str
+# Processing: The text with every query token and reset-link token replaced by [redacted].
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def redact_url_secrets(text: str) -> str:
+    return SECRET_IN_URL.sub(lambda m: (m.group(1) or m.group(2)) + "[redacted]", text)
+
+
+class RedactTokens(logging.Filter):
+    """Removes tokens from the werkzeug request log ("GET /events?token=... HTTP/1.1" 200)."""
+
+    # Input: record (logging.LogRecord)
+    # Output: bool
+    # Processing: Format the record once, redact URL tokens in it and keep it (always True).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a malformed record is left to logging's own error path
+            return True
+        clean = redact_url_secrets(message)
+        if clean != message:
+            record.msg, record.args = clean, ()
+        return True
+
+
+# Input: none
+# Output: None
+# Processing: Put one RedactTokens filter on the werkzeug logger (the dev server's access log); calling again adds none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def install_log_redaction() -> None:
+    logger = logging.getLogger("werkzeug")
+    if not any(isinstance(f, RedactTokens) for f in logger.filters):
+        logger.addFilter(RedactTokens())
+
+
+# Input: person_token (str)
+# Output: str
+# Processing: The events cookie's value: an HMAC of the person token, so the cookie only opens the event stream and is never a bearer token.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def events_key(person_token: str) -> str:
+    return hmac.new(person_token.encode(), b"plovane-events-cookie", hashlib.sha256).hexdigest()
 
 
 # Input: text (str)
@@ -170,6 +226,7 @@ def check_plan(text: str) -> tuple[str, list[str], str]:
 def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_token: str | None = None,
                lock: threading.RLock | None = None, autopilot: Any = None) -> Flask:
     app = Flask("plovane-whiteboard")
+    install_log_redaction()  # the access log never shows ?token= (EventSource from another origin still sends it)
     lock = lock or threading.RLock()  # one operation at a time: the board is shared state
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "whiteboard"
     cli_frontend = frontend.parent / "cli"
@@ -244,9 +301,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: page (Path)
     # Output: Response
-    # Processing: An HTML page with the person token in a meta tag, so the page can call the API.
-    # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Processing: An HTML page with the person token in a meta tag, plus the httpOnly events cookie so EventSource needs no ?token=.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def page_with_token(page: Path) -> Response:
         html = page.read_text(encoding="utf-8")
         if auth:
@@ -254,11 +311,30 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             html = html.replace("<head>", "<head>\n  " + meta, 1)
         response = Response(html, mimetype="text/html")
         response.headers["Cache-Control"] = "no-store"
+        if auth:
+            response.set_cookie(EVENTS_COOKIE, events_key(auth.person_token), httponly=True, samesite="Strict",
+                                path=EVENTS_PATH)
         return response
 
     # Input: none
+    # Output: bool
+    # Processing: True for a GET of the event stream carrying this server's events cookie (and, with accounts on, a live sign-in session).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
+    def events_cookie_ok() -> bool:
+        if not auth or request.method != "GET" or request.path not in (EVENTS_PATH, EVENTS_PATH + "/recent"):
+            return False
+        cookie = request.cookies.get(EVENTS_COOKIE) or ""
+        if not hmac.compare_digest(cookie, events_key(auth.person_token)):
+            return False
+        accounts = app.config.get("plovane_accounts")
+        if accounts is not None and accounts.enabled:
+            return accounts.session(request.cookies.get(auth_bridge.COOKIE)) is not None
+        return True
+
+    # Input: none
     # Output: Response | None
-    # Processing: Refuse API calls from a non-local Host or without a valid token (the sign-in routes excepted); record who is calling.
+    # Processing: Refuse API calls from a non-local Host or without a valid token or events cookie (sign-in routes excepted); record who is calling.
     # Changed by: Claude Opus 5.5
     # Date: 2026-12-22
     @app.before_request
@@ -274,6 +350,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
             return None  # the sign-in routes answer before the person has a token
         header = request.headers.get("Authorization", "")
         token = header[7:].strip() if header.lower().startswith("bearer ") else request.args.get("token")
+        if not token and events_cookie_ok():
+            g.actor = USER  # the page's own event stream, by its httpOnly cookie: no token in the URL
+            return None
         kind, name = auth.identify(token)
         if kind == "none":
             return send({"ok": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message":
