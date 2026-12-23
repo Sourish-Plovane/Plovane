@@ -8,7 +8,8 @@ Processing: Word splitting (camelCase, snake_case, kebab-case, extensions), plur
   numbers kept in ipv4/base64 but not http2, valid/invalid never a name word; names fit a card (at most "A & b",
   the weaker word dropped past MAX_CHARS), raw file names collapse to their shared words, __init__.py never drives a name;
   CamelCase with acronyms (RNCSafeAreaView, NSURLSession, XMLParser) splits with acronyms in capitals and vendor prefixes dropped;
-  a card line that is only a deep path keeps its last two parts (pathTail).
+  a card line that is only a deep path keeps its last two parts (pathTail); plumbing hubs (_compat.py, typing.py) never
+  name their group, and run-together parser/processor/pattern names split (htmlparser -> HTML parser).
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
 Date: 2026-12-22
@@ -234,6 +235,21 @@ const coded = nameGroups([{ paths: ['stream.d.ts', 'string_decoder.d.ts', 'v8.d.
 assert.ok(!/v8/i.test(coded[0]) && /stream|zlib|worker/i.test(coded[0]), `code hub: ${coded}`);
 assert.equal(nameGroups([{ paths: ['s3.py', 's3_upload.py', 's3_list.py', 'auth.py'], hub: 's3.py' }, { paths: ['zeta.py', 'eta.py'] }])[0], 'S3');
 assert.equal(nameGroups([{ paths: ['text.py', 'cells.py', 'wrap.py', 'ansi.py'], hub: 'text.py' }, { paths: ['zeta.py', 'eta.py'] }])[0], 'Text');   // a word hub still names
+
+// A plumbing hub (_compat.py, typing.py: shims and type hints) names nothing: the members' own words do; a word hub
+// still names its group, and a group most of whose files are plumbing keeps the word.
+const zp = { paths: ['zeta.py', 'eta.py'] };
+const shim = nameGroups([{ paths: ['_compat.py', 'concurrency.py', 'param_functions.py', 'params.py', 'routing.py', 'utils.py'], hub: '_compat.py' }, zp])[0];
+assert.ok(!/compat/i.test(shim) && /param/i.test(shim), `compat hub: ${shim}`);
+const typed = nameGroups([{ paths: ['typing.py', 'headers.py', 'header_parse.py', 'http.py', 'server.py'], hub: 'typing.py' }, zp])[0];
+assert.ok(!/typing/i.test(typed) && /header/i.test(typed), `typing hub: ${typed}`);
+assert.equal(nameGroups([{ paths: ['responses.py', 'authentication.py', 'background.py', 'templating.py'], hub: 'responses.py' }, zp])[0], 'Responses');
+assert.equal(nameGroups([{ paths: ['_compat.py', 'server.py', 'workers.py'], hub: 'server.py' }, zp])[0], 'Server & workers');
+assert.equal(nameGroups([{ paths: ['compat.py', 'compat_win.py'] }, zp])[0], 'Compat');
+assert.equal(listName(['compat.py', 'compat_win.py']), 'Compat');
+// Run-together names ending in parser, processors or patterns split, acronyms in capitals.
+assert.equal(nameGroups([{ paths: ['core.py', 'inlinepatterns.py', 'serializers.py'], hub: 'core.py' }, zp])[0], 'Inline patterns');
+assert.equal(nameGroups([{ paths: ['htmlparser.py', 'htmlparser_util.py'] }, zp])[0], 'HTML parser');
 
 // A group of groups named from its few loose files (inspector, readline) is named for the level's folder instead;
 // the largest such group only, and never without a folder or nested groups.

@@ -20,7 +20,10 @@ Processing: Every path is cut into words (folders, then the file name without it
   zoom-blend.js -> "Workbench") and lets a group's name among file names lead ("Whiteboard & tasks").
   A hub file named by a code (v8.d.ts) names its group only when its word is on most files, else the members' words
   do ("Stream & zlib"); a group of groups whose name comes from its few loose files, not its groups, is named for the
-  level's folder and what its files are ("Node APIs").
+  level's folder and what its files are ("Node APIs"). A plumbing hub (_compat.py, typing.py: shims, type hints,
+  constants) never names its group, and plumbing words name nothing while other words are on the files, unless most
+  files carry one ("Compat & worker" -> "Server & workers"). Run-together names ending in parser, processor or
+  pattern split (htmlparser -> HTML parser).
   Pure functions, no DOM.
 Run: node frontend/whiteboard/tests/naming.test.js
 Changed by: Claude Opus 5.5
@@ -135,8 +138,13 @@ Date: 2026-12-22
     return best && best[1] >= 3 && best[1] > (paths || []).length / 2 ? best[0] : '';
   }
 
-  // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js and utils.py name nothing).
-  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0], true).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
+  // Words that say how a file props up the code round it (a compatibility shim, type hints, constants), never what
+  // that code does: _compat.py or typing.py gathers routing, headers or processors round it, so its word names neither
+  // the group nor, while the group has other words, any part of it ("Compat & worker" -> the workers' own words).
+  const PLUMBING = new Set(['compat', 'compatibility', 'typing', 'typings', 'type', 'types', 'shim', 'shims', 'polyfill', 'polyfills',
+    'generic', 'generics', 'constant', 'constants', 'const', 'consts']);
+  // Input: path (string)  Output: string[]  Processing: The words that name a hub file (app.py -> app; index.js, utils.py and _compat.py name nothing).
+  const hubWords = path => { const name = String(path || '').split('/').pop().replace(/^[._]+/, ''); return words(name.split('.')[0], true).filter(w => w.length >= 2 && !/^\d+$/.test(w) && !FUNCTION_WORDS.has(w) && !PLUMBING.has(w) && !/^(index|init|main|mod|utils?|helpers?|common|base|misc|core|types?)$/.test(w)).slice(0, 2) };
 
   // A word that is a code, not a word: a letter or two and a number (v8, s3, h2, k8s). Versions are dropped before (http2 -> http).
   const CODE_WORD = /^[a-z]{1,2}\d+[a-z]?$/;
@@ -152,8 +160,9 @@ Date: 2026-12-22
     return shared.join('/');
   }
 
-  // Run-together file names split where a common code noun ends them (boardfile -> board file); real words stay whole.
-  const COMPOUND_TAIL = /^([a-z]{3,}?)(file|files|view|views|list|map|path|name|names)$/;
+  // Run-together file names split where a common code noun ends them (boardfile -> board file, inlinepatterns -> inline
+  // patterns); real words stay whole.
+  const COMPOUND_TAIL = /^([a-z]{3,}?)(file|files|view|views|list|map|path|name|names|parser|parsers|processor|processors|pattern|patterns)$/;
   const WHOLE = new Set(['makefile', 'dockerfile', 'procfile', 'gemfile', 'jenkinsfile', 'rakefile', 'profile', 'profiles',
     'preview', 'previews', 'overview', 'review', 'reviews', 'interview', 'playlist', 'checklist', 'wishlist', 'bitmap',
     'sitemap', 'roadmap', 'heatmap', 'mindmap', 'classpath', 'xpath', 'filename', 'filenames', 'pathname', 'surname',
@@ -165,7 +174,7 @@ Date: 2026-12-22
     if (NUMBERED.test(word) && /^(ipv|utf|ucs|sha)/.test(word)) return word.replace(/^[a-z]+/, p => p === 'ipv' ? 'IPv' : p.toUpperCase());   // IPv4, UTF8, SHA256
     if (/s$/.test(word) && (UPPER.has(word.slice(0, -1)) || seenUpper.has(word.slice(0, -1)))) return word.slice(0, -1).toUpperCase() + 's';
     const m = !WHOLE.has(word) && COMPOUND_TAIL.exec(word);
-    return m ? `${m[1]} ${m[2]}` : word;
+    return m ? `${display(m[1])} ${m[2]}` : word;   // htmlparser -> HTML parser
   };
 
   // Input: list (string[])  Output: string  Processing: "A", "A & b" or "A, b & c", capitalised once at the start; function
@@ -209,7 +218,11 @@ Date: 2026-12-22
   function listNameOf(names, learned) {
     const all = [...new Set((names || []).map(String).filter(Boolean))];
     const kept = all.filter(n => !PACKAGE_FILE.test(n.split('/').pop().replace(/^\.+(?=[^.])/, '')));
-    const list = (kept.length ? kept : all).map(n => ({ raw: n, ws: nameWords(n, learned) })).filter(x => x.ws.length);
+    const named = (kept.length ? kept : all).map(n => ({ raw: n, ws: nameWords(n, learned) })).filter(x => x.ws.length);
+    // Plumbing words (_compat.py beside server.py and workers.py) name nothing unless most names carry one.
+    const plumbed = named.filter(x => x.ws.some(w => PLUMBING.has(w))).length * 2 > named.length;
+    const unplumbed = plumbed ? named : named.map(x => ({ ...x, ws: x.ws.filter(w => !PLUMBING.has(w)) })).filter(x => x.ws.length);
+    const list = unplumbed.length ? unplumbed : named;
     if (!list.length) return fit(all.map(n => n.split('/').pop().replace(/^([A-Za-z]+)\d+(\.\d+)+/, '$1').split('.')[0].replace(/^[._]+|[._]+$/g, '').replace(/[_-]+/g, ' ')).filter(Boolean));
     if (list.length >= 2) {
       const shared = list[0].ws.filter(w => meaningful(w) && list.every(x => x.ws.some(v => stem(v) === stem(w))));
@@ -335,6 +348,12 @@ Date: 2026-12-22
       return hw.length > 0 && hw.every(w => CODE_WORD.test(w)) && covered(list[i], hw.map(stem)) < Math.floor(list[i].size / 2) + 1 ? new Set(hw.map(stem)) : null;
     });
     codeHub.forEach((drop, i) => { if (drop) ranked[i] = ranked[i].filter(([key]) => !drop.has(key)) });
+    // Plumbing words (compat, typing) name nothing while a group has another word on its files' paths, unless most of
+    // its files carry one (compat.py, compat_win.py: that group is the compatibility code).
+    ranked.forEach((r, i) => {
+      const kept = r.filter(([key]) => !PLUMBING.has(key) || covered(list[i], [key]) >= Math.floor(list[i].size / 2) + 1);
+      if (kept.length < r.length && kept.some(([key]) => list[i].carried.some(c => c.has(key)))) ranked[i] = kept;
+    });
     const surface = (g, key) => [...g.forms.get(key)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
     const pick = (i, count) => {
       const r = ranked[i];

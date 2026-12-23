@@ -22,7 +22,8 @@ the same files (Jaccard >= 0.6); any other group shows up as unlabelled and is
 only checked against the rules. ``--match files`` (find_label) matches by files
 only, at Jaccard >= 0.8, so a stale key or a parent group sharing most of a
 labelled child's files takes no label; it applies to dev and held-out alike.
-A second batch of 40 dev labels (DEV2_LABELS) was added on 2026-12-22.
+A second batch of 40 dev labels (DEV2_LABELS) and a third of 30 groups gathered round a hub file
+(DEV3_LABELS, ten more installed packages) were added on 2026-12-22.
 
 Free and offline: node runs grouping.js; summaries come from readable.free_summary.
 """
@@ -65,6 +66,10 @@ PROJECTS: list[tuple[str, Path, str, str]] = [
     ("semver", NPM, "semver", "dev"),
     *((f"proj_big-{sub}", PROJ_BIG, sub, "dev") for sub in ("backend", "cli", "frontend")),
     *((f"gen-{name}", GEN_LARGE, name, "dev") for name in GEN_NAMES),
+    # dev batch 3 (2026-12-22): installed Python packages in no other set here or in project_bench (real_repos.REPOS),
+    # chosen for their groups gathered round a hub file.
+    *((name, SITE, name, "dev") for name in ("httpx", "anyio", "starlette", "uvicorn", "markdown", "mako", "fastapi",
+                                             "structlog", "passlib", "websockets")),
     ("ml", ROOT, "ml", "heldout"),
     ("click", SITE, "click", "heldout"),
     ("requests", SITE, "requests", "heldout"),
@@ -900,6 +905,153 @@ DEV2_MEMBERS: dict[str, dict[str, str]] = {
 for _level, _labels in DEV2_LABELS.items():
     LABELS.setdefault(_level, {}).update(_labels)
 for _level, _members in DEV2_MEMBERS.items():
+    MEMBERS.setdefault(_level, {}).update(_members)
+
+
+# ---- dev, batch 3 (written 2026-12-22) ----
+# Held-out misses were groups named after their hub file by an ordinary word ("Compat") that does not say what the
+# files round it do. To find a rule on dev alone, every "near:<hub>" group (files gathered round one file) of ten
+# installed packages that no other set uses (httpx, anyio, starlette, uvicorn, markdown, mako, fastapi, structlog,
+# passlib, websockets) was labelled: 30 groups, all of them, none picked. Each label was written from the files'
+# contents (module docstrings and what they define); the names naming.js gave were seen before labelling (the probe
+# printed them), so labels were kept to what the files do: a hub's word is acceptable only when it says what most of
+# the group's files are about (a "typing" or "compat" hub over processors or routing is not).
+DEV3_LABELS: dict[str, dict[str, list[str]]] = {
+    'httpx:.': {
+        'near:httpx/_urls.py': ['URLs', 'URL parsing', 'API', 'config'],
+        'near:httpx/_models.py': ['client', 'HTTP client', 'models', 'requests', 'responses', 'HTTP'],
+    },
+    'anyio:.': {
+        'near:anyio/lowlevel.py': ['threads', 'thread', 'low level', 'lowlevel'],
+    },
+    'anyio:_core': {
+        'near:anyio/_core/_synchronization.py': ['synchronization', 'sync', 'locks', 'exceptions'],
+        'near:anyio/_core/_tasks.py': ['tasks', 'sockets', 'resources', 'networking'],
+    },
+    'starlette:.': {
+        'near:starlette/exceptions.py': ['exceptions', 'errors', 'error handling', 'endpoints', 'status'],
+        'near:starlette/responses.py': ['responses', 'authentication', 'templating', 'background tasks'],
+        'near:starlette/requests.py': ['requests', 'routing', 'application', 'app', 'forms'],
+        'near:starlette/types.py': ['types', 'ASGI types', 'static files', 'websockets', 'test client'],
+    },
+    'starlette:middleware': {
+        'near:starlette/middleware/exceptions.py': ['exceptions', 'errors', 'WSGI', 'body limit', 'middleware'],
+    },
+    'uvicorn:.': {
+        'near:uvicorn/logging.py': ['logging', 'log formatting', 'colors'],
+        'near:uvicorn/server.py': ['server', 'server & workers', 'server workers'],
+        'near:uvicorn/config.py': ['config', 'configuration', 'settings'],
+        'near:uvicorn/main.py': ['main', 'entry', 'entry point', 'command line', 'CLI', 'run'],
+    },
+    'markdown:.': {
+        'near:markdown/core.py': ['core', 'tree processors', 'tree processing', 'inline patterns', 'serializers',
+                                  'rendering'],
+        'near:markdown/util.py': ['processors', 'preprocessors', 'postprocessors', 'pre & post processors',
+                                  'text processing', 'HTML parser'],
+    },
+    'mako:.': {
+        'near:mako/util.py': ['utilities', 'utils', 'helpers', 'cache', 'python parsing', 'pyparser'],
+        'near:mako/template.py': ['templates', 'template', 'runtime', 'template lookup'],
+        'near:mako/codegen.py': ['code generation', 'codegen', 'compiler', 'lexer', 'parsing', 'parse tree'],
+    },
+    'fastapi:.': {
+        'near:fastapi/applications.py': ['application', 'applications', 'app', 'requests & responses'],
+        'near:fastapi/_compat.py': ['routing', 'params', 'parameters', 'request handling'],
+    },
+    'structlog:.': {
+        'near:structlog/__init__.py': ['loggers', 'logger', 'bound loggers', 'logging core', 'package'],
+        'near:structlog/typing.py': ['processors', 'stdlib processors', 'processors & tracebacks',
+                                    'context & processors'],
+    },
+    'passlib:.': {
+        'near:passlib/hash.py': ['hashes', 'hash', 'password hashes', 'apache', 'TOTP'],
+        'near:passlib/registry.py': ['registry', 'context', 'crypt context', 'handler registry', 'apps'],
+    },
+    'passlib:handlers': {
+        'near:passlib/handlers/django.py': ['hash handlers', 'password hashes', 'hashes', 'argon2 & bcrypt', 'bcrypt',
+                                            'crypt'],
+    },
+    'websockets:.': {
+        'near:websockets/exceptions.py': ['client', 'client protocol', 'frames', 'exceptions', 'protocol'],
+        'near:websockets/protocol.py': ['protocol', 'connection', 'streams'],
+        'near:websockets/typing.py': ['headers', 'HTTP', 'HTTP headers', 'server', 'server protocol'],
+        'near:websockets/http11.py': ['HTTP', 'handshake', 'HTTP 1.1', 'http11', 'version'],
+    },
+}
+DEV3_MEMBERS: dict[str, dict[str, str]] = {
+    'httpx:.': {
+        'near:httpx/_urls.py': '_api.py _config.py _types.py _urlparse.py _urls.py _utils.py',
+        'near:httpx/_models.py': '_client.py _decoders.py _exceptions.py _main.py _models.py _status_codes.py',
+    },
+    'anyio:.': {
+        'near:anyio/lowlevel.py': 'from_thread.py functools.py lowlevel.py',
+    },
+    'anyio:_core': {
+        'near:anyio/_core/_synchronization.py': '_exceptions.py _synchronization.py _testing.py _typedattr.py',
+        'near:anyio/_core/_tasks.py': '_resources.py _sockets.py _tasks.py',
+    },
+    'starlette:.': {
+        'near:starlette/exceptions.py': '_exception_handler.py concurrency.py endpoints.py exceptions.py status.py',
+        'near:starlette/responses.py': '_utils.py authentication.py background.py responses.py templating.py',
+        'near:starlette/requests.py': (
+            'applications.py convertors.py datastructures.py formparsers.py requests.py routing.py '
+            'schemas.py'
+        ),
+        'near:starlette/types.py': 'staticfiles.py testclient.py types.py websockets.py',
+    },
+    'starlette:middleware': {
+        'near:starlette/middleware/exceptions.py': 'body_limit.py exceptions.py wsgi.py',
+    },
+    'uvicorn:.': {
+        'near:uvicorn/logging.py': '_ansi.py logging.py',
+        'near:uvicorn/server.py': '_compat.py server.py workers.py',
+        'near:uvicorn/config.py': '_subprocess.py config.py importer.py',
+        'near:uvicorn/main.py': '_types.py main.py',
+    },
+    'markdown:.': {
+        'near:markdown/core.py': 'core.py inlinepatterns.py serializers.py treeprocessors.py',
+        'near:markdown/util.py': 'htmlparser.py postprocessors.py preprocessors.py util.py',
+    },
+    'mako:.': {
+        'near:mako/util.py': 'cache.py compat.py pyparser.py util.py',
+        'near:mako/template.py': 'cmd.py exceptions.py lookup.py runtime.py template.py',
+        'near:mako/codegen.py': 'codegen.py filters.py lexer.py parsetree.py pygen.py',
+    },
+    'fastapi:.': {
+        'near:fastapi/applications.py': (
+            '__init__.py applications.py background.py exception_handlers.py logger.py requests.py '
+            'responses.py websockets.py'
+        ),
+        'near:fastapi/_compat.py': (
+            '_compat.py concurrency.py datastructures.py exceptions.py param_functions.py params.py '
+            'routing.py utils.py'
+        ),
+    },
+    'structlog:.': {
+        'near:structlog/__init__.py': (
+            '__init__.py _base.py _generic.py _output.py _utils.py exceptions.py testing.py twisted.py'
+        ),
+        'near:structlog/typing.py': (
+            '_frames.py contextvars.py dev.py processors.py stdlib.py tracebacks.py types.py typing.py'
+        ),
+    },
+    'passlib:.': {
+        'near:passlib/hash.py': 'apache.py hash.py totp.py win32.py',
+        'near:passlib/registry.py': 'apps.py context.py ifc.py registry.py',
+    },
+    'passlib:handlers': {
+        'near:passlib/handlers/django.py': 'argon2.py bcrypt.py des_crypt.py django.py',
+    },
+    'websockets:.': {
+        'near:websockets/exceptions.py': 'client.py exceptions.py frames.py imports.py uri.py utils.py',
+        'near:websockets/protocol.py': 'connection.py protocol.py streams.py',
+        'near:websockets/typing.py': 'datastructures.py headers.py http.py server.py typing.py',
+        'near:websockets/http11.py': 'http11.py version.py',
+    },
+}
+for _level, _labels in DEV3_LABELS.items():
+    LABELS.setdefault(_level, {}).update(_labels)
+for _level, _members in DEV3_MEMBERS.items():
     MEMBERS.setdefault(_level, {}).update(_members)
 
 
