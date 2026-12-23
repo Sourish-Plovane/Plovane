@@ -11,7 +11,7 @@ Changed by: Claude
 Date: 2026-12-22
 */
 const assert = require('node:assert/strict');
-const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, labelScale, nearestFirst, carryOn, countBox, countLines } = require('../lod.js');
+const { textVisible, cardLevel, titleFit, headerLevel, titleLegible, rowFits, breakPieces, piecesFit, middleCut, shorterCut, cutPieces, labelScale, nearestFirst, carryOn, countBox, countLines } = require('../lod.js');
 
 // A one-word name too long for its card breaks between its pieces, never inside one: after an inner "_" or "-",
 // before a file's extension, between camelCase words; names with spaces and "_" at either end stay whole.
@@ -30,22 +30,50 @@ assert.equal(piecesFit([60, 45], 70, 2), true);    // "library_" / "access"
 assert.equal(piecesFit([60, 45], 70, 1), false);
 assert.equal(piecesFit([60, 45], 110, 1), true);
 assert.equal(piecesFit([80], 70, 2), false);       // "whiteboard" on a 70px line
-// Still too long: cut in the middle, a file keeping its extension; the name itself when it fits.
+// Still too long: cut in the middle between whole words, a file keeping its extension and a real start; the name itself
+// when it fits; a name of 14 characters or fewer is never cut (null: the card shows no title instead of a stub).
 const under = n => t => t.length <= n;
+const longName = 'cancelAllScheduledNotificationsAsync.ts';
 assert.equal(middleCut('credentials.py', under(14)), 'credentials.py');
-assert.equal(middleCut('credentials.py', under(10)), 'cred…ls.py');
-assert.ok(/^libr.*….*ess$/.test(middleCut('library_access', under(10))), middleCut('library_access', under(10)));
-assert.ok(middleCut('library_access', under(10)).length <= 10);
-assert.equal(middleCut('pyproject.toml', under(1)), 'p….toml'); // nothing fits: the shortest cut
+assert.equal(middleCut('credentials.py', under(10)), null);      // 14 characters: never cut
+assert.equal(middleCut('library_access', under(10)), null);
+assert.equal(middleCut('Android module', under(6)), null);
+assert.equal(middleCut('android', under(3)), null);               // was "an…"
+assert.equal(middleCut(longName, under(27)), 'cancelAllScheduled…Async.ts'); // was "cancelAl…nc.ts"
+assert.equal(middleCut(longName, under(20)), 'cancelAll…Async.ts');
+assert.equal(middleCut(longName, under(12)), 'cancel….ts');
+assert.equal(middleCut(longName, under(5)), null);                // no cut keeps a readable start
+assert.equal(middleCut('project_ingestion_pipeline.py', under(20)), 'project…pipeline.py'); // "_" next to "…" dropped
+assert.equal(middleCut('use-notification-handler.tsx', under(18)), 'use…handler.tsx');
+assert.equal(middleCut('Android notifications setup', under(16)), 'Android…setup');
+assert.equal(middleCut('Channel & categories', under(10)), 'Channel…'); // never "Channel &…"
+assert.equal(middleCut('EXNotifications', under(5)), null);       // never a 4-letter stub ("EXNo…")
+assert.equal(middleCut('dismissNotificationAsync.ts', under(10)), null); // never "dismis….ts"
+assert.equal(middleCut('Handler & emitter', under(7)), null);           // never "Handle…"
+assert.equal(middleCut('notificationsmanager.py', under(14)), 'notificati….py'); // one long word: its start's letters
+// A start shorter than the end ranks lower: "cancelAllScheduled…Async.ts" over "cancel…NotificationsAsync.ts".
+assert.equal(middleCut(longName, under(28)), 'cancelAllScheduled…Async.ts');
+for (const n of [8, 12, 16, 20, 24, 30, 36]) {
+  const c = middleCut(longName, under(n));
+  if (c === null) continue;
+  assert.ok(c.length <= n && c.endsWith('.ts') && c.startsWith('canc'), c);
+  const [head, tail] = c.slice(0, -3).split('…');
+  assert.ok(/^cancel(All(Scheduled(Notifications)?)?)?$/.test(head) || (!tail && head.length >= 4), c); // whole words
+  assert.ok(['', 'Async', 'NotificationsAsync'].includes(tail), c);
+}
+// A cut may take the card's two lines: it breaks like a name does, and right after the "…".
+assert.deepEqual(cutPieces('cancelAllScheduled…Async.ts'), ['cancel', 'All', 'Scheduled…', 'Async', '.ts']);
+assert.deepEqual(cutPieces('project…pipeline.py'), ['project…', 'pipeline', '.py']);
+assert.deepEqual(cutPieces('credentials.py'), ['credentials', '.py']);
 // A cut the canvas says fits but the page draws a pixel wider is cut further, never left for the name's own end
 // ellipsis to cut again ("RNCSafe…e…"); it stays as long as the page allows and keeps its extension.
-const canvasCut = middleCut('RNCSafeAreaViewManager.h', under(12));
-const drawn = shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(11));
-assert.equal(canvasCut.length, 12);
-assert.equal(drawn.length, 11);
-assert.ok(drawn.endsWith('.h') && drawn.includes('…'), drawn);
-assert.equal(shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(12)), canvasCut); // fits as drawn: unchanged
-assert.ok(shorterCut('library_access', middleCut('library_access', under(10)), under(30)).length <= 10); // never longer
+const canvasCut = middleCut('RNCSafeAreaViewManager.h', under(17));
+const drawn = shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(16));
+assert.equal(canvasCut, 'RNCSafe…Manager.h');
+assert.ok(drawn.length <= 16 && drawn.endsWith('.h') && drawn.includes('…'), drawn);
+assert.equal(shorterCut('RNCSafeAreaViewManager.h', canvasCut, under(17)), canvasCut); // fits as drawn: unchanged
+assert.ok(shorterCut(longName, middleCut(longName, under(20)), under(30)).length <= 20); // never longer
+assert.equal(shorterCut(longName, middleCut(longName, under(20)), under(3)), null);      // nothing fits: none
 
 
 // Section and frame titles: readable as drawn, grown up to 1.6x in their band, else hidden (never drawn under 11px).
