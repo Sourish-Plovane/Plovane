@@ -195,6 +195,115 @@ free_summary was run on it. Mix: Python/JS/TS, entry points, utilities, tests, p
 
 LABELS = LABELS + NEW_LABELS
 
+SOURCES = str(Path.home() / "sources")
+REPOS = str(Path.home() / ".cache/plovane/whiteboard_repos")
+
+OTHER_LANGUAGE_LABELS: list[dict[str, str]] = [
+    # Go
+    {"path": f"{REPOS}/DirektorBani__DataSafeS3/internal/metadata/postgres/users.go", "must": r"user",
+     "gold": "Postgres store for user records: create, read, update, delete, list and count users."},
+    {"path": f"{REPOS}/Dzarlax-AI__health_dashboard/internal/storage/sleep_unspecified_test.go", "must": r"sleep",
+     "gold": "Tests that the sleep_unspecified metric is summed, deduplicated and treated as sleep."},
+    {"path": f"{REPOS}/DirektorBani__DataSafeS3/internal/auth/rbac.go", "must": r"role|access|permission|rbac",
+     "gold": "Role-based access checks: what administrators, operators and tenant roles may do."},
+    {"path": f"{REPOS}/MwaiBanda__Momentum-Server/infrastructure/http/meal/create.go", "must": r"meal",
+     "gold": "HTTP handler that creates a meal from a POST request."},
+    {"path": f"{REPOS}/digiogithub__git-in-track/internal/server/project_inbox.go", "must": r"inbox",
+     "gold": "HTTP handler that enables a project's triage inbox."},
+    {"path": f"{SOURCES}/netheril96_MEOW/proxy_test.go", "must": r"chunk|listen|proxy",
+     "gold": "Tests chunked body sending and the proxy's own listen address."},
+    # Rust
+    {"path": f"{REPOS}/LeonRust__StarryE1000Driver/crates/driver_virtio/src/lib.rs", "must": r"virtio",
+     "gold": "Wraps virtio-drivers devices (block, GPU, network) and probes MMIO and PCI VirtIO devices."},
+    {"path": f"{REPOS}/nttcom__moq-wasm/crates/moqt/src/modules/transport/transport_connection.rs",
+     "must": r"transport|connection",
+     "gold": "The transport connection trait: streams, datagrams, close, stats and addresses."},
+    {"path": f"{REPOS}/vaporif__ferrex/crates/server/src/daemon/env.rs", "must": r"\benv|duration",
+     "gold": "Reads durations from environment variables, with defaults and caps."},
+    {"path": f"{SOURCES}/pydantic_pydantic/pydantic-core/src/common/deque.rs", "must": r"deque",
+     "gold": "Helpers for Python's collections.deque from Rust: get the type, its maxlen, build one."},
+    {"path": f"{REPOS}/Ssebv__flagforge/crates/api/src/auth/jwt.rs", "must": r"token|jwt",
+     "gold": "Issues and verifies JWT access tokens for the management API."},
+    {"path": f"{REPOS}/uv-xiao__cmt2/crates/cmtc/src/passes/common.rs", "must": r"rule|topo|sort",
+     "gold": "Rule ids and a topological sorter shared by compiler passes."},
+    # Java
+    {"path": f"{SOURCES}/apple_coremltools/deps/protobuf/java/core/src/main/java/com/google/protobuf/ListFieldSchema.java",
+     "must": r"list field", "gold": "Manipulates list fields for protobuf's lite or full runtime."},
+    {"path": f"{REPOS}/tradestreamhq__tradestream/src/main/java/com/verlumen/tradestream/strategies/massindex/"
+             "MassIndexParamConfig.java", "must": r"mass index",
+     "gold": "Parameter configuration for the Mass Index trading strategy."},
+    {"path": f"{REPOS}/DiegoYegros__aratiri/src/main/java/com/aratiri/invoices/domain/DecodedLightningInvoice.java",
+     "must": r"invoice", "gold": "A decoded Lightning invoice: payment hash, amount, expiry, destination."},
+    {"path": f"{SOURCES}/xinnan-tech_xiaozhi-esp32-server/main/manager-api/src/main/java/xiaozhi/modules/sys/controller/"
+             "SysDictTypeController.java", "must": r"dict|字典",
+     "gold": "Admin REST controller for dictionary types: page, get, save, update, delete."},
+    {"path": f"{SOURCES}/xinnan-tech_xiaozhi-esp32-server/main/manager-api/src/main/java/xiaozhi/modules/sys/utils/"
+             "WebSocketTestHandler.java", "must": r"web ?socket",
+     "gold": "WebSocket handler that reports whether a test connection could be opened."},
+    {"path": f"{REPOS}/tradestreamhq__tradestream/src/main/java/com/verlumen/tradestream/http/HttpURLConnectionFactory.java",
+     "must": r"connection", "gold": "Interface for creating an HTTP connection to a URL."},
+    {"path": f"{SOURCES}/vladmihalcea_hypersistence-utils/hypersistence-utils-hibernate-80/src/test/java/io/hypersistence/"
+             "utils/hibernate/id/ShortBatchSequenceGeneratorTest.java",
+     "must": r"\btest.*(sequence|batch|generator)|(sequence|batch|generator).*\btest",
+     "gold": "Tests that the batch sequence generator inserts 50 posts in one batch."},
+    # Ruby
+    {"path": f"{SOURCES}/gjtorikian_tailwind_merge/test/test_content_utilities.rb", "must": r"content",
+     "gold": "Tests that Tailwind merge keeps the last content utility."},
+    {"path": f"{SOURCES}/reprah_grape-route-helpers/spec/spec_helper.rb", "must": r"spec|\btest|setup|support|grape",
+     "gold": "Spec setup: loads grape route helpers and the support files."},
+    {"path": f"{SOURCES}/gjtorikian_tailwind_merge/lib/tailwind_merge/sort_modifiers.rb", "must": r"modifier",
+     "gold": "Sorts Tailwind modifiers alphabetically, keeping arbitrary variants in place."},
+    {"path": f"{SOURCES}/apple_coremltools/deps/protobuf/ruby/tests/generated_code_test.rb", "must": r"generat",
+     "gold": "Tests that protobuf generated Ruby code defines usable message classes."},
+    # C#
+    {"path": f"{SOURCES}/aws_aws-lambda-dotnet/Tools/LambdaTestTool-v2/src/Amazon.Lambda.TestTool/Processes/"
+             "SQSEventSource/SQSEventSourceBackgroundServiceConfig.cs", "must": r"sqs|config|setting",
+     "gold": "Settings for the SQS event source service: queue, batch size, Lambda function."},
+    {"path": f"{REPOS}/afonsoft__gamehub/Api/src/GameHub.Core/Application/EntityHistory/EntityHistoryConfigProvider.cs",
+     "must": r"history", "gold": "Reports whether entity history is on and which entities it tracks."},
+    {"path": f"{REPOS}/mikefrawth__operations-hub/src/OperationsHub.Application/Impersonation/ImpersonationDtos.cs",
+     "must": r"impersonat", "gold": "Records for user impersonation: target, request context and result."},
+    {"path": f"{REPOS}/mehdihadeli__food-delivery-modular-monolith/src/Modules/Customers/FoodDelivery.Modules.Customers/"
+             "Customers/CustomersMapping.cs", "must": r"customer.*map|map.*customer",
+     "gold": "AutoMapper mappings between customer models, read models and DTOs."},
+    {"path": f"{SOURCES}/aws_aws-lambda-dotnet/Tools/LambdaTestTool/tests/LambdaFunctions/AspNetCoreAPIExample/Startup.cs",
+     "must": r"startup|service|pipeline|configur|asp",
+     "gold": "ASP.NET Core startup: registers services and sets up routing for the Lambda example."},
+    {"path": f"{REPOS}/akazad13__shopizy-api/tests/Shopizy.Application.UnitTests/Carts/TestUtils/"
+             "RemoveProductFromCartCommandUtils.cs", "must": r"cart|command",
+     "gold": "Test helper that builds a remove-product-from-cart command."},
+    # Kotlin, Swift, PHP
+    {"path": f"{SOURCES}/SimpleMobileTools_Simple-Commons/commons/src/main/kotlin/com/simplemobiletools/commons/views/"
+             "MyDialogViewPager.kt", "must": r"pager|swip",
+     "gold": "A view pager for dialogs that can turn off swiping and fits its tallest page."},
+    {"path": f"{SOURCES}/SmartToolFactory_Compose-Image/image/src/main/java/com/smarttoolfactory/image/zoom/ZoomData.kt",
+     "must": r"zoom", "gold": "Data classes holding an image's zoom, pan and rotation."},
+    {"path": f"{SOURCES}/Sky24n_flustars/example/ios/Runner/AppDelegate.swift", "must": r"app ?delegate|flutter|plugin|launch",
+     "gold": "iOS app delegate for the Flutter example: registers plugins at launch."},
+    {"path": f"{SOURCES}/evgenyneu_keychain-swift/Sources/KeychainSwiftAccessOptions.swift", "must": r"keychain|access",
+     "gold": "Options for when a keychain item can be read."},
+    {"path": f"{SOURCES}/lodash-php_lodash-php/src/String/padEnd.php", "must": r"\bpad",
+     "gold": "Pads a string on the right to a given length."},
+    {"path": f"{SOURCES}/lodash-php_lodash-php/src/Collection/find.php", "must": r"find|first|match",
+     "gold": "Returns the first element of a collection that matches a predicate."},
+    # config files
+    {"path": f"{SOURCES}/python-humanize_humanize/.github/workflows/release-drafter.yml", "must": r"release",
+     "gold": "GitHub workflow: drafts release notes and labels pull requests."},
+    {"path": f"{SOURCES}/Textualize_rich/.readthedocs.yml", "must": r"read ?the ?docs|docs|documentation",
+     "gold": "Read the Docs config: builds the Sphinx docs with Python 3.12."},
+    {"path": f"{REPOS}/vaporif__ferrex/.github/workflows/audit.yml", "must": r"audit",
+     "gold": "GitHub workflow that audits Cargo dependencies daily with cargo-deny."},
+    {"path": f"{REPOS}/abi-0611__optipilot/forecaster/pyproject.toml", "must": r"forecast",
+     "gold": "Python package config for OptiPilot's predictive autoscaling forecaster service."},
+    {"path": f"{REPOS}/malthafkiram__WhaleWatch-AI-Public/railway.toml", "must": r"railway|deploy",
+     "gold": "Railway deployment config: nixpacks build, npm start, health check."},
+]
+"""40 dev labels added 2026-12-22 because dev was saturated again (74/74): Go, Rust, Java, Ruby, C#, Kotlin, Swift,
+PHP, YAML and TOML files from ~/sources and the whiteboard repo cache, drawn with random.Random("summary-dev3-2026-12-22")
+and each labelled by reading the file before free_summary was run on it. Files missing on a machine are skipped."""
+
+LABELS = LABELS + OTHER_LANGUAGE_LABELS
+
 BOILERPLATE = re.compile(
     r"licen[cs]e|copyright|\(c\)|permission is hereby|warrant|all rights reserved|^#!|eslint|use strict|@ts-|"
     r"-\*-\s*coding|\bas is\b|flake8|noqa", re.I)

@@ -413,3 +413,56 @@ def test_ns_enum_is_named_by_its_enum_not_the_macro():
     macros = '#import "X.h"\nFOO_EXTERN_C_BEGIN(x)\nRCT_EXTERN void RCTRegister(Class cls);\nRCT_ENUM_CONVERTER(Mode, (@{}), 0, integerValue)\n'
     got = free_summary("ios/X.h", macros)
     assert "FOO_EXTERN_C_BEGIN" not in got and "RCT_ENUM_CONVERTER" not in got and "NS_ENUM" not in got, got
+
+
+# Input: none
+# Output: None
+# Processing: Go, Rust, Java, C#, Swift and Ruby files are summarised from the doc comment above their main definition (past annotations, licences and magic comments), else from their public names.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_other_languages_use_the_main_definitions_doc_or_names():
+    java = ('// Copyright 2008 Google Inc.  All rights reserved.\npackage a.b;\n\nimport java.util.List;\n\n'
+            '/**\n * Configuration for Mass Index strategy parameters.\n */\n@Deprecated\npublic final class MassIndexParamConfig {\n'
+            '  public int get() { return 1; }\n}\n')
+    assert free_summary("src/MassIndexParamConfig.java", java) == "Configuration for Mass Index strategy parameters."
+    go = ('package server\n\nimport "net/http"\n\n// handleInboxEnable serves POST /inbox: it adds the triage status.\n'
+          'func (s *Server) handleInboxEnable(w http.ResponseWriter, r *http.Request) {\n}\n')
+    assert free_summary("internal/server/inbox.go", go).startswith("Serves POST /inbox")
+    csharp = ('namespace X;\n\n/// <summary>\n/// Configuration for the <see cref="SQSEventSourceService"/> service.\n/// </summary>\n'
+              'public class SqsConfig\n{\n    public int BatchSize { get; init; }\n}\n')
+    assert free_summary("src/SqsConfig.cs", csharp) == "Configuration for the SQSEventSourceService service."
+    swift = 'import Security\n\n/**\n\nOptions for when a keychain item is readable.\n\n*/\npublic enum KeyOptions {\n  case a\n}\n'
+    assert free_summary("Sources/KeyOptions.swift", swift) == "Options for when a keychain item is readable."
+    ruby = ('# frozen_string_literal: true\n\nmodule TailwindMerge\n  module SortModifiers\n'
+            '    # Sorts modifiers according to this schema:\n    # - Predefined modifiers are sorted alphabetically\n'
+            '    def sort_modifiers(modifiers)\n    end\n  end\nend\n')
+    assert free_summary("lib/sort_modifiers.rb", ruby) == "Sorts modifiers according to this schema"
+    rbac = ('package auth\n\nfunc IsAdmin(role string) bool { return role == "a" }\n\n'
+            'func CanManageUsers(role string) bool { return true }\n\nfunc CanSeeAll(role string) bool { return true }\n')
+    assert free_summary("internal/auth/rbac.go", rbac).startswith("Checks if a role can")
+    kotlin = ('package v\n\nclass MyPager : ViewPager {\n    override fun onTouchEvent(ev: MotionEvent): Boolean = false\n}\n')
+    assert free_summary("views/MyPager.kt", kotlin) == "Defines MyPager"  # its methods are not listed beside it
+    assert free_summary("x/HttpConnectionFactory.java", "public interface HttpConnectionFactory {\n}\n") == \
+        "Creates HTTP connection"
+    chinese = "package a;\n\n/**\n * 字典类型管理\n */\npublic class DictController {\n}\n"
+    assert free_summary("a/DictController.java", chinese) == "字典类型管理"
+
+
+# Input: none
+# Output: None
+# Processing: Config files: a GitHub workflow is named with its triggers, pyproject.toml and Cargo.toml read as package manifests, and a "See https://…" pointer is no part of a comment's description.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def test_workflows_toml_manifests_and_see_links():
+    workflow = "name: Audit\n\non:\n  push:\n    branches: [main]\n  pull_request:\n\njobs:\n  audit:\n    runs-on: ubuntu-latest\n"
+    assert free_summary(".github/workflows/audit.yml", workflow) == "GitHub Actions workflow: Audit, run on push and pull request"
+    pyproject = '[project]\nname = "forecaster"\ndescription = "Predictive autoscaling forecaster service"\n'
+    assert free_summary("forecaster/pyproject.toml", pyproject) == \
+        "Package manifest for forecaster: Predictive autoscaling forecaster service"
+    cargo = '[package]\nname = "ferrex"\ndescription = "A memory daemon"\n'
+    assert free_summary("Cargo.toml", cargo) == "Package manifest for ferrex: A memory daemon"
+    assert free_summary("Cargo.toml", '[workspace]\nmembers = ["a"]\n') == ""
+    rtd = "# Read the Docs configuration file\n# See https://docs.readthedocs.io/en/stable/config-file/v2.html for details\nversion: 2\n"
+    assert free_summary(".readthedocs.yml", rtd) == "Read the Docs configuration file"
+    rust = "//! Wrappers of devices in the [`virtio-drivers`][1] crate.\n//!\n//! [1]: https://docs.rs/virtio-drivers\n\n#![no_std]\n"
+    assert free_summary("src/lib.rs", rust) == "Wrappers of devices in the virtio-drivers crate."

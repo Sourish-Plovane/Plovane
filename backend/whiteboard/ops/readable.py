@@ -56,8 +56,12 @@ NOISE_LINE = re.compile(
     r"(?:eslint|jshint|jscs|jslint|prettier|istanbul|c8|exported)\b.*|eslint-\S+.*|@ts-\S+.*|"
     r"global\s+[\w$]+(?:\s*[,:]\s*[\w$]+)*\s*|SPDX-License-Identifier:.*|<reference\b.*|"
     r"@(?:license|preserve|flow|format|jsx|jest-environment|vitest-environment|since)\b.*|(?:TODO|FIXME|XXX|HACK)\b.*|"
-    r"[#@]\s*source(?:Mapping)?URL=.*|all rights reserved\.?|[=\-~*#/]{3,})$", re.I)
-"""A comment line that says nothing about what the file does: tool pragmas, licence tags, TODOs and rules."""
+    r"[#@]\s*source(?:Mapping)?URL=.*|all rights reserved\.?|[=\-~*#/]{3,}|"
+    r"(?:frozen_string_literal|encoding|coding|typed|warn_indent|shareable_constant_value)\s*:\s*[\w-]+|"
+    r"go:\w+.*|\+build\b.*|\[[^\]]+\]:\s*\S+|[\w.]+ godoc|"
+    r"(?:see|more (?:at|info)|details(?: at)?|docs?|documentation)\b[^\n]{0,20}?https?://\S+.*)$", re.I)
+"""A comment line that says nothing about what the file does: tool pragmas (Ruby magic comments, go:build), licence tags,
+TODOs, rules, Markdown link targets ("[1]: https://…"), swag's "Name godoc" and "See https://… for details" pointers."""
 
 GENERATED = re.compile(r"^(?:.*\bdo not (?:edit|modify)\b|@generated\b|(?:this (?:file|code) (?:is|was) )?"
                        r"(?:auto(?:matically)?[- ]?)?generated (?:by|from|with|using)\b)", re.I)
@@ -165,10 +169,15 @@ def clean_doc(doc: str) -> str:
 
 # Input: text (str)
 # Output: str
-# Processing: A description without its tracking references: a leading spec or ticket code ("B16, ") and bracketed pointers ("(handbook §15)", "(see X)").
+# Processing: A description without its tracking references (a leading ticket code "B16, ", "(handbook §15)", "(see X)"), Markdown reference links ("[crate][1]" -> crate) and C# XML doc tags (<summary>, <see cref="X"/> -> X).
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def drop_references(text: str) -> str:
+    text = re.sub(r"\[([^\[\]]+)\]\[[^\[\]]*\]", r"\1", text)
+    text = re.sub(r"""<(?:see|seealso|paramref|typeparamref)\s+(?:cref|name|langword)\s*=\s*"(?:\w:)?([^"]+)"\s*/>""",
+                  lambda m: m.group(1).rsplit(".", 1)[-1], text)
+    text = re.sub(r"</?(?:summary|remarks|para|c|code|b|i|value|returns)>", " ", text).strip()
+    text = re.sub(r"\s{2,}", " ", text)
     text = re.sub(r"^[A-Z]{1,3}-?\d{1,4}[a-z]?,\s+(?=[a-z])", "", text)
     text = re.sub(r"\s*\((?:[^()]*§[^()]*|(?:see|cf\.?)\s[^()]*)\)", "", text)
     return text[:1].upper() + text[1:]
@@ -186,21 +195,22 @@ def code_marks(text: str) -> str:
 
 # Input: para (str)
 # Output: bool
-# Processing: Whether a comment or docstring paragraph says what the file does: not a licence, TODO, pragma, generated-file notice or header field.
-# Changed by: Claude
-# Date: 2026-12-21
+# Processing: Whether a comment or docstring paragraph says what the file does: not a licence, TODO, pragma, generated-file notice or header field (a run of Chinese, Japanese or Korean characters counts as words).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def useful_paragraph(para: str) -> bool:
     lines = [line.strip() for line in para.strip().splitlines() if line.strip()]
     if not lines or LICENCE.search(" ".join(lines)) or HEADER_FIELD.match(lines[0]) or GENERATED.match(lines[0]):
         return False
-    if len(re.findall(r"[A-Za-z]{2,}", re.sub(r"\S*://\S*", "", " ".join(lines)))) < 2:
+    plain = re.sub(r"\S*://\S*", "", " ".join(lines))
+    if len(re.findall(r"[A-Za-z]{2,}", plain)) + 2 * len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,}", plain)) < 2:
         return False  # a bare link or a single word is not a description
     return any(not NOISE_LINE.match(line) for line in lines)
 
 
 # Input: text (str)
 # Output: str
-# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references.
+# Processing: The first paragraph of the file's leading comments that says what it does, past shebangs, directives, pragmas, licences, TODOs and tracking references; a @summary or @description tag starts its own paragraph, a bulleted list after "…:" ends one.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def leading_comment(text: str, c_like: bool = False) -> str:
@@ -238,12 +248,19 @@ def leading_comment(text: str, c_like: bool = False) -> str:
                 bare, closing = bare.split("*/")[0], None
             bare = re.sub(r"^\*+\s?", "", bare).strip()
         if m := re.match(r"@(?:fileoverview|file|overview|description|summary)\b\s*(.*)", bare, re.I):
-            bare = m.group(1)  # JSDoc file tags carry the description itself
+            bare = m.group(1).strip()  # JSDoc file tags (and swag's @Summary) carry the description itself
+            if paragraphs[-1]:
+                paragraphs.append([])  # "@Summary Post a meal" never runs on into the "@Description" after it
+                blocks.append(blocks[-1])
         elif re.match(r"@\w+", bare):
             bare = ""  # other JSDoc tags (@author, @module, @param) say nothing about the purpose
         if todo and bare[:1].islower():
             continue  # the rest of a TODO note wrapped onto the next line
         todo = bool(TODO_LINE.match(bare))
+        if re.match(r"[-*+•]\s", bare) and paragraphs[-1] and paragraphs[-1][-1].endswith(":"):
+            paragraphs[-1][-1] = paragraphs[-1][-1].rstrip(":")  # "Sorts modifiers by this schema:" then a list of details
+            paragraphs.append([])
+            blocks.append(blocks[-1])
         if not bare or NOISE_LINE.match(bare):
             paragraphs.append([])
             blocks.append(blocks[-1])
@@ -391,7 +408,8 @@ AGENT_NOUNS = {"parser": "parse", "loader": "load", "builder": "build", "formatt
                "extractor": "extract", "transformer": "transform", "highlighter": "highlight", "scanner": "scan",
                "watcher": "watch", "tracker": "track", "sender": "send", "exporter": "export", "importer": "import",
                "merger": "merge", "matcher": "match", "finder": "find", "minifier": "minify", "sorter": "sort",
-               "filterer": "filter", "router": "route", "logger": "log", "parsers": "parse", "loaders": "load"}
+               "filterer": "filter", "router": "route", "logger": "log", "parsers": "parse", "loaders": "load",
+               "handler": "handle", "factory": "create", "provider": "provide"}
 """Class names ending in a doer noun: JsonParser -> "Parses JSON"."""
 
 ACRONYMS = {w: w.upper() for w in "html url uri json xml csv css sql api http https id ui ast cli jwt svg pdf ip dns tcp udp "
@@ -946,14 +964,23 @@ def exceptions_summary(tree: ast.Module) -> str:
 
 # Input: path (str), text (str)
 # Output: str
-# Processing: "Package manifest for <name>: <description>" for a package.json, composer.json or bower.json (scripts or dependencies named when it has no description), else "".
+# Processing: "Package manifest for <name>: <description>" for a package.json, composer.json, bower.json, pyproject.toml ([project] or [tool.poetry]) or Cargo.toml ([package]); scripts or dependencies named when it has no description; else "".
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def manifest_summary(path: str, text: str) -> str:
-    if path.rsplit("/", 1)[-1] not in ("package.json", "composer.json", "bower.json"):
+    file = path.rsplit("/", 1)[-1]
+    if file not in ("package.json", "composer.json", "bower.json", "pyproject.toml", "Cargo.toml"):
         return ""
     try:
-        data = json.loads(text)
+        if file.endswith(".toml"):
+            import tomllib
+            table = tomllib.loads(text)
+            poetry = table.get("tool", {}).get("poetry") if isinstance(table.get("tool"), dict) else None
+            data = table.get("project") or table.get("package") or poetry
+            if not isinstance(data, dict):
+                return ""  # a workspace or tool-settings file: no package to describe
+        else:
+            data = json.loads(text)
     except ValueError:
         return ""
     if not isinstance(data, dict):
@@ -965,6 +992,139 @@ def manifest_summary(path: str, text: str) -> str:
         return first_sentence(f"{head}: {about.strip()}")
     parts = [key for key in ("scripts", "dependencies", "devDependencies") if isinstance(data.get(key), dict) and data[key]]
     return f"{head}: " + listing([p.replace("devD", "dev d") for p in parts]) if parts else head
+
+
+OTHER_LANGUAGES = (".go", ".rs", ".java", ".kt", ".kts", ".swift", ".cs", ".rb", ".php", ".scala", ".dart", ".groovy")
+"""Extensions of Go, Rust, Java, Kotlin, Swift, C#, Ruby, PHP, Scala, Dart and Groovy files, whose definitions are read by
+one pattern (CODE_DECLARATION) instead of a parser."""
+
+CODE_DECLARATION = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<mods>(?:@\w+(?:\([^)\n]*\))?\s+)*(?:(?:pub(?:\([^)]*\))?|public|private|protected|internal|open|final|abstract|sealed|"
+    r"static|data|value|inline|export|async|unsafe|const|override|partial|readonly|fileprivate|extern|virtual|case|"
+    r"implicit|lazy|suspend|annotation|enum|inner|companion)\s+)*)"
+    r"(?P<kind>func|fn|def|function|fun|class|struct|interface|enum|trait|record|object|module|type|protocol|impl)\s+"
+    r"(?:\([^)]*\)\s*)?(?:self\.)?(?P<name>[A-Za-z_]\w*[?!]?)", re.M)
+"""A definition in a C-like or Ruby language: Go's func (s *Store) Put( and type X struct, Rust's pub fn, Java, Kotlin
+and C#'s public final class X, Swift's enum X, Ruby's def x and module X."""
+
+CODE_TYPES = {"class", "struct", "interface", "enum", "trait", "record", "object", "module", "type", "protocol"}
+"""Definition kinds that are types, not functions."""
+
+ATTRIBUTE_LINE = re.compile(r"^\s*(?:@[A-Za-z_][\w.]*(?:\(.*\))?|#\[.*\]|\[[A-Z][\w.]*(?:\(.*\))?(?:,\s*[A-Z][\w.]*(?:\(.*\))?)*\])\s*$")
+"""A line of annotations or attributes between a doc comment and its definition: @Deprecated, #[derive(Debug)], [Fact]."""
+
+
+# Input: path (str), text (str)
+# Output: list[tuple[int, str, str, bool]]
+# Processing: The definitions of a Go, Rust, Java, Kotlin, Swift, C#, Ruby or PHP file in order: (line index, kind, name, public), public by the language's rule (Go capitals, Rust pub, no private or fileprivate elsewhere).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def code_declarations(path: str, text: str) -> list[tuple[int, str, str, bool]]:
+    found = []
+    for m in CODE_DECLARATION.finditer(text):
+        kind, name, mods = m.group("kind"), m.group("name"), m.group("mods")
+        if kind == "impl" or kind == "type" and not path.endswith((".go", ".rs", ".kt", ".scala")):
+            continue  # impl Foo repeats a type; "type" is only a definition in Go, Rust, Kotlin and Scala
+        if path.endswith(".go"):
+            public = name[:1].isupper()
+        elif path.endswith(".rs"):
+            public = mods.startswith("pub")
+        else:
+            public = not re.search(r"\b(?:private|fileprivate)\b", mods) and not name.startswith("_")
+        found.append((text.count("\n", 0, m.start()), "class" if kind == "enum" and "class" in mods else kind, name, public))
+    return found
+
+
+# Input: path (str), text (str)
+# Output: tuple[str, list[str]]
+# Processing: A Go, Rust, Java, Kotlin, Swift, C#, Ruby or PHP file's main definition (the one named like the file, else its only type, else its only definition) and its public names: types first, then functions, leaving out a type's own methods (indented under it).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def code_main_and_names(path: str, text: str) -> tuple[str, list[str]]:
+    decls = code_declarations(path, text)
+    key = stem_key(path)
+    named = [d for d in decls if key and re.sub(r"[^a-z0-9]", "", d[2].lower()) == key]
+    types = [d for d in decls if d[1] in CODE_TYPES]
+    main = named[0][2] if named else types[0][2] if len(types) == 1 else decls[0][2] if len(decls) == 1 else ""
+    public = [d for d in decls if d[3]]
+    lines = text.splitlines()
+    top = lambda d: not types or not lines[d[0]][:1].isspace()  # with types about, an indented function is a method
+    names = [d[2] for d in public if d[1] in CODE_TYPES] + [d[2] for d in public if d[1] not in CODE_TYPES and top(d)]
+    return main, list(dict.fromkeys(names))
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: The doc comment right above a Go, Rust, Java, Kotlin, Swift, C#, Ruby or PHP file's main definition (past its annotations), without Go's habit of starting with the name ("handleX serves …" -> "Serves …").
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def main_code_doc(path: str, text: str) -> str:
+    main, _ = code_main_and_names(path, text)
+    bare = lambda name: re.sub(r"[^a-z0-9]", "", name.lower())
+    lines = text.splitlines()
+    for index, kind, name, _ in code_declarations(path, text):
+        if not main or bare(name) != bare(main):
+            continue  # module SortModifiers and its def sort_modifiers are both named like the file: try each
+        start = index
+        while start > 0 and ATTRIBUTE_LINE.match(lines[start - 1]):
+            start -= 1  # @Deprecated, #[derive(Debug)], [ApiController] sit between the comment and the code
+        end = start
+        if start > 0 and lines[start - 1].rstrip().endswith("*/"):
+            while start > 0 and "/*" not in lines[start - 1]:
+                start -= 1  # a block comment, blank lines inside it too
+            start -= 1
+        else:
+            while start > 0 and re.match(r"\s*(?://|/\*|\*|#(?![\[!]))", lines[start - 1]):
+                start -= 1
+        comment = leading_comment("\n".join(lines[max(start, 0):end])) if start < end else ""
+        if m := re.match(rf"(?i:{re.escape(name[:1])}){re.escape(name[1:])}\s+(?!is\b|are\b|was\b|has\b)([a-z]+s\b.*)", comment, re.S):
+            comment = m.group(1)[0].upper() + m.group(1)[1:]  # Go doc style: "handleX serves …" -> "Serves …"
+        if comment:
+            return comment
+    return ""
+
+
+# Input: path (str), text (str), names (list[str])
+# Output: str
+# Processing: The first parameter most of a file's is/has/can functions check (role in IsAdmin(role string), CanManageUsers(role string)), as a plain word; "" when they share none.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def checked_subject(path: str, text: str, names: list[str]) -> str:
+    seen: dict[str, int] = {}
+    checks = [n for n in names if name_words(n)[:1] in (["is"], ["has"], ["can"], ["should"])]
+    for name in checks:
+        m = re.search(rf"\b{re.escape(name)}\s*\(\s*([^,)]+)", text)
+        if not m:
+            continue
+        param = m.group(1).strip()
+        if ":" in param:
+            param = param.split(":")[0]  # Rust, Swift, Kotlin, TypeScript: name: Type
+        param = param.split()[0] if path.endswith(".go") else param.split()[-1]  # Go: name Type; Java, C#: Type name
+        param = param.strip("&*$_")
+        if re.fullmatch(r"[A-Za-z]\w*", param) and param not in ("self", "this"):
+            seen[param] = seen.get(param, 0) + 1
+    if not seen:
+        return ""
+    best = max(seen, key=lambda k: seen[k])
+    return object_words(name_words(best)) if seen[best] * 2 > len(checks) else ""
+
+
+# Input: path (str), text (str)
+# Output: str
+# Processing: "GitHub Actions workflow: <its name>" for a .github/workflows file, with the events that run it; else "".
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def workflow_summary(path: str, text: str) -> str:
+    if "/.github/workflows/" not in "/" + path or not path.endswith((".yml", ".yaml")):
+        return ""
+    name = re.search(r"""^name:\s*['"]?([^'"\n#]+?)['"]?\s*$""", text, re.M)
+    events = re.search(r"^on:[ \t]*(\S.*)?$((?:\n[ \t]+.*|\n[ \t]*$)*)", text, re.M)
+    said = []
+    if events:
+        inline = re.findall(r"[a-z_]+", events.group(1) or "")
+        said = inline or re.findall(r"^  ([a-z_]+):", events.group(2), re.M)
+    head = f"GitHub Actions workflow: {name.group(1).strip()}" if name else "GitHub Actions workflow"
+    return first_sentence(head + (f", run on {listing([e.replace('_', ' ') for e in said[:3]])}" if said else ""))
 
 
 # Input: text (str)
@@ -1089,7 +1249,7 @@ def c_summary(path: str, text: str) -> str:
 
 # Input: path (str), text (str), root (str)
 # Output: str
-# Processing: A free one-line summary: manifest, header purpose, docstring or comment, main definition's doc, loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, exception list, main class, exports or definitions, package words last, never a line count.
+# Processing: A free one-line summary: manifest or workflow, header purpose, docstring or comment, main definition's doc (Go, Rust, Java, C#, Ruby and the like too), loads or usage line, the main entry's package description; for a silent file its kind, names as a verb phrase, exception list, main class, exports or definitions, package words last, never a line count.
 # Changed by: Claude Opus 5.5
 # Date: 2026-12-22
 def file_summary(path: str, text: str, root: str = "") -> str:
@@ -1151,7 +1311,7 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             if names:
                 return defines(names)
     else:
-        if manifest := manifest_summary(path, text):
+        if manifest := manifest_summary(path, text) or workflow_summary(path, text):
             return manifest
         c_like = path.lower().endswith(C_FAMILY)
         if comment := leading_comment(text, c_like):
@@ -1163,7 +1323,8 @@ def file_summary(path: str, text: str, root: str = "") -> str:
             return kind
         if c_like:
             return c_summary(path, text)  # what it declares says what it is; its #include and #pragma lines never do
-        if comment := main_js_doc(path, text):
+        other = path.endswith(OTHER_LANGUAGES)
+        if comment := main_js_doc(path, text) or (main_code_doc(path, text) if other else ""):
             return first_sentence(comment)
         if words := loader_summary(text) or usage_summary(path, text) or cli_summary(path, text, root):
             if stem_key(path) == "index" and words.startswith("Re-exports"):
@@ -1174,7 +1335,12 @@ def file_summary(path: str, text: str, root: str = "") -> str:
         names += re.findall(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\(|function\b)",
                             text, re.M)
         unique = list(dict.fromkeys(names))
-        if silent := silent_summary(path, unique, main_js_name(path, text), root):
+        main = main_js_name(path, text)
+        if other:
+            main, unique = code_main_and_names(path, text)
+        if silent := silent_summary(path, unique, main, root):
+            if other and silent.startswith("Checks if something") and (subject := checked_subject(path, text, unique)):
+                silent = silent.replace("something", f"a {subject}", 1)  # "Checks if a role can manage users …"
             return first_sentence(silent)
         exported = exports_summary(path, text) if language in ("javascript", "typescript") else ""
         if exported and not (len(unique) > 1 and re.fullmatch(r"Exports [\w$]+", exported)):
