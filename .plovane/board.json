@@ -21224,7 +21224,7 @@
    "y": 48.0
   },
   "frontend-landing-film": {
-   "h": 464.0,
+   "h": 548.0,
    "id": "frontend-landing-film",
    "kind": "folder",
    "layer": 2,
@@ -21635,7 +21635,7 @@
     "language": "html",
     "summary": "Web page: Plovane \u2014 Code with AI, confidently.",
     "summary_by": "parser",
-    "summary_hash": "5139e493ecd5"
+    "summary_hash": "fe0871269f41"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -22465,7 +22465,7 @@
     "language": "css",
     "summary": "Input: The landing page, the About, demo and legal pages Output: The look of the Plovane\u2026",
     "summary_by": "parser",
-    "summary_hash": "c49faf07b5cb"
+    "summary_hash": "56a16779ceb4"
    },
    "name": "landing.css",
    "parent": "frontend-landing-film",
@@ -22509,7 +22509,7 @@
     "language": "javascript",
     "summary": "Input: Scrolling, resizing, the pointer, menu, layer and play clicks, and the beta application form Output\u2026",
     "summary_by": "parser",
-    "summary_hash": "7c403da7cc0b"
+    "summary_hash": "d7306fea37a2"
    },
    "name": "landing.js",
    "parent": "frontend-landing-film",
@@ -24380,6 +24380,72 @@
    "x": 20.0,
    "y": 368.0
   },
+  "research-css": {
+   "h": 60,
+   "id": "research-css",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "css",
+    "summary": "Input: research.html, on top of landing.css (nav, footer) Output: The Research page looking the same as\u2026",
+    "summary_by": "parser",
+    "summary_hash": "1132f3368a8c"
+   },
+   "name": "research.css",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/research.css",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 384.0
+  },
+  "research-html": {
+   "h": 60,
+   "id": "research-html",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "html",
+    "summary": "Web page: Research: Token Diet | Plovane",
+    "summary_by": "parser",
+    "summary_hash": "88e3eed5a2df"
+   },
+   "name": "research.html",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/research.html",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 384.0
+  },
+  "research-js": {
+   "h": 60,
+   "id": "research-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Input: The loaded Research page, and clicks on its menu button Output: The phone menu opened\u2026",
+    "summary_by": "parser",
+    "summary_hash": "cb9cd3f0f44e"
+   },
+   "name": "research.js",
+   "parent": "frontend-landing-film",
+   "path": "frontend/landing-film/research.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 388.0,
+   "y": 384.0
+  },
   "routes-py": {
    "h": 60,
    "id": "routes-py",
@@ -25004,7 +25070,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 572.0,
    "y": 384.0
   },
   "supabase-py": {
@@ -25202,8 +25268,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 384.0
+   "x": 20.0,
+   "y": 468.0
   },
   "test-agent-access-map-py": {
    "h": 60,
@@ -27047,8 +27113,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 384.0
+   "x": 204.0,
+   "y": 468.0
   },
   "view-py": {
    "h": 60,
@@ -27147,7 +27213,7 @@
     "language": "javascript",
     "summary": "Input: Whiteboard actions and server project state Output: Updated canvas, panels, and command results Processing: Loads\u2026",
     "summary_by": "parser",
-    "summary_hash": "7f76d68cd293"
+    "summary_hash": "eb0e23b35dc4"
    },
    "name": "whiteboard.js",
    "parent": "frontend-whiteboard",
@@ -27284,8 +27350,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 384.0
+   "x": 388.0,
+   "y": 468.0
   }
  },
  "compiles": {},

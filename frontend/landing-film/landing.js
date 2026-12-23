@@ -8,7 +8,7 @@ Processing: Draws one simple swell of dotted hills with WebGL and flattens it in
   (the same table as frontend/landing). With no key set, it says applications cannot be
   sent and points to email; nothing is kept in the browser.
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-23
 */
 
 const root = document.documentElement;
@@ -260,7 +260,8 @@ else {
 }
 
 // Statement: the story plays once when it is mostly in view and rests on its last frame; the button plays it again.
-// Every part shares one seven-second clock, so each line below reads as "at this moment, look like this"
+// Every part shares one clock, so each line below reads as "at this moment, look like this". The clock runs at
+// three-quarter speed, just under ten seconds in all, and moves 30 times a second
 (() => {
   const story = $('#story'), again = $('.story-again', story), svg = $('svg', story);
   const homes = [[168, 285], [58, 196], [58, 388], [168, 164], [168, 406]], pile = [[504, 412], [504, 384], [504, 356], [504, 328], [504, 300]];
@@ -270,7 +271,7 @@ else {
   who.forEach((el, i) => Object.assign(el.style, at(...homes[i])));
   bills.forEach((el, i) => Object.assign(el.style, at(homes[i][0], homes[i][1] - 54, 0.5)));
   if (still.matches) return;
-  const END = 7200, parts = [];
+  const END = 7200, SPEED = 0.75, parts = [];
   const track = (el, steps) => {
     const all = steps[0][0] ? [[0, steps[0][1]], ...steps] : steps, end = all[all.length - 1];
     if (end[0] < END) all.push([END, end[1]]);
@@ -304,8 +305,17 @@ else {
   });
   sums.forEach((el, n) => { const from = n === 5 ? 0 : leaves[4 - n], to = n ? leaves[5 - n] : END; track(el, [[0, n === 5 ? on : off, 'step-end'], ...(from ? [[from, on, 'step-end']] : []), ...(n ? [[to, off, 'step-end']] : [])]); });
   track($('.room', story), [[0, { stroke: '#1f9166' }], [leaves[2], { stroke: '#1f9166' }], [leaves[4] + 300, { stroke: 'rgba(201, 194, 251, 0.34)' }]]);
-  const play = () => { again.hidden = true; parts.forEach((a) => { a.currentTime = 0; a.play(); }); };
-  parts[0].onfinish = () => { again.hidden = false; };
+  const play = () => {
+    let clock = 0, last = 0;
+    const tick = (now) => {
+      if (now - last >= FRAME) {
+        clock = Math.min(END, clock + (last ? Math.min(100, now - last) * SPEED : 0)); last = now;
+        parts.forEach((a) => { a.currentTime = clock; });
+      }
+      if (clock < END) requestAnimationFrame(tick); else again.hidden = false;
+    };
+    again.hidden = true; requestAnimationFrame(tick);
+  };
   again.addEventListener('click', play);
   new IntersectionObserver(([e], seen) => { if (e.isIntersecting) { seen.disconnect(); play(); } }, { threshold: 0.7 }).observe(svg);
 })();
