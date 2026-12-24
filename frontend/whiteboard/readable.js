@@ -146,24 +146,24 @@ Date: 2026-11-26
   /**
    * Input: issues (object[])
    * Output: void
-   * Processing: Send the measurement to the server when it changed, without redrawing the board.
+   * Processing: Send the measurement to the server when it changed, without redrawing the board or showing a busy pill.
    * Changed by: Claude Code
-   * Date: 2026-11-26
+   * Date: 2026-12-23
    */
   function report(issues) {
     const text = JSON.stringify({ issues })
     if (text === lastReport || !wb.board?.readable) return
     lastReport = text
-    wb.request('command', { method: 'POST', body: JSON.stringify({ command: `/readable report --data ${wb.quoteArg(text)}` }) })
+    wb.request('command', { method: 'POST', quiet: true, body: JSON.stringify({ command: `/readable report --data ${wb.quoteArg(text)}` }) })
       .catch(() => { lastReport = '' })
   }
 
   /**
    * Input: none
    * Output: void
-   * Processing: Tell the server the person's theme colour and mode when they change, then redraw with the new neutrals.
+   * Processing: Tell the server the person's theme colour and mode when they change, without a busy pill, then redraw with the new neutrals.
    * Changed by: Claude Code
-   * Date: 2026-11-26
+   * Date: 2026-12-23
    */
   function syncTheme() {
     const now = wb.board?.readable?.appearance
@@ -174,7 +174,7 @@ Date: 2026-11-26
     if (!/^#[0-9A-F]{6}$/.test(accent) || key === lastTheme) return
     lastTheme = key
     if (now.accent === accent && now.mode === mode) return
-    wb.request('command', { method: 'POST', body: JSON.stringify({ command: `/theme accent ${accent} --mode ${mode}` }) })
+    wb.request('command', { method: 'POST', quiet: true, body: JSON.stringify({ command: `/theme accent ${accent} --mode ${mode}` }) })
       .then(() => wb.refresh()).catch(() => { lastTheme = '' })
   }
 

@@ -20,14 +20,11 @@ Date: 2026-12-21
   const COLORS = { red: '#d93025', orange: '#e37400', blue: '#1a73e8', green: '#188038', purple: '#9334e6', gray: '#5f6368' }
   const STATUS_COLOR = { pass: '#188038', fail: '#d93025', unknown: null }
   const FAN_OUT_PX = 230
-  // The overlays people reach for first, in this order, with short names for the bar. Anything else (custom ones
-  // an AI defined included) follows.
-  const FIRST = [
-    ['code_vulnerabilities', 'Vulnerabilities'], ['leaked_secrets', 'Leaked secrets'],
-    ['unauthenticated_endpoints', 'No login check'], ['log_errors', 'Errors in logs'], ['test_health', 'Untested code'],
-    ['api_requests', 'API requests'], ['api_endpoints', 'Endpoints'], ['library_code', 'Verified code'],
-    ['agent_access', 'Agent access']]
-  const SHORT = Object.fromEntries(FIRST)
+  // The overlays people reach for first, in this order, with the short names overlays.js gives them. Anything else
+  // (custom ones an AI defined included) follows.
+  const SHORT = window.PlovaneOverlays?.NAMES || {}
+  const FIRST = Object.keys(SHORT)
+  const nameOf = id => window.PlovaneOverlays?.nameOf(id) || overlayState()?.defs?.[id]?.label || id
 
   const st = { expanded: new Set(), drawing: false, drawQueued: false, suggesting: false }
   const overlayState = () => wb.board?.overlays
@@ -73,7 +70,7 @@ Date: 2026-12-21
    * Output: none
    * Processing: Draw the overlay bar: on File explorer always, on other whiteboards once they have blocks.
    * Changed by: Claude Code
-   * Date: 2026-12-10
+   * Date: 2026-12-23
    */
   function renderBar() {
     const s = overlayState(), onFiles = wb.plo === FILES
@@ -85,12 +82,12 @@ Date: 2026-12-21
     placeFocusBar(top)
     if (bar.hidden) return
     const drawing = Object.entries(s.defs).filter(([, spec]) => spec.source !== 'group')
-    const order = [...FIRST.map(([id]) => id).filter(id => s.defs[id]), ...drawing.map(([id]) => id).filter(id => !SHORT[id])]
+    const order = [...FIRST.filter(id => s.defs[id]), ...drawing.map(([id]) => id).filter(id => !SHORT[id])]
     const chip = id => {
       const spec = s.defs[id], on = s.active.includes(id), n = on ? found(spec, s.results?.[id]) : 0
       const custom = spec.source === 'custom', broken = s.unavailable?.[id]
-      const name = SHORT[id] || spec.label || id
-      const tip = [spec.description || spec.label, custom ? `Made by ${spec.author || 'an AI'}${s.shared?.includes(id) ? ' on the main whiteboard' : ''}` : '', broken ? `Can't run: ${broken}` : ''].filter(Boolean).join('\n')
+      const name = nameOf(id)
+      const tip = [spec.description || name, custom ? `Made by ${spec.author || 'an AI'}${s.shared?.includes(id) ? ' on the main whiteboard' : ''}` : '', broken ? `Can't run: ${broken}` : ''].filter(Boolean).join('\n')
       return `<button class="ex-chip ${on ? 'on' : ''} ${custom ? 'custom' : ''} ${broken ? 'broken' : ''}" data-ex-overlay="${esc(id)}" aria-pressed="${on}" title="${esc(tip)}" style="--c:${colorOf(spec)}">${custom ? '<i>✦</i>' : `<span class="ex-dot"></span>`}${esc(name)}${on && n ? `<b>${n}</b>` : ''}${broken && on ? '<b class="warn">!</b>' : ''}</button>`
     }
     const security = order.filter(id => s.defs[id]?.parent === 'cyber_security')
@@ -311,7 +308,7 @@ Date: 2026-12-21
    *   request, each labelled with what it calls, how often, and whether the last call passed. Each arrow is routed
    *   around the cards between its ends (route).
    * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Date: 2026-12-23
    */
   function drawArrows() {
     st.drawQueued = false
@@ -348,7 +345,7 @@ Date: 2026-12-21
         const total = g.arrows.reduce((n, a) => n + (a.count || 0), 0), failed = g.arrows.some(a => a.status === 'fail')
         if (!fan) {
           const r = route(A, B, boxes, used, unit, 0, 0.5), mx = r.x, my = r.y, c = failed ? STATUS_COLOR.fail : color
-          html += `<g class="ex-bundle" data-ex-expand="${esc(`${id}|${key}`)}" style="--c:${c}"><title>${esc(spec.label)}: ${g.arrows.length} between these blocks. Zoom in or click to split them.</title>
+          html += `<g class="ex-bundle" data-ex-expand="${esc(`${id}|${key}`)}" style="--c:${c}"><title>${esc(nameOf(id))}: ${g.arrows.length} between these blocks. Zoom in or click to split them.</title>
             <path d="${r.d}" stroke-width="${unit * 5}" marker-end="url(#ex-head-${esc(id)})"/>
             <circle cx="${mx}" cy="${my}" r="${unit * 13}"/><text x="${mx}" y="${my}" font-size="${unit * 13}">${g.arrows.length}</text>
             ${total ? `<text class="sub" x="${mx}" y="${my + unit * 24}" font-size="${unit * 11}">${total} call${total === 1 ? '' : 's'}</text>` : ''}</g>`
@@ -369,7 +366,7 @@ Date: 2026-12-21
         })
       }
       defs += `<marker id="ex-head-${esc(id)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${color}"/></marker>`
-      legendRows.push(`<div class="ex-legend-head" style="--c:${color}"><b>${esc(spec.label)}</b><small>${list.length} arrow${list.length === 1 ? '' : 's'} · zoom in to split them</small></div>`
+      legendRows.push(`<div class="ex-legend-head" style="--c:${color}"><b>${esc(nameOf(id))}</b><small>${list.length} arrow${list.length === 1 ? '' : 's'} · zoom in to split them</small></div>`
         + list.slice(0, 12).map(a => `<button class="ex-legend-row ${esc(a.status || '')}" ${a.endpoint ? `data-ex-endpoint="${esc(a.endpoint)}"` : `data-ex-go="${esc(a.target)}"`}><i>${a.number}</i><span>${esc(a.label || '')}</span><small>→ ${esc(boardBlocks()[a.target]?.name || a.target)}${a.count ? ` · ${a.count}` : ''}</small></button>`).join('')
         + (list.length > 12 ? `<small class="ex-more">+${list.length - 12} more</small>` : ''))
     }

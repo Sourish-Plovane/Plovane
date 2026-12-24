@@ -263,9 +263,9 @@
   /**
    * Input: path (string), value (string)
    * Output: Promise<void>
-   * Processing: Change a file's parse degree and show the English for it.
+   * Processing: Change a file's parse degree and show the English for it. Step edits not compiled yet are only discarded after asking.
    * Changed by: Claude Code
-   * Date: 2026-11-18
+   * Date: 2026-12-23
    */
   async function setDegree (path, value, provider) {
     const before = degree[path]
@@ -286,7 +286,8 @@
         wb.toast(`${free}% of lines worded free${r.needs_ai ? `; ${r.needs_ai} need the AI (✦)` : ''}${r.usage && Object.keys(r.usage).length ? ' · AI used' : ''}`)
         wb.render()
       } else {
-        if (!await wb.runCommand(`/blocks view ${q(path)} --detail ${value} --discard`)) { degree[path] = before; wb.render() }
+        if (await wb.rebuildSteps(path, value)) { await wb.refresh(); wb.toast(`Showing ${path.split('/').pop()} as ${{ 1: 'functions', 2: 'steps', 3: 'detailed steps' }[value] || 'blocks'}.`) }
+        else { degree[path] = before; wb.render() }  // the person kept their step edits
       }
     } catch (e) { degree[path] = before; wb.toast(e.message, true); wb.render() }
   }
@@ -501,9 +502,9 @@
   /**
    * Input: none
    * Output: void
-   * Processing: The block tray: kinds to drag onto the board.
+   * Processing: The block tray: kinds to drag onto the board. A name the server refuses stays in the dialog with the reason.
    * Changed by: Claude Code
-   * Date: 2026-11-18
+   * Date: 2026-12-23
    */
   function addTray () {
     const view = $('#canvas-viewport')
@@ -516,9 +517,8 @@
       e.preventDefault()
       const into = blockAt(e.clientX, e.clientY) || wb.focus
       const label = KINDS.find(k => k[0] === kind)?.[2] || kind
-      const name = await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add' })
-      if (!name) return
-      wb.runCommand(`/block add ${kind} ${q(name.trim())}${into ? ` --inside ${q(into)}` : ''}`)
+      await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add',
+        run: name => wb.commandProblem(`/block add ${kind} ${q(name)}${into ? ` --inside ${q(into)}` : ''}`) })
     })
   }
   document.addEventListener('dragstart', e => {

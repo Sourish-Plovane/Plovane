@@ -180,6 +180,7 @@
   viewport.append(link)
   let selected = null
   let lastKey = ''
+  let tapped = { name: '', at: 0 }  // the last bubble clicked, and when
 
   function renderBubbles() {
     const list = agents()
@@ -187,17 +188,52 @@
     if (key === lastKey) return
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
-      const place = a.place && a.place.x != null ? a.place : { x: .9, y: .3 + i * .13 }
+      const placed = a.place && a.place.x != null, place = placed ? a.place : { x: .9, y: .3 + i * .13 }
       const conn = connectionOf(a), via = conn.text
       const reach = (a.grants || []).length
-      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}" style="left:min(${(place.x * 100).toFixed(2)}%, calc(100% - 270px));top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
+      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}"${placed ? ' data-placed="1"' : ''} style="left:min(${(place.x * 100).toFixed(2)}%, calc(100% - 270px));top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
         <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button>
       </div>`
     }).join('')
+    layOutBubbles()
   }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Keep bubbles off the overview map: agents nobody has placed line up under it, starting a new column to the left when
+   *   there is no more room, and one that was dragged onto it sits beside it. Saved places are not changed.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function layOutBubbles() {
+    const map = $('#minimap'), shown = map?.getClientRects().length > 0, GAP = 10
+    const box = shown ? { left: map.offsetLeft, top: map.offsetTop, bottom: map.offsetTop + map.offsetHeight } : null
+    const width = viewport.clientWidth, height = viewport.clientHeight
+    const first = Math.max(box ? box.bottom + GAP : 0, height * .3), last = height - 100
+    let x = width - 18, y = first, column = 0
+    for (const bubble of $$('.agent-bubble', layer)) {
+      if (bubble.classList.contains('dragging')) continue
+      const w = bubble.offsetWidth, h = bubble.offsetHeight
+      if (bubble.dataset.placed) {
+        const left = bubble.offsetLeft, top = bubble.offsetTop
+        if (box && left + w > box.left && top < box.bottom && top + h > box.top) bubble.style.left = `${Math.max(0, box.left - w - GAP)}px`
+        continue
+      }
+      if (y > first && y + h > last) { x -= column + GAP; y = first; column = 0 }
+      bubble.style.left = `${Math.max(0, x - w)}px`
+      bubble.style.top = `${y}px`
+      column = Math.max(column, w)
+      y += h + GAP
+    }
+  }
+  // The overview map moves with the bars above it, and the canvas changes size: place the bubbles again from where they belong.
+  const relayOut = () => { lastKey = ''; renderBubbles() }
+  document.addEventListener('plovane:bars', relayOut)
+  new ResizeObserver(relayOut).observe(viewport)
 
   // Highlight the cards an agent can reach while you hover or select it.
   function showReach(name) {
@@ -242,7 +278,15 @@
       bubble.classList.remove('dragging')
       document.body.classList.remove('agent-over-dock')
       if (ev.type === 'pointercancel') { lastKey = ''; renderBubbles(); return } // the system took the pointer: put it back
-      if (!moved) { selected = selected === name ? null : name; lastKey = ''; renderBubbles(); showReach(selected); return }
+      if (!moved) {
+        // Selecting redraws the bubble, so the browser never sends it a dblclick: two quick clicks are counted here.
+        const twice = tapped.name === name && performance.now() - tapped.at < 450
+        tapped = twice ? { name: '', at: 0 } : { name, at: performance.now() }
+        selected = twice || selected !== name ? name : null
+        lastKey = ''; renderBubbles(); showReach(selected)
+        if (twice) permissions(name)
+        return
+      }
       if (overPrompt(ev)) {
         // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
         lastKey = ''; renderBubbles()
@@ -260,7 +304,6 @@
     const part = e.target.closest('[data-ab]')?.dataset.ab, bubble = e.target.closest('.agent-bubble')
     if (part === 'permissions' && bubble) permissions(bubble.dataset.agent)
   })
-  layer.addEventListener('dblclick', e => { const b = e.target.closest('.agent-bubble'); if (b) permissions(b.dataset.agent) })
 
   // Whether a pointer is over the prompt panel, where dropping an agent addresses prompts to it.
   function overPrompt(ev) {

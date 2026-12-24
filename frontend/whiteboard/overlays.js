@@ -16,7 +16,27 @@ Date: 2026-11-25
   const CHANNEL_ICON = { fill: '◧', border: '▢', badge: '●', chip: '◉', icon: '✓', port: '⇄', arrows: '→', line_highlight: '≡' }
   const MAX_BADGES = 3
 
+  // One short name per built-in overlay, used wherever it is named: the bar, the Overlays list, tooltips and messages.
+  // The bar shows them in this order.
+  const NAMES = {
+    code_vulnerabilities: 'Vulnerabilities', leaked_secrets: 'Leaked secrets', unauthenticated_endpoints: 'No login check',
+    log_errors: 'Errors in logs', test_health: 'Untested code', api_requests: 'API requests', api_endpoints: 'Endpoints',
+    library_code: 'Verified code', agent_access: 'Agent access' }
+
   const overlayState = () => wb.board?.overlays
+
+  /**
+   * Input: id (string)
+   * Output: string
+   * Processing: The name people see for an overlay: the short one for a built-in overlay, else its own label.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function nameOf(id) {
+    const spec = overlayState()?.defs?.[id]
+    return (spec?.source !== 'custom' && NAMES[id]) || spec?.label || id
+  }
+
   const colorOf = spec => {
     const c = spec?.style?.color
     return COLORS[c] || (/^#[0-9a-f]{6}$/i.test(c || '') ? c : COLORS.gray)
@@ -48,7 +68,7 @@ Date: 2026-11-25
    * Output: object
    * Processing: What every switched-on overlay draws on one block: CSS classes, a style, mark HTML and a tooltip.
    * Changed by: Claude Code
-   * Date: 2026-11-22
+   * Date: 2026-12-23
    */
   function decorate(b) {
     const out = { cls: '', style: '', html: '', tip: '' }
@@ -67,9 +87,9 @@ Date: 2026-11-25
       const first = r.own ? r.items?.[0] : null
       const priority = spec.priority ?? 0, color = COLORS[first?.color] || colorOf(spec)
       for (const item of (r.items || []).slice(0, look === 'detail' ? 8 : 3)) {
-        tips.push(`${spec.label}: ${item.message}${item.line ? ` (line ${item.line})` : ''}`)
+        tips.push(`${nameOf(id)}: ${item.message}${item.line ? ` (line ${item.line})` : ''}`)
       }
-      if (!r.own && r.count) tips.push(`${spec.label}: ${r.count} inside`)
+      if (!r.own && r.count) tips.push(`${nameOf(id)}: ${r.count} inside`)
       if (spec.channel === 'fill') {
         if (r.status && (!fill || priority > fill.priority)) fill = { status: r.status, priority }
         if (look === 'count' && r.count && r.status !== 'tested') {
@@ -77,10 +97,10 @@ Date: 2026-11-25
         }
       } else if (spec.channel === 'border') {
         if (!border || priority > border.priority) border = { color, priority }
-        if (look === 'count') badges.push({ text: `${n} ${spec.style?.badge || spec.label}`, color, priority })
+        if (look === 'count') badges.push({ text: `${n} ${spec.style?.badge || nameOf(id)}`, color, priority })
         else if (look === 'detail' && r.items?.[0]) badges.push({ text: r.items[0].message, color, priority })
       } else if (spec.channel === 'badge') {
-        const label = first?.badge || spec.style?.badge || spec.label
+        const label = first?.badge || spec.style?.badge || nameOf(id)
         badges.push({ text: look === 'count' ? `${n} ${label}` : look === 'detail' && r.items?.[0] ? r.items[0].message : label, color, priority })
       } else if (spec.channel === 'port') {
         if (look === 'detail' && r.own) ports.push(...r.items.map(i => i.message))
@@ -136,13 +156,13 @@ Date: 2026-11-25
    * Processing: How switched-on rule overlays colour one arrow: the most urgent colour among them and every message, for
    *   views that draw arrows themselves (the API diagram).
    * Changed by: Claude Code
-   * Date: 2026-11-25
+   * Date: 2026-12-23
    */
   function arrowLook(id) {
     const s = overlayState(), hits = []
     for (const oid of s?.active || []) {
       const look = s.arrows?.[oid]?.[id], spec = s.defs?.[oid]
-      if (look && spec) hits.push({ ...look, label: spec.label, priority: spec.priority ?? 0 })
+      if (look && spec) hits.push({ ...look, label: nameOf(oid), priority: spec.priority ?? 0 })
     }
     if (!hits.length) return null
     hits.sort((a, z) => (SEVERITY[z.color] ?? 1) - (SEVERITY[a.color] ?? 1) || z.priority - a.priority)
@@ -157,7 +177,7 @@ Date: 2026-11-25
    *   arrows (between two containers), so it takes the most urgent colour among them (red before green) and lists
    *   every message in its tooltip.
    * Changed by: Claude Code
-   * Date: 2026-11-27
+   * Date: 2026-12-23
    */
   function paintArrows() {
     const s = overlayState(), svg = document.getElementById('connections')
@@ -173,7 +193,7 @@ Date: 2026-11-25
       const spec = s.defs?.[id]
       if (!spec) continue
       for (const look of Object.values(s.arrows?.[id] || {})) {
-        looks.push({ ...look, label: spec.label, priority: spec.priority ?? 0, from: chain(look.source), to: chain(look.target) })
+        looks.push({ ...look, label: nameOf(id), priority: spec.priority ?? 0, from: chain(look.source), to: chain(look.target) })
       }
     }
     svg.querySelectorAll('path[data-source]').forEach(path => {
@@ -207,7 +227,7 @@ Date: 2026-11-25
    * Output: string
    * Processing: One row of the overlay tree, followed by the rows of the overlays inside it.
    * Changed by: Claude Code
-   * Date: 2026-11-22
+   * Date: 2026-12-23
    */
   function row(s, id, depth) {
     const spec = s.defs[id], inside = members(s, id), lit = inside.filter(m => s.active.includes(m)).length
@@ -216,9 +236,9 @@ Date: 2026-11-25
     const swatch = spec.source === 'group' ? '▾' : CHANNEL_ICON[spec.channel] || '●'
     const why = s.unavailable?.[id] ? `<small class="ov-note">${esc(s.unavailable[id])}</small>` : ''
     const kids = Object.keys(s.defs).filter(k => s.defs[k].parent === id).map(k => row(s, k, depth + 1)).join('')
-    return `<label class="ov-row" style="--depth:${depth}" title="${esc(spec.description || spec.label)}">
+    return `<label class="ov-row" style="--depth:${depth}" title="${esc(spec.description || nameOf(id))}">
       <input type="checkbox" data-ov-toggle="${esc(id)}" ${state === 'on' ? 'checked' : ''} ${state === 'mixed' ? 'data-mixed="1"' : ''}>
-      <span class="ov-swatch" style="--c:${colorOf(spec)}">${swatch}</span><span class="ov-label">${esc(spec.label)}</span>
+      <span class="ov-swatch" style="--c:${colorOf(spec)}">${swatch}</span><span class="ov-label">${esc(nameOf(id))}</span>
       ${hits ? `<span class="ov-count">${hits}</span>` : ''}${spec.source === 'custom' ? '<span class="ov-tag">custom</span>' : ''}</label>${why}${kids}`
   }
 
@@ -259,7 +279,7 @@ Date: 2026-11-25
   document.addEventListener('change', e => {
     const t = e.target
     if (t.matches?.('[data-ov-toggle]')) {
-      const id = t.dataset.ovToggle, label = overlayState()?.defs?.[id]?.label || id
+      const id = t.dataset.ovToggle, label = nameOf(id)
       run(`/overlay ${t.checked ? 'on' : 'off'} ${id}`, `${label} ${t.checked ? 'on' : 'off'}`)
     } else if (t.matches?.('[data-ov-role]')) {
       run(`/role use ${t.value}`, `Showing the ${t.selectedOptions[0]?.textContent || t.value} overlays`)
@@ -307,5 +327,5 @@ Date: 2026-11-25
   })
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) pop.hidden = true })
 
-  window.PlovaneOverlays = { isOn, decorate, panelHTML, afterRender, paintArrows, arrowLook }
+  window.PlovaneOverlays = { NAMES, nameOf, isOn, decorate, panelHTML, afterRender, paintArrows, arrowLook }
 })()

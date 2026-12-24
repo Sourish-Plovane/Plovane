@@ -26,6 +26,7 @@ Date: 2026-11-14
     --green:#249668;
     --shadow:0 8px 28px #26324a12;
     --code-font-size:12px;
+    --topbar-h:58px;
 }
 * {
     box-sizing:border-box;
@@ -46,7 +47,7 @@ button {
     cursor:pointer;
 }
 .topbar {
-    height:58px;
+    height:var(--topbar-h);
     background:#fff;
     border-bottom:1px solid #eceef2;
     display:flex;
@@ -199,13 +200,13 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
 .sign-in-btn:hover { background:var(--accent-soft); }
 .sign-in-btn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 .workspace {
-    height:calc(100vh - 58px - var(--prompt-height));
+    height:calc(100vh - var(--topbar-h) - var(--prompt-height));
     min-height:160px; /* small enough that the prompt box stays on screen in a short window */
     display:flex;
     position:relative;
 }
 body.cli-open .workspace {
-    height:calc(100vh - 58px - var(--prompt-height) - var(--cli-height));
+    height:calc(100vh - var(--topbar-h) - var(--prompt-height) - var(--cli-height));
     min-height:0;
 }
 .sidebar {
@@ -289,13 +290,14 @@ body[data-theme="dark"] .prompt-reopen { background:#1f2229; border-color:#33363
     font-size:19px;
 }
 .sidebar-tabs {
-    display:flex;
+    display:grid; /* as many tabs in a row as fit the side bar's width, the rest below them */
+    grid-template-columns:repeat(auto-fit, minmax(64px, 1fr));
     border-bottom:1px solid #f0f1f4;
     padding:0 10px;
     gap:2px;
 }
 .side-tab {
-    flex:1;
+    min-width:0;
     background:transparent;
     border:0;
     height:50px;
@@ -832,6 +834,10 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     z-index:2;
     pointer-events:none;
 }
+/* A file's code fills the canvas: the hint and the agents would print over it. */
+.leaf-view .canvas-hint,.leaf-view .agent-layer {
+    display:none;
+}
 .hint-dot {
     width:6px;
     height:6px;
@@ -880,6 +886,8 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     box-shadow:0 5px 18px #20242c16;
     z-index:2;
     overflow:hidden;
+    cursor:pointer;
+    touch-action:none;
 }
 .mini-label {
     position:absolute;
@@ -1231,13 +1239,16 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .prompt-tools button[data-action="toggle-cli"] {
     padding:5px 9px;
-    border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);
+    border:1px solid var(--line);
     border-radius:7px;
-    background:var(--accent-soft);
-    color:var(--accent);
+    background:transparent;
+    color:#8d929d;
     font-weight:600;
 }
-.prompt-tools button[data-action="toggle-cli"]:hover,
+.prompt-tools button[data-action="toggle-cli"]:hover {
+    border-color:color-mix(in srgb,var(--accent) 48%,transparent);
+    color:var(--accent);
+}
 .prompt-tools button[data-action="toggle-cli"].active {
     border-color:color-mix(in srgb,var(--accent) 48%,transparent);
     background:color-mix(in srgb,var(--accent) 20%,var(--accent-soft));
@@ -1695,13 +1706,41 @@ body[data-theme="dark"] .zoom-controls button:hover {
         padding-right:16px;
     }
 }
-@media(max-width:620px) {
-    body {
-        min-height:560px;
+/* With many agents on the board their names give up room first; the buttons keep theirs. */
+.top-right {
+    min-width:0;
+}
+.top-right > button,.top-right .sign-in-btn {
+    flex-shrink:0;
+    white-space:nowrap;
+}
+.top-right .agent-strip {
+    min-width:0; /* it scrolls sideways */
+}
+@media(max-width:760px) {
+    /* Two rows, so Settings, all whiteboards and the account stay on screen: the menus, then the buttons. */
+    :root {
+        --topbar-h:92px;
     }
     .topbar {
+        flex-wrap:wrap;
+        align-content:center;
         padding:0 11px;
-        gap:12px;
+        gap:2px 12px;
+    }
+    .menu-bar {
+        height:42px;
+    }
+    .menu-pop {
+        top:42px;
+        max-width:calc(100vw - 24px);
+    }
+    .menu-wrap:nth-child(n+3) .menu-pop {
+        left:auto;
+        right:0;
+    }
+    .menu-wrap:nth-child(3) .menu-pop {
+        right:-90px;
     }
     .brand {
         font-size:0;
@@ -1712,9 +1751,36 @@ body[data-theme="dark"] .zoom-controls button:hover {
     }
     .top-right {
         gap:5px;
+        width:100%;
+        height:40px;
+        margin-left:0;
+        justify-content:flex-end;
+    }
+    .top-right .ov-open {
+        margin-right:auto;
+    }
+    .top-right .project-name {
+        display:none;
+    }
+    /* Nothing here may be wider than the window: the page would scroll sideways and take the top bar with it. */
+    .toolbar-left {
+        overflow-x:auto;
+        scrollbar-width:none;
+    }
+    .canvas-actions {
+        flex-shrink:0;
+    }
+    .prompt-box .provider-select {
+        min-width:0;
+        max-width:92px;
+    }
+}
+@media(max-width:620px) {
+    body {
+        min-height:560px;
     }
     .workspace {
-        height:calc(100vh - 58px - var(--prompt-height));
+        height:calc(100vh - var(--topbar-h) - var(--prompt-height));
     }
     .sidebar {
         position:absolute;
@@ -1963,3 +2029,31 @@ body[data-theme="dark"] .board-pick, body[data-theme="dark"] .board-tab-add { bo
 .nest-pin { margin-left:.35em; font-size:.75em; }
 .send-btn.busy { opacity:.55; }
 .mc-card:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+
+/* What a dialog says will happen (ask-note), and why the server refused (ask-error). */
+.ask-note { margin:10px 0 0; font-size:12.5px; line-height:1.5; color:var(--muted); overflow-wrap:anywhere; }
+.ask-error { margin:10px 0 0; padding:8px 10px; border-radius:8px; background:#fdecea; color:#a3241b; font-size:12.5px; line-height:1.45; overflow-wrap:anywhere; }
+.ask-note[hidden], .ask-error[hidden] { display:none; }
+.ask-box button[type="submit"]:disabled { opacity:.6; cursor:progress; }
+body[data-theme="dark"] .ask-error { background:#3a2220; color:#f0a69d; }
+
+/* Command results in words (resultHTML and readable in whiteboard.js). */
+.result-verdict { margin-bottom:8px; padding:10px 12px; border-radius:9px; font-size:13px; font-weight:600; }
+.result-verdict.good { background:#e6f4ea; color:#137333; }
+.result-verdict.bad { background:#fff4e2; color:#7a4a08; }
+.modal-body .row { overflow-wrap:anywhere; }
+.weak-spot .severity { font-size:10.5px; font-weight:700; text-transform:uppercase; color:#7a4a08; }
+.weak-spot.high .severity { color:#c5221f; }
+.weak-spot.low .severity { color:var(--muted); }
+.weak-spot .weak-code { display:block; margin-top:4px; font-size:11.5px; white-space:pre-wrap; }
+.result-fields { margin:0; }
+.result-fields > div { display:grid; grid-template-columns:minmax(80px, 28%) minmax(0, 1fr); gap:10px; padding:5px 0; border-bottom:1px solid var(--line); }
+.result-fields > div:last-child { border-bottom:0; }
+.result-fields dt { color:var(--muted); font-size:12px; }
+.result-fields dd { margin:0; font-size:12.5px; overflow-wrap:anywhere; }
+.result-list { margin:0; padding-left:16px; }
+body[data-theme="dark"] .modal-body .row, body[data-theme="dark"] .result-fields > div, body[data-theme="dark"] .prompt-tools button[data-action="toggle-cli"]:not(:hover, .active) { border-color:#383c47; }
+body[data-theme="dark"] .result-verdict.good { background:#17301f; color:#81c995; }
+body[data-theme="dark"] .result-verdict.bad { background:#3a2f1c; color:#f0cf96; }
+body[data-theme="dark"] .weak-spot .severity { color:#f0cf96; }
+body[data-theme="dark"] .weak-spot.high .severity { color:#f28b82; }

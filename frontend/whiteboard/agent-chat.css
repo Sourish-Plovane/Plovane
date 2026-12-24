@@ -13,10 +13,10 @@ Date: 2026-12-12
 /* -- Room for the chat ------------------------------------------------------- */
 :root { --chat-h:0px; --chat-w:380px; }
 .workspace {
-    height:calc(100vh - 58px - var(--prompt-height) - var(--chat-h));
+    height:calc(100vh - var(--topbar-h, 58px) - var(--prompt-height) - var(--chat-h));
 }
 body.cli-open .workspace {
-    height:calc(100vh - 58px - var(--prompt-height) - var(--cli-height) - var(--chat-h));
+    height:calc(100vh - var(--topbar-h, 58px) - var(--prompt-height) - var(--cli-height) - var(--chat-h));
 }
 .prompt-dock.has-chat {
     height:calc(var(--prompt-height) + var(--chat-h));

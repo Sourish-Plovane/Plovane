@@ -427,9 +427,9 @@ class FileJournal:
 
     # Input: source (str), destination (str)
     # Output: None
-    # Processing: Move a file or folder, journalled as copy-then-delete.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Move a file or folder, journalled as copy-then-delete, with every folder it creates so undo removes them.
+    # Changed by: Claude Code
+    # Date: 2026-12-23
     def move(self, source: str, destination: str) -> None:
         self._listing.clear()
         src, dst = self.path(source, write=True), self.path(destination, write=True)
@@ -444,7 +444,7 @@ class FileJournal:
             for file in sorted(p for p in src.rglob("*") if p.is_file()):
                 inner = file.relative_to(src).as_posix()
                 self._remember(f"{destination}/{inner}")
-                (dst / inner).parent.mkdir(parents=True, exist_ok=True)
+                self.mkdir(self.rel((dst / inner).parent))
                 (dst / inner).write_bytes(file.read_bytes())
         self.remove(source)
 

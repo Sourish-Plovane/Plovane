@@ -393,7 +393,7 @@ Date: 2026-12-12
     // The prompt box must always stay on screen: the chat history gives up height first in a short window.
     const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
     const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
-    let room = innerHeight - 58 - prompt - bars - MIN_BOARD;
+    let room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - MIN_BOARD;
     if (room < 110) room = BAR;  // too short to read: show only the tab bar
     const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
@@ -517,6 +517,20 @@ Date: 2026-12-12
     input.dispatchEvent(new Event('input'));
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
+    $('#autocomplete').hidden = true;  // the agent is chosen already
+  }
+
+  // Input: name (string)
+  // Output: void
+  // Processing: A double-click in the roster: open the agent's own tab, and take back the /name its first click wrote (the tab already says who it is for).
+  // Changed by: Claude Code
+  // Date: 2026-12-23
+  function openFromRoster(name) {
+    const start = `/${name} `;
+    if (input.value.startsWith(start)) input.value = input.value.slice(start.length);
+    show(name);
+    input.dispatchEvent(new Event('input'));
+    input.focus();
   }
 
   // -- Server -------------------------------------------------------------------
@@ -640,7 +654,11 @@ Date: 2026-12-12
       add({ role: 'assistant', text: detail.text });
       add({ role: 'tool', needs_confirmation: true, command: (detail.commands || []).join('; '), run_id: detail.run_id });
       whiteboard.running = false;
-    } else if (detail.status === 'error') { add({ role: 'error', text: detail.text }); whiteboard.running = false; }
+    } else if (detail.status === 'error') {
+      add({ role: 'error', text: detail.text, key: !!detail.key });
+      whiteboard.running = false;
+      if (detail.key) ui.open = true;  // so the "Add a key…" button is on screen
+    }
     whiteboard.events = whiteboard.events.slice(-80);
     whiteboard.next = whiteboard.events.length;
     save('plovane-chat-whiteboard', whiteboard.events.filter(e => !e.run_id));
@@ -668,7 +686,7 @@ Date: 2026-12-12
     input.dispatchEvent(new Event('input'));
     if (!routed.text) { show(routed.to); input.focus(); return; }  // "/name" alone opens its tab
     ui.open = true;
-    wb.plan(routed.text);
+    wb.plan(routed.text, text);  // a request that fails comes back to the box as it was typed
     render();
   }
   // Capture phase, so this runs before whiteboard.js treats the text as a command or a planner prompt.
@@ -751,10 +769,16 @@ Date: 2026-12-12
   root.addEventListener('click', e => {
     const closeTab = e.target.closest('[data-dc-close]');
     if (closeTab) { e.stopPropagation(); close(closeTab.dataset.dcClose); return; }
-    const tab = e.target.closest('[data-tab]');
+    const tab = e.target.closest('.dc-tab');  // not [data-tab]: the log has one too, and its buttons must keep working
     if (tab) { show(tab.dataset.tab); return; }
     const member = e.target.closest('.dc-member');
-    if (member) { if (!ui.open) { ui.open = true; render(); } address(member.dataset.agent); return; }
+    if (member) {
+      // The first click can redraw the roster, and then the browser sends no dblclick here, so count the clicks instead.
+      if (e.detail > 1) { openFromRoster(member.dataset.agent); return; }
+      if (!ui.open) { ui.open = true; render(); }
+      address(member.dataset.agent);
+      return;
+    }
     const run = e.target.closest('[data-dc-run]');
     if (run) { wb.runCommand(run.dataset.dcRun); return; }
     const plan = e.target.closest('[data-dc-plan]');
@@ -776,10 +800,6 @@ Date: 2026-12-12
       menu.style.left = `${box.left}px`;
       menu.style.top = `${Math.max(8, box.top - menu.getBoundingClientRect().height - 6)}px`;
     }
-  });
-  root.addEventListener('dblclick', e => {
-    const member = e.target.closest('.dc-member');
-    if (member) show(member.dataset.agent);
   });
   menu.addEventListener('click', e => {
     const open = e.target.closest('[data-open]');

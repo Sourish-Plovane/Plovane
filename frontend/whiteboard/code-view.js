@@ -70,6 +70,13 @@ Date: 2026-12-22
   }
   const tok = (cls, text) => `<span class="tk-${cls}">${esc(text)}</span>`
 
+  /**
+   * Input: line (string), language (string), state ({block (boolean), quote (string)}, changed as lines are read)
+   * Output: string (HTML)
+   * Processing: One line of code, coloured. The state carries an open block comment or Python docstring on to the next line.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
   function highlight(line, language, state) {
     const keywords = KEYWORDS[language], hashComment = language === 'python', cLike = language !== 'python' && language !== 'text'
     let out = '', i = 0
@@ -80,9 +87,18 @@ Date: 2026-12-22
         if (end >= 0) state.block = false
         continue
       }
+      if (state.quote) {  // inside a Python docstring opened on an earlier line
+        let end = line.indexOf(state.quote, i)
+        while (end > 0 && line[end - 1] === '\\') end = line.indexOf(state.quote, end + 1)
+        const stop = end < 0 ? line.length : end + 3
+        out += tok('str', line.slice(i, stop)); i = stop
+        if (end >= 0) state.quote = ''
+        continue
+      }
       const rest = line.slice(i)
       let m
       if (cLike && rest.startsWith('/*')) { state.block = true; continue }
+      if (language === 'python' && /^("{3}|'{3})/.test(rest)) { out += tok('str', rest.slice(0, 3)); state.quote = rest.slice(0, 3); i += 3; continue }
       if ((hashComment && rest[0] === '#') || (cLike && rest.startsWith('//'))) { out += tok('cm', rest); break }
       if (language === 'cpp' && rest[0] === '#' && !line.slice(0, i).trim() && (m = rest.match(/^#\s*\w+/))) { out += tok('kw', m[0]); i += m[0].length; continue }
       if ((m = rest.match(/^("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?)/))) { out += tok('str', m[0]); i += m[0].length; continue }

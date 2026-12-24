@@ -8,7 +8,7 @@
   if (!wb) return
   const $ = (s, root = document) => root.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const op = (name, args) => wb.request('op', { method: 'POST', body: JSON.stringify({ op: name, args }) })
+  const op = (name, args, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) })
   const highlight = (...a) => window.PlovaneCodeView?.highlight(...a) ?? esc(a[0])
 
   const LANG = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp' }
@@ -40,7 +40,7 @@
   async function loadFiles(force = false) {
     if (st.loading || (st.files && !force)) return
     st.loading = true
-    try { st.files = ((await op('file.list', {})).result || {}).files || []; st.error = '' } catch (err) { st.files = st.files || []; st.error = err.message }
+    try { st.files = ((await op('file.list', {}, true)).result || {}).files || []; st.error = '' } catch (err) { st.files = st.files || []; st.error = err.message }
     st.loading = false
     paintExplorer()
   }
@@ -257,20 +257,24 @@
    * Output: Promise<void>
    * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits and warn on the ones that have some.
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-23
    */
   async function catchUp() {
     if (st.files) loadFiles(true)
     for (const t of [...st.tabs]) {
       if (t.text == null) continue
       let r
-      try { r = (await op('code.open', { target: t.path })).result || {} } catch (_) { continue }
+      try { r = (await op('code.open', { target: t.path }, true)).result || {} } catch (_) { continue }
       if (r.version === t.version || !st.tabs.includes(t)) continue
       const active = st.shown && st.active === t.path
       if (active) t.draft = input.value
+      t.saved = false  // what is on disk is no longer what was saved here
       if (dirty(t) && r.content !== t.draft) t.notice = 'This file changed on disk while you were editing it. Copy your edits, then reload.'
       else Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
-      if (!active) continue
+      if (!active) {
+        if (st.active === t.path && !t.notice) input.value = t.text  // hidden behind the board, but still in the editor
+        continue
+      }
       const at = [input.selectionStart, input.selectionEnd], top = scroller.scrollTop
       $('.wb-notice', shell).hidden = !t.notice
       $('.wb-notice', shell).innerHTML = t.notice ? `<span>${esc(t.notice)}</span><button data-wb="reload">Reload from disk</button>` : ''
@@ -278,9 +282,10 @@
     }
   }
   let catching = 0
+  // An undo or redo event does not list the files it restored, so it always checks.
   document.addEventListener('plovane:event', ({ detail }) => {
     if (!['change', 'external'].includes(detail.kind)) return
-    if (detail.kind === 'change' && !detail.changes?.files?.length && !detail.changes?.blocks) return
+    if (detail.kind === 'change' && !detail.changes?.files?.length && !detail.changes?.blocks && !/^history\./.test(detail.op || '')) return
     clearTimeout(catching)
     catching = setTimeout(catchUp, 500)
   })
@@ -326,8 +331,8 @@
     else if (action === 'refresh') { st.files = null; loadFiles(true) }
     else if (action === 'quick') window.PlovaneCodeView?.quickOpen()
     else if (action === 'new-file') {
-      wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create' }).then(async name => {
-        if (!name || !await wb.runCommand(`/file create ${wb.quoteArg(name)}`)) return
+      wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create', run: name => wb.commandProblem(`/file create ${wb.quoteArg(name)}`) }).then(async name => {
+        if (!name) return
         await loadFiles(true)
         open(name.replace(/^\//, ''))
       })

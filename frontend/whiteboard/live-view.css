@@ -80,10 +80,17 @@ body.block-moving, body.block-moving * { cursor:grabbing !important; }
 #move-pick small { color:var(--muted,#6b7280); line-height:1.35; }
 
 /* Block tray: drag new blocks onto the board. */
-.block-tray { position:absolute; left:12px; bottom:44px; z-index:31; display:flex; flex-direction:column-reverse; align-items:flex-start; gap:6px; font-size:12px; }
+/* It opens beside the palette and below the bars, and scrolls when the canvas is short, so it never covers another control. */
+.block-tray { position:absolute; left:12px; top:calc(var(--focus-top, 58px) + 46px); bottom:44px; z-index:31; display:flex; flex-direction:column-reverse; align-items:flex-start; gap:6px; font-size:12px; pointer-events:none; }
+.block-tray > * { pointer-events:auto; }
 .block-tray .tray-toggle { border:1px solid var(--line,#e3e5ea); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; font:inherit; font-weight:600; box-shadow:0 1px 4px #0001; }
-.block-tray .tray-items { display:none; flex-direction:column; gap:4px; background:#fff; border:1px solid var(--line,#e3e5ea); border-radius:10px; padding:8px; box-shadow:0 8px 24px #0002; }
-.block-tray.open .tray-items { display:flex; }
+.block-tray .tray-items { display:none; min-height:0; margin-left:64px; overflow-y:auto; grid-template-columns:repeat(2, minmax(118px, 1fr)); gap:4px; background:#fff; border:1px solid var(--line,#e3e5ea); border-radius:10px; padding:8px; box-shadow:0 8px 24px #0002; }
+.block-tray.open .tray-items { display:grid; }
+.block-tray .tray-views { grid-column:1 / -1; }
+@media (max-height:700px) { .block-tray .tray-items { margin-left:0; } } /* the palette is at the bottom right then */
+@media (max-height:840px) and (min-width:761px) { /* little room above the button: open beside it, down to the canvas edge */
+  .block-tray .tray-items { position:absolute; left:92px; bottom:-32px; max-height:calc(100% + 32px); margin-left:0; grid-template-columns:repeat(3, minmax(118px, 1fr)); }
+}
 .block-tray .tray-item { padding:6px 10px; border:1px solid var(--line,#e3e5ea); border-radius:7px; cursor:grab; user-select:none; background:#fafbfc; }
 .block-tray .tray-item:hover { border-color:var(--accent,#6c5ce7); }
 .block-tray .tray-views { margin-top:4px; border:1px dashed var(--line,#e3e5ea); background:none; border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; text-align:left; }

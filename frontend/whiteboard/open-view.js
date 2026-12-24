@@ -71,10 +71,17 @@ Date: 2026-11-23
   panel.className = 'op-panel'; panel.setAttribute('aria-label', 'What this block does')
   area.append(panel)
 
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put the API diagram under the toolbar, and the open panel under the overlay bar too when the board shows it, so its chips stay in reach.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
   function place() {
-    const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight)
+    const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight), bar = $('.ex-bar')
     overlay.style.top = `${top}px`
-    panel.style.top = `${top + 12}px`
+    panel.style.top = `${(bar && !bar.hidden && !st.apis ? Math.max(top, bar.offsetTop + bar.offsetHeight) : top) + 12}px`
   }
 
   // --------------------------------------------------------------- Trace ----
@@ -537,6 +544,7 @@ Date: 2026-11-23
     if (st.open && !panel.matches(':hover')) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : blocks()[st.open] && render(st.open)
   }, 1500)
   window.addEventListener('resize', place)
+  document.addEventListener('plovane:bars', place) // the overlay bar or the file tabs came, went or wrapped
 
   place()
   window.PlovaneOpen = { open, openEndpoint, close: hide, apis: setApis, scan }

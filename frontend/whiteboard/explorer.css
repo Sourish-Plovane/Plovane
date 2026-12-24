@@ -194,14 +194,15 @@ Date: 2026-12-21
 .ex-arrows .ex-bundle path { opacity:.55; stroke-linecap:round; }
 .ex-arrows .ex-bundle:hover path { opacity:.8; }
 
-/* Sits above the + Blocks tray and stops short of the AI palette centred on the left edge. */
+/* Sits above the + Blocks tray, to the right of the AI palette on the left edge, and below the bars. */
 .ex-legend {
     position:absolute;
     z-index:3;
-    left:14px;
+    left:78px;
     bottom:84px;
     width:260px;
-    max-height:max(96px, calc(50% - 150px));
+    max-width:calc(100% - 92px);
+    max-height:min(46%, calc(100% - var(--focus-top, 104px) - 140px));
     overflow:auto;
     padding:10px;
     border:1px solid var(--line);
@@ -211,6 +212,7 @@ Date: 2026-12-21
     backdrop-filter:blur(10px);
 }
 .ex-legend[hidden] { display:none; }
+@media (max-height:700px) { .ex-legend { left:14px; max-width:calc(100% - 28px); } } /* the palette is at the bottom right then */
 .ex-legend-head { --c:#1a73e8; padding:2px 4px 6px; }
 .ex-legend-head b { display:block; font-size:12.5px; color:var(--c); }
 .ex-legend-head small { color:var(--muted); font-size:11px; }

@@ -120,6 +120,24 @@ def test_undo_and_redo_restore_files_and_board(tmp_path):
 
 # Input: tmp_path
 # Output: None
+# Processing: Check that undoing a folder rename leaves none of the folders it created behind, nested ones included, and that redo renames it again.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_undoing_a_folder_rename_removes_the_new_folders(tmp_path):
+    ws = project(tmp_path, {"src/api/v1/routes.py": "X = 1\n", "src/core/util.py": "Y = 2\n"})
+    ok(ws, "/project import")
+    block = ws.board.block_for_path("src")
+    ok(ws, f"/block rename {block.id} lib")
+    assert (tmp_path / "lib/api/v1/routes.py").is_file() and not (tmp_path / "src").exists()
+    ok(ws, "/undo")
+    assert (tmp_path / "src/api/v1/routes.py").read_text() == "X = 1\n" and (tmp_path / "src/core/util.py").is_file()
+    assert not (tmp_path / "lib").exists()
+    ok(ws, "/redo")
+    assert (tmp_path / "lib/core/util.py").is_file() and not (tmp_path / "src").exists()
+
+
+# Input: tmp_path
+# Output: None
 # Processing: Check that undo refuses to discard later edits.
 # Changed by: Sourish
 # Date: 2026-10-22
