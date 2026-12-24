@@ -50,7 +50,7 @@ const drawNav = (vh, night) => {
 };
 
 // Scene: rows of dots shaped into one slow, smooth swell of hills. The same dots flatten into the product's map:
-// `flat` runs from the hills (0) to straight down (1), `dawn` from night to day. Every dot is violet or green (`tone`)
+// `flat` runs from the hills (0) to straight down (1), `dawn` from night to day. Every dot is violet or yellow (`tone`)
 const TAN = Math.tan(Math.PI / 8);
 const TOP = { h: 9, z: -9 };
 const VERT = `
@@ -60,7 +60,7 @@ varying vec4 vCol;
 float swell(vec2 p){ return sin(p.x*.34+p.y*.16+uTime*.1)*.6+sin(p.y*.42-p.x*.1-uTime*.07)*.4; }
 void main(){
   float kind=aInfo.x, tone=aInfo.y, b=swell(aLow), dist=-aLow.y;
-  vec3 ink=mix(vec3(.36,.30,.94),vec3(.05,.40,.27),tone);
+  vec3 ink=mix(vec3(.36,.30,.94),vec3(.86,.62,.0),tone);
   vec2 g=mix(aLow, vec2(aFlat.x*uTop.x, ${TOP.z.toFixed(1)}-aFlat.y*uTop.y), uFlat);
   vec3 p=vec3(g.x,b*(.32+.155*dist)*(1.-uFlat),g.y)-uCam;
   float vy=p.y*uPitch.x+p.z*uPitch.y, depth=p.y*uPitch.y-p.z*uPitch.x;
@@ -68,8 +68,8 @@ void main(){
   if(depth<.2){ gl_Position=vec4(2.,2.,2.,1.); }
   vec2 ndc=gl_Position.xy/gl_Position.w;
   float h=clamp(b*.5+.5,0.,1.), fog=1.-smoothstep(9.,24.,dist)*.75;
-  vec3 night=mix(mix(vec3(.38,.30,.95),vec3(.74,.69,1.),h),mix(vec3(.06,.46,.31),vec3(.36,.80,.59),h),tone);
-  vec3 day=mix(mix(mix(vec3(.72,.68,.98),vec3(.55,.80,.69),tone),ink,h*h),ink,uFlat);
+  vec3 night=mix(mix(vec3(.38,.30,.95),vec3(.74,.69,1.),h),mix(vec3(.62,.43,.02),vec3(1.,.82,.27),h),tone);
+  vec3 day=mix(mix(mix(vec3(.72,.68,.98),vec3(1.,.84,.42),tone),ink,h*h),ink,uFlat);
   float a=(.34+.66*h)*fog*smoothstep(0.,1.,uIntro*1.2-dist*.045), size=clamp((20.+6.*h)/depth,2.,6.);
   a=mix(a,.17,uFlat); size=mix(size,1.7,uFlat);
   if(kind>.5){ a=smoothstep(.9,1.,uFlat)*(kind>1.5?1.:.45); size=kind>1.5?8.5:1.9; }
@@ -85,9 +85,9 @@ void main(){
   gl_FragColor=vec4(vCol.rgb*a,a);
 }`;
 // The fourteen files on the flat map, in columns by folder: web, auth, payments, refunds, ledger, then the other two.
-// Each entry is [column, row]; payments is green, the rest violet
+// Each entry is [column, row]; payments is yellow, the rest violet
 const FILES = [[3, 1], [2, 0], [0, 0], [1, 0], [4, 0], [2, 1], [5, 1], [3, 0], [5, 0], [1, 1], [0, 1], [2, 2], [3, 2], [4, 1]];
-const FOLDER_GREEN = [0, 0, 1, 0, 0, 0];
+const FOLDER_YELLOW = [0, 0, 1, 0, 0, 0];
 const spotFor = ([c, r], w) => {
   if (w > 1080) return [0.05 + c * 0.16, 0.54 + r * 0.13];
   if (w >= 760) return [0.08 + (c % 3) * 0.31, (c < 3 ? 0.42 : 0.7) + r * 0.08];
@@ -132,7 +132,7 @@ const makeHills = (canvas) => {
     // The map's lights, and one straight line down each folder
     hills.files = FILES.map((f) => { const [x, y] = spotFor(f, w); return { folder: f[0], x: x * w, y: y * h, map: [x * 2 - 1, 1 - y * 2] }; });
     const low = ([x, y]) => [x * 5 * aspect, -9 + y * 4];
-    FOLDER_GREEN.forEach((tone, c) => {
+    FOLDER_YELLOW.forEach((tone, c) => {
       const col = hills.files.filter((f) => f.folder === c).sort((p, q) => p.y - q.y), top = col[0], end = col[col.length - 1], n = Math.round((end.y - top.y) / 1.5);
       for (let i = 0; i <= n; i += 1) { const m = [top.map[0], mix(top.map[1], end.map[1], i / n)]; put(low(m), m, 1, tone); }
       col.forEach((f) => put(low(f.map), f.map, 2, tone));
@@ -298,7 +298,7 @@ else {
     track(note, [[grab, at(...top)], [go + 950, at(330, 246, 0.5)], [go + 1300, at(hx, hy - 54, 0.5)]]);
   });
   sums.forEach((el, n) => { const from = n === 5 ? 0 : leaves[4 - n], to = n ? leaves[5 - n] : END; track(el, [[0, n === 5 ? on : off, 'step-end'], ...(from ? [[from, on, 'step-end']] : []), ...(n ? [[to, off, 'step-end']] : [])]); });
-  track($('.room', story), [[0, { stroke: '#1f9166' }], [leaves[2], { stroke: '#1f9166' }], [leaves[4] + 300, { stroke: 'rgba(201, 194, 251, 0.34)' }]]);
+  track($('.room', story), [[0, { stroke: '#ffc629' }], [leaves[2], { stroke: '#ffc629' }], [leaves[4] + 300, { stroke: 'rgba(201, 194, 251, 0.34)' }]]);
   const play = () => {
     let clock = 0, last = 0;
     const tick = (now) => {
@@ -314,13 +314,13 @@ else {
   new IntersectionObserver(([e], seen) => { if (e.isIntersecting) { seen.disconnect(); play(); } }, { threshold: 0.7 }).observe(svg);
 })();
 
-// Layers: the sheets lift apart as they scroll in; each name is joined to its sheet by a trace, and choosing one isolates it
+// Layers: the sheets lift apart as they scroll in; each name is joined to its sheet by a trace (yellow for the whiteboard, violet for the rest), and choosing one isolates it
 const stack = $('#stack');
 const sheets = $$('.sheet', stack);
 const names = $$('.stack-names button', stack);
 const traces = $('.stack-traces', stack);
 const NS = 'http://www.w3.org/2000/svg';
-const lines = names.map((b) => { const p = traces.appendChild(document.createElementNS(NS, 'path')), c = traces.appendChild(document.createElementNS(NS, 'circle')); c.setAttribute('r', '4'); if (Number(b.dataset.layer) === 3) [p, c].forEach((el) => el.classList.add('g')); return { p, c }; });
+const lines = names.map((b) => { const p = traces.appendChild(document.createElementNS(NS, 'path')), c = traces.appendChild(document.createElementNS(NS, 'circle')); c.setAttribute('r', '4'); if (Number(b.dataset.layer) === 0) [p, c].forEach((el) => el.classList.add('g')); return { p, c }; });
 let chosen = -1;
 const choose = (n) => {
   chosen = n; stack.classList.toggle('solo', n >= 0);

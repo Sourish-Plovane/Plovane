@@ -1,8 +1,8 @@
 /*
 Input: The landing page, the About, demo and legal pages
 Output: The look of the Plovane site
-Processing: Violet leads and dark green accents it, about three parts to one, over neutrals (white to grey).
-  Violet marks every action and most pictures, lights and layers; green is kept for money, passing tests, growth and protection. The landing page opens at night and
+Processing: Violet leads and yellow accents it, about three parts to one, over neutrals (white to grey).
+  Violet marks every action, light and layer; yellow is kept for money, the whiteboard layer and one team (gold is its dark shade, for words on white); the benefit pictures keep their own colours. The landing page opens at night and
   is white from the product down; every other page is daylight throughout
 Changed by: Claude Code
 Date: 2026-12-23
@@ -11,7 +11,7 @@ Date: 2026-12-23
 /* Tokens and base: colours, type and the few rules every page shares */
 :root {
   --night: #0b0722; --indigo: #1b1150; --deep: #3a2fb0; --violet: #5b4cf0; --iris: #8d80ff; --lavender: #c9c2fb; --lilac: #eeebff;
-  --green: #0d6443; --pine: #084a31; --fern: #1f9166; --mint: #a9d9c3; --dew: #e6f3ec;
+  --gold: #966d00; --honey: #dba100; --sun: #ffc629; --butter: #ffdf8a;
   --canvas: #ffffff; --tint: #f5f5f8; --ink: #17151f; --ink-2: #4a4853; --ink-3: #74727d; --quiet: #6b6974; --rule: #e2e0ea;
   --head-ink: linear-gradient(var(--ink), var(--ink));
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
@@ -40,11 +40,9 @@ figure { margin: 0; }
 .twin span { display: block; color: #a9a5b8; }
 .intro { max-width: 34em; font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; color: var(--quiet); }
 .intro strong { color: var(--ink); font-weight: 600; }
-/* Pictures drawn in other colours are brought into one of the two palettes */
+/* Brings a picture drawn in other colours into the violets; used by the world map */
 .tint { position: relative; isolation: isolate; }
 .tint::after { content: ""; position: absolute; inset: 0; background: var(--violet); mix-blend-mode: color; pointer-events: none; }
-.tint.green::after { display: none; }
-.tint.green img { filter: url(#to-green); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 54px; padding: 0 28px; border-radius: 14px; font: 600 17px/1 var(--text); letter-spacing: -0.01em; white-space: nowrap; transition: background 0.25s, color 0.25s, box-shadow 0.25s, transform 0.2s var(--ease); }
 .btn:active { transform: scale(0.98); }
 .btn-primary { background: var(--violet); color: #fff; }
@@ -89,7 +87,7 @@ figure { margin: 0; }
 .scene-track { position: absolute; inset: 0; pointer-events: none; }
 .scene { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; }
 .scene > * { position: absolute; inset: 0; }
-.sky-night { opacity: var(--here, 1); background: radial-gradient(42% 30% at 4% 84%, rgba(16, 122, 81, 0.68), rgba(13, 100, 67, 0) 82%), radial-gradient(54% 32% at 30% 74%, rgba(91, 76, 240, 0.36), rgba(91, 76, 240, 0) 78%), linear-gradient(180deg, #090519 0%, #0b0722 45%, #0b0722 100%); }
+.sky-night { opacity: var(--here, 1); background: radial-gradient(42% 30% at 4% 84%, rgba(255, 190, 24, 0.1), rgba(255, 190, 24, 0) 82%), radial-gradient(54% 32% at 30% 74%, rgba(91, 76, 240, 0.36), rgba(91, 76, 240, 0) 78%), linear-gradient(180deg, #090519 0%, #0b0722 45%, #0b0722 100%); }
 .scene-canvas { width: 100%; height: 100%; display: block; }
 .no-gl .scene-canvas { opacity: 0.55; background: radial-gradient(circle, var(--iris) 1px, transparent 1.6px) 0 0 / 15px 11px; -webkit-mask: linear-gradient(transparent 58%, #000 80%); mask: linear-gradient(transparent 58%, #000 80%); }
 .scene-files span { position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; }
@@ -115,12 +113,12 @@ figure { margin: 0; }
 .demo-bit { position: absolute; background-repeat: no-repeat; border-radius: 3px; }
 .demo-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .demo-lines path { fill: none; stroke: var(--iris); stroke-width: 3; stroke-linejoin: round; }
-.demo-lines .g { stroke: var(--fern); }
+.demo-lines .g { stroke: var(--sun); }
 .demo-feeds { -webkit-mask: linear-gradient(#000 66%, transparent 97%); mask: linear-gradient(#000 66%, transparent 97%); position: absolute; left: -8%; top: -42%; width: 128%; height: 190%; z-index: -1; overflow: visible; }
 .demo-feeds path { fill: none; stroke: rgba(160, 148, 255, 0.5); stroke-width: 1.4; }
-.demo-feeds .g { stroke: rgba(66, 182, 131, 0.62); }
+.demo-feeds .g { stroke: rgba(255, 198, 41, 0.62); }
 
-/* Statement: words on the left; on the right a short story, violet for the strangers and green for what they take */
+/* Statement: words on the left; on the right a short story, violet for the strangers and yellow for what they take */
 .statement { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: clamp(40px, 6vw, 100px); padding: clamp(130px, 21vh, 230px) var(--edge) 40vh; color: #fff; }
 .statement::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(rgba(11, 7, 34, 0), var(--night) 16vh); }
 .past-hero .statement::before { display: none; }
@@ -143,12 +141,12 @@ figure { margin: 0; }
 .story .gone rect { fill: var(--night); stroke: rgba(201, 194, 251, 0.6); stroke-width: 3; stroke-dasharray: 9 9; }
 .story .gone text { fill: var(--lavender); }
 .story .who { fill: var(--iris); stroke: var(--night); stroke-width: 4; }
-.story .bill rect { fill: var(--fern); stroke: var(--night); stroke-width: 4; }
-.story .bill circle { fill: none; stroke: #d4f0e2; stroke-width: 3; }
+.story .bill rect { fill: var(--sun); stroke: var(--night); stroke-width: 4; }
+.story .bill circle { fill: none; stroke: var(--gold); stroke-width: 3; }
 .story .lock { opacity: 0; transform-box: fill-box; transform-origin: 50% 50%; }
-.story .lock rect { fill: var(--fern); }
-.story .lock path { fill: none; stroke: #fff; stroke-width: 4; }
-.story .lock .lock-body { fill: #fff; }
+.story .lock rect { fill: var(--sun); }
+.story .lock path { fill: none; stroke: var(--night); stroke-width: 4; }
+.story .lock .lock-body, .story .lock text { fill: var(--night); }
 .story .fix { opacity: 0; }
 .story .fix rect { fill: #fff; }
 .story .fix text { fill: var(--indigo); }
@@ -201,28 +199,28 @@ figure { margin: 0; }
 .stack-traces path { fill: none; stroke: var(--lavender); stroke-width: 1.5; transition: stroke 0.25s; }
 .stack-traces circle { fill: var(--violet); }
 .stack-traces path.on { stroke: var(--violet); }
-.stack-traces path.g { stroke: var(--mint); }
-.stack-traces circle.g { fill: var(--green); }
-.stack-traces path.g.on { stroke: var(--green); }
+.stack-traces path.g { stroke: var(--butter); }
+.stack-traces circle.g { fill: var(--honey); }
+.stack-traces path.g.on { stroke: var(--honey); }
 .stack-names { position: absolute; z-index: 2; left: 0; top: 50%; transform: translateY(-50%); display: grid; gap: clamp(22px, 3.4vw, 50px); justify-items: start; }
 .stack-names button { padding: 4px 0; font: 600 clamp(19px, 1.9vw, 28px)/1.1 var(--display); letter-spacing: -0.03em; color: var(--ink); transition: color 0.2s; }
 .stack-names button:hover, .stack-names button[aria-pressed="true"] { color: var(--violet); }
-.stack-names button[data-layer="3"]:is(:hover, [aria-pressed="true"]) { color: var(--green); }
+.stack-names button[data-layer="0"]:is(:hover, [aria-pressed="true"]) { color: var(--gold); }
 .stack-view { position: absolute; inset: 0 0 0 20%; }
 .stack-turn { position: absolute; left: 50%; top: 56%; width: min(66%, 640px); aspect-ratio: 770 / 460; transform: translate(-50%, -50%); }
 /* The tilt is a flat matrix (rotateX 56deg, rotateZ -34deg), not a 3D transform: the browser then draws the text as sharp type instead of stretching a picture of it */
 .sheet { position: absolute; inset: 0; border-radius: 18px; background: rgba(255, 255, 255, 0.5); box-shadow: inset 0 0 0 1.5px rgba(91, 76, 240, 0.34); transform: translateY(calc((2 - var(--i)) * 0.829 * (16px + var(--lift, 1) * clamp(48px, 7.6vw, 104px)))) matrix(0.829, -0.3127, 0.5592, 0.4636, 0, 0); transition: opacity 0.3s, background 0.3s; }
 .sheet svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sheet .pin { position: absolute; left: 0; top: 0; width: 1px; height: 1px; }
-.s-board { background: #fff; box-shadow: inset 0 0 0 1.5px rgba(91, 76, 240, 0.4), 0 0 80px rgba(91, 76, 240, 0.34); }
+.s-board { background: #ffeeb0; box-shadow: inset 0 0 0 1.5px var(--honey), 0 0 80px rgba(255, 198, 41, 0.2); }
+.sheet.s-board .bk, .sheet.s-board .ln { stroke: var(--honey); }
 .s-sec { background: rgba(91, 76, 240, 0.12); }
 .s-api { background: rgba(91, 76, 240, 0.06); }
 .s-agent { background: rgba(91, 76, 240, 0.03); }
-.s-test { background: rgba(13, 100, 67, 0.07); box-shadow: inset 0 0 0 1.5px rgba(13, 100, 67, 0.42); }
+.s-test { background: rgba(91, 76, 240, 0.09); }
 .stack.solo .sheet { opacity: 0.16; }
 .stack.solo .sheet.on, .stack.solo .s-board { opacity: 1; }
 .stack.solo .sheet.on:not(.s-board) { background: rgba(238, 235, 255, 0.8); }
-.stack.solo .sheet.on.s-test { background: rgba(230, 243, 236, 0.84); }
 .sheet text { font-family: var(--text); fill: var(--ink); }
 .sheet .bk { fill: #fff; stroke: var(--lavender); stroke-width: 2; }
 .sheet .t1 { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
@@ -235,9 +233,9 @@ figure { margin: 0; }
 .sheet .ag { fill: rgba(141, 128, 255, 0.12); stroke: var(--iris); stroke-width: 3; }
 .sheet .agt { fill: var(--deep); }
 .sheet .agx { fill: #fff; font-size: 14px; font-weight: 600; }
-.sheet .tk { fill: var(--green); }
-.sheet .to { fill: #fff; stroke: var(--fern); stroke-width: 1.5; }
-.sheet .tn { font-size: 15px; font-weight: 600; fill: var(--green); }
+.sheet .tk { fill: var(--violet); }
+.sheet .to { fill: #fff; stroke: var(--violet); stroke-width: 1.5; }
+.sheet .tn { font-size: 15px; font-weight: 600; fill: var(--deep); }
 .sheet .sc { fill: rgba(27, 17, 80, 0.9); }
 .sheet .sh { fill: none; stroke: #fff; stroke-width: 3; }
 .sheet .sk { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -265,8 +263,8 @@ figure { margin: 0; }
 .templates { padding: clamp(120px, 15vw, 230px) 0 0; }
 .templates h2, .templates .intro { margin-inline: var(--edge); }
 .templates .intro { margin-top: 26px; }
-.cmd { display: block; min-height: 1.25em; margin: clamp(48px, 7vw, 110px) var(--pad) 0; font: 500 clamp(22px, 6.05vw, 108px)/1.2 var(--mono); letter-spacing: -0.07em; color: var(--green); white-space: nowrap; text-align: center; }
-.cmd::after { content: ""; display: inline-block; width: 0.5em; height: 0.95em; margin-left: 0.1em; vertical-align: -0.12em; background: var(--mint); animation: caret 1.1s steps(1) infinite; }
+.cmd { display: block; min-height: 1.25em; margin: clamp(48px, 7vw, 110px) var(--pad) 0; font: 500 clamp(22px, 6.05vw, 108px)/1.2 var(--mono); letter-spacing: -0.07em; color: #b98500; white-space: nowrap; text-align: center; }
+.cmd::after { content: ""; display: inline-block; width: 0.5em; height: 0.95em; margin-left: 0.1em; vertical-align: -0.12em; background: var(--sun); animation: caret 1.1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 
 /* Teams: a heading over the world map, then a heading over the meeting room */
@@ -275,8 +273,8 @@ figure { margin: 0; }
 .teams-world { position: relative; margin-top: clamp(-120px, -6vw, -20px); }
 .teams-world img { width: 100%; }
 .teams-world .tint { -webkit-mask: linear-gradient(transparent, #000 22%, #000 86%, transparent); mask: linear-gradient(transparent, #000 22%, #000 86%, transparent); }
-/* One team in four is green: the same picture again, in the dark greens, showing only around the bottom right team */
-.teams-world .tint::before { content: ""; position: absolute; z-index: 1; inset: 0; background: url(img/world.jpg) 0 0 / 100% 100%; filter: url(#to-green); -webkit-mask: radial-gradient(50% 40% at 94% 80%, #000 66%, transparent); mask: radial-gradient(50% 40% at 94% 80%, #000 66%, transparent); pointer-events: none; }
+/* One team in four is yellow: the same picture again, in the yellows, showing only around the bottom right team */
+.teams-world .tint::before { content: ""; position: absolute; z-index: 1; inset: 0; background: url(img/world.jpg) 0 0 / 100% 100%; filter: url(#to-yellow); -webkit-mask: radial-gradient(50% 40% at 94% 80%, #000 66%, transparent); mask: radial-gradient(50% 40% at 94% 80%, #000 66%, transparent); pointer-events: none; }
 .teams-room-h { position: relative; z-index: 2; margin-top: clamp(20px, 3vw, 50px); padding: 0 var(--edge); font-size: clamp(38px, 5.6vw, 84px); line-height: 1; }
 .teams-room { margin: clamp(32px, 4vw, 60px) var(--edge) 0; }
 .teams-room img { border-radius: var(--round); box-shadow: 0 60px 90px -50px rgba(27, 17, 80, 0.65); }
@@ -323,7 +321,7 @@ input::placeholder, textarea::placeholder { color: #767381; }
 .hp { position: absolute; left: -9999px; width: 1px !important; height: 1px; }
 .form-error { margin: -8px 0 18px; padding: 12px 16px; border-radius: 10px; background: var(--lilac); font-size: 16px; font-weight: 600; color: var(--indigo); }
 .thanks:focus { outline: none; }
-.thanks .check { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 24px; border-radius: 16px; font-size: 26px; color: #fff; background: var(--green); }
+.thanks .check { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 24px; border-radius: 16px; font-size: 26px; color: var(--ink); background: var(--sun); }
 .thanks h3 { font-size: clamp(32px, 4vw, 52px); }
 .thanks p { margin-top: 12px; font-size: 20px; color: var(--ink-2); }
 .booking { width: min(820px, 100% - 2 * var(--pad)); margin: 0 auto; padding: 140px 0 110px; }
@@ -419,7 +417,7 @@ input::placeholder, textarea::placeholder { color: #767381; }
   .js .benefit-pic { height: auto; margin: 24px 0 0; opacity: 1; clip-path: none; }
   .benefit-pic > img { height: auto; }
   .benefit-pic .reel { aspect-ratio: 1600 / 841; }
-  .cmd { font-size: 6.6vw; }
+  .cmd { font-size: 6.6vw; color: var(--gold); }
   .teams-world { overflow: hidden; }
   .teams-world img { width: 106%; max-width: none; margin-left: -3%; }
   .teams-world .tint::before { inset: 0 -3%; }
