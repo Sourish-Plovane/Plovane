@@ -1,11 +1,10 @@
 /**
- * Input: the whiteboard page (window.PlovaneWhiteboard), GET /api/v1/whiteboard/projects and the collab routes
- *   /collab/boards and /collab/open; in the desktop app, window.plovaneDesktop.connectProject and openWhiteboard
- * Output: a "Projects" button and the My projects library: each person's projects on this computer and every shared
- *   board they belong to, with Open buttons
- * Processing: Reading the library records the project open now for the signed-in person (the server keeps one list per
- *   person). Opening another project switches folders in the desktop app; in a browser it gives the command to run.
- *   Opening a shared board brings it into this project (or switches to it when it is here already).
+ * Input: the whiteboard page (window.PlovaneWhiteboard) and the local server's /projects, /github and /collab routes
+ * Output: the shared helpers of the projects library (window.PlovaneProjectsCore, also used by projects-page.js);
+ *   on the whiteboard: a Projects button and File menu entry that open the library page, a branch chip with Save to
+ *   GitHub and Get updates, the autosave timer, and opening a shared board sent from the library (#board=<id>)
+ * Processing: The chip reads /github/status for the project open now; autosave saves on the person's chosen timer
+ *   only while this page is open and only when something changed.
  * Changed by: Claude Opus 5.5
  * Date: 2026-12-23
  */
@@ -96,16 +95,15 @@
 
   // ------------------------------------------------------------------ the page
 
-  const ROOT = location.protocol === 'file:' ? './' : '/whiteboard/';
   const API = `${window.PLOVANE_API_ORIGIN || location.origin}/api/v1/whiteboard`;
+  const LIBRARY = '/whiteboard/projects';
+  const BRANCH_SVG = '<svg class="git-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v5.256a2.251 2.251 0 101.5 0V9.25h4.5A2.25 2.25 0 0012 7V5.372a2.25 2.25 0 10-1.5 0V7a.75.75 0 01-.75.75H5V5.372zM4.25 12a.75.75 0 100 1.5.75.75 0 000-1.5zm7-8.75a.75.75 0 100 1.5.75.75 0 000-1.5z"/></svg>';
   const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || '';
-  const ROLE_WORDS = { owner: 'Owner', editor: 'Can edit', viewer: 'Can view' };
-  const S = { open: false, loading: false, projects: [], current: '', user: null, boards: [], boardsWhy: '', boardsCode: '',
-              query: '', busy: '', error: '', returnFocus: null };
+  const S = { git: null, open: false, busy: false, timer: 0, lastAutosave: 0, autosaveError: '' };
   const $ = (q, el = document) => el.querySelector(q);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const wb = () => window.PlovaneWhiteboard;
-  const desktop = () => window.plovaneDesktop?.connectProject ? window.plovaneDesktop : null;
+  const say = (text, error = false) => wb()?.toast?.(text, error);
 
   /**
    * Input: path (string), options ({method, body})
@@ -119,263 +117,208 @@
     if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
     const reply = await fetch(`${API}/${path}`, { method, headers, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined });
     let env = null; try { env = await reply.json() } catch (_) {}
-    if (!env || !env.ok) { const err = new Error(env?.error?.message || `Request failed (${reply.status})`); err.code = env?.error?.code; throw err }
+    if (!env || !env.ok) { const err = new Error(env?.error?.message || `Request failed (${reply.status})`); err.code = env?.error?.code; err.detail = env?.error?.detail; throw err }
     return env.data;
   }
 
   /**
-   * Input: text (string), error (boolean)
-   * Output: void
-   * Processing: Show a message with the whiteboard's own toast.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  function say(text, error = false) { if (wb()?.toast) wb().toast(text, error) }
-
-  /**
    * Input: none
-   * Output: boolean whether the button and panel were added
-   * Processing: Add the stylesheet, the Projects button in the top bar, a File menu entry and the panel.
+   * Output: boolean whether the controls were added
+   * Processing: Add the stylesheet, the Projects button, the File menu entry, the branch chip and its popover.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   function mount() {
     const right = $('.top-right'); if (!right) return false;
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = `${ROOT}projects.css`; document.head.append(css);
-    const btn = document.createElement('button'); btn.id = 'projects-btn'; btn.type = 'button'; btn.className = 'square-btn projects-btn';
-    btn.innerHTML = '<span aria-hidden="true">▤</span>'; btn.title = 'My projects'; btn.setAttribute('aria-label', 'My projects');
-    btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'projects-panel');
+    const btn = document.createElement('a'); btn.id = 'projects-btn'; btn.className = 'square-btn projects-btn'; btn.href = LIBRARY;
+    btn.innerHTML = '<span aria-hidden="true">▤</span>'; btn.title = 'Your projects (all projects, branches and GitHub)'; btn.setAttribute('aria-label', 'Your projects');
     const before = right.querySelector('[data-action="mission-control"]') || right.querySelector('[data-action="settings"]');
     right.insertBefore(btn, before || null);
+    const chip = document.createElement('button'); chip.type = 'button'; chip.id = 'git-chip'; chip.className = 'git-chip'; chip.hidden = true;
+    chip.setAttribute('aria-haspopup', 'dialog'); chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', 'git-pop');
+    right.insertBefore(chip, right.querySelector('.project-name')?.nextSibling || btn);
+    const pop = document.createElement('section'); pop.id = 'git-pop'; pop.className = 'git-pop'; pop.hidden = true;
+    pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'GitHub for this project');
+    document.body.append(pop);
     const menu = [...document.querySelectorAll('.menu-pop')].find(m => m.querySelector('[data-action="import"]'));
     if (menu) {
-      const item = document.createElement('button'); item.type = 'button'; item.id = 'projects-menu-item'; item.textContent = 'My projects…';
-      menu.insertBefore(item, menu.firstChild); item.addEventListener('click', () => toggle(true));
+      const item = document.createElement('button'); item.type = 'button'; item.id = 'projects-menu-item'; item.textContent = 'Your projects…';
+      menu.insertBefore(item, menu.firstChild); item.addEventListener('click', () => { location.href = LIBRARY });
     }
-    const shade = document.createElement('div'); shade.id = 'projects-shade'; shade.className = 'projects-shade'; shade.hidden = true;
-    const panel = document.createElement('section'); panel.id = 'projects-panel'; panel.className = 'projects-panel';
-    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-labelledby', 'projects-title'); panel.tabIndex = -1;
-    shade.append(panel); document.body.append(shade);
-    btn.addEventListener('click', () => toggle(!S.open));
-    shade.addEventListener('mousedown', e => { if (e.target === shade) toggle(false) });
-    panel.addEventListener('click', onClick);
-    panel.addEventListener('input', e => { if (e.target.id === 'projects-search') { S.query = e.target.value; drawLists() } });
-    panel.addEventListener('keydown', onKeys);
+    chip.addEventListener('click', () => toggle(!S.open));
+    pop.addEventListener('click', onClick);
+    pop.addEventListener('submit', e => { e.preventDefault(); save(String(new FormData(e.target).get('message') || '')) });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) toggle(false) });
+    document.addEventListener('mousedown', e => { if (S.open && !pop.contains(e.target) && !chip.contains(e.target)) toggle(false) });
     return true;
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Read this project's GitHub state, redraw the chip, and (re)start the autosave timer.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
+   */
+  async function refresh() {
+    try { S.git = await api('github/status') } catch (err) { S.git = { error: err.message } }
+    drawChip(); if (S.open) drawPop();
+    schedule();
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The chip: the branch and how many changes are unsaved; hidden when the folder is not a repository.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
+   */
+  function drawChip() {
+    const chip = $('#git-chip'), g = S.git;
+    if (!chip) return;
+    if (!g || g.error) { chip.hidden = true; return }
+    chip.hidden = false;
+    if (!g.repo) { chip.innerHTML = `${BRANCH_SVG}<span>Not on GitHub</span>`; chip.title = 'Put this project on GitHub'; chip.className = 'git-chip is-off'; return }
+    const pending = (g.changed || 0) + (g.ahead || 0);
+    chip.className = `git-chip${pending ? ' is-pending' : g.remote ? ' is-saved' : ''}`;
+    chip.innerHTML = `${BRANCH_SVG}<span class="git-name">${esc(g.branch || 'detached')}</span>${pending ? `<b>${pending}</b>` : g.remote ? '<span class="git-ok" aria-hidden="true">✓</span>' : ''}`;
+    chip.title = `Branch ${g.branch || '(detached)'}${g.changed ? `, ${g.changed} unsaved change${g.changed === 1 ? '' : 's'}` : ''}${g.ahead ? `, ${g.ahead} to push` : ''}${g.behind ? `, ${g.behind} new on GitHub` : ''}`;
+    chip.setAttribute('aria-label', chip.title);
   }
 
   /**
    * Input: open (boolean)
    * Output: void
-   * Processing: Show or hide the library; opening reloads both lists and puts focus in the search box.
+   * Processing: Show or hide the popover under the chip, fresh each time it opens.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   function toggle(open) {
-    if (open === S.open) return;
     S.open = open;
-    $('#projects-shade').hidden = !open;
-    $('#projects-btn')?.setAttribute('aria-expanded', String(open));
-    if (open) {
-      S.returnFocus = document.activeElement; S.error = ''; S.query = '';
-      draw(); load();
-    } else if (S.returnFocus?.focus) S.returnFocus.focus();
-  }
-
-  /**
-   * Input: none
-   * Output: Promise<void>
-   * Processing: Load the person's projects and shared boards together; a shared-board refusal becomes a note, not an error.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  async function load() {
-    S.loading = true; draw();
-    const [projects, boards] = await Promise.allSettled([api('projects'), api('collab/boards')]);
-    S.loading = false;
-    if (projects.status === 'fulfilled') {
-      S.projects = projects.value.projects || []; S.current = projects.value.current || ''; S.user = projects.value.user;
-    } else S.error = projects.reason.message;
-    if (boards.status === 'fulfilled') { S.boards = boards.value.boards || []; S.boardsWhy = ''; S.boardsCode = '' }
-    else { S.boards = []; S.boardsWhy = boards.reason.message; S.boardsCode = boards.reason.code || '' }
-    draw();
-    $('#projects-search')?.focus();
+    $('#git-pop').hidden = !open;
+    $('#git-chip').setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    const r = $('#git-chip').getBoundingClientRect();
+    Object.assign($('#git-pop').style, { top: `${r.bottom + 8}px`, right: `${Math.max(8, innerWidth - r.right)}px` });
+    drawPop(); refresh();
+    $('#git-pop input, #git-pop button')?.focus();
   }
 
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the whole panel: heading, who it belongs to, search, both lists.
+   * Processing: The popover: state, a save box with a message, Get updates, and a link to the library.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
-  function draw() {
-    const panel = $('#projects-panel'); if (!panel) return;
-    const who = S.user ? `Signed in as <b>${esc(S.user.email || 'you')}</b>` : 'Not signed in: these are the projects opened on this computer without an account';
-    panel.innerHTML = `
-      <header class="projects-head">
-        <div><h2 id="projects-title">My projects</h2><p class="projects-who">${who}</p></div>
-        <button type="button" class="projects-x" data-p="close" aria-label="Close">×</button>
-      </header>
-      <input id="projects-search" class="projects-search" type="search" placeholder="Search projects and shared boards" aria-label="Search projects and shared boards" value="${esc(S.query)}">
-      ${S.error ? `<p class="projects-error" role="alert">${esc(S.error)}</p>` : ''}
-      <div id="projects-lists" aria-live="polite"></div>`;
-    drawLists();
-  }
-
-  /**
-   * Input: none
-   * Output: void
-   * Processing: Draw the two lists for the search box's text.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  function drawLists() {
-    const box = $('#projects-lists'); if (!box) return;
-    if (S.loading && !S.projects.length) { box.innerHTML = '<p class="projects-note">Loading your projects…</p>'; return }
-    const home = homeOf(S.current);
-    const projects = filterRows(S.projects, S.query, ['name', 'path']);
-    const boards = filterRows(S.boards, S.query, ['title', 'project_name']);
-    const local = projects.length ? `<ul class="projects-list">${projects.map(p => projectRow(p, home)).join('')}</ul>`
-      : `<p class="projects-note">${S.query ? 'No project matches.' : 'No projects yet.'}</p>`;
-    box.innerHTML = `
-      <section class="projects-sec" aria-labelledby="projects-local-h">
-        <h3 id="projects-local-h">On this computer <span class="projects-count">${S.projects.length}</span></h3>${local}
-      </section>
-      <section class="projects-sec" aria-labelledby="projects-shared-h">
-        <h3 id="projects-shared-h">Shared boards <span class="projects-count">${S.boards.length}</span></h3>${sharedBlock(boards)}
-      </section>`;
-  }
-
-  /**
-   * Input: p (project row), home (string)
-   * Output: string HTML of one project
-   * Processing: Name, folder, facts, when it was last opened, and its buttons.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  function projectRow(p, home) {
-    const when = p.current ? '' : ago(p.opened_at);
-    const facts = [projectFacts(p), when && `opened ${when}`].filter(Boolean).join(' · ');
-    let action;
-    if (p.current) action = '<span class="projects-here">Open now</span>';
-    else if (!p.exists) action = '';
-    else action = `<button type="button" class="projects-open" data-p="open-project" data-path="${esc(p.path)}" ${S.busy ? 'disabled' : ''}>${desktop() ? 'Open' : 'How to open'}</button>`;
-    const forget = p.current ? '' : `<button type="button" class="projects-forget" data-p="forget" data-path="${esc(p.path)}" title="Remove from this list (the folder is not touched)" aria-label="Remove ${esc(p.name)} from this list">Remove</button>`;
-    return `<li class="projects-item${p.current ? ' is-current' : ''}${p.exists ? '' : ' is-missing'}">
-      <span class="projects-tile" aria-hidden="true">${esc((p.name || '?').slice(0, 2).toUpperCase())}</span>
-      <span class="projects-main"><b class="projects-name">${esc(p.name)}</b><span class="projects-path" title="${esc(p.path)}">${esc(shortPath(p.path, home))}</span><span class="projects-facts">${esc(facts)}</span></span>
-      <span class="projects-actions">${action}${forget}</span></li>`;
-  }
-
-  /**
-   * Input: boards (shared board rows after the search)
-   * Output: string HTML of the shared list, or why it is empty
-   * Processing: Each board with its project, role, people and last change; a note when signed out or not set up.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  function sharedBlock(boards) {
-    if (S.boardsWhy) {
-      const signIn = S.boardsCode === 'UNAUTHENTICATED' && $('.sign-in-btn') ? ' <a href="/auth/login.html" target="_blank" rel="noopener">Sign in</a>' : '';
-      return `<p class="projects-note">${esc(S.boardsCode === 'UNAUTHENTICATED' ? 'Sign in to see the boards shared with you.' : S.boardsWhy)}${signIn}</p>`;
+  function drawPop() {
+    const pop = $('#git-pop'), g = S.git || {};
+    const repo = g.remote?.github;
+    let body;
+    if (!g.repo || !g.remote) {
+      body = `<p class="git-note">${g.repo ? 'This project uses git, but it is not on GitHub yet.' : 'This project is not on GitHub yet.'}</p>
+        <a class="git-btn git-primary" href="${LIBRARY}#open=current">Put it on GitHub</a>`;
+    } else {
+      const parts = [g.changed ? `${g.changed} unsaved change${g.changed === 1 ? '' : 's'}` : '', g.ahead ? `${g.ahead} to push` : '', g.behind ? `${g.behind} new on GitHub` : ''].filter(Boolean);
+      body = `<p class="git-state ${parts.length ? 'pending' : 'good'}">${esc(parts.join(' · ') || 'Everything is saved to GitHub')}</p>
+        ${repo ? `<a class="git-repo" href="${esc(repo.html_url)}/tree/${encodeURIComponent(g.branch || '')}" target="_blank" rel="noopener">${esc(repo.full_name)} · ${esc(g.branch || '')} ↗</a>` : ''}
+        <form class="git-save"><label for="git-msg">What changed? <span>(optional)</span></label>
+          <input id="git-msg" name="message" maxlength="500" placeholder="e.g. Add the login page" autocomplete="off">
+          <div class="git-row"><button class="git-btn git-primary" type="submit" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saving…' : 'Save to GitHub'}</button>
+          <button class="git-btn" type="button" data-g="pull" ${S.busy ? 'disabled' : ''}>Get updates</button></div></form>
+        ${g.autosave?.on ? `<p class="git-small">Autosave is on: every ${g.autosave.minutes} minutes while this page is open.${S.autosaveError ? ` Last try: ${esc(S.autosaveError)}` : ''}</p>` : ''}`;
     }
-    if (S.loading && !S.boards.length) return '<p class="projects-note">Loading shared boards…</p>';
-    if (!boards.length) return `<p class="projects-note">${S.query ? 'No shared board matches.' : 'No shared boards yet. Share a whiteboard, or join one from an invite link.'}</p>`;
-    return `<ul class="projects-list">${boards.map(b => {
-      const facts = [b.project_name, `${b.people} ${b.people === 1 ? 'person' : 'people'}`, ago(b.updated_at) && `changed ${ago(b.updated_at)}`].filter(Boolean).join(' · ');
-      const label = b.file ? 'Open' : 'Open here';
-      const hint = b.file ? `Switch to ${b.file}` : 'Bring this board into the project open now';
-      return `<li class="projects-item">
-        <span class="projects-tile is-shared" aria-hidden="true">⇪</span>
-        <span class="projects-main"><b class="projects-name">${esc(b.title || 'Untitled board')}</b><span class="projects-facts">${esc(facts)}</span></span>
-        <span class="projects-actions"><span class="projects-role role-${esc(b.role)}">${esc(ROLE_WORDS[b.role] || b.role)}</span><button type="button" class="projects-open" data-p="open-board" data-id="${esc(b.board_id)}" title="${esc(hint)}" ${S.busy ? 'disabled' : ''}>${label}</button></span></li>`;
-    }).join('')}</ul>`;
+    pop.innerHTML = `<header><b>${esc(g.branch ? `On ${g.branch}` : 'GitHub')}</b><button type="button" class="git-x" data-g="close" aria-label="Close">×</button></header>${body}
+      <a class="git-more" href="${LIBRARY}">All your projects and branches →</a>`;
+  }
+
+  /**
+   * Input: message (string), auto (boolean)
+   * Output: Promise<void>
+   * Processing: Commit and push this project; secrets and conflicts come back as a sentence to act on.
+   * Changed by: Claude Opus 5.5
+   * Date: 2026-12-23
+   */
+  async function save(message, auto = false) {
+    if (S.busy) return;
+    S.busy = true; if (S.open) drawPop();
+    try {
+      const done = await api('github/save', { method: 'POST', body: { message } });
+      S.autosaveError = '';
+      if (!auto) say(done.pushed ? (done.committed ? `Saved to GitHub on ${done.branch}.` : `Nothing new to commit; ${done.branch} is pushed.`) : (done.message || 'Saved on this computer.'));
+    } catch (err) {
+      const files = err.detail?.files?.map(f => f.path).join(', ');
+      const text = err.code === 'SECRETS' && files ? `Not saved: ${files} look like secrets. Add them to .gitignore, then save again.` : err.message;
+      if (auto) { if (text !== S.autosaveError) say(`Autosave: ${text}`, true); S.autosaveError = text } else say(text, true);
+    }
+    S.busy = false;
+    await refresh();
   }
 
   /**
    * Input: e (MouseEvent)
    * Output: Promise<void>
-   * Processing: The panel's buttons: close, open a project, remove one from the list, open a shared board, copy.
+   * Processing: Popover buttons: close, get updates.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   async function onClick(e) {
-    const el = e.target.closest('[data-p]'); if (!el || el.disabled) return;
-    const what = el.dataset.p;
-    if (what === 'close') return toggle(false);
-    if (what === 'copy') {
-      try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied' } catch (_) { el.textContent = 'Select and copy' }
-      return;
+    const el = e.target.closest('[data-g]'); if (!el || el.disabled) return;
+    if (el.dataset.g === 'close') return toggle(false);
+    if (el.dataset.g === 'pull') {
+      S.busy = true; drawPop();
+      try { const d = await api('github/pull', { method: 'POST', body: {} }); say(d.before === d.after ? 'Already up to date.' : 'Got the latest from GitHub.') }
+      catch (err) { say(err.message, true) }
+      S.busy = false; await refresh(); wb()?.refresh?.();
     }
-    if (what === 'forget') return act(async () => {
-      await api('projects/forget', { method: 'POST', body: { path: el.dataset.path } });
-      S.projects = S.projects.filter(p => p.path !== el.dataset.path); say('Removed from your list. The folder was not touched.');
-    });
-    if (what === 'open-project') {
-      const path = el.dataset.path, app = desktop();
-      if (!app) return showCommand(el, path);
-      return act(async () => {
-        const connection = await app.connectProject(path);
-        await app.openWhiteboard(connection.url);
-      });
-    }
-    if (what === 'open-board') return act(async () => {
-      const opened = await api('collab/open', { method: 'POST', body: { board_id: el.dataset.id } });
-      toggle(false);
-      await wb()?.switchBoard?.(opened.file);
-      say(`Opened “${opened.title || 'shared board'}” (${ROLE_WORDS[opened.role] || opened.role}).`);
-    });
   }
 
   /**
-   * Input: el (button), path (string)
+   * Input: none
    * Output: void
-   * Processing: In a browser this page cannot switch folders: show the command that opens that project, with Copy.
+   * Processing: When autosave is on, check once a minute and save when the chosen time has passed and something changed.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
-  function showCommand(el, path) {
-    const item = el.closest('.projects-item'); if (!item || item.querySelector('.projects-cmd')) return;
-    const cmd = openCommand(path);
-    const box = document.createElement('div'); box.className = 'projects-cmd';
-    box.innerHTML = `<p>Run this in a terminal to open it (the desktop app switches projects with one click):</p><div class="projects-cmd-row"><code>${esc(cmd)}</code><button type="button" data-p="copy" data-text="${esc(cmd)}">Copy</button></div>`;
-    item.append(box);
-    box.querySelector('button').focus();
+  function schedule() {
+    const auto = S.git?.autosave;
+    if (!auto?.on || !S.git?.remote) { clearInterval(S.timer); S.timer = 0; return }
+    if (S.timer) return;
+    S.lastAutosave = Date.now();
+    S.timer = setInterval(async () => {
+      const every = (S.git?.autosave?.minutes || 10) * 60000;
+      if (Date.now() - S.lastAutosave < every || S.busy || document.hidden) return;
+      S.lastAutosave = Date.now();
+      try { S.git = await api('github/status') } catch (_) { return }
+      if (S.git.changed || S.git.ahead) save(`Autosave from Plovane (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`, true);
+    }, 60000);
   }
 
   /**
-   * Input: work (async function)
+   * Input: none
    * Output: Promise<void>
-   * Processing: Run one action with the buttons disabled; show its refusal in the panel.
+   * Processing: The library sent a shared board (#board=<id>): open it in this project and switch to it.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
-  async function act(work) {
-    S.busy = 'yes'; S.error = ''; drawLists();
-    try { await work() } catch (err) { S.error = err.message || String(err) }
-    S.busy = '';
-    if (S.open) draw();
+  async function openSharedFromHash() {
+    const m = location.hash.match(/(?:^#|&)board=([A-Za-z0-9-]{1,64})/); if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      const opened = await api('collab/open', { method: 'POST', body: { board_id: m[1] } });
+      for (let i = 0; i < 40 && !wb()?.switchBoard; i++) await new Promise(r => setTimeout(r, 100));
+      await wb()?.switchBoard?.(opened.file);
+      say(`Opened “${opened.title || 'shared board'}”.`);
+    } catch (err) { say(err.message, true) }
   }
 
-  /**
-   * Input: e (KeyboardEvent)
-   * Output: void
-   * Processing: Esc closes; Tab stays inside the panel.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
-   */
-  function onKeys(e) {
-    if (e.key === 'Escape') { e.stopPropagation(); toggle(false); return }
-    if (e.key !== 'Tab') return;
-    const items = [...$('#projects-panel').querySelectorAll('button:not([disabled]), input, a[href]')].filter(x => x.offsetParent !== null);
-    if (!items.length) return;
-    const first = items[0], last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-  }
-
-  if (location.protocol === 'file:') return;
+  const ROOT = location.protocol === 'file:' ? './' : '/whiteboard/';
+  if (location.protocol === 'file:' || !document.querySelector('.top-right')) return;  // the library page uses only the helpers
   if (!mount()) return;
-  window.PlovaneProjects = { open: () => toggle(true), close: () => toggle(false) };
+  refresh();
+  openSharedFromHash();
+  addEventListener('focus', () => { if (!S.busy) refresh() });
+  addEventListener('plovane-file-saved', () => refresh());
+  window.PlovaneProjects = { refresh, save };
 })();

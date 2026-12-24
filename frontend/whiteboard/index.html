@@ -88,7 +88,7 @@ Date: 2026-12-10
   <dialog id="modal" class="modal"><div class="modal-head"><div><span class="eyebrow" id="modal-eyebrow">PLOVANE</span><h2 id="modal-title">Details</h2></div><button class="icon-btn" data-action="close-modal" aria-label="Close">×</button></div><div id="modal-body" class="modal-body"></div></dialog>
   <script>
     // naming.js, grouping.js, nested-view.js (zoom into /nested groups), functions-view.js (a file's functions as cards), arrows.js, lod.js, layout.js and zoom-blend.js (level changes as one zoom), then whiteboard.js: the others use the window.PlovaneWhiteboard API it defines.
-    for (const name of ['naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'zoom-blend', 'whiteboard', 'code-view', 'workbench', 'agent-studio', 'markdown', 'secret-box', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
+    for (const name of ['naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'zoom-blend', 'whiteboard', 'code-view', 'editor-core', 'workbench', 'agent-studio', 'markdown', 'secret-box', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
       const script = document.createElement('script');
       script.src = `${whiteboardAssetRoot}${name}.js`;
       script.async = false; // run in this order

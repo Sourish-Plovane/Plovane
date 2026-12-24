@@ -102,6 +102,29 @@ class ProjectBook:
             mine = data["people"].get(person, {})
             return mine.pop(str(path), None) is not None
 
+    # Input: person (str), path (str), updates (Any)
+    # Output: dict[str, Any]
+    # Processing: One project's settings for one person (autosave...), changed by the keyword arguments given.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def settings(self, person: str, path: str, **updates: Any) -> dict[str, Any]:
+        with self._txn() as data:
+            entry = data["people"].get(person, {}).get(str(path))
+            if entry is None:
+                return {}
+            if updates:
+                entry.setdefault("settings", {}).update(updates)
+            return dict(entry.get("settings", {}))
+
+    # Input: person (str), path (str)
+    # Output: bool
+    # Processing: Whether the folder is on the person's list.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def has(self, person: str, path: str) -> bool:
+        with self._txn() as data:
+            return str(path) in data["people"].get(person, {})
+
     # Input: person (str)
     # Output: list[dict[str, Any]]
     # Processing: The person's projects, newest first, each with whether its folder is still there.
@@ -111,7 +134,7 @@ class ProjectBook:
         with self._txn() as data:
             mine = dict(data["people"].get(person, {}))
         rows = [{"path": path, "name": v.get("name") or Path(path).name, "opened_at": float(v.get("opened_at") or 0),
-                 "exists": Path(path).is_dir()} for path, v in mine.items()]
+                 "exists": Path(path).is_dir(), "settings": dict(v.get("settings", {}))} for path, v in mine.items()]
         return sorted(rows, key=lambda r: -r["opened_at"])
 
 
@@ -203,4 +226,38 @@ def register(app: Any, *, workspace: Any, send: Callable, person_only: Callable,
         key, _ = person()
         return send({"ok": True, "error": None, "data": {"forgot": book.forget(key, path)}})
 
+    # Input: raw (str)
+    # Output: Path
+    # Processing: A folder the person may work on: the project open now, or one on their own list that still exists.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def allowed_path(raw: str) -> Path:
+        from backend.whiteboard.github import GitHubError
+
+        here = Path(workspace.root).resolve()
+        try:
+            path = Path(raw).expanduser().resolve() if raw else here
+        except (OSError, RuntimeError) as exc:
+            raise GitHubError("INVALID_ARGS", "that is not a folder path") from exc
+        if path != here and not book.has(person()[0], str(path)):
+            raise GitHubError("FORBIDDEN", "that folder is not one of your projects")
+        if not path.is_dir():
+            raise GitHubError("NOT_FOUND", "that project folder is gone")
+        return path
+
+    # Input: path (str), updates (Any)
+    # Output: dict[str, Any]
+    # Processing: The person's settings for a project (recorded first if it is the one open now).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def settings(path: str, **updates: Any) -> dict[str, Any]:
+        key = person()[0]
+        if not book.has(key, path) and path == str(Path(workspace.root).resolve()):
+            book.record(key, Path(path))
+        return book.settings(key, path, **updates)
+
+    from backend.whiteboard.github import register as register_github  # GitHub add-on: /api/v1/whiteboard/github/*
+
+    register_github(app, workspace=workspace, send=send, person_only=person_only, allowed_path=allowed_path,
+                    settings=settings)
     return book

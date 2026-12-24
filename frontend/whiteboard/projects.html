@@ -1,0 +1,60 @@
+<!--
+Input: Browser request for /whiteboard/projects (the server adds the person token in a meta tag)
+Output: The projects library page: every project the signed-in person has, their shared boards, and GitHub
+Processing: Loads the page frame, styles, the shared helpers (projects.js) and the page script (projects-page.js)
+Changed by: Claude Opus 5.5
+Date: 2026-12-23
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Plovane — Projects</title>
+  <link rel="icon" href="/whiteboard/brand-mark.png">
+  <link rel="stylesheet" href="/whiteboard/projects-page.css">
+  <script>document.documentElement.dataset.theme = localStorage.getItem('plovane-theme') || 'light'</script>
+</head>
+<body>
+  <a class="pl-skip" href="#pl-main">Skip to projects</a>
+  <header class="pl-top">
+    <a class="pl-brand" href="/whiteboard" title="Back to the whiteboard"><img src="/whiteboard/brand-mark.png" alt="" width="26" height="26"><span>Plovane</span></a>
+    <nav class="pl-crumb" aria-label="Where you are"><a href="/whiteboard">Whiteboard</a><span aria-hidden="true">/</span><b>Projects</b></nav>
+    <div class="pl-top-right">
+      <div id="pl-github" class="pl-github" aria-live="polite"></div>
+      <span id="pl-who" class="pl-who"></span>
+    </div>
+  </header>
+  <main id="pl-main" class="pl-main" tabindex="-1">
+    <div class="pl-head">
+      <div>
+        <h1>Your projects</h1>
+        <p id="pl-sub" class="pl-sub">Everything you have opened in Plovane, with its GitHub branch.</p>
+      </div>
+      <a class="pl-btn pl-btn-ghost" href="/whiteboard">← Back to the whiteboard</a>
+    </div>
+    <div class="pl-tools" role="search">
+      <input id="pl-search" class="pl-search" type="search" placeholder="Search projects, branches, repos and shared boards" aria-label="Search">
+      <div class="pl-filters" role="tablist" aria-label="Show">
+        <button role="tab" data-filter="all" aria-selected="true">All</button>
+        <button role="tab" data-filter="github" aria-selected="false">On GitHub</button>
+        <button role="tab" data-filter="local" aria-selected="false">Not on GitHub</button>
+        <button role="tab" data-filter="unsaved" aria-selected="false">Unsaved changes</button>
+      </div>
+      <label class="pl-sort">Sort <select id="pl-sort"><option value="recent">Recently opened</option><option value="name">Name</option></select></label>
+    </div>
+    <section aria-labelledby="pl-projects-h">
+      <h2 id="pl-projects-h" class="pl-h2">On this computer <span id="pl-count" class="pl-count"></span></h2>
+      <div id="pl-grid" class="pl-grid" aria-live="polite" aria-busy="true"></div>
+    </section>
+    <section aria-labelledby="pl-shared-h">
+      <h2 id="pl-shared-h" class="pl-h2">Shared boards <span id="pl-shared-count" class="pl-count"></span></h2>
+      <div id="pl-shared" class="pl-grid"></div>
+    </section>
+  </main>
+  <aside id="pl-drawer" class="pl-drawer" hidden aria-labelledby="pl-drawer-title" role="dialog" aria-modal="true"></aside>
+  <div id="pl-dialog-shade" class="pl-shade" hidden><div id="pl-dialog" class="pl-dialog" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title"></div></div>
+  <div id="pl-toast" class="pl-toast" role="status" aria-live="polite" hidden></div>
+  <script src="/whiteboard/projects.js"></script>
+  <script src="/whiteboard/projects-page.js"></script>
+</body>
+</html>
