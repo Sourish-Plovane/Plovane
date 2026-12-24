@@ -1,6 +1,6 @@
 /*
 Input: Scrolling, resizing, the pointer, menu, layer and play clicks, and the beta application form
-Output: The night-to-dawn scene, the whiteboard assembling itself, the story of a costly AI fix, the moving sections,
+Output: The hero and map scene, the whiteboard assembling itself, the story of a costly AI fix, the moving sections,
   and a sent application
 Processing: Draws one simple swell of dotted hills with WebGL and flattens it into a map with the scroll, builds the hero whiteboard
   from pieces of a real screenshot, plays the story and the whiteboard clips, lifts the layers apart, then checks the form and
@@ -85,9 +85,9 @@ void main(){
   gl_FragColor=vec4(vCol.rgb*a,a);
 }`;
 // The fourteen files on the flat map, in columns by folder: web, auth, payments, refunds, ledger, then the other two.
-// Each entry is [column, row]; payments, refunds and ledger are green, the rest violet
+// Each entry is [column, row]; payments is green, the rest violet
 const FILES = [[3, 1], [2, 0], [0, 0], [1, 0], [4, 0], [2, 1], [5, 1], [3, 0], [5, 0], [1, 1], [0, 1], [2, 2], [3, 2], [4, 1]];
-const FOLDER_GREEN = [0, 0, 1, 1, 1, 0];
+const FOLDER_GREEN = [0, 0, 1, 0, 0, 0];
 const spotFor = ([c, r], w) => {
   if (w > 1080) return [0.05 + c * 0.16, 0.54 + r * 0.13];
   if (w >= 760) return [0.08 + (c % 3) * 0.31, (c < 3 ? 0.42 : 0.7) + r * 0.08];
@@ -126,7 +126,7 @@ const makeHills = (canvas) => {
       const d = 2.4 + 22 * Math.pow(j / (rows - 1), 1.6);
       for (let i = 0; i <= cols; i += 1) {
         const x = (i / cols) * 2 - 1;
-        put([x * (1.4 + d * spread), -d], [(Math.round(((x * 1.04 + 1) / 2) * w / step) * step / w) * 2 - 1, 1 - (Math.round((1.04 - (j / (rows - 1)) * 1.08) * h / step) * step / h) * 2], 0, Number(x + (rand(i * 1.7 + j * 31.3) - 0.5) * 0.3 < 0.08));
+        put([x * (1.4 + d * spread), -d], [(Math.round(((x * 1.04 + 1) / 2) * w / step) * step / w) * 2 - 1, 1 - (Math.round((1.04 - (j / (rows - 1)) * 1.08) * h / step) * step / h) * 2], 0, Number(x + (rand(i * 1.7 + j * 31.3) - 0.5) * 0.3 < -0.3));
       }
     }
     // The map's lights, and one straight line down each folder
@@ -152,7 +152,7 @@ const makeHills = (canvas) => {
 };
 
 // Scene, hero to product: the hills belong to the hero and fade out with it; the statement is on plain dark; the
-// same dots come back after dawn as the product's map
+// same dots come back on white as the product's map
 const journey = $('#journey');
 const scene = $('.scene');
 const hero = $('.hero');
@@ -166,19 +166,17 @@ const fileBox = $('.scene-files');
 const fileTags = $$('span', fileBox);
 const aim = { flat: 0, dawn: 0, tags: 0, seen: true };
 const readJourney = (vh) => {
-  const top = rise.getBoundingClientRect().top, s = (vh - top) / vh / (rise.offsetHeight / vh / 2.5);
+  const top = rise.getBoundingClientRect().top, up = (vh - top) / vh, s = up / (rise.offsetHeight / vh / 2.5);
   const here = ramp(0, 0.45, hero.getBoundingClientRect().bottom / vh), exit = clamp01((vh * 0.98 - shot.getBoundingClientRect().top) / (vh * 0.5));
-  const shown = Math.max(here, ramp(0.72, 1, s) * (1 - exit));
+  const shown = Math.max(here, ramp(0.85, 1.05, up) * (1 - exit));
   aim.dawn = ramp(0.3, 0.88, s);
   aim.flat = still.matches ? Number(s > 0.5) : ramp(0.55, 1.3, s);
   aim.tags = ramp(1.2, 1.5, s);
   aim.seen = shown > 0 && journey.getBoundingClientRect().bottom > 0;
   canvas.style.opacity = shown.toFixed(3); fileBox.style.opacity = (1 - exit).toFixed(3);
   scene.style.setProperty('--here', here.toFixed(3)); root.classList.toggle('past-hero', here === 0);
-  scene.style.setProperty('--mid', ramp(0, 0.4, aim.dawn).toFixed(3)); scene.style.setProperty('--dawn', clamp01((aim.dawn - 0.2) / 0.8).toFixed(3));
-  rise.style.setProperty('--title', ramp(0.8, 1.05, s).toFixed(3));
   fileTags.forEach((tag, i) => { tag.style.opacity = clamp01(aim.tags * 2.2 - i * 0.08); });
-  return aim.dawn < 0.88;
+  return top > 28;
 };
 const placeQuiet = () => {
   const r = heroCopy.getBoundingClientRect(), y = window.scrollY;
@@ -217,12 +215,12 @@ if (window.matchMedia('(hover: hover)').matches && !still.matches) {
   }, { passive: true });
 }
 
-// Hero: once the words are up, lights rise off the hills and build the whiteboard from pieces of its real screenshot (4 seconds)
+// Hero: three-quarters of a second after the page loads, the whiteboard takes shape from pieces of its real screenshot: files, links, then panels (2 seconds)
 const buildBoard = () => {
   const board = $('.demo-board'), full = $('.demo-full'), W = 1440, H = 757;
   const cards = [[683, 350, 141, 64], [417, 350, 141, 64], [948, 348, 142, 64], [266, 613, 174, 66], [266, 519, 174, 64], [471, 519, 174, 64], [725, 519, 151, 64], [907, 519, 151, 64], [1089, 519, 151, 64], [725, 614, 151, 64], [907, 614, 151, 64], [1089, 614, 151, 64]];
   const wires = ['M557 381H683', 'M823 381H948', 'M440 646H487V590H801V583', 'M440 640H464V514H1164V519', 'M440 608H982V583', 'M353 679V684H892q10 0 10-10V646H907', 'M446 552V734H1164V678'];
-  const panels = [[0, 0, 1440, 57, 0, -60], [0, 57, 1440, 49, 0, -60], [0, 106, 1440, 43, 0, -60], [12, 352, 58, 112, -90, 0], [1279, 164, 144, 100, 170, 0], [250, 185, 1010, 100, 0, 24], [658, 709, 124, 35, 0, 60], [1315, 711, 108, 31, 130, 0]];
+  const panels = [[0, 0, 1440, 57, 0, -24], [0, 57, 1440, 49, 0, -24], [0, 106, 1440, 43, 0, -24], [12, 352, 58, 112, -28, 0], [1279, 164, 144, 100, 32, 0], [250, 185, 1010, 100, 0, 14], [658, 709, 124, 35, 0, 24], [1315, 711, 108, 31, 32, 0]];
   const bits = document.createElement('div'); bits.className = 'demo-bits'; bits.setAttribute('aria-hidden', 'true');
   const put = ([x, y, w, h]) => {
     const el = document.createElement('i'); el.className = 'demo-bit';
@@ -234,20 +232,16 @@ const buildBoard = () => {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'demo-lines');
   wires.forEach((d, i) => {
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('d', d); p.setAttribute('pathLength', '1'); p.setAttribute('stroke-dasharray', '1 1'); if (i % 2) p.classList.add('g'); svg.append(p);
-    play(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], 1450 + i * 90, 750, 'ease-in-out');
+    p.setAttribute('d', d); p.setAttribute('pathLength', '1'); p.setAttribute('stroke-dasharray', '1 1'); if (i % 4 === 1) p.classList.add('g'); svg.append(p);
+    play(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], 440 + i * 50, 550, 'ease-in-out');
   });
   bits.append(svg);
   cards.forEach((c, i) => {
-    const cx = (c[0] + c[2] / 2) / W * 100, cy = (c[1] + c[3] / 2) / H * 100, spark = document.createElement('i');
-    spark.className = i % 2 ? 'demo-spark g' : 'demo-spark'; spark.style.left = `${cx}%`; spark.style.top = `${cy}%`; board.append(spark);
-    const dx = (rand(i + 3) - 0.6) * 260, dy = 230 + rand(i + 9) * 190;
-    play(spark, [{ opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.5)` }, { opacity: 1, offset: 0.25 }, { opacity: 1, transform: 'none', offset: 0.85 }, { opacity: 0, transform: 'scale(2.4)' }], i * 80, 820, 'cubic-bezier(0.5, 0, 0.2, 1)').onfinish = () => spark.remove();
-    play(put(c), [{ opacity: 0, transform: 'scale(0.2)' }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }], i * 80 + 640, 560);
+    play(put(c), [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }], i * 33, 440);
   });
-  panels.forEach((p, i) => play(put(p), [{ opacity: 0, transform: `translate(${p[4]}px, ${p[5]}px)` }, { opacity: 1, transform: 'none' }], 2250 + i * 70, 700));
+  panels.forEach((p, i) => play(put(p), [{ opacity: 0, transform: `translate(${p[4]}px, ${p[5]}px)` }, { opacity: 1, transform: 'none' }], 840 + i * 43, 550));
   board.append(bits);
-  play(full, [{ opacity: 0 }, { opacity: 1 }], 2950, 1050, 'ease-in-out').onfinish = () => { bits.remove(); full.getAnimations().forEach((a) => a.cancel()); full.style.opacity = ''; };
+  play(full, [{ opacity: 0 }, { opacity: 1 }], 1350, 650, 'ease-in-out').onfinish = () => { bits.remove(); full.getAnimations().forEach((a) => a.cancel()); full.style.opacity = ''; };
 };
 if (still.matches) hero.classList.add('lit');
 else {
@@ -255,7 +249,7 @@ else {
   let ready = false, near = false, built = false;
   const go = () => { if (ready && near && !built) { built = true; buildBoard(); } };
   setTimeout(() => hero.classList.add('lit'), 650);
-  Promise.all([new Promise((r) => setTimeout(r, 2000)), full.decode().catch(() => {})]).then(() => { ready = true; go(); });
+  Promise.all([new Promise((r) => setTimeout(r, 750)), full.decode().catch(() => {})]).then(() => { ready = true; go(); });
   new IntersectionObserver(([e]) => { near = e.isIntersecting; go(); }, { threshold: 0.4 }).observe($('.demo-board'));
 }
 
@@ -326,7 +320,7 @@ const sheets = $$('.sheet', stack);
 const names = $$('.stack-names button', stack);
 const traces = $('.stack-traces', stack);
 const NS = 'http://www.w3.org/2000/svg';
-const lines = names.map((b) => { const p = traces.appendChild(document.createElementNS(NS, 'path')), c = traces.appendChild(document.createElementNS(NS, 'circle')); c.setAttribute('r', '4'); if (Number(b.dataset.layer) % 2) [p, c].forEach((el) => el.classList.add('g')); return { p, c }; });
+const lines = names.map((b) => { const p = traces.appendChild(document.createElementNS(NS, 'path')), c = traces.appendChild(document.createElementNS(NS, 'circle')); c.setAttribute('r', '4'); if (Number(b.dataset.layer) === 3) [p, c].forEach((el) => el.classList.add('g')); return { p, c }; });
 let chosen = -1;
 const choose = (n) => {
   chosen = n; stack.classList.toggle('solo', n >= 0);
@@ -360,10 +354,6 @@ const drawBenefits = (vh) => {
 const film = $('#film-frame');
 const drawFilm = (vh) => { film.style.setProperty('--g', still.matches ? 1 : (0.56 + 0.44 * ramp(0, 1, (vh - (film.parentElement.getBoundingClientRect().top + film.offsetTop)) / (vh * 0.85))).toFixed(4)); };
 
-const filmCover = $('#film-cover');
-filmCover.hidden = false;
-filmCover.addEventListener('click', () => { const v = $('#film-video'); filmCover.hidden = true; v.focus(); v.play().catch(() => {}); });
-
 // One pass per scrolled frame moves everything above
 let queued = false;
 const drawAll = () => {
@@ -379,19 +369,21 @@ const sizeScene = () => { hills.size(); placeQuiet(); queueAll(); };
 window.addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (hills.w !== canvas.clientWidth || hills.h !== canvas.clientHeight) sizeScene(); else queueAll(); }, 120); });
 sizeScene();
 
-// Teaser window
+// Teaser window: a second copy of the YouTube player, there only while the window is open, so closing it stops the sound
 const modal = document.getElementById('modal');
-const modalVideo = document.getElementById('modal-video');
+const modalFilm = document.getElementById('modal-film');
 let lastFocus = null;
 const openFilm = () => {
   lastFocus = document.activeElement;
   modal.hidden = false;
   document.body.style.overflow = 'hidden';
   modal.querySelector('.modal-close').focus();
-  modalVideo.play().catch(() => {});
+  const player = document.getElementById('film-video').cloneNode();
+  player.removeAttribute('id'); player.loading = 'eager'; player.src += '&autoplay=1';
+  modalFilm.replaceChildren(player);
 };
 const closeFilm = () => {
-  modalVideo.pause();
+  modalFilm.replaceChildren();
   modal.hidden = true;
   document.body.style.overflow = '';
   if (lastFocus) lastFocus.focus({ preventScroll: true });

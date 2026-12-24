@@ -1490,7 +1490,7 @@
   "/arrow put whiteboard-helpers-py -> engine-py-4 --id whiteboard-helpers-py-to-engine-py-4 --type import --meta '{\"detail\":[\"uses Workspace\"],\"line\":12,\"uses\":[\"Workspace\"]}'",
   "/arrow put whiteboard-helpers-py -> engine-py-5 --id whiteboard-helpers-py-to-engine-py-5 --type import --meta '{\"detail\":[\"uses Engine\"],\"line\":11,\"uses\":[\"Engine\"]}'",
   "/arrow put whiteboard-helpers-py -> schemas-py --id whiteboard-helpers-py-to-schemas-py --type import --meta '{\"detail\":[\"uses Entry, EntryType\"],\"line\":10,\"uses\":[\"Entry\",\"EntryType\"]}'",
-  "/agent put Main --block agent-main",
+  "/agent put Main --block agent-main --grants '[{\"mode\":\"read\",\"path\":\".playwright-mcp\"}]'",
   "/agent put plovane --block agent-plovane --grants '[{\"mode\":\"read-write\",\"path\":\".\"}]'"
  ]
 }

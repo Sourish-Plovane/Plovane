@@ -4,8 +4,13 @@
    "approvers": [],
    "block": "agent-main",
    "connection": "",
-   "grants": [],
-   "instructions": "",
+   "grants": [
+    {
+     "mode": "read",
+     "path": ".playwright-mcp"
+    }
+   ],
+   "instructions": "h\nOnly change files I gave you edit access to.",
    "model": "",
    "name": "Main",
    "place": {},
