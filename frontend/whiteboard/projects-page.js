@@ -206,35 +206,36 @@
   /**
    * Input: none
    * Output: void
-   * Processing: All project cards, or a loading or empty state.
+   * Processing: The project table, or a loading or empty state.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   function drawGrid() {
     const grid = $('#pl-grid');
     grid.setAttribute('aria-busy', String(!S.loaded));
-    if (!S.loaded) { grid.innerHTML = Array.from({ length: 3 }, () => '<div class="pl-card pl-skeleton" aria-hidden="true"></div>').join(''); return }
+    const head = `<div class="pl-tr pl-thead" role="row"><span role="columnheader">Project</span><span role="columnheader">Branch</span><span role="columnheader">Status</span><span role="columnheader">Last commit</span><span role="columnheader"><span class="pl-visually-hidden">Actions</span></span></div>`;
+    if (!S.loaded) { grid.innerHTML = head + Array.from({ length: 4 }, () => '<div class="pl-tr pl-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>').join(''); return }
     if (S.error) { grid.innerHTML = `<div class="pl-empty pl-bad">${esc(S.error)}</div>`; return }
     const rows = visible();
     $('#pl-count').textContent = S.projects.length;
-    $('#pl-sub').textContent = S.projects.length ? `${plural(S.projects.length, 'project')} on this computer${S.boards.length ? `, ${plural(S.boards.length, 'shared board')}` : ''}.`
+    $('#pl-sub').textContent = S.projects.length ? `${plural(S.projects.length, 'project')} on this computer${S.boards.length ? ` · ${plural(S.boards.length, 'shared board')}` : ''}`
       : 'Projects you open in Plovane show up here.';
     if (!rows.length) {
-      grid.innerHTML = `<div class="pl-empty">${S.query || S.filter !== 'all' ? 'No project matches. <button class="pl-link" data-a="clear">Clear the search</button>' : 'No projects yet. Open a folder in Plovane and it appears here.'}</div>`;
+      grid.innerHTML = `<div class="pl-empty">${S.query || S.filter !== 'all' ? 'No projects match. <button class="pl-link" data-a="clear">Clear filters</button>' : 'No projects yet. Open a folder in Plovane and it shows up here.'}</div>`;
       return;
     }
-    grid.innerHTML = rows.map(cardHTML).join('');
+    grid.innerHTML = head + rows.map(cardHTML).join('');
   }
 
   /**
    * Input: path (string)
    * Output: void
-   * Processing: Redraw one card in place (after its git state arrives or an action finishes).
+   * Processing: Redraw one row in place (after its git state arrives or an action finishes).
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   function drawCard(path) {
-    const old = document.querySelector(`.pl-card[data-path="${CSS.escape(path)}"]`);
+    const old = document.querySelector(`.pl-row[data-path="${CSS.escape(path)}"]`);
     const p = S.projects.find(x => x.path === path);
     if (!p) return;
     if (!old || !passes(p)) { drawGrid(); return }
@@ -244,37 +245,37 @@
 
   /**
    * Input: p (project)
-   * Output: string HTML of one project card
-   * Processing: Name, folder, branch chip, GitHub line, last commit, and the main buttons.
+   * Output: string HTML of one project row
+   * Processing: Name and folder, branch, GitHub status and repository, last commit, and the row's buttons.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
   function cardHTML(p) {
-    const g = S.git[p.path], line = gitLine(g), busy = S.busy.has(p.path);
+    const g = S.git[p.path], line = p.exists ? gitLine(g) : { text: 'Folder not found', tone: 'muted' }, busy = S.busy.has(p.path);
     const home = P.homeOf(S.current);
     const repo = g?.remote?.github;
-    const branch = g?.branch ? `<span class="pl-branch" title="Branch">${BRANCH_ICON}${esc(g.branch)}</span>` : g?.detached ? '<span class="pl-branch">detached</span>' : '';
-    const last = g?.last_commit ? `<span class="pl-last" title="${esc(g.last_commit.subject)}">${esc(g.last_commit.subject)} · ${esc(P.ago(g.last_commit.when))}</span>` : '';
+    const branch = g?.branch ? `<span class="pl-branch" title="${esc(g.branch)}">${BRANCH_ICON}<span>${esc(g.branch)}</span></span>` : g?.detached ? '<span class="pl-branch">detached</span>' : '<span class="pl-dim">—</span>';
+    const last = g?.last_commit ? `<span class="pl-last" title="${esc(g.last_commit.subject)}">${esc(g.last_commit.subject)}</span><span class="pl-dim">${esc(P.ago(g.last_commit.when))}${g.last_commit.author ? ` by ${esc(g.last_commit.author)}` : ''}</span>` : `<span class="pl-dim">${p.exists ? '—' : ''}</span>`;
     let primary = '';
-    if (p.exists && g?.repo && g.remote && (g.changed || g.ahead || !g.upstream)) primary = `<button class="pl-btn pl-btn-primary" data-a="save" data-path="${esc(p.path)}" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save to GitHub'}</button>`;
-    else if (p.exists && g && !g.error && !g.remote) primary = `<button class="pl-btn" data-a="details" data-path="${esc(p.path)}">Put on GitHub</button>`;
-    const open = p.current ? '<span class="pl-here">Open now</span>'
-      : p.exists ? `<button class="pl-btn pl-btn-ghost" data-a="open" data-path="${esc(p.path)}">Open</button>` : '';
-    return `<article class="pl-card${p.current ? ' is-current' : ''}${p.exists ? '' : ' is-missing'}" data-path="${esc(p.path)}">
-      <button class="pl-card-hit" data-a="details" data-path="${esc(p.path)}" aria-label="Details for ${esc(p.name)}"></button>
-      <div class="pl-card-top"><span class="pl-tile" aria-hidden="true">${esc((p.name || '?').slice(0, 2).toUpperCase())}</span>
-        <div class="pl-card-name"><h3>${esc(p.name)}</h3><span class="pl-path" title="${esc(p.path)}">${esc(P.shortPath(p.path, home, 44))}</span></div>${branch}</div>
-      <div class="pl-state tone-${line.tone}"><i aria-hidden="true"></i>${esc(p.exists ? line.text : 'Folder not found')}</div>
-      <div class="pl-meta">${repo ? `<a href="${esc(repo.html_url)}" target="_blank" rel="noopener" class="pl-repo">${GH_ICON}${esc(repo.full_name)}</a>` : ''}${last}</div>
-      <div class="pl-meta pl-meta-small">${esc([p.exists ? P.projectFacts(p) : '', p.current ? '' : `opened ${P.ago(p.opened_at)}`].filter(Boolean).join(' · '))}${p.settings?.autosave?.on ? ` · autosave every ${p.settings.autosave.minutes} min` : ''}</div>
-      <div class="pl-card-actions">${primary}${open}</div>
-    </article>`;
+    if (p.exists && g?.repo && g.remote && (g.changed || g.ahead || !g.upstream)) primary = `<button class="pl-btn pl-btn-primary pl-btn-sm" data-a="save" data-path="${esc(p.path)}" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Commit & push'}</button>`;
+    else if (p.exists && g && !g.error && !g.remote) primary = `<button class="pl-btn pl-btn-sm" data-a="details" data-path="${esc(p.path)}">Publish</button>`;
+    const open = p.current ? '<span class="pl-badge pl-badge-current">Current</span>'
+      : p.exists ? `<button class="pl-btn pl-btn-sm" data-a="open" data-path="${esc(p.path)}">Open</button>` : '';
+    const meta = [p.exists ? P.projectFacts(p) : '', p.current ? '' : `opened ${P.ago(p.opened_at)}`, p.settings?.autosave?.on ? `autosave ${p.settings.autosave.minutes} min` : ''].filter(Boolean).join(' · ');
+    return `<div class="pl-tr pl-row${p.current ? ' is-current' : ''}${p.exists ? '' : ' is-missing'}" role="row" data-path="${esc(p.path)}">
+      <button class="pl-row-hit" data-a="details" data-path="${esc(p.path)}" aria-label="Details for ${esc(p.name)}"></button>
+      <span class="pl-cell pl-c-name" role="cell">${FOLDER_ICON}<span class="pl-name-wrap"><span class="pl-name">${esc(p.name)}</span><span class="pl-path" title="${esc(p.path)}">${esc(P.shortPath(p.path, home, 44))}</span></span></span>
+      <span class="pl-cell" role="cell">${branch}</span>
+      <span class="pl-cell pl-c-status" role="cell"><span class="pl-state tone-${line.tone}"><i aria-hidden="true"></i>${esc(line.text)}</span>${repo ? `<a href="${esc(repo.html_url)}" target="_blank" rel="noopener" class="pl-repo">${GH_ICON}${esc(repo.full_name)}</a>` : `<span class="pl-dim pl-small-meta">${esc(meta)}</span>`}</span>
+      <span class="pl-cell pl-c-last" role="cell">${last}</span>
+      <span class="pl-cell pl-c-actions" role="cell">${primary}${open}<button class="pl-icon-btn" data-a="details" data-path="${esc(p.path)}" aria-label="More for ${esc(p.name)}" title="Details">${MORE_ICON}</button></span>
+    </div>`;
   }
 
   /**
    * Input: none
    * Output: void
-   * Processing: The shared boards, or why there are none.
+   * Processing: The shared boards table, or why there are none.
    * Changed by: Claude Opus 5.5
    * Date: 2026-12-23
    */
@@ -287,14 +288,15 @@
       return;
     }
     const rows = P.filterRows(S.boards, S.query, ['title', 'project_name']);
-    if (!rows.length) { box.innerHTML = `<div class="pl-empty">${S.query ? 'No shared board matches.' : 'No shared boards yet. Press Share on a whiteboard to invite people.'}</div>`; return }
-    box.innerHTML = rows.map(b => `<article class="pl-card pl-shared-card">
-      <div class="pl-card-top"><span class="pl-tile is-shared" aria-hidden="true">⇪</span>
-        <div class="pl-card-name"><h3>${esc(b.title || 'Untitled board')}</h3><span class="pl-path">${esc(b.project_name || '')}</span></div>
-        <span class="pl-role role-${esc(b.role)}">${esc(ROLE_WORDS[b.role] || b.role)}</span></div>
-      <div class="pl-meta pl-meta-small">${esc(plural(b.people, 'person', 'people'))}${b.updated_at ? ` · changed ${esc(P.ago(b.updated_at))}` : ''}</div>
-      <div class="pl-card-actions"><a class="pl-btn" href="/whiteboard#board=${encodeURIComponent(b.board_id)}">${b.file ? 'Open' : 'Open here'}</a></div>
-    </article>`).join('');
+    if (!rows.length) { box.innerHTML = `<div class="pl-empty">${S.query ? 'No shared boards match.' : 'No shared boards yet. Use Share on a whiteboard to invite people.'}</div>`; return }
+    box.innerHTML = `<div class="pl-tr pl-thead pl-shared-tr" role="row"><span role="columnheader">Board</span><span role="columnheader">Role</span><span role="columnheader">People</span><span role="columnheader">Updated</span><span role="columnheader"><span class="pl-visually-hidden">Actions</span></span></div>` +
+      rows.map(b => `<div class="pl-tr pl-shared-tr" role="row">
+        <span class="pl-cell pl-c-name" role="cell">${BOARD_ICON}<span class="pl-name-wrap"><span class="pl-name">${esc(b.title || 'Untitled board')}</span><span class="pl-path">${esc(b.project_name || '')}</span></span></span>
+        <span class="pl-cell" role="cell"><span class="pl-badge role-${esc(b.role)}">${esc(ROLE_WORDS[b.role] || b.role)}</span></span>
+        <span class="pl-cell pl-dim" role="cell">${esc(String(b.people))}</span>
+        <span class="pl-cell pl-dim" role="cell">${esc(P.ago(b.updated_at) || '—')}</span>
+        <span class="pl-cell pl-c-actions" role="cell"><a class="pl-btn pl-btn-sm" href="/whiteboard#board=${encodeURIComponent(b.board_id)}">${b.file ? 'Open' : 'Open here'}</a></span>
+      </div>`).join('');
   }
 
   // ------------------------------------------------------------------ the details drawer
@@ -659,6 +661,9 @@
   function syncFilters() { document.querySelectorAll('[data-filter]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.filter === S.filter))) }
 
   const GH_ICON = '<svg class="pl-gh" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
+  const FOLDER_ICON = '<svg class="pl-ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M1.75 1A1.75 1.75 0 000 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0016 13.25v-8.5A1.75 1.75 0 0014.25 3H7.5a.25.25 0 01-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75zM1.5 2.75a.25.25 0 01.25-.25H5a.25.25 0 01.2.1l.9 1.2c.33.44.85.7 1.4.7h6.75a.25.25 0 01.25.25v8.5a.25.25 0 01-.25.25H1.75a.25.25 0 01-.25-.25V2.75z"/></svg>';
+  const BOARD_ICON = '<svg class="pl-ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2 1.75C2 .784 2.784 0 3.75 0h8.5C13.216 0 14 .784 14 1.75v12.5A1.75 1.75 0 0112.25 16h-8.5A1.75 1.75 0 012 14.25V1.75zm1.75-.25a.25.25 0 00-.25.25v12.5c0 .138.112.25.25.25h8.5a.25.25 0 00.25-.25V1.75a.25.25 0 00-.25-.25h-8.5zM5 4.75A.75.75 0 015.75 4h4.5a.75.75 0 010 1.5h-4.5A.75.75 0 015 4.75zM5.75 7a.75.75 0 000 1.5h4.5a.75.75 0 000-1.5h-4.5zM5 11.25a.75.75 0 01.75-.75h2.5a.75.75 0 010 1.5h-2.5a.75.75 0 01-.75-.75z"/></svg>';
+  const MORE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 9a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM1.5 9a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm13 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3z"/></svg>';
   const BRANCH_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v5.256a2.251 2.251 0 101.5 0V9.25h4.5A2.25 2.25 0 0012 7V5.372a2.25 2.25 0 10-1.5 0V7a.75.75 0 01-.75.75H5V5.372zM4.25 12a.75.75 0 100 1.5.75.75 0 000-1.5zm7-8.75a.75.75 0 100 1.5.75.75 0 000-1.5z"/></svg>';
 
   document.addEventListener('click', onClick);

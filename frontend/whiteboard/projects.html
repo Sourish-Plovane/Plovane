@@ -27,28 +27,28 @@ Date: 2026-12-23
   <main id="pl-main" class="pl-main" tabindex="-1">
     <div class="pl-head">
       <div>
-        <h1>Your projects</h1>
+        <h1>Projects</h1>
         <p id="pl-sub" class="pl-sub">Everything you have opened in Plovane, with its GitHub branch.</p>
       </div>
-      <a class="pl-btn pl-btn-ghost" href="/whiteboard">← Back to the whiteboard</a>
     </div>
     <div class="pl-tools" role="search">
-      <input id="pl-search" class="pl-search" type="search" placeholder="Search projects, branches, repos and shared boards" aria-label="Search">
+      <label class="pl-search-wrap"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M10.68 11.74a6 6 0 01-7.92-8.98 6 6 0 018.98 7.92l3.04 3.04a.75.75 0 11-1.06 1.06l-3.04-3.04zM11.5 7a4.5 4.5 0 10-9 0 4.5 4.5 0 009 0z"/></svg>
+        <input id="pl-search" class="pl-search" type="search" placeholder="Search projects, branches, repositories" aria-label="Search"><kbd>/</kbd></label>
       <div class="pl-filters" role="tablist" aria-label="Show">
         <button role="tab" data-filter="all" aria-selected="true">All</button>
         <button role="tab" data-filter="github" aria-selected="false">On GitHub</button>
         <button role="tab" data-filter="local" aria-selected="false">Not on GitHub</button>
-        <button role="tab" data-filter="unsaved" aria-selected="false">Unsaved changes</button>
+        <button role="tab" data-filter="unsaved" aria-selected="false">Uncommitted</button>
       </div>
-      <label class="pl-sort">Sort <select id="pl-sort"><option value="recent">Recently opened</option><option value="name">Name</option></select></label>
+      <label class="pl-sort"><span class="pl-visually-hidden">Sort by</span><select id="pl-sort"><option value="recent">Last opened</option><option value="name">Name</option></select></label>
     </div>
     <section aria-labelledby="pl-projects-h">
-      <h2 id="pl-projects-h" class="pl-h2">On this computer <span id="pl-count" class="pl-count"></span></h2>
-      <div id="pl-grid" class="pl-grid" aria-live="polite" aria-busy="true"></div>
+      <h2 id="pl-projects-h" class="pl-h2">Local projects <span id="pl-count" class="pl-count"></span></h2>
+      <div id="pl-grid" class="pl-table" role="table" aria-label="Projects" aria-live="polite" aria-busy="true"></div>
     </section>
     <section aria-labelledby="pl-shared-h">
       <h2 id="pl-shared-h" class="pl-h2">Shared boards <span id="pl-shared-count" class="pl-count"></span></h2>
-      <div id="pl-shared" class="pl-grid"></div>
+      <div id="pl-shared" class="pl-table" role="table" aria-label="Shared boards"></div>
     </section>
   </main>
   <aside id="pl-drawer" class="pl-drawer" hidden aria-labelledby="pl-drawer-title" role="dialog" aria-modal="true"></aside>
