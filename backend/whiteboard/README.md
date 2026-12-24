@@ -806,6 +806,29 @@ field, so edits to different blocks (or different fields) never get lost.
 For development without Supabase, two local servers can share a file store:
 `PLOVANE_COLLAB_STORE=file:/tmp/collab.json PLOVANE_COLLAB_USER=usr_a:a@example.com`.
 
+## My projects (each person's library)
+
+**▤** in the top bar (or **File → My projects…**) opens the library of the person signed
+in: every project they opened on this computer, newest first, and every shared board they
+belong to, with their role (Owner, Can edit, Can view), how many people are on it and when
+it last changed. A search box filters both lists.
+
+- Each person has their own list: opening a project records it under the signed-in account
+  (under "local" when nobody signs in) in `$PLOVANE_HOME/projects.json` (default
+  `~/.plovane`, readable only by the computer's user). Someone else signing in on the same
+  computer sees only their own projects.
+- **Open** on another project switches folders in the desktop app; in a browser it shows the
+  `plovane open '<folder>'` command to run. **Remove** takes a project off the list and never
+  touches its files. A folder that was moved or deleted shows "Folder not found".
+- **Open here** on a shared board brings it into the project open now as `shared/<name>.plo`
+  (no invite needed: you are already a member); **Open** switches to it when it is here
+  already. Supabase's Row Level Security decides which boards are listed and opened, so
+  nobody sees a board they do not belong to.
+
+Routes (person only): `GET /api/v1/whiteboard/projects`,
+`POST /api/v1/whiteboard/projects/forget {"path"}`, `GET /api/v1/whiteboard/collab/boards`,
+`POST /api/v1/whiteboard/collab/open {"board_id"}`.
+
 ## Limits
 
 - `/block edit`, `/compile blocks-to-code`, `/blocks generate --provider` and `/explain` with AI need an LLM

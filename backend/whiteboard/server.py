@@ -1582,6 +1582,11 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     register_collab(app, workspace=workspace, lock=lock, open_board=open_board, current=current, send=send,
                     person_only=person_only)
+
+    from backend.whiteboard.projects import register as register_projects  # the projects library: /api/v1/whiteboard/projects
+
+    register_projects(app, workspace=workspace, send=send, person_only=person_only,
+                      user_fn=lambda: app.config["plovane_collab"].user_fn())
     return app
 
 
