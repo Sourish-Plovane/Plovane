@@ -15,3 +15,5 @@ security.log
 frontend.json
 frontend.log
 tasks.json
+account_sessions.json
+explorer.json
