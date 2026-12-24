@@ -81,3 +81,4 @@
 [2026-12-23 19:40] Claude Code — landing page colour fixes — no issue — frontend/landing-film: whiteboard layer yellow and the other four layers purple, hero glow barely visible, colour tints removed from the benefits pictures, dot removed from img/security.jpg; not committed
 [2026-12-23 19:41] Claude Code — raised the hero's yellow glow from 6% to 10% opacity — no issue — frontend/landing-film/landing.css; not committed
 [2026-12-23 19:43] Claude Code — committed the landing page colour changes to aarav and pulled dev — no issue — frontend/landing-film
+[2026-12-23 20:56] Claude Code — pushed aarav to GitHub (dev merge and landing page colours) — no issue — lowercase aarav, from 952befe
