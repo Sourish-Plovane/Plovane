@@ -62,7 +62,7 @@ Date: 2026-12-22
   const toggle = document.createElement('button')
   toggle.className = 'ov-toggle'; toggle.dataset.ovApis = ''
   toggle.title = 'Show only the API connections, without the folder and file tree'
-  toggle.textContent = '⇄ API diagram'
+  toggle.innerHTML = '⇄ API<span class="ov-word"> diagram</span>'
   const toolbarLeft = $('.toolbar-left', toolbar) || toolbar
   toolbarLeft.append(toggle)
   const overlay = document.createElement('section')

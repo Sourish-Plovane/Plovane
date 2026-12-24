@@ -683,7 +683,7 @@ Date: 2026-12-22
     const fresh = (data.events || []).filter(e => e.id == null || e.id >= c.next);
     const failed = c.typed && !data.running && fresh.filter(e => e.role && e.role !== 'user').pop();
     if (failed && failed.role === 'error' && restore(c.typed, name)) failed.text = backInBox(failed.text);
-    if (!data.running) c.typed = '';
+    if (!data.running && (failed || !c.posting)) c.typed = '';  // a look at the chat while it is being sent says nothing about it yet
     if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) setAwake(true);  // a reply opens the panel (not the history loaded with the page)
     if (data.next < c.next) c.events = [];  // the chat was cleared elsewhere
     c.events.push(...fresh);
@@ -768,10 +768,14 @@ Date: 2026-12-22
     const c = convo(name);
     if (!c.loaded) await poll(name);
     c.typed = typed;
+    c.posting = true;
     try {
-      apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'POST', body: JSON.stringify({ message: text }) }));
+      const answer = await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'POST', body: JSON.stringify({ message: text }) });
+      c.posting = false;
+      apply(name, answer);
       return true;
     } catch (error) {
+      c.posting = false;
       c.events.push({ role: 'user', text, at: new Date().toISOString() });
       c.typed = '';
       note(name, restore(typed, name) ? backInBox(error.message) : error.message, { key: noKey(error) });

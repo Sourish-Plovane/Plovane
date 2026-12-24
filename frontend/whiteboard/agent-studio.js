@@ -295,7 +295,7 @@
    * Output: void
    * Processing: Draw each agent bubble in the nearest clear spot: inside the board, off every control and the cards on screen, and
    *   not on top of another bubble (over a card when there is no other room, and over another bubble before a control). Only the drawn spot moves; the saved place stays as it is.
-   *   Nothing is placed while the bubbles are hidden (a file's code), since a hidden bubble has no size. A bubble near the right edge opens its name to the left.
+   *   Nothing is placed while the bubbles are hidden (a file's code), since a hidden bubble has no size. Its name opens to the side with room, away from the other faces.
    * Changed by: Claude Code
    * Date: 2026-12-24
    */
@@ -311,16 +311,23 @@
     }).map(el => el.getBoundingClientRect()).filter(onScreen).map(r => around(r, 6))
     // Cards on screen are kept clear too, so a face never hides a block's name.
     const cards = $$('#blocks > .nest-card').map(el => el.getBoundingClientRect()).filter(r => r.width > 20 && onScreen(r)).map(r => around(r, 4))
-    const placed = []
+    const placed = [], spots = []
     layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
       // Layout offsets ignore the transform, so a bubble still easing to its last spot is measured from its saved one.
       const home = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
       const at = nearestFree(home, [...controls, ...cards, ...placed], room) || nearestFree(home, [...controls, ...placed], room) || nearestFree(home, controls, room) || home
       placed.push({ x: at.x - 3, y: at.y - 3, w: home.w + 6, h: home.h + 6 })
-      b.classList.toggle('flip', at.x + home.w + 240 > v.width)  // near the right edge its name opens to the left
+      spots.push({ b, at, home })
       const dx = Math.round(at.x - home.x), dy = Math.round(at.y - home.y)
       b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
     })
+    // Its name opens to the right, or to the left near the right edge or when another agent's face is there.
+    for (const s of spots) {
+      const wide = s.b.querySelector('.ab-more').offsetWidth || 240, mid = s.at.y + s.home.h / 2
+      const meets = x => spots.some(o => o !== s && o.at.x < x + wide && o.at.x + o.home.w > x && Math.abs(o.at.y + o.home.h / 2 - mid) < o.home.h / 2 + 22)
+      const right = { fits: s.at.x + s.home.w + 240 <= v.width, meets: meets(s.at.x + s.home.w) }, left = { fits: s.at.x >= wide, meets: meets(s.at.x - wide) }
+      s.b.classList.toggle('flip', right.meets && !left.meets && left.fits || !right.fits && !(left.meets && !right.meets && s.at.x + s.home.w + wide <= v.width))
+    }
   }
   // Re-fit when the board resizes or a bar it avoids appears, hides or changes size.
   let fitQueued = false

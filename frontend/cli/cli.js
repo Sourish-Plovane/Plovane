@@ -232,11 +232,14 @@ Date: 2026-11-14
       event.preventDefault();
       if (historyIndex < history.length - 1) input.value = history[++historyIndex];
       else if (historyIndex < history.length) { historyIndex = history.length; input.value = ''; }
-    } else if (event.key === 'Escape') {
-      // With no suggestions to close, Escape is for what is open on the board: this frame keeps the key from the page.
-      if (completions.hidden) parent.PlovaneWhiteboard?.closeTop?.();
-      completions.hidden = true;
     }
+  });
+  // Anywhere in this frame, not only in the box: a press on the output leaves the focus outside it.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    // With no suggestions to close, Escape is for what is open on the board: this frame keeps the key from the page.
+    if (completions.hidden) parent.PlovaneWhiteboard?.closeTop?.();
+    completions.hidden = true;
   });
 
   document.querySelector('#clear-terminal').addEventListener('click', () => output.replaceChildren());

@@ -86,3 +86,5 @@
 [2026-12-23 22:33] Claude Code — removed the "Plain English · 4 parts" pill from the landing page picture and pushed all changes to aarav — no issue — frontend/landing-film/img/steps.jpg, index.html; board.json and .plovane/.gitignore as rewritten by the whiteboard server
 [2026-12-24 15:40] Claude Code — opened an issue for the 7 whiteboard command bugs — issue #98 — status In progress; 6 fixed and 1 partly fixed when it was opened
 [2026-12-24 16:22] Claude Code — committed the whiteboard fixes and pushed them to aarav — issue #94, #98 — open bugs from the QA comment and all 7 command bugs, each with a test that failed first; 5 problems found since are fixed in the next commit
+[2026-12-24 16:41] Claude Code — fixed the 5 problems found after the first push and pushed them to aarav — issue #94 — chat text lost while sending, folder path in narrow windows, agent label over another agent, overlay names in results, Escape in the CLI; each with a test that failed first
+[2026-12-24 16:41] Claude Code — updated and closed the command bugs issue — issue #98 — says all 7 are fixed and that the undo part of bug 7 was not rechecked by QA

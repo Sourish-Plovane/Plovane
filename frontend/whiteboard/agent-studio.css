@@ -339,5 +339,7 @@ body[data-theme="dark"] .ss-warn { background:#3a2f1c; color:#f0cf96; }
 .agent-bubble:hover .ab-more, .agent-bubble.selected .ab-more, .agent-bubble:focus-within .ab-more { opacity:1; pointer-events:auto; transform:translate(0,-50%); }
 .agent-bubble:not(.selected):not(:hover) { border-color:transparent; box-shadow:0 4px 14px #26324a26; }
 .ab-more .ab-label small { max-height:none; max-width:none; opacity:1; }
+/* Where an open name has no clear side, the other agents' faces lie over it, so each can still be clicked. */
+.agent-bubble:is(.selected, :hover, :focus-within):not(.dragging) { z-index:-1; }
 .agent-bubble.dragging .ab-more { opacity:0; }
 body[data-theme="dark"] .ab-more { background:#22252df5; }

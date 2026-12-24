@@ -924,7 +924,16 @@ Date: 2026-11-14
    * Date: 2026-11-10
    */
   // At the top of the main whiteboard the trail would only repeat the active tab, so it stays empty until you zoom in.
-  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);if(!chain.length&&nest.stack.length<=1&&!currentBoard().parent){$('#breadcrumbs').innerHTML='';return}const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep" aria-hidden="true">›</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle(),last=i===nest.stack.length-1;return `${i?'<span class="crumb-sep" aria-hidden="true">›</span>':''}<button class="crumb ${last?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}" title="${last?'Fit this level':`Fly back to ${esc(name)}`}"${last?' aria-current="location"':''}>${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('')}
+  function renderCrumbs(){const all=boardBlocks(),chain=boardChain(boards.active).slice(0,-1);if(!chain.length&&nest.stack.length<=1&&!currentBoard().parent){$('#breadcrumbs').innerHTML='';return}const parents=chain.map(b=>`<button class="crumb board-crumb" data-action="switch-board" data-board="${esc(b.id)}" title="Switch to ${esc(b.name)}">▦ ${esc(b.name)}</button><span class="crumb-sep" aria-hidden="true">›</span>`).join('');$('#breadcrumbs').innerHTML=parents+nest.stack.map((e,i)=>{const name=e.id?(all[e.id]?.name||e.id):rootTitle(),last=i===nest.stack.length-1;return `${i?'<span class="crumb-sep" aria-hidden="true">›</span>':''}<button class="crumb ${last?'current':''}${!i&&currentBoard().parent?' board-crumb':''}" data-action="crumb" data-crumb="${i}" title="${last?'Fit this level':`Fly back to ${esc(name)}`}"${last?' aria-current="location"':''}>${!i&&currentBoard().parent?'▦ ':''}${esc(name)}</button>`}).join('');showCrumb()}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Scroll the path so the open level's name is in view, also when the bar gets narrower; the wheel scrolls to the levels above it.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function showCrumb(){const path=$('#breadcrumbs');path.scrollLeft=path.scrollWidth;if(showCrumb.watching)return;showCrumb.watching=true;
+    new ResizeObserver(()=>{path.scrollLeft=path.scrollWidth}).observe(path);path.addEventListener('wheel',e=>{path.scrollLeft+=e.deltaY},{passive:true})}
   /**
    * Input: none
    * Output: void
@@ -1527,7 +1536,7 @@ Date: 2026-11-14
   /**
    * Input: result (object: what a command returned)
    * Output: string (HTML)
-   * Processing: A result for people: project health, API checks, security scans, snapshots and Git status in sentences and rows, /template list, /overlay list and /overlay template list as one row each, overlays by the names the Overlays menu uses (overlays.js nameOf), and anything else, a whole board too, as named fields (readable).
+   * Processing: A result for people: project health, API checks, security scans, snapshots and Git status in sentences and rows, /template list, /overlay list and /overlay template list as one row each, overlays by the names the Overlays menu uses (overlays.js nameOf) wherever a command answers with one, and anything else, a whole board too, as named fields (readable).
    * Changed by: Claude Code
    * Date: 2026-12-24
    */
@@ -1540,6 +1549,9 @@ Date: 2026-11-14
     if('branch' in r&&Array.isArray(r.changed)){const sync=[r.ahead?`${count(r.ahead,'commit','commits')} to push`:'',r.behind?`${count(r.behind,'commit','commits')} to pull`:''].filter(Boolean).join(', ');return `<div class="row"><b>Branch ${esc(r.branch)}</b><br>${esc(sync||(r.ahead==null?'Not connected to a remote branch':'Up to date with the remote branch'))}</div><div class="row"><b>${r.changed.length?count(r.changed.length,'changed file','changed files'):'No uncommitted changes'}</b>${r.changed.map(c=>`<br><code>${esc(c.state||'')}</code> ${esc(c.path)}`).join('')}</div>`}
     if(Array.isArray(r.templates)&&r.templates.every(t=>t.template))return r.templates.length?`<div class="template-list">${r.templates.map(t=>`<button class="template-row" data-command="/overlay from ${esc(quoteArg(t.template))}" data-needs="${esc(Object.keys(t.params||{}).filter(k=>t.params[k]==='').join(' '))}"><b>${esc(overlayName(t.template))}</b>${t.description&&t.description!==overlayName(t.template)?`<span>${esc(t.description)}</span>`:''}<small>${esc(t.template)}${t.builtin?' · built in':''}${t.on_board?' · on this board':''}</small></button>`).join('')}</div><p class="muted">Pick one to add it to this whiteboard.</p>`:'<div class="empty-state">No overlay templates.</div>';
     if(Array.isArray(r.overlays)&&r.overlays.every(o=>o.overlay))return r.overlays.length?r.overlays.map(o=>`<div class="row"><b>${esc(overlayName(o.overlay))}</b> · ${esc(o.state==='on'?'on':o.state||'off')}<br><span class="muted">${esc(o.overlay)}${o.parent?` · in ${esc(overlayName(o.parent))}`:''}</span></div>`).join(''):'<div class="empty-state">No overlays on this whiteboard yet. <code>/overlay template list</code> shows the ones you can add.</div>';
+    // One overlay added, shown, hidden or focused: its name, and the overlay it is part of. "added" also lists what was there already, so it is not repeated.
+    if(typeof r.overlay==='string'&&(Array.isArray(r.added)||'state' in r||Array.isArray(r.focus))){const parent=(state.data.board||state.data).overlays?.[r.overlay]?.parent,names=list=>list.map(overlayName).map(esc).join(', '),on=Array.isArray(r.focus)?(r.focus.length?`Only ${names(r.focus)} is shown`:'All overlays are shown again'):r.state==='off'?`${esc(overlayName(r.overlay))} is hidden`:r.state==='on'?`${esc(overlayName(r.overlay))} is shown`:`${esc(overlayName(r.overlay))} is on this whiteboard`;
+      return `<div class="result-verdict good">✓ ${on}.</div>`+(parent?`<p class="muted">It is part of ${esc(overlayName(parent))}.</p>`:'')+(r.active?.length?`<div class="row"><b>Shown now</b><br>${names(r.active)}</div>`:'')}
     if(!Array.isArray(r.templates)||Object.keys(r).length>1)return readable(result);const rows=r.templates.map(t=>`<button class="template-row" data-action="use-template" data-template="${esc(t.name)}"><b>${esc(t.name)}</b><span>${esc(t.description||'')}</span><small>${count(Number(t.blocks)||0,'block','blocks')}${t.slots?.length?` · slots for ${esc(t.slots.join(', '))}`:''}${t.builtin?' · built in':''}</small></button>`).join('');return rows?`<div class="template-list">${rows}</div><p class="muted">Pick one to place it with <code>/template apply</code>.</p>`:'<div class="empty-state">No templates yet. Save a layer as one with /template create.</div>'}
   /**
    * Input: value (any), depth (number)

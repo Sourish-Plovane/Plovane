@@ -2053,12 +2053,14 @@ body[data-theme="dark"] .agent-chip.ro, body[data-theme="dark"] .agent-chip.none
 
 /* Whiteboard tabs (#72): one per .plo file, at the left of the canvas toolbar. */
 .toolbar-left { display:flex; align-items:center; gap:14px; min-width:0; flex:1 1 auto; }
-/* A long path gives way to the buttons beside it: its names are cut short, the current one last. */
+/* A long path gives way to the buttons beside it, down to the room for one name: it scrolls to the others, and shows
+   the open one first (whiteboard.js showCrumb). */
 .toolbar-left > .ov-toggle, .canvas-actions { flex:none; }
-.breadcrumbs { flex:0 100 auto; min-width:0; overflow:hidden; white-space:nowrap; }
+.breadcrumbs { flex:0 100 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; }
+.breadcrumbs:not(:empty) { min-width:64px; }
+.breadcrumbs::-webkit-scrollbar { display:none; }
 .breadcrumbs > * { flex:none; }
-.breadcrumbs > .crumb { flex:0 8 auto; min-width:18px; overflow:hidden; text-overflow:ellipsis; }
-.breadcrumbs > .crumb.current { flex-shrink:1; }
+.breadcrumbs > .crumb { max-width:180px; overflow:hidden; text-overflow:ellipsis; }
 .board-tabs { display:flex; align-items:center; gap:4px; flex:0 1 auto; min-width:0; } /* the path beside it is cut first */
 .board-tab { display:inline-flex; min-width:0; align-items:center; border:1px solid var(--line); border-radius:8px; background:#fff; overflow:hidden; }
 .board-tab button { min-width:0; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); padding:5px 10px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -2255,5 +2257,9 @@ body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar
     body.dock-slim .prompt-box textarea { order:0; flex:1 1 0; min-width:0; }
     body.dock-slim .prompt-box .provider-select { display:none; }
     .ex-bar .ex-label { display:none; }
+    .ov-toggle .ov-word, .view-more .vm-word { display:none; } /* room for the path (.breadcrumbs) */
+    .toolbar-left { gap:8px; }
+    .toolbar-left > .ov-toggle { margin-left:0; }
+    .board-tab { flex-shrink:1; }
     .focus-bar { flex-wrap:wrap; }
 }
