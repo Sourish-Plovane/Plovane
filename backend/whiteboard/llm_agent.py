@@ -21,8 +21,8 @@ Providers, all plain HTTPS through urllib so no vendor SDK is needed:
     openai      chat completions, function calls   OPENAI_API_KEY
     plovane     your own trained model (draws only) ~/.config/plovane/model.json
 
-A key comes from the environment, or from ``~/.plovane/keys.json`` which
-``plovane connect`` writes. ``PLOVANE_<PROVIDER>_BASE_URL`` points a provider
+A key comes from the secret store (backend/whiteboard/secret_store.py): the environment,
+then the macOS keychain or a private file, filled by the secure key box or ``plovane connect``. ``PLOVANE_<PROVIDER>_BASE_URL`` points a provider
 at any compatible endpoint (a proxy, Azure, a local model server), and
 ``PLOVANE_<PROVIDER>_MODEL`` picks the model.
 """
@@ -51,7 +51,10 @@ BASE_URLS = {"anthropic": "https://api.anthropic.com", "deepseek": "https://api.
              "openai": "https://api.openai.com/v1", OWN: ""}
 MODEL_PATH = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model.json"
 """Where the running own model is: {"url", "key", "model", "instance"}, written by ``vast_run.py serve``."""
-KEYS_PATH = Path(os.path.expanduser("~")) / ".plovane" / "keys.json"
+DEFAULT_KEYS_PATH = Path(os.path.expanduser("~")) / ".plovane" / "keys.json"
+KEYS_PATH = DEFAULT_KEYS_PATH
+"""The old keys file of earlier versions. Left at the default, keys_path() works it out from PLOVANE_HOME and
+the current home folder at each call; set to another path (tests), that path is used."""
 RESULT_LIMIT = 6000
 """Characters of a tool result the model sees; the board can be large."""
 FILE_KINDS = frozenset({"file", "function", "class", "code"})
@@ -79,12 +82,27 @@ Use list_commands to see every command with an example before guessing syntax, a
 to see what already exists. A destructive command answers status needs_confirmation with a
 preview: read it, and only repeat it with confirm=true when the change is what was asked.
 If a command fails, read the error and fix the command; do not repeat it unchanged.
-/context gives the code as background context. Reuse comes first: before writing new code,
-search Plovane's library with /rank "what it does" --k 5 and insert a real match with
-/insert BLOCK_ID --into PATH (its licence credit goes in with it). If nothing fits, run
-/discover "what it does" --language LANG: it finds permissively licensed code on GitHub and
-Hugging Face, adds it to the library with its citation, and ranks it; insert a match. Write by
-hand only what neither found. /file create is refused until you have searched (LIBRARY_FIRST).
+/context gives the code as background context. To read code, do not open whole files: /outline PATH
+lists a file's or folder's functions with line ranges, and /symbol PATH NAME returns one function
+(Class.method works). Reuse comes first: put the project together from
+existing code and write only the glue. Split the task into pieces and plan them all with
+/compose "piece one; piece two" --language LANG: for each piece it searches Plovane's library,
+GitHub's code, PyPI/npm packages and Hugging Face, and says how to get it (install a package,
+/insert BLOCK_ID --into PATH a library function with its licence credit, use a model, or write it).
+For one more piece, /rank "what it does" searches the library and, at the same time, GitHub's code (any
+language), package registries and Hugging Face; a live result (id live:...) joins the library when you /insert it.
+CI workflows, Dockerfiles and compose files are in the library too: /rank "CI for a Python app" --language yaml
+(or dockerfile, toml), then /insert the template and fill in any placeholder it reports, like $default-branch.
+Write by hand only what nothing covered. /file create is refused until you have searched (LIBRARY_FIRST).
+Every /rank reply ends with advice: use, check or write, weighed from how likely the best result is right
+against what writing it yourself costs. Decide on your own, quietly: never ask the person which function to
+use. Follow the advice; take a ranked result only when you have no better idea. If you already know a short
+way to write it, add --own-lines N (how long yours would be) and the advice weighs the library against it.
+To show your progress on the board, set a widget: /widget set ID --value N --text "what you are doing"
+(/widget list shows them; Atlas, the whiteboard AI, may have put one up for you).
+If you wrote a function that looks reusable (6+ lines, stands alone), /save it: it goes to the person's own
+library, private. Then ask the person, in your summary, whether to publish it (/publish ID --license MIT);
+never publish without their yes.
 When the task is done, reply with a short plain-English summary of what you changed."""
 
 TOOLS = [
@@ -135,56 +153,66 @@ def own_model() -> dict[str, str]:
 
 
 # Input: none
+# Output: Path
+# Processing: The old keys.json: KEYS_PATH when it was set to another path, else $PLOVANE_HOME/keys.json, else ~/.plovane/keys.json (home looked up now, not at import).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def keys_path() -> Path:
+    if Path(KEYS_PATH) != DEFAULT_KEYS_PATH:
+        return Path(KEYS_PATH)
+    home = os.environ.get("PLOVANE_HOME")
+    return Path(home) / "keys.json" if home else Path.home() / ".plovane" / "keys.json"
+
+
+# Input: none
 # Output: dict[str, str]
-# Processing: Keys saved by ``plovane connect``, by provider.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Keys saved in the secret store (keychain, private file, or the old keys.json), by provider.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def saved_keys() -> dict[str, str]:
-    try:
-        raw = json.loads(KEYS_PATH.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
-    return {k: v for k, v in raw.items() if isinstance(v, str) and v} if isinstance(raw, dict) else {}
+    from backend.whiteboard import secret_store
+
+    return secret_store.all_stored()
 
 
 # Input: none
 # Output: None
-# Processing: Put saved keys into the environment where none is set, so every caller finds them.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Look the saved keys up once at server start so the first turn is quick. Keys are never put in os.environ: api_key() hands each one to the provider client at call time.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def load_saved_keys() -> None:
-    for provider, key in saved_keys().items():
-        name = KEY_NAMES.get(provider)
-        if name and not os.environ.get(name):
-            os.environ[name] = key
+    saved_keys()
 
 
 # Input: provider (str), key (str)
 # Output: str
-# Processing: Save a provider's key to ~/.plovane/keys.json (mode 600), use it in this process, and return the provider.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Save a provider's key in the secret store (the keychain on macOS, else a private file), use it in this process, and return the provider.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def save_key(provider: str, key: str) -> str:
-    from backend.whiteboard.auth import write_private
+    from backend.whiteboard import secret_store
 
     provider = canonical(provider)
-    keys = saved_keys()
-    keys[provider] = key
-    write_private(KEYS_PATH, keys)
-    os.environ[KEY_NAMES[provider]] = key
-    return provider
+    if provider == OWN:
+        raise AgentError("your own model's key comes from where it is served, not from here")
+    try:
+        return secret_store.save(provider, key)["provider"]
+    except secret_store.SecretError as exc:
+        raise AgentError(str(exc)) from None
 
 
 # Input: provider (str)
 # Output: str | None
-# Processing: The API key for a provider, from the environment or keys.json; for the own model, from where it is served.
-# Changed by: Claude Code
-# Date: 2026-11-27
+# Processing: The API key for a provider, read only through the secret store (environment, keychain, private file); for the own model, from where it is served.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def api_key(provider: str) -> str | None:
+    from backend.whiteboard import secret_store
+
     provider = canonical(provider)
     if provider == OWN:
         return os.environ.get(KEY_NAMES[OWN]) or own_model().get("key")
-    return os.environ.get(KEY_NAMES[provider]) or saved_keys().get(provider)
+    return secret_store.get(provider)
 
 
 # Input: none

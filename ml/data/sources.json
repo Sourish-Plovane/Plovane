@@ -1,6 +1,6 @@
 {
   "note": "Repositories and commits the harvested library was built from. seed/entries.jsonl is gitignored as regenerable output; this file is what makes it regenerable. Clone each repo at its recorded commit and run ml.ingest.local_source.harvest_clones over the clones.",
-  "entries": 1581,
+  "entries": 2132,
   "sources": [
     {
       "repo": "pydantic/pydantic",
@@ -667,6 +667,140 @@
       "license_basis": "file",
       "limit": 150,
       "added_at": "2026-12-13T05:21:00+00:00"
+    },
+    {
+      "repo": "sodiray/radash",
+      "commit": "4cab1900d08e0997abc4f17aec3cbfe18958d766",
+      "entries": 7,
+      "languages": {
+        "javascript": 7
+      },
+      "url": "https://github.com/sodiray/radash",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-14T13:23:58+00:00"
+    },
+    {
+      "repo": "callstack/react-native-testing-library",
+      "commit": "e2d987e3a7bdd16ce906efb9173b415ab06fcaa1",
+      "entries": 15,
+      "languages": {
+        "javascript": 1,
+        "typescript": 14
+      },
+      "url": "https://github.com/callstack/react-native-testing-library",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-14T13:24:32+00:00"
+    },
+    {
+      "repo": "kuma-ui/kuma-ui",
+      "commit": "05cbbb0b880c71be99b9aaa233a1e6531d6466ac",
+      "entries": 13,
+      "languages": {
+        "typescript": 13
+      },
+      "url": "https://github.com/kuma-ui/kuma-ui",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-14T13:24:37+00:00"
+    },
+    {
+      "repo": "selfrefactor/rambda",
+      "commit": "09a5076b0e030945aded25906beea42b2c03385d",
+      "entries": 100,
+      "languages": {
+        "javascript": 100
+      },
+      "url": "https://github.com/selfrefactor/rambda",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-14T13:24:44+00:00"
+    },
+    {
+      "repo": "career-ops-hq/career-ops",
+      "commit": "51f070815866c31d53b59750bc60e1df2cb54af3",
+      "entries": 100,
+      "languages": {
+        "javascript": 100
+      },
+      "url": "https://github.com/career-ops-hq/career-ops",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 100,
+      "added_at": "2026-12-14T13:27:24+00:00"
+    },
+    {
+      "repo": "mholzi/beatify",
+      "commit": "63b0d7b34cc32e9a9ecb0a9d44a17459c7f2abdb",
+      "entries": 150,
+      "languages": {
+        "javascript": 90,
+        "python": 60
+      },
+      "url": "https://github.com/mholzi/beatify",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-15T02:38:44+00:00"
+    },
+    {
+      "repo": "buiapp/reaktiv",
+      "commit": "49249965e114aff28b30302d101e835683f4b7d6",
+      "entries": 7,
+      "languages": {
+        "python": 7
+      },
+      "url": "https://github.com/buiapp/reaktiv",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-15T02:40:46+00:00"
+    },
+    {
+      "repo": "CGmoke/robot-forge",
+      "commit": "18706d3761229eaa95522e4f1ec868aa42907b02",
+      "entries": 2,
+      "languages": {
+        "python": 2
+      },
+      "url": "https://github.com/CGmoke/robot-forge",
+      "license": "Apache-2.0",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-15T02:40:49+00:00"
+    },
+    {
+      "repo": "D4Vinci/Scrapling",
+      "commit": "47eb841fe5c8873d629f9dc5b5a09dddedc0f259",
+      "entries": 7,
+      "languages": {
+        "html": 1,
+        "python": 6
+      },
+      "url": "https://github.com/D4Vinci/Scrapling",
+      "license": "BSD-3-Clause",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-15T02:41:21+00:00"
+    },
+    {
+      "repo": "giuseppe99barchetta/SuggestArr",
+      "commit": "65660623842cd76ddb756160126b95d0c2203dce",
+      "entries": 150,
+      "languages": {
+        "javascript": 86,
+        "python": 64
+      },
+      "url": "https://github.com/giuseppe99barchetta/SuggestArr",
+      "license": "MIT",
+      "license_basis": "file",
+      "limit": 150,
+      "added_at": "2026-12-15T02:41:30+00:00"
     }
   ]
 }

@@ -1,0 +1,98 @@
+<!--
+Input: None (static page)
+Output: The Plovane Research page: the Token Diet results and the report to download
+Processing: Public results only (no methods); header, footer and styles shared with index.html
+Changed by: Claude Code
+Date: 2026-12-21
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research: Token Diet | Plovane</title>
+  <meta name="description" content="Token Diet: how coding agents can do more with less context. Results from 1,725 edit tasks across 44 open-source projects in 17 languages.">
+  <meta property="og:title" content="Token Diet: How Coding Agents Can Do More With Less Context">
+  <meta property="og:description" content="41–75% fewer tokens to edit existing code, 66–76% fewer for CI workflows and Dockerfiles, about 20% fewer for new helper code.">
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap">
+  <link rel="stylesheet" href="landing.css">
+</head>
+<body class="page-research">
+  <header class="nav scrolled">
+    <div class="nav-inner">
+      <a class="brand" href="index.html" aria-label="Plovane home"><img src="img/logo.png" alt="" width="22" height="22"><span>Plovane</span></a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="index.html#see">Overview</a>
+        <a href="index.html#features">Features</a>
+        <a href="index.html#teams">Teams</a>
+        <a href="research.html" aria-current="page">Research</a>
+        <a href="index.html#film">Teaser</a>
+      </nav>
+      <a class="nav-cta" href="index.html#beta">Apply for beta</a>
+    </div>
+  </header>
+
+  <main class="research">
+    <header class="research-head">
+      <p class="eyebrow">Technical report · December 2026</p>
+      <h1>Token Diet</h1>
+      <p class="research-sub">How coding agents can do more with less context.</p>
+      <p class="research-lede">Coding agents often read a whole file to change a few lines, and every line they read costs tokens. We measured how much of that context Plovane removes, on open-source code the system had never seen: 1,725 edit tasks across 44 projects in 17 languages.</p>
+      <div class="research-actions">
+        <a class="btn btn-primary" href="assets/Token_Diet_Plovane.pdf" download>Download the report (PDF)</a>
+        <span class="research-meta">15 pages · 300 KB</span>
+      </div>
+    </header>
+
+    <section class="results" aria-labelledby="results-h">
+      <h2 id="results-h">Results</h2>
+      <div class="result-grid">
+        <div class="result"><strong>75%</strong><span>fewer tokens to edit a function, by reading one definition instead of the whole file</span></div>
+        <div class="result"><strong>41%</strong><span>fewer than a careful search-based agent, measured in all 17 languages</span></div>
+        <div class="result"><strong>66–76%</strong><span>fewer for CI workflows and Dockerfiles built from templates</span></div>
+        <div class="result"><strong>20%</strong><span>fewer for new helper code in Python, JavaScript and TypeScript</span></div>
+      </div>
+    </section>
+
+    <section class="research-body">
+      <h2>What we measured</h2>
+      <table class="results-table">
+        <thead><tr><th>Task</th><th>Scale</th><th>Tokens saved</th></tr></thead>
+        <tbody>
+          <tr><td>Editing existing code</td><td>1,725 tasks, 44 projects, 17 languages</td><td>41–75%</td></tr>
+          <tr><td>CI workflows and Dockerfiles</td><td>26 configuration tasks</td><td>66–76%</td></tr>
+          <tr><td>New helper code (Python, JS, TS)</td><td>48 requests not used for tuning</td><td>about 20%</td></tr>
+        </tbody>
+      </table>
+      <p class="fine">Costs count output tokens at five times the price of input tokens. Ranges are reported with 95% confidence intervals in the full report.</p>
+
+      <h2>How we kept it honest</h2>
+      <ul>
+        <li>Every result is measured on code the system was not tuned on.</li>
+        <li>We compared against a strong baseline: an agent that searches carefully before it reads, not one that reads every file.</li>
+        <li>Our first version lost tokens. The report shows what changed and where savings are still small or uncertain, including languages where new helper code does not yet pay off.</li>
+      </ul>
+
+      <h2>Acknowledgements</h2>
+      <p>Plovane and this study were built with Claude Code, Anthropic’s coding agent, mostly with Claude Opus 5.5.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
+      <nav class="footer-links" aria-label="Legal">
+        <a href="research.html">Research</a>
+        <a href="terms.html">Terms</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="cookies.html">Cookies</a>
+        <a href="refunds.html">Refunds</a>
+        <a href="contact.html">Contact</a>
+      </nav>
+      <p>© <span id="year">2026</span> Plovane</p>
+    </div>
+  </footer>
+</body>
+</html>

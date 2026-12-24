@@ -41,8 +41,7 @@ def test_code_context_describes_what_the_code_does(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check /diagram draws the AI's diagram with labelled arrows in one undo step, and the next call shows
-#             the AI what is already drawn.
+# Processing: Check /diagram draws the AI's diagram with labelled arrows in one undo step, and the next call shows the AI what is already drawn.
 # Changed by: Claude Code
 # Date: 2026-12-11
 def test_diagram_draws_from_the_code(tmp_path):
@@ -135,3 +134,29 @@ def test_agent_written_files_still_get_arrows_without_an_ai(tmp_path):
             break
         time.sleep(0.05)
     assert any(a.source == "main-py" and a.target == "helpers-py" for a in ws.board.arrows.values())
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check the code fingerprint stays the same while nothing changes and moves when code is edited or added (non-code files and skipped folders do not count), so the main whiteboard is only redrawn, a paid AI call, when the code changed.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def test_code_signature_moves_only_with_the_code(tmp_path):
+    import os
+
+    from backend.whiteboard.ops.diagram import code_signature
+
+    (tmp_path / "app.py").write_text("print('hi')\n")
+    first = code_signature(tmp_path)
+    assert code_signature(tmp_path) == first
+    (tmp_path / "notes.txt").write_text("not code")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text("skipped")
+    assert code_signature(tmp_path) == first
+    (tmp_path / "app.py").write_text("print('hello there')\n")
+    edited = code_signature(tmp_path)
+    assert edited != first
+    (tmp_path / "db.py").write_text("x = 1\n")
+    assert code_signature(tmp_path) != edited
+    os.remove(tmp_path / "db.py")
+    assert code_signature(tmp_path) == edited

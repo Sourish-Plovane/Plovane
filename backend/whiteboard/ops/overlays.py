@@ -36,6 +36,37 @@ def known(ctx: Context, overlay: str) -> str:
     return oid
 
 
+# Input: oid (str)
+# Output: bool
+# Processing: Whether an id names a built-in check, which custom overlays may not take even while it is off the board.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def builtin_name(oid: str) -> bool:
+    from backend.whiteboard.overlays import default_overlays
+
+    return oid in default_overlays()
+
+
+# Input: ctx (Context), names (list)
+# Output: list[str]
+# Processing: Put the named built-in checks (and their groups) on the board when they are missing; returns what was added.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def add_builtin(ctx: Context, names: list) -> list[str]:
+    from backend.whiteboard.overlays import stock_overlay
+
+    added: list[str] = []
+    for name in names:
+        oid = str(name).strip()
+        if oid in all_defs(ctx):
+            continue
+        for key, spec in sorted(stock_overlay(oid).items(), key=lambda kv: kv[1].get("source") != "group"):
+            if key not in ctx.board.overlays:
+                ctx.board.overlays[key] = spec
+                added.append(key)
+    return added
+
+
 # Input: ctx (Context)
 # Output: dict[str, dict[str, Any]]
 # Processing: This whiteboard's overlays plus the custom ones shared from the main whiteboard.
@@ -95,6 +126,8 @@ def viewer(ctx: Context, person: Any) -> str:
 # Changed by: Claude Code
 # Date: 2026-11-25
 def switch(ctx: Context, overlay: str, turn_on: bool, who: str | None = None) -> dict[str, Any]:
+    if turn_on:
+        add_builtin(ctx, [overlay])  # switching on a built-in check puts it on the board first
     oid = known(ctx, overlay)
     who = who or ctx.actor
     shared = shared_overlays(ctx.ws, ctx.board)
@@ -167,6 +200,7 @@ def use_role(ctx: Context, role: str) -> dict[str, Any]:
     rid = str(role).strip()
     if rid not in ctx.board.roles:
         raise OpError("NOT_FOUND", f"no role {rid!r}; roles: {sorted(ctx.board.roles)}")
+    add_builtin(ctx, ctx.board.roles[rid].get("overlays", []))  # a role's built-in checks join the board
     ctx.board.views[ctx.actor] = {**(ctx.board.views.get(ctx.actor) or {}), "base_role": rid,
                                   "overlays_add": [], "overlays_remove": []}
     return {"role": rid, "active": active(ctx.board, ctx.actor),
@@ -310,7 +344,7 @@ def overlay_define(ctx: Context, overlay: str, data: Any, show: Any = True) -> d
     if extra:
         raise OpError("INVALID_ARGS", f"unknown keys {sorted(extra)}; an overlay definition may set {sorted(CUSTOM_KEYS)}")
     existing = ctx.board.overlays.get(oid)
-    if existing is not None and existing.get("source") != "custom":
+    if (existing is not None and existing.get("source") != "custom") or (existing is None and builtin_name(oid)):
         raise OpError("CONFLICT", f"{oid!r} is a built-in overlay; pick another id")
     if existing is not None and ctx.actor != USER and existing.get("author") != ctx.actor:
         raise OpError("FORBIDDEN", f"{oid!r} was defined by {existing.get('author')}; only they or a person can change it")
@@ -484,6 +518,8 @@ def overlay_rule(ctx: Context, overlay: str, data: Any, show: Any = True) -> dic
     if not oid.replace("_", "").isalnum() or not oid[:1].isalpha():
         raise OpError("INVALID_ARGS", "an overlay id is lowercase letters, digits and _, starting with a letter")
     existing = ctx.board.overlays.get(oid)
+    if existing is None and builtin_name(oid):
+        raise OpError("CONFLICT", f"{oid!r} is a built-in check (add it with /overlay from {oid}); pick another id")
     if existing is not None and existing.get("source") != "custom":
         raise OpError("CONFLICT", f"{oid!r} is a {existing.get('source')} overlay; pick another id")
     spec = json_object(data, "data")
@@ -524,28 +560,44 @@ def overlay_rule(ctx: Context, overlay: str, data: Any, show: Any = True) -> dic
 
 # Input: ctx (Context)
 # Output: dict[str, Any]
-# Processing: The premade overlay templates with their descriptions and blanks.
+# Processing: The overlay templates: the built-in checks (added with /overlay from NAME) and the premade rule templates with their descriptions and blanks.
 # Changed by: Claude Code
-# Date: 2026-11-25
+# Date: 2026-12-14
 @operation("overlay.templates", command="/overlay template list", mutates=False)
 def overlay_templates(ctx: Context) -> dict[str, Any]:
     """Lists the premade overlay templates the whiteboard AI fills in for a project (blanks and defaults)."""
     from backend.whiteboard.overlay_templates import listing
+    from backend.whiteboard.overlays import default_overlays
 
-    return {"templates": listing()}
+    builtin = [{"template": oid, "description": spec.get("label", oid), "params": {}, "builtin": True,
+                "on_board": oid in ctx.board.overlays}
+               for oid, spec in default_overlays().items()]
+    return {"templates": builtin + listing()}
 
 
 # Input: ctx (Context), template (str), id (str | None), set (Any), label (str | None), show (Any)
 # Output: dict[str, Any]
-# Processing: Fill a premade template's blanks for this project and save it as a rule overlay (shown to the person).
+# Processing: Add a built-in check (boards start without them) or fill a premade template's blanks for this project and save it as a rule overlay; shown to whoever added it.
 # Changed by: Claude Code
-# Date: 2026-11-25
+# Date: 2026-12-14
 @operation("overlay.from_template", command="/overlay from")
 def overlay_from(ctx: Context, template: str, id: str | None = None, set: Any = None,  # noqa: A002
                  label: str | None = None, show: Any = True) -> dict[str, Any]:
-    """Makes an overlay from a premade template, with its blanks filled in for this project (--set '{...}')."""
+    """Makes an overlay from a template (a built-in check, or a premade rule template with its blanks filled in for this project, --set '{...}')."""
     from backend.whiteboard.overlay_templates import instantiate
+    from backend.whiteboard.overlays import stock_overlay
 
+    builtin = stock_overlay(str(template).strip())
+    if builtin:  # a built-in check: boards start without them
+        for oid in sorted(builtin, key=lambda o: builtin[o].get("source") != "group"):
+            ctx.board.overlays.setdefault(oid, builtin[oid])
+        if label:
+            ctx.board.overlays[str(template).strip()]["label"] = str(label)
+        if show not in (False, "false", "off", "no"):
+            from backend.whiteboard.engine import BOARD_AI
+
+            ctx.execute("overlay.on", {"overlay": str(template).strip(), "person": ctx.actor == BOARD_AI})  # Atlas shows it to you
+        return {"overlay": str(template).strip(), "added": sorted(builtin), "template": str(template).strip()}
     given = json_object(set, "set") if set not in (None, "") else {}
     try:
         spec = instantiate(str(template).strip(), given)

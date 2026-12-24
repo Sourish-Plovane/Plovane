@@ -24,6 +24,8 @@ Date: 2026-12-21
 }
 .ex-bar::-webkit-scrollbar { display:none; }
 .ex-bar[hidden] { display:none; }
+/* The bar scrolls sideways, which would clip the checks menu, so it stops scrolling while the menu is open. */
+.ex-bar:has(.ex-menu) { overflow:visible; z-index:60; }
 .ex-label {
     flex:none;
     margin-right:4px;
@@ -53,7 +55,7 @@ Date: 2026-12-21
     border-radius:999px;
     background:#fff;
     color:var(--ink);
-    font:500 12px 'DM Sans',sans-serif;
+    font:500 12px var(--font-ui);
     cursor:pointer;
     transition:background .15s, border-color .15s;
 }
@@ -111,7 +113,7 @@ Date: 2026-12-21
 }
 .ex-card header { display:flex; gap:16px; align-items:flex-start; }
 .ex-card header img { width:52px; height:52px; border-radius:13px; flex:none; }
-.ex-card h2 { margin:2px 0 6px; font:800 22px Manrope,sans-serif; letter-spacing:-.4px; }
+.ex-card h2 { margin:2px 0 6px; font:800 22px var(--font-ui); letter-spacing:-.4px; }
 .ex-card header p { margin:0; color:#5d6470; font-size:13.5px; line-height:1.5; }
 .ex-card ol { margin:20px 0 0; padding:0; list-style:none; counter-reset:step; }
 .ex-card li {
@@ -132,7 +134,7 @@ Date: 2026-12-21
     place-items:center;
     background:#111318;
     color:#e8c46a;
-    font:700 12px Manrope,sans-serif;
+    font:700 12px var(--font-ui);
 }
 .ex-card li > b { display:block; font-size:14px; margin-bottom:3px; }
 .ex-card li > span { display:block; color:#6b7280; font-size:12.5px; }
@@ -144,7 +146,7 @@ Date: 2026-12-21
     border-radius:9px;
     background:#fff;
     color:var(--ink);
-    font:600 12.5px 'DM Sans',sans-serif;
+    font:600 12.5px var(--font-ui);
     cursor:pointer;
 }
 .ex-btn:hover { border-color:#c9cdd6; }
@@ -174,7 +176,7 @@ Date: 2026-12-21
 .ex-arrows circle { fill:var(--c); stroke:#fff; stroke-width:1; }
 .ex-arrows text {
     fill:#fff;
-    font-family:Manrope,sans-serif;
+    font-family:var(--font-ui);
     font-weight:800;
     text-anchor:middle;
     dominant-baseline:central;
@@ -182,7 +184,7 @@ Date: 2026-12-21
 .ex-arrows text.sub { fill:var(--c); font-weight:700; }
 .ex-arrows text.tag {
     fill:var(--c);
-    font-family:'DM Sans',sans-serif;
+    font-family:var(--font-ui);
     font-weight:600;
     text-anchor:start;
     paint-order:stroke;
@@ -239,7 +241,7 @@ Date: 2026-12-21
     place-items:center;
     background:#1a73e8;
     color:#fff;
-    font:800 10.5px Manrope,sans-serif;
+    font:800 10.5px var(--font-ui);
     font-style:normal;
 }
 .ex-legend-row.pass i { background:#188038; }
@@ -252,8 +254,8 @@ Date: 2026-12-21
 .board-tab.explorer button { font-weight:600; }
 
 /* With the overlay bar showing, the focus bar sits below it; on an empty board only the start card shows. */
+/* The bar that says where you are sits just under the view bar, however tall the bars are (explorer.js placeFocusBar). */
 .ex-has-bar .focus-bar { top:var(--focus-top, 104px); }
-.ex-has-bar .minimap { top:calc(var(--focus-top, 104px) + 3px); }
 .ex-empty #blocks, .ex-empty #connections, .ex-empty .focus-bar, .ex-empty .canvas-hint { visibility:hidden; }
 
 /* ------------------------------------------------------------------ Dark theme */
@@ -276,3 +278,49 @@ body[data-theme="dark"] .ex-legend-row:hover { background:#2e323c; }
 body[data-theme="dark"] .ex-legend-row span { color:#e5e7ee; }
 body[data-theme="dark"] .ex-arrows circle { stroke:#17191f; }
 body[data-theme="dark"] .ex-arrows text.tag { stroke:#17191f; }
+
+/* "+ Checks": built-in checks not on this board yet (boards start with none). Changed by: Claude Code, 2026-12-14 */
+.ex-add { position:relative; display:inline-flex; }
+.ex-add-btn { border-style:dashed; }
+.ex-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:30; display:flex; flex-direction:column; min-width:170px; padding:4px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:var(--shadow); }
+.ex-menu button { text-align:left; border:0; background:none; padding:6px 10px; border-radius:6px; font:inherit; color:var(--ink); cursor:pointer; }
+.ex-menu button:hover, .ex-menu button:focus-visible { background:var(--accent-soft); }
+body[data-theme="dark"] .ex-menu { background:#252932; border-color:#3a3f4b; }
+body[data-theme="dark"] .ex-menu button { color:#e8eaf0; }
+body[data-theme="dark"] .ex-menu button:hover { background:#33364a; }
+
+/* --------------------------------------------------------------- Compact view bar (base, overlays, more) */
+.ex-pop { position:relative; display:inline-flex; flex:none; }
+.ex-drop i { font-style:normal; color:var(--muted); }
+.ex-drop b { font-weight:600; min-width:16px; padding:0 5px; border-radius:8px; background:var(--accent-soft, #efeafd); color:var(--accent); font-size:11px; }
+.ex-more { padding:0 10px; font-weight:700; letter-spacing:1px; }
+.ex-menu.wide { min-width:280px; max-height:min(70vh, 520px); overflow-y:auto; }
+.ex-menu em { display:block; padding:8px 10px 4px; font-style:normal; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+.ex-menu button b { display:block; font-weight:600; }
+.ex-menu button small { display:block; color:var(--muted); font-size:12px; line-height:1.35; margin-top:1px; }
+.ex-menu .ex-ask { margin-top:6px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--accent); font-weight:600; }
+.ex-row { display:flex; align-items:center; gap:2px; }
+.ex-row > button:first-child { flex:1; display:flex; align-items:center; gap:8px; }
+.ex-row > button:first-child b { display:inline; margin-left:auto; min-width:18px; text-align:center; font-size:11px; padding:0 5px; border-radius:8px; background:color-mix(in srgb, var(--c) 14%, transparent); color:var(--c); }
+.ex-box { width:16px; height:16px; flex:none; display:inline-grid; place-items:center; border:1.5px solid color-mix(in srgb, var(--c) 60%, var(--line)); border-radius:4px; font-size:11px; color:#fff; }
+.ex-row.on .ex-box { background:var(--c); border-color:var(--c); }
+.ex-focus { flex:none; width:30px; text-align:center !important; color:var(--muted) !important; }
+.ex-focus.on { color:var(--accent) !important; }
+.ex-empty { display:block; padding:8px 10px; color:var(--muted); }
+body[data-theme="dark"] .ex-menu em, body[data-theme="dark"] .ex-menu button small { color:#a0a6b4; }
+/* Compact: one line per choice (the description is cut short and shown in full on hover); the menu scrolls
+   inside the canvas instead of running past it. */
+.ex-menu.wide { width:300px; max-height:min(340px, 60vh); }
+.ex-menu.wide button { padding:5px 10px; }
+.ex-menu.wide button small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ex-menu:not(.wide) { min-width:230px; }
+.ex-menu:not(.wide) button { white-space:nowrap; }
+
+/* Overlays dropdown: presets first; single overlays behind ⋯ on bigger projects */
+.ex-menu-head { display:flex; align-items:center; justify-content:space-between; }
+.ex-menu-head em { padding-right:0; }
+.ex-menu .ex-dots { width:28px; height:24px; padding:0; text-align:center; border-radius:6px; color:var(--muted); font-size:15px; line-height:1; }
+.ex-menu .ex-dots.on { background:var(--accent-soft); color:var(--accent); }
+.ex-menu button b { display:block; font-weight:600; }
+.ex-menu button small { display:block; color:var(--muted); font-size:11.5px; }
+.ex-menu .ex-preset-memory b { color:var(--ink); }

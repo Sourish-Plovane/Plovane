@@ -4,14 +4,13 @@ Input: Visitor scrolling, clicks and the beta application form
 Output: The Plovane landing page and a beta application
 Processing: Shows the product story with film stills, plays the YouTube teaser, and sends the application
 Changed by: Claude Code
-Date: 2026-12-08
+Date: 2026-12-21
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plovane — Code with AI, confidently.</title>
-  <meta name="claude:search" content="Landing page for Plovane, a tool that maps everything an AI coding agent builds. Light lavender and peach Apple-style product page with film stills, a whiteboard showcase, feature tiles and a beta application form.">
   <meta name="description" content="Plovane shows you everything your AI builds. Every file, every call, every change, on one map. Apply for the private beta.">
   <meta property="og:title" content="Plovane — Code with AI, confidently.">
   <meta property="og:description" content="See everything your AI builds. Apply for the private beta.">
@@ -19,7 +18,7 @@ Date: 2026-12-08
   <meta name="theme-color" content="#f7f5fb">
   <link rel="icon" type="image/png" href="img/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap">
   <link rel="stylesheet" href="landing.css">
 </head>
 <body>
@@ -32,6 +31,7 @@ Date: 2026-12-08
         <a href="#see">Overview</a>
         <a href="#features">Features</a>
         <a href="#teams">Teams</a>
+        <a href="research.html">Research</a>
         <a href="#film">Teaser</a>
       </nav>
       <a class="nav-cta" href="#beta">Apply for beta</a>
@@ -43,9 +43,9 @@ Date: 2026-12-08
     <!-- Hero -->
     <section class="hero" id="top">
       <div class="hero-copy">
-        <p class="eyebrow reveal">Private beta · Now accepting applications</p>
-        <h1 class="reveal">Code with AI,<br><span class="accent">confidently.</span></h1>
-        <p class="lede reveal">Plovane shows you everything your AI builds. Every file, every call, every change, on one living map.</p>
+        <p class="eyebrow reveal">Private beta</p>
+        <h1 class="reveal">Code with AI,<br><em class="accent">confidently.</em></h1>
+        <p class="lede reveal">Plovane shows you everything your AI builds. Every file, call and change it makes, drawn on one map of your project.</p>
         <div class="cta-row reveal">
           <a class="btn btn-primary" href="#beta">Apply for the beta</a>
           <button class="btn-link" data-play>Watch the teaser <span class="play-dot" aria-hidden="true">▶</span></button>
@@ -61,14 +61,14 @@ Date: 2026-12-08
     <!-- Problem: the moment every AI coder knows -->
     <section class="statement">
       <p class="big-quote reveal">“Done! Refunds are in. <em>14 files changed.</em>”</p>
-      <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Most of the time you find out later, in production.</p>
+      <p class="statement-sub reveal">Your AI moves fast. But which 14 files? What do they call? What broke? Too often you find out later, in production.</p>
     </section>
 
     <section class="product" aria-labelledby="product-h">
       <div class="section-head">
-        <p class="eyebrow reveal">Plovane</p>
+        <p class="eyebrow reveal">The whiteboard</p>
         <h2 id="product-h" class="reveal">See exactly what changed.</h2>
-        <p class="reveal">Every service, every call, every failing test, on one live whiteboard.</p>
+        <p class="reveal">Services, the calls between them and the tests that cover them, updated as your agent writes.</p>
       </div>
       <figure class="hero-product reveal">
         <img src="img/product.jpg" alt="The Plovane whiteboard: web app, payments API, auth, refunds worker, Stripe and ledger database, each call marked passing or failing" width="1238" height="723" loading="lazy">
@@ -78,7 +78,7 @@ Date: 2026-12-08
     <section class="split" aria-labelledby="calm-h">
       <figure class="split-media reveal"><img src="img/laptop.jpg" alt="A laptop on a sunlit desk beside a plant" loading="lazy"></figure>
       <div class="split-copy reveal">
-        <h2 id="calm-h">Works with the agents<br>you already use.</h2>
+        <h2 id="calm-h">Works with the agent you already use.</h2>
         <p>Plug Plovane into your coding agent in one command. As it writes, Plovane draws your project as it really is: services, routes, databases and the paths between them.</p>
         <p class="fine">Works with Claude Code, Cursor and any MCP client.</p>
       </div>
@@ -88,7 +88,7 @@ Date: 2026-12-08
     <section class="showcase" id="see">
       <div class="section-head">
         <p class="eyebrow reveal">Layers</p>
-        <h2 class="reveal">Every layer.<br>One map.</h2>
+        <h2 class="reveal">Turn on the layer you need.</h2>
         <p class="reveal">Endpoints, agents, tests and security sit on the same map. Turn a layer on and see your system the way each team does.</p>
       </div>
       <figure class="showcase-media reveal">
@@ -104,8 +104,8 @@ Date: 2026-12-08
     <!-- Feature bento -->
     <section class="features" id="features">
       <div class="section-head">
-        <p class="eyebrow reveal">Why Plovane</p>
-        <h2 class="reveal">Less guessing.<br>More shipping.</h2>
+        <p class="eyebrow reveal">Features</p>
+        <h2 class="reveal">What Plovane does while your agent works.</h2>
       </div>
       <div class="bento">
         <article class="tile tile-wide reveal">
@@ -118,7 +118,7 @@ Date: 2026-12-08
         <article class="tile reveal">
           <div class="tile-copy">
             <h3>Spend fewer tokens.</h3>
-            <p>Reused parts cost nothing to regenerate. Savings grow with every feature.</p>
+            <p>In our study, agents edited existing code with 41–75% fewer tokens. <a class="tile-link" href="research.html">Read the report</a></p>
           </div>
           <img src="img/tokens.jpg" alt="Chart of tokens saved as a project grows" loading="lazy">
         </article>
@@ -153,11 +153,27 @@ Date: 2026-12-08
       </div>
     </section>
 
+    <!-- Research -->
+    <section class="research-band" id="research" aria-labelledby="research-h">
+      <div class="section-head">
+        <p class="eyebrow reveal">Research</p>
+        <h2 id="research-h" class="reveal">Token Diet: what we measured.</h2>
+        <p class="reveal">We tested Plovane on 1,725 edit tasks across 44 open-source projects in 17 languages, all code it had never seen. Here is how many tokens it saved.</p>
+      </div>
+      <div class="result-grid band-grid reveal">
+        <div class="result"><strong>75%</strong><span>fewer tokens to edit a function</span></div>
+        <div class="result"><strong>41%</strong><span>fewer than a careful search-based agent</span></div>
+        <div class="result"><strong>66–76%</strong><span>fewer for CI workflows and Dockerfiles</span></div>
+        <div class="result"><strong>20%</strong><span>fewer for new Python, JS and TS helpers</span></div>
+      </div>
+      <p class="band-cta reveal"><a class="btn-link" href="research.html">Read the full results →</a></p>
+    </section>
+
     <!-- Dark: templates -->
     <section class="dark" aria-labelledby="tpl-h">
       <div class="section-head">
         <p class="eyebrow reveal">Templates</p>
-        <h2 id="tpl-h" class="reveal">Start from a proven blueprint.</h2>
+        <h2 id="tpl-h" class="reveal">Start from a blueprint.</h2>
         <p class="reveal">Apply a whole architecture with one command. Your agent fills it in, one verified piece at a time.</p>
       </div>
       <figure class="dark-media reveal"><img src="img/dark.jpg" alt="Template library applying a payments platform blueprint to the whiteboard" loading="lazy"></figure>
@@ -168,18 +184,19 @@ Date: 2026-12-08
     <section class="teams" id="teams">
       <div class="section-head">
         <p class="eyebrow reveal">For teams</p>
-        <h2 class="reveal">One map.<br>Every team.</h2>
-        <p class="reveal">Product, security, engineering and QA each get their own view of the same system, from the office screen to a laptop across the world.</p>
+        <h2 class="reveal">The same map for every team.</h2>
+        <p class="reveal">Product, security, engineering and QA each get their own view of the same system, whether they share an office or not.</p>
       </div>
       <div class="duo">
-        <figure class="reveal"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" loading="lazy"><figcaption>Every view, one project.</figcaption></figure>
-        <figure class="reveal"><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" loading="lazy"><figcaption>Work together, anywhere.</figcaption></figure>
+        <figure class="reveal"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" loading="lazy"><figcaption>Each team sees its own view of one project.</figcaption></figure>
+        <figure class="reveal"><img src="img/world.jpg" alt="Teammates in London, Tokyo and São Paulo editing the same map" loading="lazy"><figcaption>Edit the same map from anywhere.</figcaption></figure>
       </div>
     </section>
 
     <!-- Film -->
     <section class="film" id="film">
       <div class="section-head">
+        <p class="eyebrow reveal">Teaser</p>
         <h2 class="reveal">See it in two minutes.</h2>
       </div>
       <div class="film-frame reveal">
@@ -272,13 +289,14 @@ Date: 2026-12-08
     <div class="footer-inner">
       <div class="brand"><img src="img/logo.png" alt="" width="20" height="20"><span>Plovane</span></div>
       <nav class="footer-links" aria-label="Legal">
+        <a href="research.html">Research</a>
         <a href="terms.html">Terms</a>
         <a href="privacy.html">Privacy</a>
         <a href="cookies.html">Cookies</a>
         <a href="refunds.html">Refunds</a>
         <a href="contact.html">Contact</a>
       </nav>
-      <p>Startups, people and numbers shown are illustrative examples.</p>
+      <p>Product images show example projects.</p>
       <p>© <span id="year">2026</span> Plovane</p>
     </div>
   </footer>

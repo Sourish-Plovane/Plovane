@@ -3,6 +3,38 @@
 // approve access). Drag an agent's arrow onto any card to give it access to that folder or file.
 // Drop a bubble on the prompt panel to write your prompts to that agent (agent-chat.js).
 (() => {
+  /**
+   * Input: get ((signal) => Promise<object>: one presence request), onData ((object) => void), every (number, or a
+   *   function giving one: ms between polls), hidden (() => boolean: skip while the tab is hidden), timers ({setTimeout, clearTimeout})
+   * Output: {start(), stop(), running()}
+   * Processing: Polls presence every `every` ms, one request at a time. stop() (on pagehide: a reload or leaving the
+   *   page) clears the next poll and aborts the one in flight, so a page on its way out starts no new request and
+   *   its last one ends as a deliberate cancel, not a failed call; start() (pageshow from the back/forward cache)
+   *   polls again. A failed or cancelled poll keeps the last answer.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function presencePoller({ get, onData, every = 4000, hidden = () => false, timers = window }) {
+    let timer = null, ctl = null, on = false
+    async function tick() {
+      timer = null
+      if (!on) return
+      if (!hidden()) {
+        const mine = ctl = typeof AbortController === 'function' ? new AbortController() : null
+        try { const d = await get(mine && mine.signal); if (on && ctl === mine) onData(d) } catch (_) { /* offline, demo board or cancelled: keep the last answer */ }
+        if (ctl !== mine) return // stopped (and maybe started again) while this one was out: that run carries on
+        ctl = null
+      }
+      if (on) timer = timers.setTimeout(tick, typeof every === 'function' ? every() : every)
+    }
+    return {
+      start() { if (on) return; on = true; tick() },
+      stop() { on = false; if (timer !== null) timers.clearTimeout(timer); timer = null; if (ctl) { ctl.abort(); ctl = null } },
+      running: () => on,
+    }
+  }
+  window.PlovaneStudioPoller = presencePoller
+
   const wb = window.PlovaneWhiteboard
   if (!wb) return
   const $ = (s, root = document) => root.querySelector(s)
@@ -41,26 +73,23 @@
     const p = liveOf(a.name)
     const saved = a.connection === 'api' ? (long ? `Runs with ${providerLabel(a.provider)}` : providerLabel(a.provider) || 'API key') : ''
     if (p?.online) return { text: p.busy ? 'Working now' : 'Online', dot: 'on live', tip: p.doing || '' }
-    if (a.name === 'plovane') return { text: long ? 'Built-in whiteboard AI, idle' : 'Built in · idle', dot: 'on', tip: 'Plovane\'s own whiteboard AI: it draws the board from the code' }
+    if (a.name === 'plovane') return { text: long ? 'Atlas, the built-in whiteboard AI · idle' : 'Atlas · idle', dot: 'on', tip: 'Atlas, Plovane\'s own whiteboard AI: it draws the board from the code' }
     if (saved) return { text: saved, dot: 'on', tip: p ? `Last active ${ago(p.since)}` : '' }
     if (p) return { text: `Seen ${ago(p.since)}`, dot: 'seen', tip: p.doing ? `Last: ${p.doing}` : '' }
     return { text: long ? 'Not connected yet' : 'Not connected', dot: '', tip: '' }
   }
-  async function pollPresence() {
-    if (!document.hidden && wb.request) {
-      try {
-        const d = await wb.request('agents/presence')
-        presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }
-        renderBubbles()
-      } catch (_) { /* offline or demo board: keep the last answer */ }
-    }
-    clearTimeout(pollPresence.timer)
-    pollPresence.timer = setTimeout(pollPresence, wb.live ? 15000 : 4000)
-  }
-  // An agent coming online or doing something arrives as a live event, so the slow check above is enough.
+  const presencePoll = presencePoller({
+    get: signal => wb.request ? wb.request('agents/presence', { signal }) : Promise.reject(new Error('no server')),
+    onData: d => { presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }; renderBubbles() },
+    hidden: () => document.hidden,
+    every: () => wb.live ? 15000 : 4000,  // while live, an agent coming online arrives as an event (below)
+  })
+  // Leaving or reloading the page cancels the poll in flight instead of the browser cutting it off mid-request.
+  window.addEventListener('pagehide', () => presencePoll.stop())
+  window.addEventListener('pageshow', e => { if (e.persisted) presencePoll.start() })
   document.addEventListener('plovane:event', ({ detail }) => {
-    if (detail.kind !== 'agent' || pollPresence.soon) return
-    pollPresence.soon = setTimeout(() => { pollPresence.soon = 0; pollPresence() }, 1000)
+    if (detail.kind !== 'agent' || presencePoll.soon) return
+    presencePoll.soon = setTimeout(() => { presencePoll.soon = 0; presencePoll.stop(); presencePoll.start() }, 1000)
   })
 
   // -- Where a path is reachable for an agent: the most specific grant wins ------------------
@@ -182,58 +211,86 @@
   let lastKey = ''
   let tapped = { name: '', at: 0 }  // the last bubble clicked, and when
 
+  /**
+   * Input: none
+   * Output: Set<string>
+   * Processing: The agents working right now, from the board's automatic status widgets (one per busy agent).
+   * Changed by: Claude Code
+   * Date: 2026-12-16
+   */
+  const workingNow = () => new Set((wb.board?.widgets || []).filter(w => w.auto && w.state === 'working' && String(w.id).startsWith('agent:')).map(w => w.label))
+
   function renderBubbles() {
-    const list = agents()
-    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a)])) + selected
-    if (key === lastKey) return
+    const list = agents(), busy = workingNow()
+    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a), busy.has(a.name)])) + selected
+    if (key === lastKey) return fitBubbles()
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
-      const placed = a.place && a.place.x != null, place = placed ? a.place : { x: .9, y: .3 + i * .13 }
+      const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
       const conn = connectionOf(a), via = conn.text
       const reach = (a.grants || []).length
-      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}" data-agent="${esc(a.name)}"${placed ? ' data-placed="1"' : ''} style="left:min(${(place.x * 100).toFixed(2)}%, calc(100% - 270px));top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
+      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}${busy.has(a.name) ? ' working' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
-        <div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
+        <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
-        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button>
+        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>
       </div>`
     }).join('')
-    layOutBubbles()
+    fitBubbles()
   }
 
   /**
    * Input: none
    * Output: void
-   * Processing: Keep bubbles off the overview map: agents nobody has placed line up under it, starting a new column to the left when
-   *   there is no more room, and one that was dragged onto it sits beside it. Saved places are not changed.
+   * Processing: Nudge each agent bubble into a clear spot: inside the board, below its toolbar, off the minimap and
+   *   zoom controls and the cards on screen, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
+   *   A bubble near the right edge opens its name to the left.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-16
    */
-  function layOutBubbles() {
-    const map = $('#minimap'), shown = map?.getClientRects().length > 0, GAP = 10
-    const box = shown ? { left: map.offsetLeft, top: map.offsetTop, bottom: map.offsetTop + map.offsetHeight } : null
-    const width = viewport.clientWidth, height = viewport.clientHeight
-    const first = Math.max(box ? box.bottom + GAP : 0, height * .3), last = height - 100
-    let x = width - 18, y = first, column = 0
-    for (const bubble of $$('.agent-bubble', layer)) {
-      if (bubble.classList.contains('dragging')) continue
-      const w = bubble.offsetWidth, h = bubble.offsetHeight
-      if (bubble.dataset.placed) {
-        const left = bubble.offsetLeft, top = bubble.offsetTop
-        if (box && left + w > box.left && top < box.bottom && top + h > box.top) bubble.style.left = `${Math.max(0, box.left - w - GAP)}px`
-        continue
-      }
-      if (y > first && y + h > last) { x -= column + GAP; y = first; column = 0 }
-      bubble.style.left = `${Math.max(0, x - w)}px`
-      bubble.style.top = `${y}px`
-      column = Math.max(column, w)
-      y += h + GAP
+  function fitBubbles() {
+    const v = viewport.getBoundingClientRect()
+    if (!v.width || !v.height) return
+    const pad = 10, hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+    const keepOut = ['.canvas-toolbar', '.ex-bar', '.minimap', '.zoom-controls', '.widget-strip', '.canvas-hint']
+      .map(sel => viewport.querySelector(sel) || viewport.parentElement?.querySelector(sel))
+      .filter(el => el && (watched.has(el) || (watched.add(el), fitWatch.observe(el), true)) && el.offsetParent)
+      .map(el => { const r = el.getBoundingClientRect(); return { x: r.left - v.left - 6, y: r.top - v.top - 6, w: r.width + 12, h: r.height + 12 } })
+      .filter(r => r.w > 12 && r.h > 12)
+    // Cards on screen are kept clear too, so a face never hides a block's name.
+    for (const card of viewport.querySelectorAll('.nest-card')) {
+      const r = card.getBoundingClientRect()
+      if (r.width > 20 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom) keepOut.push({ x: r.left - v.left - 4, y: r.top - v.top - 4, w: r.width + 8, h: r.height + 8 })
     }
+    // Bars across the whole board near its top (the tab row, the view bar) push everything below them.
+    const top = Math.max(pad, ...keepOut.filter(r => r.y < 140 && r.w > v.width * .6).map(r => r.y + r.h))
+    const placed = []
+    layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
+      // Layout offsets ignore the transform, so a bubble still easing to its last spot is measured from its saved one.
+      const home = { x: b.offsetLeft, y: b.offsetTop }, box = { ...home, w: b.offsetWidth, h: b.offsetHeight }
+      const clamp = () => { box.x = Math.min(Math.max(pad, box.x), v.width - box.w - pad); box.y = Math.min(Math.max(top, box.y), v.height - box.h - pad) }
+      clamp()
+      for (let tries = 0; tries < 12; tries++) {
+        const block = [...keepOut, ...placed].find(o => hit(box, o))
+        if (!block) break
+        const left = block.x - box.w - 6, below = block.y + block.h + 6
+        if (left >= pad && tries % 2 === 0) box.x = left
+        else if (below + box.h <= v.height - pad) box.y = below
+        else box.x = Math.max(pad, left)
+        clamp()
+      }
+      placed.push({ ...box, x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 })
+      b.classList.toggle('flip', box.x + box.w + 240 > v.width)  // near the right edge its name opens to the left
+      const dx = Math.round(box.x - home.x), dy = Math.round(box.y - home.y)
+      b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
+    })
   }
-  // The overview map moves with the bars above it, and the canvas changes size: place the bubbles again from where they belong.
-  const relayOut = () => { lastKey = ''; renderBubbles() }
-  document.addEventListener('plovane:bars', relayOut)
-  new ResizeObserver(relayOut).observe(viewport)
+  // Re-fit when the board resizes or a bar it avoids appears, hides or changes size.
+  let fitQueued = false
+  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBubbles() }) } }
+  const fitWatch = new ResizeObserver(fitSoon), watched = new WeakSet()
+  fitWatch.observe(viewport)
+  document.addEventListener('plovane:bars', fitSoon)
 
   // Highlight the cards an agent can reach while you hover or select it.
   function showReach(name) {
@@ -266,6 +323,7 @@
     const move = ev => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
       moved = true
+      bubble.style.transform = ''
       bubble.classList.add('dragging')
       bubble.style.left = `${((ev.clientX - offset.x - v.left) / v.width * 100).toFixed(2)}%`
       bubble.style.top = `${((ev.clientY - offset.y - v.top) / v.height * 100).toFixed(2)}%`
@@ -572,6 +630,6 @@
 
   // ======================================================================== Wiring =====
   renderBubbles()
-  pollPresence()
+  presencePoll.start()
   window.PlovaneStudio = { newAgent, permissions, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()

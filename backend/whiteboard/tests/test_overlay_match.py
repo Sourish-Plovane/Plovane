@@ -55,8 +55,7 @@ def define(ws, oid: str, data: dict, actor: str = "user") -> dict:
 
 # Input: tmp_path
 # Output: None
-# Processing: Check a regex tag marks the files and functions it is found in, rolled up to their folders,
-#             and the overlay switches on for the person straight away.
+# Processing: Check a regex tag marks the files and functions it is found in, rolled up to their folders, and the overlay switches on for the person straight away.
 # Changed by: Claude Code
 # Date: 2026-12-10
 def test_regex_tag_marks_blocks_and_rolls_up(tmp_path):
@@ -151,7 +150,8 @@ def test_api_requests_overlay_numbers_arrows_with_counts(tmp_path):
         endpoint.service = ws.board.blocks["api"].id
     ok(ws, "/traffic GET /admin/users 200")
     ok(ws, "/traffic GET /admin/users 500")
-    assert "api_requests" in state(ws)["active"]  # on for developers by default
+    assert "api_requests" not in state(ws)["active"]  # boards start with no overlays
+    ok(ws, "/overlay on api_requests")  # switching on a built-in check adds it to the board
     arrows = state(ws)["results"]["api_requests"]["arrows"]
     assert [a["number"] for a in arrows] == list(range(1, len(arrows) + 1))
     admin = next(a for a in arrows if a["label"] == "GET /admin/users")
@@ -201,22 +201,26 @@ def test_suggest_adds_overlays_the_ai_designs(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check boards saved before the API requests overlay existed get it when loaded.
+# Processing: Check boards start with no overlays: an old board drops the built-in ones it was given unchanged but keeps changed ones, and a built-in check someone added stays through a save and reload.
 # Changed by: Claude Code
-# Date: 2026-12-10
-def test_old_boards_get_new_default_overlays(tmp_path):
-    from backend.whiteboard.model import Board
+# Date: 2026-12-14
+def test_boards_start_with_no_overlays(tmp_path):
+    from backend.whiteboard.model import Board, default_board
 
+    assert default_board().overlays == {}
     saved = overlays.default_overlays()
-    saved.pop("api_requests")
-    board = Board.from_dict({"blocks": {}, "overlays": saved})
-    assert "api_requests" in board.overlays
+    saved["test_health"] = {**saved["test_health"], "label": "Tests (mine)"}
+    old = Board.from_dict({"blocks": {}, "overlays": saved})
+    assert set(old.overlays) == {"test_health"}
+    ws = project(tmp_path, {})
+    ok(ws, "/overlay on cyber_security")
+    again = Board.from_dict(ws.board.to_dict())
+    assert {"cyber_security", "leaked_secrets"} <= set(again.overlays)
 
 
 # Input: tmp_path
 # Output: None
-# Processing: Check an overlay an AI defines on the main whiteboard shows on the File explorer whiteboard, works on
-#             that board's own blocks, and can be switched off there without changing the main whiteboard.
+# Processing: Check an overlay an AI defines on the main whiteboard shows on the File explorer whiteboard, works on that board's own blocks, and can be switched off there without changing the main whiteboard.
 # Changed by: Claude Code
 # Date: 2026-12-10
 def test_custom_overlays_are_shared_with_other_whiteboards(tmp_path):
@@ -246,5 +250,6 @@ def test_sketched_request_arrows_count_traffic(tmp_path):
     ok(ws, '/sketch service web, api; database postgres; web -> api "POST /orders"; api -> postgres "reads"')
     ok(ws, "/traffic POST /orders 201")
     ok(ws, "/traffic POST /orders?x=1 500")
+    ok(ws, "/overlay on api_requests")
     arrows = state(ws)["results"]["api_requests"]["arrows"]
     assert [(a["label"], a["count"], a["fails"], a["status"]) for a in arrows] == [("POST /orders", 2, 1, "fail")]

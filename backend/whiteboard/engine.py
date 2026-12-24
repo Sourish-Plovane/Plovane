@@ -42,12 +42,13 @@ MODES = {"none": 0, "read": 1, "read-write": 2}
 
 # Input: before (dict[str, Any]), after (dict[str, Any]), files (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: What an operation changed: blocks, arrows, endpoints, agents and files.
+# Processing: What an operation changed: blocks, arrows, endpoints, agents, overlays, widgets, reactions and files.
 # Changed by: Claude Code
-# Date: 2026-11-14
+# Date: 2026-12-14
 def summarise(before: dict[str, Any], after: dict[str, Any], files: dict[str, Any]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
-    for key in ("blocks", "arrows", "endpoints", "agents", "overlays", "roles", "views"):  # agents: grants show live and undo (#71)
+    for key in ("blocks", "arrows", "endpoints", "agents", "overlays", "roles", "views", "widgets",
+                "reactions"):  # agents: grants show live and undo (#71)
         old, new = before.get(key, {}), after.get(key, {})
         added = sorted(set(new) - set(old))
         removed = sorted(set(old) - set(new))
@@ -283,8 +284,34 @@ def call(spec: OpSpec, ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         signature.bind(ctx, **clean)
     except TypeError as exc:
         params = [p for p in signature.parameters if p != "ctx"]
-        raise OpError("INVALID_ARGS", f"{spec.command}: {exc}; parameters: {params}") from None
+        raise OpError("INVALID_ARGS", argument_message(spec, str(exc), params, list(clean))) from None
     return spec.handler(ctx, **clean) or {}
+
+
+# Input: spec (OpSpec), problem (str), params (list[str]), given (list[str] | None)
+# Output: str
+# Processing: Say in plain words what a command didn't expect or was missing (an unknown option first: it is usually the real mistake), with the command's own example when it has one.
+# Changed by: Claude Code
+# Date: 2026-12-16
+def argument_message(spec: OpSpec, problem: str, params: list[str], given: list[str] | None = None) -> str:
+    import re as _re
+
+    from backend.whiteboard.commands import COMMANDS
+
+    name = spec.command or spec.name
+    example = next((c.example for c in COMMANDS if c.op == spec.name and c.example), "")
+    missing = _re.search(r"missing a required argument: '(\w+)'", problem)
+    unknown = [g for g in (given or []) if g not in params]
+    found = _re.search(r"unexpected keyword argument '(\w+)'", problem)
+    extra = unknown[0] if unknown else found.group(1) if found else ""
+    if extra:
+        options = ", ".join("--" + p.replace("_", "-") for p in params) or "no options"
+        text = f"{name} has no --{extra.replace('_', '-')} option. It takes {options}."
+    elif missing:
+        text = f"{name} needs a {missing.group(1).replace('_', ' ')}."
+    else:
+        text = f"{name}: {problem}."
+    return text + (f" For example: {example}" if example else "")
 
 
 MANUAL_OPS = frozenset({"block.add", "block.move", "block.rename", "size", "style", "place", "align", "distribute",
@@ -346,12 +373,10 @@ def board_name(root: Path, name: str | None) -> str:
 
 # Input: none
 # Output: str
-# Processing: The AI provider to use when none is named: PLOVANE_LLM_PROVIDER, else the first of Claude, DeepSeek and OpenAI whose key is set (Claude when none is, so the message says how to add one).
-# Changed by: Claude Code
-# Date: 2026-11-21
+# Processing: The AI provider to use when none is named: PLOVANE_LLM_PROVIDER, else the first of Claude, DeepSeek and OpenAI with a key (exported or in the secret store; Claude when none is, so the message says how to add one).
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def default_provider() -> str:
-    from ml.serving.llm import KEY_NAMES
-
     chosen = os.environ.get("PLOVANE_LLM_PROVIDER")
     if chosen:
         return chosen
@@ -359,7 +384,7 @@ def default_provider() -> str:
 
     if llm_agent.own_status()["running"]:  # your own model, while it is served: nothing goes to an outside AI
         return llm_agent.OWN
-    return next((p for p in ("anthropic", "deepseek", "openai") if os.environ.get(KEY_NAMES[p])), "anthropic")
+    return next((p for p in ("anthropic", "deepseek", "openai") if llm_agent.api_key(p)), "anthropic")
 
 
 DRAWING_OPS = frozenset({
@@ -371,13 +396,14 @@ DRAWING_OPS = frozenset({
     "theme", "view.layout",
     "arrow.detail", "block.pin", "block.unpin", "flow.import", "flow.make", "overlay.from_template", "overlay.rule",
     "project.refresh", "readable.fix", "text.color", "text.shorten", "text.size", "text.weight", "text.wrap",
+    "block.put", "arrow.put", "endpoint.put", "layer.put", "overlay.builtin", "base.put", "setup.put",  # .plo statements Atlas writes
 })
 """Operations that only change what the whiteboard shows. Agents write code; the person and Plovane's whiteboard
 AI draw (the AI redraws the board from the code as it changes), so an agent is refused these. Switching an
 agent's own view (/role use, /overlay on|off) is not here: it changes only what that agent sees."""
 
 
-LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.insert", "library.browse",
+LIBRARY_LOOKUPS = frozenset({"library.rank", "library.discover", "library.compose", "library.insert", "library.browse",
                              "library.show", "library.palette"})
 """Searching or using the library: an agent runs one of these before it creates a file."""
 LIBRARY_FIRST_SECONDS = 1800
@@ -599,9 +625,9 @@ class Workspace:
 
     # Input: prompt (str), system (str | None), provider (str | None)
     # Output: dict[str, Any]
-    # Processing: Ask Claude, DeepSeek or OpenAI and keep its token usage; a missing or refused key says how to fix it. With no provider named, use the first one that has a key.
-    # Changed by: Claude Code
-    # Date: 2026-11-21
+    # Processing: Ask Claude, DeepSeek or OpenAI and keep its token usage, handing the secret store's key to that one call (never via os.environ); a missing or refused key says how to fix it. With no provider named, use the first one that has a key.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def llm_result(self, prompt: str, system: str | None = None, *, provider: str | None = None) -> dict[str, Any]:
         if self._llm is not None:
             return {"text": self._llm(prompt, system), "usage": {}}
@@ -617,7 +643,7 @@ class Workspace:
             except llm_agent.AgentError as exc:
                 raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
             return {"text": text, "usage": usage}
-        reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096)
+        reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096, key=llm_agent.api_key(provider))
         if "error" in reply:
             if "is not set" in reply["error"]:
                 name = {"anthropic": "claude"}.get(provider, provider)
@@ -649,7 +675,7 @@ class Workspace:
     def check_actor(self, spec: OpSpec, actor: str) -> None:
         if actor == USER:
             return
-        if actor not in self.board.agents:
+        if actor not in self.board.agents and actor != BOARD_AI:  # Atlas is built in: reactions run as it on any board
             raise OpError("FORBIDDEN", f"unknown agent {actor!r}; a person adds it with /agent add")
         if not spec.agents:
             raise OpError("FORBIDDEN", f"{spec.command} changes access and only a person may run it")

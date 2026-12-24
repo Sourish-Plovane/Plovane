@@ -13,7 +13,7 @@ from backend.whiteboard.refactor import symbols
 from whiteboard_helpers import project
 
 EXPRESS = {
-    "README.md": "# Shop\nA small shop.\n",
+    "README.md": "# Shop\nA small shop: sign in with your email, then see your account.\n",
     "app.js": ("const express = require('express');\nconst userController = require('./controllers/user');\n"
                "const { isAuthenticated } = require('./config/passport');\n\nconst app = express();\n"
                "app.get('/login', userController.getLogin);\napp.post('/login', userController.postLogin);\n"

@@ -6,7 +6,7 @@ import pytest
 
 from backend.whiteboard import overlays
 from backend.whiteboard.model import Board
-from whiteboard_helpers import ok, project
+from whiteboard_helpers import builtin_checks, ok, project
 
 CHARGE_PY = '''import os
 
@@ -35,7 +35,7 @@ def shop(tmp_path):
     ok(ws, "/project import")
     ok(ws, '/block add service "payments" --at 120,80')
     ok(ws, "/endpoint add payments POST /charge")
-    return ws
+    return builtin_checks(ws)
 
 
 # Input: ws (Workspace), actor (str)
@@ -199,8 +199,7 @@ def test_scans_are_cached_until_a_file_changes(tmp_path, monkeypatch):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check a custom overlay runs, one with an undefined tag says why it can't, and old boards get the
-#             default overlays.
+# Processing: Check a custom overlay runs, one with an undefined tag says why it can't, and old boards start with no overlays.
 # Changed by: Claude Code
 # Date: 2026-12-10
 def test_custom_overlays_run_and_old_boards_get_defaults(tmp_path):
@@ -213,7 +212,7 @@ def test_custom_overlays_run_and_old_boards_get_defaults(tmp_path):
     ws.board.overlays["db_writes"]["match"] = {"has_tag": "input_validation"}
     assert "not defined" in state(ws)["unavailable"]["db_writes"]
     old = Board.from_dict({"blocks": {}})
-    assert "cyber_security" in old.overlays and "developer" in old.roles and old.views == {}
+    assert old.overlays == {} and "developer" in old.roles and old.views == {}
 
 
 # Input: tmp_path
@@ -235,16 +234,16 @@ def test_board_reply_carries_overlays(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check overlays and roles travel in the .plo file (only when changed), and views stay personal.
+# Processing: Check built-in checks, custom overlays and roles travel in the .plo file, and views stay personal.
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-12-14
 def test_overlays_and_roles_travel_in_the_plo_file(tmp_path):
     import json
 
+    plo = tmp_path / "whiteboard.plo"
     ws = shop(tmp_path)
     ok(ws, "/board save")
-    plain = json.loads((tmp_path / "whiteboard.plo").read_text())["commands"]
-    assert not any(c.startswith(("/overlay", "/role")) for c in plain), "defaults are not written"
+    assert "\ncheck cyber_security\n" in plo.read_text() and "\ncheck leaked_secrets\n" not in plo.read_text()
     custom = {"label": "DB writes", "source": "custom", "created_by": "ai", "author": "usr",
               "parent": "cyber_security", "match": {"node_type": "endpoint"}, "channel": "badge",
               "appearance": {"3": "mark"}}
@@ -253,14 +252,13 @@ def test_overlays_and_roles_travel_in_the_plo_file(tmp_path):
     ok(ws, "/overlay remove library_code")
     ok(ws, "/role use qa")
     ok(ws, "/board save")
-    lines = json.loads((tmp_path / "whiteboard.plo").read_text())["commands"]
-    assert "/overlay remove library_code" in lines
-    assert any(c.startswith("/overlay put db_writes") for c in lines)
-    assert any(c.startswith("/role put qa") for c in lines)
-    assert not any("/view" in c or "base_role" in c for c in lines), "personal views stay out of the shared file"
+    text = plo.read_text()
+    assert "library_code" not in text and "\noverlay db_writes data {" in text
+    assert '\nrole qa "QA" level 2 overlays test_health, db_writes\n' in text
+    assert "base_role" not in text, "personal views stay out of the shared file"
     ok(ws, "/board save keep")
     ok(ws, "/overlay remove db_writes")
-    assert not any("db_writes" in c for c in json.loads((tmp_path / "whiteboard.plo").read_text())["commands"])
+    assert "db_writes" not in plo.read_text()
     ok(ws, "/board load keep.plo", confirm=True)
     assert ws.board.overlays["db_writes"] == custom and "library_code" not in ws.board.overlays
     assert ws.board.roles["qa"]["overlays"] == ["test_health", "db_writes"]
@@ -288,36 +286,27 @@ def test_bad_definitions_are_refused(tmp_path):
 
 # Input: tmp_path
 # Output: None
-# Processing: Check the published .plo spec: the example and a fresh save match it, overlay and role data
-#             (defaults included) match its definitions, and Plovane opens the example.
+# Processing: Check the published .plo spec: it explains every statement and widget kind, its example opens in Plovane, and a board saved with every kind of thing reads back the same.
 # Changed by: Claude Code
-# Date: 2026-11-22
+# Date: 2026-12-14
 def test_plo_spec_matches_what_plovane_writes(tmp_path):
-    import json
-    import shlex
     from pathlib import Path
 
-    jsonschema = pytest.importorskip("jsonschema")
+    from backend.whiteboard import plo
+
     spec_dir = Path(__file__).resolve().parents[3] / "spec" / "whiteboard"
-    schema = json.loads((spec_dir / "plo-v1.schema.json").read_text())
-    Validator = jsonschema.Draft202012Validator
-    file_check = Validator(schema)
-    part = lambda name: Validator({"$schema": schema["$schema"], "$defs": schema["$defs"],  # noqa: E731
-                                   "$ref": f"#/$defs/{name}"})
+    guide = (spec_dir / "plo.md").read_text()
+    for word in (*plo.KEYWORDS, *plo.WIDGET_KINDS, "otherwise", "track"):
+        assert f"`{word}" in guide, word
+    for phrase in (*plo.OP_WORDS.values(), "is set", "always"):
+        assert phrase in guide, phrase
     ws = shop(tmp_path)
-    ok(ws, "/overlay put extra --data '{\"label\": \"Extra\", \"source\": \"group\"}'")
-    ok(ws, "/board save")
-    for path in (spec_dir / "whiteboard.plo", tmp_path / "whiteboard.plo"):
-        content = json.loads(path.read_text())
-        assert [e.message for e in file_check.iter_errors(content)] == [], path
-        for line in content["commands"]:
-            if line.startswith(("/overlay put", "/role put")):
-                payload = json.loads(shlex.split(line)[shlex.split(line).index("--data") + 1])
-                assert [e.message for e in part("overlay" if "/overlay" in line else "role").iter_errors(payload)] == []
-    for name, spec in overlays.default_overlays().items():
-        assert [e.message for e in part("overlay").iter_errors(spec)] == [], name
-    for name, spec in overlays.default_roles().items():
-        assert [e.message for e in part("role").iter_errors(spec)] == [], name
+    ok(ws, "/agent add trainer")
+    ok(ws, "/task start train --estimate 1h")
     (tmp_path / "copy.plo").write_text((spec_dir / "whiteboard.plo").read_text())
     ok(ws, "/board load copy.plo", confirm=True)
-    assert "unvalidated_db_writes" in ws.board.overlays and "qa" in ws.board.roles
+    assert ws.board.widgets and ws.board.reactions and any(o.get("rules") for o in ws.board.overlays.values())
+    first = plo.render(ws.board)
+    ok(ws, "/board save")
+    ok(ws, "/board load", confirm=True)
+    assert plo.render(ws.board) == first

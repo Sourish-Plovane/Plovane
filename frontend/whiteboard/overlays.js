@@ -1,9 +1,8 @@
 /*
 Input: The overlay state in each board reply (definitions, roles, the person's view and per-block results)
-Output: Overlay marks on cards, tiles and the frame, and the Overlays panel in the side bar
+Output: Overlay marks on cards, tiles and the frame, faded cards outside a focused overlay, and arrow colours
 Processing: Draws each switched-on overlay with its channel (fill, border, badge, port, icon, and arrow colours from
-  rule overlays) at the detail its appearance gives for the block's zoom level, and switches overlays and roles with
-  /overlay and /role commands
+  rule overlays) at the detail its appearance gives for the block's zoom level; the view bar (explorer.js) switches them
 Changed by: Claude Code
 Date: 2026-11-25
 */
@@ -13,7 +12,6 @@ Date: 2026-11-25
   if (!wb) return
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const COLORS = { red: '#d93025', orange: '#e37400', blue: '#1a73e8', green: '#188038', purple: '#9334e6', gray: '#5f6368' }
-  const CHANNEL_ICON = { fill: '◧', border: '▢', badge: '●', chip: '◉', icon: '✓', port: '⇄', arrows: '→', line_highlight: '≡' }
   const MAX_BADGES = 3
 
   // One short name per built-in overlay, used wherever it is named: the bar, the Overlays list, tooltips and messages.
@@ -121,31 +119,40 @@ Date: 2026-11-25
     out.style = border ? `--ov-border:${border.color};` : ''
     out.html = icon + (shown || more || portHTML ? `<span class="ov-marks">${shown}${more}${portHTML}</span>` : '')
     out.tip = tips.join('\n')
+    const kept = focusSet(s)
+    if (kept) out.cls += kept.has(b.id) ? ' ov-in-focus' : ' ov-faded'
     return out
   }
 
+  const focusCache = new WeakMap()
   /**
-   * Input: s (object), id (string)
-   * Output: string[]
-   * Processing: The drawing overlays inside a group, at any depth (or the overlay itself).
+   * Input: s (object, the overlay state)
+   * Output: Set<string> | null
+   * Processing: With focused overlays: the blocks they found something on, the blocks those sit in, and what they connect
+   *   to by an arrow; null when nothing is focused or the focused overlays found nothing (then nothing fades).
    * Changed by: Claude Code
-   * Date: 2026-11-22
+   * Date: 2026-12-15
    */
-  function members(s, id) {
-    if (s.defs[id]?.source !== 'group') return [id]
-    return Object.keys(s.defs).filter(k => s.defs[k].parent === id).flatMap(k => members(s, k))
-  }
-
-  /**
-   * Input: s (object), id (string)
-   * Output: number
-   * Processing: How many places an overlay found something (its own results), for the panel.
-   * Changed by: Claude Code
-   * Date: 2026-11-22
-   */
-  function found(s, id) {
-    return members(s, id).reduce((sum, m) => sum + Object.keys(s.arrows?.[m] || {}).length + Object.values(s.results?.[m] || {})
-      .filter(r => r.own && (r.status ? r.status !== 'tested' : r.items.length)).length, 0)
+  function focusSet(s) {
+    const focus = wb.board?.bases?.view?.focus || []
+    if (!focus.length) return null
+    if (focusCache.has(s)) return focusCache.get(s)
+    const found = new Set()
+    for (const id of focus) {
+      for (const [bid, r] of Object.entries(s.results?.[id] || {})) {
+        if (r && (amount(r) || (r.status && r.status !== 'tested'))) found.add(bid)
+      }
+    }
+    let kept = null
+    if (found.size) {
+      kept = new Set(found)
+      for (const a of Object.values(wb.board?.board?.arrows || {})) {
+        if (found.has(a.source)) kept.add(a.target)
+        if (found.has(a.target)) kept.add(a.source)
+      }
+    }
+    focusCache.set(s, kept)
+    return kept
   }
 
   const SEVERITY = { red: 5, orange: 4, purple: 3, blue: 2, gray: 1, green: 0 }
@@ -223,109 +230,17 @@ Date: 2026-11-25
   }
 
   /**
-   * Input: s (object), id (string), depth (number)
-   * Output: string
-   * Processing: One row of the overlay tree, followed by the rows of the overlays inside it.
-   * Changed by: Claude Code
-   * Date: 2026-12-23
-   */
-  function row(s, id, depth) {
-    const spec = s.defs[id], inside = members(s, id), lit = inside.filter(m => s.active.includes(m)).length
-    const state = !inside.length || lit === 0 ? 'off' : lit === inside.length ? 'on' : 'mixed'
-    const hits = s.active.some(m => inside.includes(m)) ? found(s, id) : 0
-    const swatch = spec.source === 'group' ? '▾' : CHANNEL_ICON[spec.channel] || '●'
-    const why = s.unavailable?.[id] ? `<small class="ov-note">${esc(s.unavailable[id])}</small>` : ''
-    const kids = Object.keys(s.defs).filter(k => s.defs[k].parent === id).map(k => row(s, k, depth + 1)).join('')
-    return `<label class="ov-row" style="--depth:${depth}" title="${esc(spec.description || nameOf(id))}">
-      <input type="checkbox" data-ov-toggle="${esc(id)}" ${state === 'on' ? 'checked' : ''} ${state === 'mixed' ? 'data-mixed="1"' : ''}>
-      <span class="ov-swatch" style="--c:${colorOf(spec)}">${swatch}</span><span class="ov-label">${esc(nameOf(id))}</span>
-      ${hits ? `<span class="ov-count">${hits}</span>` : ''}${spec.source === 'custom' ? '<span class="ov-tag">custom</span>' : ''}</label>${why}${kids}`
-  }
-
-  /**
-   * Input: none
-   * Output: string
-   * Processing: The Overlays side-bar tab: a role picker and the tree of overlays with on, off and mixed switches.
-   * Changed by: Claude Code
-   * Date: 2026-11-22
-   */
-  function panelHTML() {
-    const s = overlayState()
-    if (!s) return '<div class="side-section-title">OVERLAYS</div><div class="empty-state">Overlays need the whiteboard server.</div>'
-    const roles = Object.entries(s.roles || {}).map(([id, r]) => `<option value="${esc(id)}" ${s.view?.base_role === id ? 'selected' : ''}>${esc(r.label || id)}</option>`).join('')
-    const top = Object.keys(s.defs).filter(id => !s.defs[id].parent || !s.defs[s.defs[id].parent])
-    queueMicrotask(() => document.querySelectorAll('[data-ov-toggle][data-mixed]').forEach(x => { x.indeterminate = true }))
-    return `<div class="side-section-title">OVERLAYS</div>
-      <label class="ov-role">Role <select data-ov-role aria-label="Role">${roles}</select></label>
-      <div class="ov-tree">${top.map(id => row(s, id, 0)).join('')}</div>
-      <p class="ov-hint">Overlays add information on top of the board. They are worked out from the code, so switching them uses no AI.</p>`
-  }
-
-  /**
-   * Input: command (string), message (string)
-   * Output: void
-   * Processing: Run an overlay or role command and redraw, with a plain message instead of the raw result.
-   * Changed by: Claude Code
-   * Date: 2026-11-22
-   */
-  async function run(command, message) {
-    try {
-      await wb.request('command', { method: 'POST', body: JSON.stringify({ command }) })
-      await wb.refresh()
-      wb.toast(message)
-    } catch (e) { wb.toast(e.message, true) }
-  }
-
-  document.addEventListener('change', e => {
-    const t = e.target
-    if (t.matches?.('[data-ov-toggle]')) {
-      const id = t.dataset.ovToggle, label = nameOf(id)
-      run(`/overlay ${t.checked ? 'on' : 'off'} ${id}`, `${label} ${t.checked ? 'on' : 'off'}`)
-    } else if (t.matches?.('[data-ov-role]')) {
-      run(`/role use ${t.value}`, `Showing the ${t.selectedOptions[0]?.textContent || t.value} overlays`)
-    }
-  })
-
-  // A top-bar button opens the same panel as a drop-down, so overlays are reachable with the side bar closed.
-  const button = document.createElement('button')
-  button.className = 'ov-open'
-  button.type = 'button'
-  button.title = 'Overlays: security, endpoints, tests and more on top of the board'
-  button.innerHTML = '◫ Overlays'
-  const pop = document.createElement('div')
-  pop.className = 'ov-pop'
-  pop.hidden = true
-  document.querySelector('.top-right')?.prepend(button)
-  document.body.append(pop)
-
-  /**
    * Input: none
    * Output: void
-   * Processing: Colour arrows from rule overlays, apply readable text (readable.js), redraw the drop-down panel when it is open, and show how many overlays are on on the button.
+   * Processing: After each draw: colour arrows from rule overlays and apply readable text (readable.js). Overlays are
+   *   switched from the view bar (explorer.js) and described in View layer components (view-setup.js).
    * Changed by: Claude Code
-   * Date: 2026-11-25
+   * Date: 2026-12-15
    */
   function afterRender() {
     paintArrows()
     window.PlovaneReadable?.apply()
-    const s = overlayState()
-    button.innerHTML = `◫ Overlays${s ? `<span class="ov-open-count">${s.active.length}</span>` : ''}`
-    if (!pop.hidden) pop.innerHTML = panelHTML()
   }
 
-  button.addEventListener('click', () => {
-    pop.hidden = !pop.hidden
-    if (!pop.hidden) {
-      const r = button.getBoundingClientRect()
-      pop.style.top = `${r.bottom + 6}px`
-      pop.style.right = `${Math.max(8, window.innerWidth - r.right)}px`
-      pop.innerHTML = panelHTML()
-    }
-  })
-  document.addEventListener('pointerdown', e => {
-    if (!pop.hidden && !pop.contains(e.target) && !button.contains(e.target)) pop.hidden = true
-  })
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) pop.hidden = true })
-
-  window.PlovaneOverlays = { NAMES, nameOf, isOn, decorate, panelHTML, afterRender, paintArrows, arrowLook }
+  window.PlovaneOverlays = { NAMES, nameOf, isOn, decorate, afterRender, paintArrows, arrowLook }
 })()

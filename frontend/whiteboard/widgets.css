@@ -1,0 +1,101 @@
+/*
+Input: Widget markup from widgets.js
+Output: The look of widgets on cards and in the board's top strip, in light and dark themes
+Processing: Each widget is a small panel tinted by its colour (--wg); a highlight glows around its card
+Changed by: Claude Code
+Date: 2026-12-14
+*/
+
+.wg-stack { position:absolute; right:3%; bottom:4%; z-index:3; display:flex; flex-direction:column; gap:.35em; width:min(64%, 22em); pointer-events:auto; }
+.wg { --wg:#1a73e8; font-family:var(--font-ui); font-size:1em; line-height:1.3; color:var(--ink); background:#ffffffee; border:1px solid color-mix(in srgb, var(--wg) 35%, #e3e6ee); border-left:.3em solid var(--wg); border-radius:.45em; padding:.4em .55em; box-shadow:0 2px 8px #26324a14; min-width:0; }
+.wg-head { display:flex; align-items:center; gap:.4em; min-width:0; }
+.wg-head b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; }
+.wg-num { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.wg-text { color:var(--muted); margin-top:.2em; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.wg-icon { flex:none; }
+.wg-bar { height:.45em; border-radius:1em; background:color-mix(in srgb, var(--wg) 14%, #eef0f4); margin-top:.35em; overflow:hidden; }
+.wg-bar > span { display:block; height:100%; background:var(--wg); border-radius:inherit; transition:width .6s ease; }
+.wg-working .wg-bar > span { background-image:linear-gradient(90deg, transparent 0, #ffffff55 50%, transparent 100%); background-size:200% 100%; background-color:var(--wg); animation:wg-sheen 1.6s linear infinite; }
+.wg-dot { width:.65em; height:.65em; border-radius:50%; flex:none; background:var(--wg); }
+.wg-dot.working { animation:wg-beat 1.2s ease-in-out infinite; }
+.wg-items, .wg-log { list-style:none; margin:.3em 0 0; padding:0; display:grid; gap:.15em; }
+.wg-items li { display:flex; gap:.4em; align-items:baseline; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wg-items li span { width:1em; flex:none; text-align:center; color:var(--muted); }
+.wg-items li.done span { color:#188038; }
+.wg-items li.doing span { color:var(--wg); }
+.wg-items li.failed span { color:#d93025; }
+.wg-items li.done { color:var(--muted); text-decoration:line-through; }
+.wg-items li.more { color:var(--muted); }
+.wg-log { font-family:var(--font-mono); font-size:.88em; color:var(--muted); }
+.wg-log li { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wg-value { display:flex; align-items:baseline; gap:.3em; margin-top:.15em; }
+.wg-big { font-size:1.6em; font-weight:650; font-variant-numeric:tabular-nums; color:var(--wg); }
+.wg-unit { color:var(--muted); }
+.wg-spark { width:100%; height:1.6em; margin-top:.1em; }
+.wg-spark polyline { fill:none; stroke:var(--wg); stroke-width:2; vector-effect:non-scaling-stroke; }
+.wg-note { background:color-mix(in srgb, var(--wg) 10%, #fff); }
+.wg-note .wg-text { color:var(--ink); -webkit-line-clamp:4; }
+.wg-auto { opacity:.95; }
+.wg-pulse { animation:wg-glow 1.6s ease-in-out infinite; }
+.wg-more { color:var(--muted); text-align:center; border-left-width:1px; }
+.wg-on { color:var(--muted); font-size:.85em; margin-top:.2em; }
+
+.nest-card.wg-glow { box-shadow:0 0 0 2px var(--wg-glow), 0 0 18px 4px color-mix(in srgb, var(--wg-glow) 45%, transparent); border-color:var(--wg-glow); }
+.nest-card.wg-glow-pulse { animation:wg-card-glow 1.6s ease-in-out infinite; }
+
+.widget-strip { position:absolute; top:140px; left:84px; z-index:20; display:flex; flex-direction:column; gap:8px; width:230px; max-height:calc(100% - 180px); overflow-y:auto; padding:2px; font-size:12px; scrollbar-width:thin; }
+.widget-strip[hidden] { display:none; }
+.widget-strip .wg { flex:none; box-shadow:var(--shadow); }
+.widget-strip .wg[data-widget-on] { cursor:pointer; }
+.widget-strip .wg[data-widget-on]:hover, .widget-strip .wg[data-widget-on]:focus-visible { outline:2px solid var(--wg); outline-offset:1px; }
+
+body[data-theme="dark"] .wg { background:#252932ee; border-color:color-mix(in srgb, var(--wg) 40%, #3a3f4b); color:#e8eaf0; }
+body[data-theme="dark"] .wg-bar { background:color-mix(in srgb, var(--wg) 20%, #2f343e); }
+body[data-theme="dark"] .wg-note { background:color-mix(in srgb, var(--wg) 16%, #252932); }
+body[data-theme="dark"] .wg-note .wg-text { color:#e8eaf0; }
+
+@keyframes wg-beat { 0%, 100% { box-shadow:0 0 0 0 color-mix(in srgb, var(--wg) 60%, transparent); } 50% { box-shadow:0 0 0 .3em color-mix(in srgb, var(--wg) 0%, transparent); } }
+@keyframes wg-sheen { from { background-position:200% 0; } to { background-position:-200% 0; } }
+@keyframes wg-glow { 0%, 100% { box-shadow:0 0 0 0 color-mix(in srgb, var(--wg) 40%, transparent); } 50% { box-shadow:0 0 0 .35em color-mix(in srgb, var(--wg) 0%, transparent); } }
+@keyframes wg-card-glow { 0%, 100% { box-shadow:0 0 0 2px var(--wg-glow), 0 0 8px 2px color-mix(in srgb, var(--wg-glow) 30%, transparent); } 50% { box-shadow:0 0 0 3px var(--wg-glow), 0 0 26px 8px color-mix(in srgb, var(--wg-glow) 55%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .wg-dot.working, .wg-pulse, .nest-card.wg-glow-pulse, .wg-working .wg-bar > span { animation:none; } }
+.wg-minis { display:inline-flex; align-items:center; gap:.3em; margin-left:.3em; vertical-align:middle; }
+.wg-mini-bar { display:inline-block; width:3.2em; height:.4em; border-radius:1em; background:color-mix(in srgb, var(--wg) 18%, #eef0f4); overflow:hidden; }
+.wg-mini-bar > span { display:block; height:100%; background:var(--wg); }
+.wg-mini-tag { font-size:.75em; padding:0 .35em; border-radius:.6em; color:var(--wg); background:color-mix(in srgb, var(--wg) 12%, transparent); white-space:nowrap; }
+.wg-minis .wg-dot { width:.6em; height:.6em; }
+
+/* Charts */
+.wg-plot { display:block; width:100%; height:4.2em; margin-top:.3em; overflow:visible; }
+.wg-axis { display:flex; justify-content:space-between; gap:.3em; font-size:.78em; opacity:.7; margin-top:.15em; }
+.wg-axis span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wg-pie { display:flex; align-items:center; gap:.6em; margin-top:.3em; }
+.wg-pie svg { width:4.2em; height:4.2em; flex:none; }
+.wg-legend { list-style:none; margin:0; padding:0; font-size:.82em; }
+.wg-legend li { display:flex; align-items:center; gap:.35em; white-space:nowrap; }
+.wg-legend span { width:.7em; height:.7em; border-radius:2px; display:inline-block; }
+
+/* Animations: animate BLOCK EFFECT / animate A -> B EFFECT */
+.nest-card.wg-anim-pulse { animation:wg-anim-pulse 1.2s ease-in-out infinite; }
+.nest-card.wg-anim-glow { animation:wg-anim-glow 1.8s ease-in-out infinite; }
+.nest-card.wg-anim-shake { animation:wg-anim-shake .5s ease-in-out infinite; }
+.nest-card.wg-anim-bounce { animation:wg-anim-bounce .9s ease-in-out infinite; }
+.nest-card.wg-anim-spin { animation:wg-anim-spin 2.4s linear infinite; }
+.nest-card.wg-anim-blink { animation:wg-anim-blink 1s steps(2, start) infinite; }
+#connections path.wg-anim { stroke:var(--wg-anim) !important; }
+#connections path.wg-anim-flow { stroke-dasharray:6 5; animation:wg-anim-flow .9s linear infinite; }
+#connections path.wg-anim-glow, #connections path.wg-anim-pulse { animation:wg-anim-arrow 1.4s ease-in-out infinite; }
+#connections path.wg-anim-blink { animation:wg-anim-blink 1s steps(2, start) infinite; }
+@keyframes wg-anim-pulse { 0%, 100% { transform:scale(1); } 50% { transform:scale(1.04); } }
+@keyframes wg-anim-glow { 0%, 100% { box-shadow:0 0 0 2px var(--wg-anim), 0 0 6px 1px color-mix(in srgb, var(--wg-anim) 30%, transparent); } 50% { box-shadow:0 0 0 3px var(--wg-anim), 0 0 28px 10px color-mix(in srgb, var(--wg-anim) 55%, transparent); } }
+@keyframes wg-anim-shake { 0%, 100% { translate:0; } 25% { translate:-3px 0; } 75% { translate:3px 0; } }
+@keyframes wg-anim-bounce { 0%, 100% { translate:0 0; } 50% { translate:0 -6px; } }
+@keyframes wg-anim-spin { to { rotate:360deg; } }
+@keyframes wg-anim-blink { 50% { opacity:.35; } }
+@keyframes wg-anim-flow { to { stroke-dashoffset:-22; } }
+@keyframes wg-anim-arrow { 0%, 100% { stroke-width:1.5; opacity:.75; } 50% { stroke-width:3.5; opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .nest-card.wg-anim, #connections path.wg-anim { animation:none; }
+  .nest-card.wg-anim { box-shadow:0 0 0 3px var(--wg-anim); }
+  #connections path.wg-anim-flow { stroke-dasharray:6 5; }
+}

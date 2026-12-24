@@ -254,9 +254,9 @@ def test_agent_run_builds_on_the_board(secured, monkeypatch, provider):
 
 # Input: secured, monkeypatch
 # Output: None
-# Processing: Check that a run without a key is refused with a message saying how to add one.
-# Changed by: Claude Code
-# Date: 2026-11-09
+# Processing: Check that a run without a key is refused with a message saying how to add one, and a saved key goes to the private secret store.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
 def test_agent_run_needs_a_key(secured, monkeypatch, tmp_path):
     _, client, _ = secured
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
@@ -267,4 +267,6 @@ def test_agent_run_needs_a_key(secured, monkeypatch, tmp_path):
     providers = client.get("/api/v1/whiteboard/providers", headers=bearer(PERSON)).get_json()["data"]["providers"]
     assert {p["provider"] for p in providers} == {"anthropic", "deepseek", "openai", "plovane"}  # plovane: your own model
     saved = client.post("/api/v1/whiteboard/providers/deepseek/key", json={"key": "sk-abcdefgh"}, headers=bearer(PERSON))
-    assert saved.get_json()["ok"] and oct((tmp_path / "keys.json").stat().st_mode)[-3:] == "600"
+    from backend.whiteboard import secret_store  # keys now live in the secret store (a temp file here, see conftest.py)
+
+    assert saved.get_json()["ok"] and oct(secret_store.file_path().stat().st_mode)[-3:] == "600"

@@ -1,5 +1,5 @@
 /* Temporary display: the Tasks area beside the board, and its corner chip. */
-.task-zone { position:absolute; z-index:2; padding:1.2em; border-radius:1em; border:2px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent-soft) 55%, transparent); font-family:Manrope, sans-serif; color:var(--ink); box-sizing:border-box; cursor:default; }
+.task-zone { position:absolute; z-index:2; padding:1.2em; border-radius:1em; border:2px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); background:color-mix(in srgb, var(--accent-soft) 55%, transparent); font-family:var(--font-ui); color:var(--ink); box-sizing:border-box; cursor:default; }
 .task-zone[hidden], .task-chip[hidden] { display:none; }
 .task-zone h2 { margin:0 0 .8em; font-size:1.5em; font-weight:800; }
 .task-zone h2 small { font-size:.55em; font-weight:700; color:var(--muted); margin-left:.6em; }
@@ -25,7 +25,7 @@
 .task-card footer { display:flex; justify-content:space-between; align-items:center; gap:.6em; font-size:.75em; color:var(--muted); margin-top:.4em; }
 .task-card footer button { font:inherit; font-weight:700; color:var(--accent); background:none; border:0; cursor:pointer; padding:0; white-space:nowrap; }
 .task-chip { position:absolute; right:14px; bottom:14px; z-index:20; display:flex; gap:4px; }
-.task-chip button { font:700 12px Manrope, sans-serif; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; box-shadow:var(--shadow); cursor:pointer; }
+.task-chip button { font:700 12px var(--font-ui); border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; box-shadow:var(--shadow); cursor:pointer; }
 .task-chip button:hover { border-color:var(--accent); color:var(--accent); }
 .task-chip [data-notify] { padding:6px 9px; }
 .task-ping { animation:task-ping 0.8s ease-in-out 3; }

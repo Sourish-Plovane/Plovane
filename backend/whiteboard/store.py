@@ -18,6 +18,7 @@ Inside the project, under ``.plovane/``:
     submissions.jsonl blocks queued for the library by /save. Local.
     server.json       the running server's port, pid and person token. Local, mode 600.
     agent_tokens.json hashes of the agents' API tokens. Local, mode 600.
+    account_sessions.json signed-in account sessions (auth_bridge). Local, mode 600.
     lock              held while an operation runs, so two processes never interleave.
 
 The code itself stays where it is: Git is the source of truth, and the board
@@ -43,11 +44,104 @@ SKIP_DIRS = frozenset({".git", STATE_DIR, ".claude", "node_modules", "__pycache_
                        ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".idea", ".vscode", ".next",
                        "dist", "build", ".cache"})
 """Folders that hold tools' copies, caches or build output, never project code. ``.claude`` holds
-agent worktrees, which are whole extra copies of the repository."""
+agent worktrees, which are whole extra copies of the repository. ``dist`` and ``build`` are only
+skipped when they look generated: see ``is_build_output``."""
+BUILD_DIRS = frozenset({"dist", "build"})
+"""Folder names that are usually build output but sometimes real source (pip's operations/build package)."""
+MANIFESTS = frozenset({"package.json", "setup.py", "setup.cfg", "pyproject.toml", "tsconfig.json", "build.gradle",
+                       "build.gradle.kts", "Cargo.toml", "CMakeLists.txt", "Makefile", "pom.xml", "go.mod",
+                       "expo-module.config.json", "Package.swift", "meson.build"})
+"""Files that sit next to a project's or package's own build output folder."""
+GENERATED_SUFFIXES = (".d.ts", ".min.js", ".min.css", ".map", ".whl", ".o", ".obj", ".so", ".dylib", ".dll", ".a",
+                      ".pyc", ".class", ".jar", ".aar", ".dex", ".apk", ".tsbuildinfo", ".bundle.js", ".chunk.js")
+"""Files only a compiler or bundler writes."""
+GENERATED_DIRS = frozenset({"lib", "intermediates", "generated", "outputs", "tmp",
+                  "static", "release", "debug", "cjs", "esm", "umd", "types", "kotlin", "classes"})
+GENERATED_PREFIXES = ("lib.", "bdist.", "temp.", "scripts-")
+"""Sub-folder names (and, above, prefixes) a build tool makes: setuptools' build/lib and bdist.*, Gradle's intermediates."""
+_GITIGNORE: dict[str, tuple[float, list[str]]] = {}
+
+
+# Input: root (Path)
+# Output: list[str]
+# Processing: The project's root .gitignore patterns (comments and negations dropped), re-read when the file changes.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def gitignore_patterns(root: Path) -> list[str]:
+    file = Path(root) / ".gitignore"
+    try:
+        mtime = file.stat().st_mtime
+    except OSError:
+        return []
+    cached = _GITIGNORE.get(str(file))
+    if cached and cached[0] == mtime:
+        return cached[1]
+    lines = [ln.strip() for ln in file.read_text(errors="replace").splitlines()]
+    patterns = [ln for ln in lines if ln and not ln.startswith(("#", "!"))]
+    _GITIGNORE[str(file)] = (mtime, patterns)
+    return patterns
+
+
+# Input: root (Path), rel (str: the folder, project-relative)
+# Output: bool
+# Processing: Whether the root .gitignore ignores this build folder by name ("build/") or by its exact path ("/plugin/build").
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def gitignored_dir(root: Path, rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1]
+    for pattern in gitignore_patterns(root):
+        bare = pattern.rstrip("/")
+        if "*" in bare or "?" in bare or "[" in bare:
+            continue
+        if ("/" not in bare and bare == name) or bare.lstrip("/") == rel:
+            return True
+    return False
+
+
+# Input: parent (Path: the folder holding it), name (str), root (Path | None: the project, for its .gitignore)
+# Output: bool
+# Processing: Whether a dist/ or build/ folder is generated output: a direct __init__.py makes it source; generated files or folders inside, a manifest beside it, or a .gitignore entry make it output; inside a Python package it is source; otherwise output.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def is_build_output(parent: Path | str, name: str, root: Path | None = None) -> bool:
+    folder = Path(parent) / name
+    try:
+        entries = list(os.scandir(folder))[:400]
+    except OSError:
+        return True
+    names = {e.name for e in entries}
+    if "__init__.py" in names:
+        return False  # a Python package named build (pip._internal.operations.build) is imported, not built
+    for entry in entries:
+        lowered = entry.name.lower()
+        if entry.is_dir() and (lowered in GENERATED_DIRS or lowered.startswith(GENERATED_PREFIXES)):
+            return True
+        if not entry.is_dir() and lowered.endswith(GENERATED_SUFFIXES):
+            return True
+    if any((Path(parent) / m).is_file() for m in MANIFESTS):
+        return True
+    if root is not None:
+        try:
+            rel = folder.relative_to(root).as_posix()
+        except ValueError:
+            rel = name
+        if gitignored_dir(Path(root), rel):
+            return True
+    return not (Path(parent) / "__init__.py").is_file()
+
+
+# Input: folder (Path | str: the folder os.walk is in), dirs (list[str]: its sub-folders), root (Path | None)
+# Output: list[str]
+# Processing: The sub-folders a walk of project code should enter, sorted: tool, cache and dependency folders and generated build output left out.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-22
+def code_dirs(folder: Path | str, dirs: list[str], root: Path | None = None) -> list[str]:
+    return sorted(d for d in dirs if not d.endswith(".egg-info") and (
+        d not in SKIP_DIRS or (d in BUILD_DIRS and not is_build_output(folder, d, root))))
 HISTORY_LIMIT = 50
 IGNORED = ("history.json", "log.jsonl", "compile/", "monitor/", "submissions.jsonl",
-           "server.json", "agent_tokens.json", "lock", "*.tmp", "board.json", "boards/",
-           "translations.json", "security.log", "frontend.json", "frontend.log", "tasks.json")
+           "server.json", "agent_tokens.json", "account_sessions.json", "lock", "*.tmp", "board.json", "boards/",
+           "translations.json", "security.log", "frontend.json", "frontend.log", "tasks.json", "explorer.json")
 MAIN_BOARD = "whiteboard.plo"
 """The main whiteboard file. It holds the project's agents and their access; other .plo files share them."""
 BOARD_EXTENSION = ".plo"
@@ -450,9 +544,9 @@ class FileJournal:
 
     # Input: rel (str)
     # Output: list[str]
-    # Processing: Every file under a folder, project-relative.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Every file under a folder, project-relative, skipping tool folders and generated build output.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-22
     def files_under(self, rel: str = "") -> list[str]:
         if rel in self._listing:
             return list(self._listing[rel])
@@ -462,7 +556,7 @@ class FileJournal:
             found.append(self.rel(base))
         for folder, dirs, files in os.walk(base):
             # Prune in place so os.walk never descends into skipped folders.
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info"))
+            dirs[:] = code_dirs(folder, dirs, self.root)
             here = Path(folder).relative_to(self.root).as_posix()
             found.extend(f if here == "." else f"{here}/{f}" for f in sorted(files))
         found.sort()

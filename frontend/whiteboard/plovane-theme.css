@@ -1,0 +1,117 @@
+/* Plovane theme: warm paper and gold, matching the logo. Chosen in Settings → Appearance.
+   Changed by: Claude Code. Date: 2026-12-16 */
+body[data-theme="plovane"] {
+    --ink:#2b2620;
+    --muted:#8f8676;
+    --line:#ebe3d3;
+    --pv-paper:#faf6ee;
+    --pv-card:#fffdf8;
+    --pv-edge:#e9e0cd;
+    --pv-sunk:#f3ecdf;
+    color:#2b2620;
+    background:#f6f0e4;
+}
+body[data-theme="plovane"] .topbar,
+body[data-theme="plovane"] .sidebar,
+body[data-theme="plovane"] .prompt-dock,
+body[data-theme="plovane"] .canvas-toolbar,
+body[data-theme="plovane"] .menu-pop,
+body[data-theme="plovane"] .modal,
+body[data-theme="plovane"] .ex-bar,
+body[data-theme="plovane"] .ex-menu,
+body[data-theme="plovane"] .dock-chat,
+body[data-theme="plovane"] .dc-menu,
+body[data-theme="plovane"] .block-tray {
+    background:var(--pv-card);
+    border-color:var(--pv-edge);
+    color:#2b2620;
+}
+body[data-theme="plovane"] .brand,
+body[data-theme="plovane"] .block-name { color:#2b2620; }
+body[data-theme="plovane"] .workspace,
+body[data-theme="plovane"] .canvas-area,
+body[data-theme="plovane"] .canvas-viewport {
+    background-color:var(--pv-paper);
+}
+body[data-theme="plovane"] .block-node,
+body[data-theme="plovane"] .service-card,
+body[data-theme="plovane"] .code-card,
+body[data-theme="plovane"] .agent-card,
+body[data-theme="plovane"] .github-card,
+body[data-theme="plovane"] .nest-card,
+body[data-theme="plovane"] .ex-card,
+body[data-theme="plovane"] .minimap {
+    background:var(--pv-card);
+    border-color:var(--pv-edge);
+    box-shadow:0 1px 2px #5a43180d,0 8px 24px #5a431812;
+}
+body[data-theme="plovane"] .nest-frame {
+    background:#fbf3e3b8;
+    border-color:#e6d6b4;
+}
+body[data-theme="plovane"] .prompt-box,
+body[data-theme="plovane"] .prompt-box textarea,
+body[data-theme="plovane"] .ex-btn,
+body[data-theme="plovane"] .menu-trigger,
+body[data-theme="plovane"] .square-btn,
+body[data-theme="plovane"] .icon-btn,
+body[data-theme="plovane"] .theme-color,
+body[data-theme="plovane"] .theme-pick {
+    background:var(--pv-card);
+    border-color:var(--pv-edge);
+}
+body[data-theme="plovane"] .menu-pop button:hover,
+body[data-theme="plovane"] .ex-btn:hover,
+body[data-theme="plovane"] .tool-button:hover,
+body[data-theme="plovane"] .tree-row.selected { background:var(--pv-sunk); }
+body[data-theme="plovane"] .modal-body,
+body[data-theme="plovane"] .block-body,
+body[data-theme="plovane"] .block-footer,
+body[data-theme="plovane"] .tree-row { color:#5f574a; }
+
+/* Appearance picker in Settings: three small swatch buttons. */
+.theme-colors { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.theme-picks {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:8px;
+    margin-top:12px;
+}
+.theme-pick {
+    display:grid;
+    justify-items:center;
+    gap:7px;
+    padding:10px 6px 8px;
+    border:1px solid #e8eaf0;
+    border-radius:10px;
+    background:#fff;
+    color:#565c67;
+    font-size:11.5px;
+    transition:border-color .15s ease,box-shadow .15s ease;
+}
+.theme-pick i {
+    width:100%;
+    height:34px;
+    border-radius:6px;
+    border:1px solid #00000012;
+}
+.theme-pick .tp-light { background:linear-gradient(135deg,#ffffff 0 55%,#f1f3f7 55%); }
+.theme-pick .tp-dark { background:linear-gradient(135deg,#22252d 0 55%,#17191f 55%); }
+.theme-pick .tp-plovane { background:radial-gradient(circle at 72% 62%,#c49a45 0 7px,transparent 8px),linear-gradient(135deg,#fffdf8 0 55%,#f3ecdf 55%); }
+.theme-pick.selected {
+    border-color:var(--accent);
+    box-shadow:0 0 0 1px var(--accent);
+    color:#20242c;
+}
+body[data-theme="dark"] .theme-pick { background:#2a2d35; border-color:#3a3f4a; color:#c9cdd6; }
+/* Swatch buttons keep readable labels: the generic modal button rule paints all modal buttons white-on-accent. */
+.modal-body .theme-pick,
+.modal-body .theme-color { color:#565c67; background:#fff; border:1px solid #e8eaf0; padding:10px 6px 8px; font-size:11px; }
+.modal-body .theme-pick.selected,
+.modal-body .theme-color.selected { border-color:var(--accent); color:#20242c; }
+body[data-theme="dark"] .modal-body .theme-pick,
+body[data-theme="dark"] .modal-body .theme-color { background:#2a2d35; border-color:#3a3f4a; color:#c9cdd6; }
+body[data-theme="plovane"] .modal-body .theme-pick,
+body[data-theme="plovane"] .modal-body .theme-color { background:#fffdf8; border-color:#e9e0cd; color:#6b6254; }
+body[data-theme="plovane"] .modal-body .theme-pick.selected,
+body[data-theme="plovane"] .modal-body .theme-color.selected { border-color:var(--accent); color:#2b2620; }

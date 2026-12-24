@@ -21,30 +21,8 @@
 .ov-icon i { font-style: normal; margin-left: .15em; }
 .nest-tile .ov-marks { display: flex; margin: .15em 0; opacity: clamp(0, calc((var(--w) * var(--z) - 50) / 70), 1); }
 
-/* the Overlays side-bar tab */
-.ov-role { display: flex; align-items: center; gap: 8px; margin: 6px 12px 10px; font-size: 12px; color: var(--muted, #5f6368); }
-.ov-role select { flex: 1; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line, #dadce0); background: transparent; color: inherit; }
-.ov-tree { display: flex; flex-direction: column; gap: 2px; margin: 0 6px; }
-.ov-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px 5px calc(6px + var(--depth) * 18px); border-radius: 6px; font-size: 13px; cursor: pointer; }
-.ov-row:hover { background: rgba(127, 127, 127, .08); }
-.ov-row input { margin: 0; }
-.ov-swatch { width: 18px; text-align: center; color: var(--c); font-size: 12px; }
-.ov-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-count { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(217, 48, 37, .12); color: #d93025; }
-.ov-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; opacity: .7; }
-.ov-note { display: block; margin: -2px 12px 4px 46px; font-size: 11px; opacity: .7; }
-.ov-hint { margin: 12px; font-size: 11px; line-height: 1.4; opacity: .65; }
-body[data-theme="dark"] .ov-count { background: rgba(242, 139, 130, .18); color: #f28b82; }
 body[data-theme="dark"] .ov-port { color: #8ab4f8; border-color: #8ab4f8; }
 
-/* the top-bar button and its drop-down panel */
-.ov-open { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; margin-right: 6px; border-radius: 8px;
-  border: 1px solid var(--line, #dadce0); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-.ov-open:hover { background: rgba(127, 127, 127, .08); }
-.ov-open-count { font-size: 11px; font-weight: 700; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: #7357e8; color: #fff; }
-.ov-pop { position: fixed; z-index: 60; width: 320px; max-height: 70vh; overflow: auto; padding: 8px 0 4px; border-radius: 12px;
-  border: 1px solid var(--line, #dadce0); background: var(--panel, #fff); color: inherit; box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
-body[data-theme="dark"] .ov-pop { background: #1f2229; border-color: #3a3f4b; }
 
 /* Arrows coloured by a rule overlay (e.g. red when the API call they carry failed). */
 .connections path.ov-arrow { stroke-width: 2.4; }
@@ -57,3 +35,8 @@ body[data-theme="dark"] .ov-pop { background: #1f2229; border-color: #3a3f4b; }
 .flow-mark.decision { color: #e37400; background: #fff0e3; }
 .flow-mark.error { color: #fff; background: #d93025; }
 body[data-theme="dark"] .flow-mark.decision { background: #3a2a14; }
+
+/* Focus: what a focused overlay is not about fades back, so its part of the code stands out. */
+.nest-card, .nest-tile { transition:opacity .25s ease, filter .25s ease; }
+.nest-card.ov-faded, .nest-tile.ov-faded { opacity:.22; filter:grayscale(.85); }
+.nest-card.ov-faded:hover, .nest-tile.ov-faded:hover { opacity:.7; filter:none; }

@@ -1,0 +1,1127 @@
+{
+  "tokenizer": "Qwen2.5-Coder BPE",
+  "output_price_ratio": 5.0,
+  "min_lines": 15,
+  "config_min_lines": 42,
+  "edit_tasks": 30,
+  "profile": "realistic",
+  "small_file_lines": 80,
+  "seconds": 128,
+  "scratch": "grep",
+  "turns": 3,
+  "miss_rate": 0.05,
+  "miss_seed": 0,
+  "plovane_misses": 40,
+  "plovane_symbol": true,
+  "projects": [
+    {
+      "name": "fleet-small-py1-real",
+      "language": "python",
+      "size": "small",
+      "files": 59,
+      "lines": 5657,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2675,
+        "plovane_priced": 2675,
+        "scratch_tokens": 535,
+        "plovane_tokens": 535,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 30,
+        "scratch_priced": 8205,
+        "plovane_priced": 8616,
+        "scratch_tokens": 1641,
+        "plovane_tokens": 1860,
+        "saved_priced_pct": -5.0
+      },
+      "writing code": {
+        "steps": 25,
+        "scratch_priced": 306051,
+        "plovane_priced": 338439,
+        "scratch_tokens": 128355,
+        "plovane_tokens": 162963,
+        "saved_priced_pct": -10.6
+      },
+      "build total": {
+        "steps": 59,
+        "scratch_priced": 316931,
+        "plovane_priced": 349730,
+        "scratch_tokens": 130531,
+        "plovane_tokens": 165358,
+        "saved_priced_pct": -10.3
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 196922,
+        "plovane_priced": 173295,
+        "scratch_tokens": 154570,
+        "plovane_tokens": 140091,
+        "saved_priced_pct": 12.0
+      },
+      "everything": {
+        "steps": 89,
+        "scratch_priced": 513853,
+        "plovane_priced": 523025,
+        "scratch_tokens": 285101,
+        "plovane_tokens": 305449,
+        "saved_priced_pct": -1.8
+      }
+    },
+    {
+      "name": "fleet-small-py2-real",
+      "language": "python",
+      "size": "small",
+      "files": 55,
+      "lines": 3138,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2675,
+        "plovane_priced": 2675,
+        "scratch_tokens": 535,
+        "plovane_tokens": 535,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 26,
+        "scratch_priced": 6635,
+        "plovane_priced": 7046,
+        "scratch_tokens": 1327,
+        "plovane_tokens": 1546,
+        "saved_priced_pct": -6.2
+      },
+      "writing code": {
+        "steps": 25,
+        "scratch_priced": 178903,
+        "plovane_priced": 192341,
+        "scratch_tokens": 86759,
+        "plovane_tokens": 101677,
+        "saved_priced_pct": -7.5
+      },
+      "build total": {
+        "steps": 55,
+        "scratch_priced": 188213,
+        "plovane_priced": 202062,
+        "scratch_tokens": 88621,
+        "plovane_tokens": 103758,
+        "saved_priced_pct": -7.4
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 148889,
+        "plovane_priced": 122150,
+        "scratch_tokens": 111361,
+        "plovane_tokens": 91258,
+        "saved_priced_pct": 18.0
+      },
+      "everything": {
+        "steps": 85,
+        "scratch_priced": 337102,
+        "plovane_priced": 324212,
+        "scratch_tokens": 199982,
+        "plovane_tokens": 195016,
+        "saved_priced_pct": 3.8
+      }
+    },
+    {
+      "name": "bookstore-small-ja1-real",
+      "language": "javascript",
+      "size": "small",
+      "files": 58,
+      "lines": 4064,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2220,
+        "plovane_priced": 2220,
+        "scratch_tokens": 444,
+        "plovane_tokens": 444,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 31,
+        "scratch_priced": 9125,
+        "plovane_priced": 9125,
+        "scratch_tokens": 1825,
+        "plovane_tokens": 1825,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 250188,
+        "plovane_priced": 265886,
+        "scratch_tokens": 112524,
+        "plovane_tokens": 130294,
+        "saved_priced_pct": -6.3
+      },
+      "build total": {
+        "steps": 58,
+        "scratch_priced": 261533,
+        "plovane_priced": 277231,
+        "scratch_tokens": 114793,
+        "plovane_tokens": 132563,
+        "saved_priced_pct": -6.0
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 197767,
+        "plovane_priced": 169409,
+        "scratch_tokens": 160691,
+        "plovane_tokens": 140953,
+        "saved_priced_pct": 14.3
+      },
+      "everything": {
+        "steps": 88,
+        "scratch_priced": 459300,
+        "plovane_priced": 446640,
+        "scratch_tokens": 275484,
+        "plovane_tokens": 273516,
+        "saved_priced_pct": 2.8
+      }
+    },
+    {
+      "name": "events-small-ja2-real",
+      "language": "javascript",
+      "size": "small",
+      "files": 56,
+      "lines": 8412,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2210,
+        "plovane_priced": 2210,
+        "scratch_tokens": 442,
+        "plovane_tokens": 442,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 29,
+        "scratch_priced": 8685,
+        "plovane_priced": 8685,
+        "scratch_tokens": 1737,
+        "plovane_tokens": 1737,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 473415,
+        "plovane_priced": 513609,
+        "scratch_tokens": 184023,
+        "plovane_tokens": 226437,
+        "saved_priced_pct": -8.5
+      },
+      "build total": {
+        "steps": 56,
+        "scratch_priced": 484310,
+        "plovane_priced": 524504,
+        "scratch_tokens": 186202,
+        "plovane_tokens": 228616,
+        "saved_priced_pct": -8.3
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 360737,
+        "plovane_priced": 367954,
+        "scratch_tokens": 302869,
+        "plovane_tokens": 319766,
+        "saved_priced_pct": -2.0
+      },
+      "everything": {
+        "steps": 86,
+        "scratch_priced": 845047,
+        "plovane_priced": 892458,
+        "scratch_tokens": 489071,
+        "plovane_tokens": 548382,
+        "saved_priced_pct": -5.6
+      }
+    },
+    {
+      "name": "events-small-ty1-real",
+      "language": "typescript",
+      "size": "small",
+      "files": 58,
+      "lines": 4396,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2785,
+        "plovane_priced": 2785,
+        "scratch_tokens": 557,
+        "plovane_tokens": 557,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 30,
+        "scratch_priced": 9765,
+        "plovane_priced": 9765,
+        "scratch_tokens": 1953,
+        "plovane_tokens": 1953,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 285558,
+        "plovane_priced": 302483,
+        "scratch_tokens": 130194,
+        "plovane_tokens": 149191,
+        "saved_priced_pct": -5.9
+      },
+      "build total": {
+        "steps": 58,
+        "scratch_priced": 298108,
+        "plovane_priced": 315033,
+        "scratch_tokens": 132704,
+        "plovane_tokens": 151701,
+        "saved_priced_pct": -5.7
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 169242,
+        "plovane_priced": 125050,
+        "scratch_tokens": 135198,
+        "plovane_tokens": 98342,
+        "saved_priced_pct": 26.1
+      },
+      "everything": {
+        "steps": 88,
+        "scratch_priced": 467350,
+        "plovane_priced": 440083,
+        "scratch_tokens": 267902,
+        "plovane_tokens": 250043,
+        "saved_priced_pct": 5.8
+      }
+    },
+    {
+      "name": "clinic-small-ty2-real",
+      "language": "typescript",
+      "size": "small",
+      "files": 56,
+      "lines": 7355,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2790,
+        "plovane_priced": 2790,
+        "scratch_tokens": 558,
+        "plovane_tokens": 558,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 28,
+        "scratch_priced": 8865,
+        "plovane_priced": 8865,
+        "scratch_tokens": 1773,
+        "plovane_tokens": 1773,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 23,
+        "scratch_priced": 445324,
+        "plovane_priced": 479455,
+        "scratch_tokens": 181076,
+        "plovane_tokens": 217427,
+        "saved_priced_pct": -7.7
+      },
+      "build total": {
+        "steps": 56,
+        "scratch_priced": 456979,
+        "plovane_priced": 491110,
+        "scratch_tokens": 183407,
+        "plovane_tokens": 219758,
+        "saved_priced_pct": -7.5
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 220016,
+        "plovane_priced": 202588,
+        "scratch_tokens": 180256,
+        "plovane_tokens": 171692,
+        "saved_priced_pct": 7.9
+      },
+      "everything": {
+        "steps": 86,
+        "scratch_priced": 676995,
+        "plovane_priced": 693698,
+        "scratch_tokens": 363663,
+        "plovane_tokens": 391450,
+        "saved_priced_pct": -2.5
+      }
+    },
+    {
+      "name": "events-medium-py1-real",
+      "language": "python",
+      "size": "medium",
+      "files": 82,
+      "lines": 13071,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2670,
+        "plovane_priced": 2670,
+        "scratch_tokens": 534,
+        "plovane_tokens": 534,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 8645,
+        "plovane_priced": 8645,
+        "scratch_tokens": 1729,
+        "plovane_tokens": 1729,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 45,
+        "scratch_priced": 698160,
+        "plovane_priced": 772229,
+        "scratch_tokens": 292344,
+        "plovane_tokens": 371593,
+        "saved_priced_pct": -10.6
+      },
+      "build total": {
+        "steps": 82,
+        "scratch_priced": 709475,
+        "plovane_priced": 783544,
+        "scratch_tokens": 294607,
+        "plovane_tokens": 373856,
+        "saved_priced_pct": -10.4
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 278157,
+        "plovane_priced": 255455,
+        "scratch_tokens": 220605,
+        "plovane_tokens": 209383,
+        "saved_priced_pct": 8.2
+      },
+      "everything": {
+        "steps": 112,
+        "scratch_priced": 987632,
+        "plovane_priced": 1038999,
+        "scratch_tokens": 515212,
+        "plovane_tokens": 583239,
+        "saved_priced_pct": -5.2
+      }
+    },
+    {
+      "name": "events-medium-py2-real",
+      "language": "python",
+      "size": "medium",
+      "files": 82,
+      "lines": 11656,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2670,
+        "plovane_priced": 2670,
+        "scratch_tokens": 534,
+        "plovane_tokens": 534,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 8645,
+        "plovane_priced": 8645,
+        "scratch_tokens": 1729,
+        "plovane_tokens": 1729,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 45,
+        "scratch_priced": 633950,
+        "plovane_priced": 697781,
+        "scratch_tokens": 271630,
+        "plovane_tokens": 339901,
+        "saved_priced_pct": -10.1
+      },
+      "build total": {
+        "steps": 82,
+        "scratch_priced": 645265,
+        "plovane_priced": 709096,
+        "scratch_tokens": 273893,
+        "plovane_tokens": 342164,
+        "saved_priced_pct": -9.9
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 225696,
+        "plovane_priced": 193785,
+        "scratch_tokens": 176916,
+        "plovane_tokens": 154953,
+        "saved_priced_pct": 14.1
+      },
+      "everything": {
+        "steps": 112,
+        "scratch_priced": 870961,
+        "plovane_priced": 902881,
+        "scratch_tokens": 450809,
+        "plovane_tokens": 497117,
+        "saved_priced_pct": -3.7
+      }
+    },
+    {
+      "name": "fleet-medium-ja1-real",
+      "language": "javascript",
+      "size": "medium",
+      "files": 81,
+      "lines": 11947,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2215,
+        "plovane_priced": 2215,
+        "scratch_tokens": 443,
+        "plovane_tokens": 443,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 34,
+        "scratch_priced": 10485,
+        "plovane_priced": 10893,
+        "scratch_tokens": 2097,
+        "plovane_tokens": 2313,
+        "saved_priced_pct": -3.9
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 720790,
+        "plovane_priced": 776233,
+        "scratch_tokens": 302186,
+        "plovane_tokens": 362069,
+        "saved_priced_pct": -7.7
+      },
+      "build total": {
+        "steps": 81,
+        "scratch_priced": 733490,
+        "plovane_priced": 789341,
+        "scratch_tokens": 304726,
+        "plovane_tokens": 364825,
+        "saved_priced_pct": -7.6
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 173227,
+        "plovane_priced": 124067,
+        "scratch_tokens": 140735,
+        "plovane_tokens": 98179,
+        "saved_priced_pct": 28.4
+      },
+      "everything": {
+        "steps": 111,
+        "scratch_priced": 906717,
+        "plovane_priced": 913408,
+        "scratch_tokens": 445461,
+        "plovane_tokens": 463004,
+        "saved_priced_pct": -0.7
+      }
+    },
+    {
+      "name": "events-medium-ja2-real",
+      "language": "javascript",
+      "size": "medium",
+      "files": 80,
+      "lines": 9180,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2210,
+        "plovane_priced": 2210,
+        "scratch_tokens": 442,
+        "plovane_tokens": 442,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 9740,
+        "plovane_priced": 9740,
+        "scratch_tokens": 1948,
+        "plovane_tokens": 1948,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 579569,
+        "plovane_priced": 617535,
+        "scratch_tokens": 260689,
+        "plovane_tokens": 302799,
+        "saved_priced_pct": -6.6
+      },
+      "build total": {
+        "steps": 80,
+        "scratch_priced": 591519,
+        "plovane_priced": 629485,
+        "scratch_tokens": 263079,
+        "plovane_tokens": 305189,
+        "saved_priced_pct": -6.4
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 176395,
+        "plovane_priced": 131327,
+        "scratch_tokens": 143339,
+        "plovane_tokens": 105691,
+        "saved_priced_pct": 25.5
+      },
+      "everything": {
+        "steps": 110,
+        "scratch_priced": 767914,
+        "plovane_priced": 760812,
+        "scratch_tokens": 406418,
+        "plovane_tokens": 410880,
+        "saved_priced_pct": 0.9
+      }
+    },
+    {
+      "name": "bookstore-medium-ty1-real",
+      "language": "typescript",
+      "size": "medium",
+      "files": 81,
+      "lines": 10283,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2795,
+        "plovane_priced": 2795,
+        "scratch_tokens": 559,
+        "plovane_tokens": 559,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 10390,
+        "plovane_priced": 10390,
+        "scratch_tokens": 2078,
+        "plovane_tokens": 2078,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 679660,
+        "plovane_priced": 723315,
+        "scratch_tokens": 305600,
+        "plovane_tokens": 353991,
+        "saved_priced_pct": -6.4
+      },
+      "build total": {
+        "steps": 81,
+        "scratch_priced": 692845,
+        "plovane_priced": 736500,
+        "scratch_tokens": 308237,
+        "plovane_tokens": 356628,
+        "saved_priced_pct": -6.3
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 181064,
+        "plovane_priced": 168876,
+        "scratch_tokens": 147700,
+        "plovane_tokens": 143316,
+        "saved_priced_pct": 6.7
+      },
+      "everything": {
+        "steps": 111,
+        "scratch_priced": 873909,
+        "plovane_priced": 905376,
+        "scratch_tokens": 455937,
+        "plovane_tokens": 499944,
+        "saved_priced_pct": -3.6
+      }
+    },
+    {
+      "name": "fleet-medium-ty2-real",
+      "language": "typescript",
+      "size": "medium",
+      "files": 82,
+      "lines": 10901,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2790,
+        "plovane_priced": 2790,
+        "scratch_tokens": 558,
+        "plovane_tokens": 558,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 34,
+        "scratch_priced": 11160,
+        "plovane_priced": 11568,
+        "scratch_tokens": 2232,
+        "plovane_tokens": 2448,
+        "saved_priced_pct": -3.7
+      },
+      "writing code": {
+        "steps": 43,
+        "scratch_priced": 716733,
+        "plovane_priced": 766653,
+        "scratch_tokens": 316377,
+        "plovane_tokens": 371181,
+        "saved_priced_pct": -7.0
+      },
+      "build total": {
+        "steps": 82,
+        "scratch_priced": 730683,
+        "plovane_priced": 781011,
+        "scratch_tokens": 319167,
+        "plovane_tokens": 374187,
+        "saved_priced_pct": -6.9
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 189303,
+        "plovane_priced": 182867,
+        "scratch_tokens": 154263,
+        "plovane_tokens": 155347,
+        "saved_priced_pct": 3.4
+      },
+      "everything": {
+        "steps": 112,
+        "scratch_priced": 919986,
+        "plovane_priced": 963878,
+        "scratch_tokens": 473430,
+        "plovane_tokens": 529534,
+        "saved_priced_pct": -4.8
+      }
+    },
+    {
+      "name": "fleet-bookstore-events-large-py1-real",
+      "language": "python",
+      "size": "large",
+      "files": 154,
+      "lines": 37611,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2720,
+        "plovane_priced": 2720,
+        "scratch_tokens": 544,
+        "plovane_tokens": 544,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 9825,
+        "plovane_priced": 10236,
+        "scratch_tokens": 1965,
+        "plovane_tokens": 2184,
+        "saved_priced_pct": -4.2
+      },
+      "writing code": {
+        "steps": 115,
+        "scratch_priced": 2055117,
+        "plovane_priced": 2274389,
+        "scratch_tokens": 861153,
+        "plovane_tokens": 1095817,
+        "saved_priced_pct": -10.7
+      },
+      "build total": {
+        "steps": 154,
+        "scratch_priced": 2067662,
+        "plovane_priced": 2287345,
+        "scratch_tokens": 863662,
+        "plovane_tokens": 1098545,
+        "saved_priced_pct": -10.6
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 246841,
+        "plovane_priced": 296102,
+        "scratch_tokens": 196337,
+        "plovane_tokens": 255754,
+        "saved_priced_pct": -20.0
+      },
+      "everything": {
+        "steps": 184,
+        "scratch_priced": 2314503,
+        "plovane_priced": 2583447,
+        "scratch_tokens": 1059999,
+        "plovane_tokens": 1354299,
+        "saved_priced_pct": -11.6
+      }
+    },
+    {
+      "name": "clinic-fleet-events-large-py2-real",
+      "language": "python",
+      "size": "large",
+      "files": 154,
+      "lines": 35208,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2720,
+        "plovane_priced": 2720,
+        "scratch_tokens": 544,
+        "plovane_tokens": 544,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 9825,
+        "plovane_priced": 10236,
+        "scratch_tokens": 1965,
+        "plovane_tokens": 2184,
+        "saved_priced_pct": -4.2
+      },
+      "writing code": {
+        "steps": 115,
+        "scratch_priced": 1957380,
+        "plovane_priced": 2161159,
+        "scratch_tokens": 834540,
+        "plovane_tokens": 1052231,
+        "saved_priced_pct": -10.4
+      },
+      "build total": {
+        "steps": 154,
+        "scratch_priced": 1969925,
+        "plovane_priced": 2174115,
+        "scratch_tokens": 837049,
+        "plovane_tokens": 1054959,
+        "saved_priced_pct": -10.4
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 136235,
+        "plovane_priced": 123710,
+        "scratch_tokens": 104899,
+        "plovane_tokens": 100150,
+        "saved_priced_pct": 9.2
+      },
+      "everything": {
+        "steps": 184,
+        "scratch_priced": 2106160,
+        "plovane_priced": 2297825,
+        "scratch_tokens": 941948,
+        "plovane_tokens": 1155109,
+        "saved_priced_pct": -9.1
+      }
+    },
+    {
+      "name": "events-bookstore-fleet-large-ja1-real",
+      "language": "javascript",
+      "size": "large",
+      "files": 152,
+      "lines": 25598,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2270,
+        "plovane_priced": 2270,
+        "scratch_tokens": 454,
+        "plovane_tokens": 454,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 10985,
+        "plovane_priced": 11393,
+        "scratch_tokens": 2197,
+        "plovane_tokens": 2413,
+        "saved_priced_pct": -3.7
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 1649971,
+        "plovane_priced": 1763219,
+        "scratch_tokens": 739019,
+        "plovane_tokens": 867067,
+        "saved_priced_pct": -6.9
+      },
+      "build total": {
+        "steps": 152,
+        "scratch_priced": 1663226,
+        "plovane_priced": 1776882,
+        "scratch_tokens": 741670,
+        "plovane_tokens": 869934,
+        "saved_priced_pct": -6.8
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 148258,
+        "plovane_priced": 91640,
+        "scratch_tokens": 119066,
+        "plovane_tokens": 69964,
+        "saved_priced_pct": 38.2
+      },
+      "everything": {
+        "steps": 182,
+        "scratch_priced": 1811484,
+        "plovane_priced": 1868522,
+        "scratch_tokens": 860736,
+        "plovane_tokens": 939898,
+        "saved_priced_pct": -3.1
+      }
+    },
+    {
+      "name": "events-clinic-bookstore-large-ja2-real",
+      "language": "javascript",
+      "size": "large",
+      "files": 150,
+      "lines": 37619,
+      "configs": {
+        "steps": 4,
+        "scratch_priced": 2270,
+        "plovane_priced": 2270,
+        "scratch_tokens": 454,
+        "plovane_tokens": 454,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 9740,
+        "plovane_priced": 9740,
+        "scratch_tokens": 1948,
+        "plovane_tokens": 1948,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 2254837,
+        "plovane_priced": 2431592,
+        "scratch_tokens": 923549,
+        "plovane_tokens": 1115548,
+        "saved_priced_pct": -7.8
+      },
+      "build total": {
+        "steps": 150,
+        "scratch_priced": 2266847,
+        "plovane_priced": 2443602,
+        "scratch_tokens": 925951,
+        "plovane_tokens": 1117950,
+        "saved_priced_pct": -7.8
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 139999,
+        "plovane_priced": 61073,
+        "scratch_tokens": 112859,
+        "plovane_tokens": 41281,
+        "saved_priced_pct": 56.4
+      },
+      "everything": {
+        "steps": 180,
+        "scratch_priced": 2406846,
+        "plovane_priced": 2504675,
+        "scratch_tokens": 1038810,
+        "plovane_tokens": 1159231,
+        "saved_priced_pct": -4.1
+      }
+    },
+    {
+      "name": "fleet-clinic-bookstore-large-ty1-real",
+      "language": "typescript",
+      "size": "large",
+      "files": 153,
+      "lines": 39179,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2850,
+        "plovane_priced": 2850,
+        "scratch_tokens": 570,
+        "plovane_tokens": 570,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 35,
+        "scratch_priced": 11675,
+        "plovane_priced": 12083,
+        "scratch_tokens": 2335,
+        "plovane_tokens": 2551,
+        "saved_priced_pct": -3.5
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 2517199,
+        "plovane_priced": 2702214,
+        "scratch_tokens": 1068827,
+        "plovane_tokens": 1268790,
+        "saved_priced_pct": -7.4
+      },
+      "build total": {
+        "steps": 153,
+        "scratch_priced": 2531724,
+        "plovane_priced": 2717147,
+        "scratch_tokens": 1071732,
+        "plovane_tokens": 1271911,
+        "saved_priced_pct": -7.3
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 180282,
+        "plovane_priced": 168090,
+        "scratch_tokens": 146574,
+        "plovane_tokens": 141882,
+        "saved_priced_pct": 6.8
+      },
+      "everything": {
+        "steps": 183,
+        "scratch_priced": 2712006,
+        "plovane_priced": 2885237,
+        "scratch_tokens": 1218306,
+        "plovane_tokens": 1413793,
+        "saved_priced_pct": -6.4
+      }
+    },
+    {
+      "name": "bookstore-clinic-events-large-ty2-real",
+      "language": "typescript",
+      "size": "large",
+      "files": 151,
+      "lines": 43733,
+      "configs": {
+        "steps": 5,
+        "scratch_priced": 2840,
+        "plovane_priced": 2840,
+        "scratch_tokens": 568,
+        "plovane_tokens": 568,
+        "saved_priced_pct": 0.0
+      },
+      "helpers": {
+        "steps": 33,
+        "scratch_priced": 10390,
+        "plovane_priced": 10390,
+        "scratch_tokens": 2078,
+        "plovane_tokens": 2078,
+        "saved_priced_pct": 0.0
+      },
+      "writing code": {
+        "steps": 113,
+        "scratch_priced": 2762957,
+        "plovane_priced": 2972109,
+        "scratch_tokens": 1145713,
+        "plovane_tokens": 1368777,
+        "saved_priced_pct": -7.6
+      },
+      "build total": {
+        "steps": 151,
+        "scratch_priced": 2776187,
+        "plovane_priced": 2985339,
+        "scratch_tokens": 1148359,
+        "plovane_tokens": 1371423,
+        "saved_priced_pct": -7.5
+      },
+      "maintenance": {
+        "steps": 30,
+        "scratch_priced": 274337,
+        "plovane_priced": 269963,
+        "scratch_tokens": 229849,
+        "plovane_tokens": 233575,
+        "saved_priced_pct": 1.6
+      },
+      "everything": {
+        "steps": 181,
+        "scratch_priced": 3050524,
+        "plovane_priced": 3255302,
+        "scratch_tokens": 1378208,
+        "plovane_tokens": 1604998,
+        "saved_priced_pct": -6.7
+      }
+    }
+  ],
+  "by_size": {
+    "large": {
+      "projects": 6,
+      "mean_lines": 36491,
+      "configs": 0.0,
+      "helpers": -2.6,
+      "writing code": -8.5,
+      "build total": -8.4,
+      "maintenance": 15.4,
+      "everything": -6.8
+    },
+    "medium": {
+      "projects": 6,
+      "mean_lines": 11173,
+      "configs": 0.0,
+      "helpers": -1.3,
+      "writing code": -8.1,
+      "build total": -7.9,
+      "maintenance": 14.4,
+      "everything": -2.9
+    },
+    "small": {
+      "projects": 6,
+      "mean_lines": 5504,
+      "configs": 0.0,
+      "helpers": -1.9,
+      "writing code": -7.8,
+      "build total": -7.5,
+      "maintenance": 12.7,
+      "everything": 0.4
+    }
+  },
+  "by_language": {
+    "javascript": {
+      "projects": 6,
+      "mean_lines": 16137,
+      "configs": 0.0,
+      "helpers": -1.3,
+      "writing code": -7.3,
+      "build total": -7.2,
+      "maintenance": 26.8,
+      "everything": -1.6
+    },
+    "python": {
+      "projects": 6,
+      "mean_lines": 17724,
+      "configs": 0.0,
+      "helpers": -3.3,
+      "writing code": -10.0,
+      "build total": -9.8,
+      "maintenance": 6.9,
+      "everything": -4.6
+    },
+    "typescript": {
+      "projects": 6,
+      "mean_lines": 19308,
+      "configs": 0.0,
+      "helpers": -1.2,
+      "writing code": -7.0,
+      "build total": -6.9,
+      "maintenance": 8.8,
+      "everything": -3.0
+    }
+  },
+  "overall": {
+    "configs": 0.0,
+    "helpers": -1.9,
+    "writing code": -8.1,
+    "build total": -8.0,
+    "maintenance": 14.2,
+    "everything": -3.1
+  },
+  "overall_pooled": {
+    "configs": 0.0,
+    "helpers": -1.9,
+    "writing code": -8.3,
+    "build total": -8.2,
+    "maintenance": 11.4,
+    "everything": -5.1
+  },
+  "helper_reuse": {
+    "searched": 8,
+    "top_strong": 0,
+    "top_passes_tests": 0,
+    "strong_and_passes": 0,
+    "strong_but_fails": 0,
+    "any_top3_passes": 0,
+    "advice_use": 0,
+    "advice_use_passes": 0,
+    "advice_check": 0,
+    "advice_check_passes": 0,
+    "advice_write": 8
+  },
+  "helper_reuse_distinct": [
+    {
+      "helper": "parse_csv_line",
+      "language": "javascript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_csv_line",
+      "language": "python",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    },
+    {
+      "helper": "parse_csv_line",
+      "language": "typescript",
+      "top": null,
+      "fit": null,
+      "any_top3_passes": false,
+      "advice": "write"
+    }
+  ]
+}

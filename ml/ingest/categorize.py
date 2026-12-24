@@ -70,6 +70,8 @@ def name_words(name: str) -> set[str]:
 def categorize(name: str, language: str, path: str = "", description: str | None = None) -> str:
     if language in ("css", "scss"):
         return "styling-layout"
+    if language in ("yaml", "toml", "dockerfile"):
+        return "build-tooling"  # CI workflows, Dockerfiles, compose and project config
     words = name_words(name)
     segments = {s.lower() for s in re.split(r"[/\\._-]", path or "") if s}
     text = set(re.findall(r"[a-z]+", (description or "").lower()))

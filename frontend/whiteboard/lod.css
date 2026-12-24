@@ -1,0 +1,46 @@
+/*
+Input: Classes set by lod.js from the camera's zoom
+Output: Text under 11px on screen is hidden: a card shows all its text or only its title (as big as fits, never under 11px); a preview tile shows its text, its title, or goes (its card counts it)
+Changed by: Claude Code
+Date: 2026-12-22
+*/
+#blocks .lod-hide, #connections .lod-hide { display:none !important; }
+
+/* Title only: everything but the name goes, and the name grows to fill the card (or its title band). */
+#blocks .nest-card.lod-title > *:not(header) { display:none; }
+#blocks .nest-card.lod-title > header { flex:1 1 auto; flex-wrap:nowrap; align-items:center; justify-content:center; padding:0 .35em; overflow:hidden; }
+#blocks .nest-card.lod-title > header > *:not(.nest-name) { display:none; }
+/* A card with its own title band (cards with previews) lets a two-line title grow out of the band rather than be cut. */
+#blocks .nest-card.lod-title > header[style*="height"] { height:auto !important; overflow:visible; padding-top:.3em; }
+/* A card's title never goes: it fills the card, on up to two lines, and is never drawn under 11px on screen (ellipsis last). */
+#blocks .nest-card.lod-title .nest-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:max(var(--lod-fs), calc(11.5px / var(--z, 1))) !important; line-height:1.15; max-width:100%; white-space:normal; overflow:hidden; text-overflow:ellipsis; text-align:center; overflow-wrap:normal; word-break:normal; }
+#blocks .nest-card.lod-title .nest-name i { display:none; }
+#blocks .nest-tile.lod-title > *:not(b) { display:none; }
+#blocks .nest-tile.lod-title { align-items:center; padding:0 .3em; }
+#blocks .nest-tile.lod-title > b { font-size:var(--lod-fs); opacity:1; max-width:100%; }
+#blocks .nest-tile.lod-title > b :is(.lang-icon, .kind-icon) { display:none; }
+#blocks .nest-tile.lod-full > b, #blocks .nest-tile.lod-full > small { opacity:1; }
+
+/* A preview tile too small for even its title is hidden; its card says how many it holds instead. */
+#blocks .nest-tile.lod-block, #blocks .nest-tile.lod-gone { display:none !important; }
+#blocks .nest-card.lod-collapsed::after { content:attr(data-lod-count) " inside"; position:absolute; left:0; right:0; top:55%; text-align:center; font-family:var(--font-ui); font-size:calc(12px / var(--z, 1)); color:var(--muted); pointer-events:none; }
+#blocks .lod-block > * { display:none !important; }
+#blocks .nest-card.lod-block { background:color-mix(in srgb, var(--accent) 9%, #fff); }
+#blocks .nest-card.folder-card.lod-block { background:color-mix(in srgb, #f3a95f 20%, #fff); }
+body[data-theme="dark"] #blocks .nest-card.lod-block { background:#2c2f3a; }
+
+/* A card never shows only its name: in title-only mode its one-line summary stays under the name, at a readable size
+   (whiteboard.js adds .nest-sum to cards that have a summary; in full mode the header's small print shows it instead).
+   A long word wraps at its camel-case/underscore breaks (sections.js wordBreaks), else anywhere: never past the card. */
+#blocks .nest-card > header > .nest-sum { display:none; }
+#blocks .nest-card.lod-title > header:has(.nest-sum) { flex-direction:column; gap:.25em; }
+#blocks .nest-card.lod-title > header > .nest-sum { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:center; color:var(--muted); font-family:var(--font-ui); font-weight:400; line-height:1.25; font-size:max(.42em, calc(11px / var(--z, 1))); }
+
+/* A short function card (whiteboard.js compactCells) keeps its title near its normal size: it has two summary lines to show. */
+#blocks .nest-card.fn-leaf.lod-title .nest-name { font-size:max(min(var(--lod-fs), 1.2em), calc(11.5px / var(--z, 1))) !important; }
+/* ...and its summary may run to four lines: a function card is mostly empty below two, so cutting there hid half the sentence. */
+#blocks .nest-card.fn-leaf.lod-title > header > .nest-sum { -webkit-line-clamp:4; }
+
+/* A section's or frame's title too small to read grows inside its header band (up to 1.6x, lod.js headerLevel) to at
+   least 11.5px on screen; smaller still, lod-hide takes it away. */
+#blocks .wb-section > header > b.lod-grow, #blocks .nest-frame > header > b.lod-grow { font-size:min(1.6em, max(1em, calc(11.5px / var(--z, 1)))); white-space:nowrap; }

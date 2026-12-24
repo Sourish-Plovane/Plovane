@@ -169,21 +169,18 @@ def test_new_signal_makes_the_ai_add_an_overlay(tmp_path: Path, monkeypatch: pyt
 
 # Input: tmp_path (Path)
 # Output: None
-# Processing: A rule overlay is written to the .plo file, comes back when the project is reopened, and matches the schema.
+# Processing: A rule overlay is written to the .plo file as if-rules, and comes back when the project is reopened.
 # Changed by: Claude Code
-# Date: 2026-11-25
+# Date: 2026-12-14
 def test_rule_overlay_travels_in_the_plo_file(tmp_path: Path) -> None:
     from backend.whiteboard.engine import Workspace
 
     ws = shop(tmp_path)
     assert ws.command(f"/overlay rule failing_calls --data '{json.dumps(FAILING)}'")["ok"]
-    assert "/overlay put failing_calls" in (tmp_path / "whiteboard.plo").read_text()
+    text = (tmp_path / "whiteboard.plo").read_text()
+    assert '\noverlay failing_calls "' in text and "  on arrow if " in text
     again = Workspace(tmp_path)
-    assert again.board.overlays["failing_calls"]["rules"] == ws.board.overlays["failing_calls"]["rules"]
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((Path(__file__).resolve().parents[3] / "spec" / "whiteboard" / "plo-v1.schema.json").read_text())
-    validator = jsonschema.Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/overlay"})
-    assert [e.message for e in validator.iter_errors(ws.board.overlays["failing_calls"])] == []
+    assert again.board.overlays["failing_calls"] == ws.board.overlays["failing_calls"]
 
 
 # Input: none

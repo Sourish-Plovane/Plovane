@@ -265,7 +265,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
 .dc-head b { color:var(--ink); font-size:11.5px; }
 .dc-head span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dc-head .dc-avatar { width:18px; height:18px; font-size:7.5px; }
-.dc-head code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10px; padding:0 3px; border-radius:3px; background:#20242c0d; color:#5d6370; }
+.dc-head code { font-family:var(--font-mono); font-size:10px; padding:0 3px; border-radius:3px; background:#20242c0d; color:#5d6370; }
 .dc-head button { border:0; background:none; padding:0 0 0 4px; font-size:10.5px; font-weight:600; color:var(--accent); }
 .dc-log {
     flex:1;
@@ -353,7 +353,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
 }
 .chat-msg code,
 .chat-tool code {
-    font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family:var(--font-mono);
     font-size:11px;
 }
 .chat-msg code { padding:0 3px; border-radius:3px; background:#20242c12; }
@@ -365,7 +365,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
     padding:6px 8px;
     border-radius:6px;
     background:#20242c0a;
-    font:10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font:10.5px/1.5 var(--font-mono);
     white-space:pre-wrap;
     color:#4c5260;
 }
@@ -526,3 +526,58 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 .chat-agent .dc-md pre { overflow:auto; max-width:100%; }
 .chat-agent .dc-md table { border-collapse:collapse; font-size:12px; }
 .chat-agent .dc-md th, .chat-agent .dc-md td { border:1px solid var(--border, #ddd); padding:2px 6px; }
+
+/* Autopilot: the switch in the bar, and Atlas's job card in the log (agent-chat.js, backend/whiteboard/autopilot.py). */
+.dc-autopilot { border-radius:999px; }
+.dc-autopilot.on, .dc-actions .dc-autopilot.on, .dc-actions .dc-autopilot.on:hover { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.dc-actions .dc-autopilot.on:hover { background:#4c3cc9; }
+/* With Autopilot on, the prompt says so: Atlas plans the work and the agents build it. */
+.dc-to.dc-to-pilot { background:#5b4bdb; color:#fff; border-color:#5b4bdb; }
+.dc-to.dc-to-pilot .dc-av { box-shadow:0 0 0 2px #fff6; }
+.ap-card { margin:6px 0; padding:8px 10px; border:1px solid var(--line); border-left:3px solid #5b4bdb; border-radius:8px; background:#fbfbfe; font-size:11.5px; }
+.ap-card header { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
+.ap-card header span { color:var(--muted); font-size:10.5px; }
+.ap-card header button { margin-left:auto; font-size:10.5px; }
+.ap-card.ap-needs_you { border-left-color:#d98a00; }
+.ap-card.ap-failed { border-left-color:#c8402f; }
+.ap-card.ap-done { border-left-color:#2f9e5b; }
+.ap-task { color:var(--ink); margin-bottom:4px; }
+.ap-workers { list-style:none; margin:0 0 4px; padding:0; display:grid; gap:3px; }
+.ap-workers li { display:grid; grid-template-columns:auto auto 1fr; gap:2px 8px; align-items:baseline; }
+.ap-workers li small { grid-column:1 / -1; color:var(--muted); }
+.ap-workers li span { color:var(--muted); font-size:10.5px; }
+.ap-working span { color:#5b4bdb !important; }
+.ap-done span { color:#2f9e5b !important; }
+.ap-blocked span { color:#d98a00 !important; }
+.ap-card p { margin:3px 0; }
+.ap-ask { margin-top:5px; padding:6px 8px; border-radius:6px; background:#fff6e5; color:#7a4d00; }
+.ap-ask small { display:block; color:#9a7a40; }
+
+/* -- One line while you work on the board (agent-chat.js slimSync) -------------
+   body.dock-auto: the board keeps the whole height down to a one-line prompt bar; the full panel
+   (chat, status, tools) opens over the bottom of the board while you type or a reply arrives, so the
+   board never jumps. body.dock-slim: shrunk to the bar. Typing is still one click or "/" away. */
+:root { --dock-slim:46px; }
+body.dock-auto .workspace { height:calc(100vh - var(--topbar-h, 58px) - var(--dock-slim)); }
+body.dock-auto .prompt-dock { z-index:45; margin-top:calc(var(--dock-slim) - var(--prompt-height)); transition:margin-top .16s ease, height .16s ease; }
+body.dock-auto .prompt-dock.has-chat { margin-top:calc(var(--dock-slim) - var(--prompt-height) - var(--chat-h)); }
+body.dock-auto:not(.dock-slim) .prompt-dock { box-shadow:0 -10px 30px #20242c14; }
+body.dock-slim .prompt-dock,
+body.dock-slim .prompt-dock.has-chat { height:var(--dock-slim); margin-top:0; padding-top:5px; padding-bottom:5px; overflow:hidden; }
+body.dock-slim .prompt-dock .dock-chat,
+body.dock-slim .prompt-dock .prompt-top,
+body.dock-slim .prompt-dock .prompt-footer,
+body.dock-slim .prompt-dock .cli-panel,
+body.dock-slim .prompt-dock .bottom-resize,
+body.dock-slim .prompt-dock .corner-resize,
+body.dock-slim .prompt-dock .autocomplete { display:none; }
+body.dock-slim .prompt-box { height:36px; padding:4px 6px 4px 10px; align-items:center; box-shadow:none; }
+body.dock-slim .prompt-box textarea { height:20px !important; line-height:20px; overflow:hidden; white-space:nowrap; }
+body.dock-slim .prompt-box .attach-btn,
+body.dock-slim .prompt-box .send-btn { margin-top:0; }
+body.dock-slim .prompt-box .send-btn { height:27px; width:27px; font-size:15px; }
+.dock-wake { display:none; border:0; background:transparent; color:#9399a4; font-size:13px; padding:2px 6px; cursor:pointer; }
+.dock-wake:hover { color:var(--ink); }
+body.dock-slim .dock-wake { display:inline-block; }
+.prompt-meta .dock-pin { border:0; background:transparent; color:var(--muted, #8a909b); font:inherit; font-size:10px; padding:0 4px; white-space:nowrap; cursor:pointer; }
+.prompt-meta .dock-pin:hover { color:var(--ink); }

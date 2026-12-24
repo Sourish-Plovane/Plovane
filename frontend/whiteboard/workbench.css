@@ -97,7 +97,7 @@ body.wb-has-tabs .workbench { top:40px; }
 .wb-notice button { padding:5px 10px; border:1px solid #e9c97f; border-radius:7px; background:#fff; color:#7a5410; font-size:12px; }
 
 /* Editor: a transparent textarea over the coloured code, both with exactly the same metrics. */
-.wb-editor { flex:1; min-height:0; display:flex; font:13px/var(--wb-line) 'SF Mono', ui-monospace, Menlo, Consolas, monospace; }
+.wb-editor { flex:1; min-height:0; display:flex; font:13px/var(--wb-line) var(--font-mono); }
 .wb-gutter {
     flex:none;
     width:58px;

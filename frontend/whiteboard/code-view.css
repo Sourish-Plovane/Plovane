@@ -1,9 +1,10 @@
 /*
 Input: File details, code blocks, and whiteboard theme styles
 Output: Styled semantic code view and file detail panel
-Processing: Defines the layout and colors for code shown on the canvas
-Changed by: Aarav
-Date: 2026-11-14
+Processing: Defines the layout and colors for code shown on the canvas and for the code reader (folds, sticky
+  function header, jump list); syntax colours keep at least 4.5:1 contrast
+Changed by: Claude Code
+Date: 2026-12-22
 */
 
 /* Code view (issue #64): a file's plain-English blocks and code on the canvas, and the code panel. */
@@ -46,6 +47,9 @@ Date: 2026-11-14
     color:var(--accent);
     flex:none;
 }
+/* The language badge ("Py", "JS") in the reader's header: the colour of the file's card icon, text readable at 13px. */
+.fd-file-icon.badge { background:var(--c, #e4e4ea); color:#20242c; font:800 13px/1 var(--font-ui, system-ui); letter-spacing:-.02em; }
+body[data-theme="dark"] .fd-file-icon.badge { color:#15171c; }
 .fd-title {
     display:flex;
     flex-direction:column;
@@ -53,7 +57,7 @@ Date: 2026-11-14
     flex:1;
 }
 .fd-title b {
-    font-family:Manrope,sans-serif;
+    font-family:var(--font-ui);
     font-size:16px;
     letter-spacing:-.2px;
 }
@@ -191,7 +195,7 @@ Date: 2026-11-14
 }
 .fd-loading { padding:40px; text-align:center; color:var(--fd-muted); }
 .fd-code-grid {
-    font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+    font-family:var(--font-mono);
     font-size:12px;
     line-height:1.65;
 }
@@ -220,7 +224,7 @@ Date: 2026-11-14
     gap:6px;
     align-items:flex-start;
     padding:1px 12px 1px 0;
-    font-family:'DM Sans',sans-serif;
+    font-family:var(--font-ui);
     font-size:11px;
     line-height:1.4;
     color:#6a5bd6;
@@ -239,10 +243,10 @@ Date: 2026-11-14
     font-style:normal;
     font-weight:700;
 }
-.tk-kw { color:#7357e8; font-weight:500; }
-.tk-str { color:#1d8a5f; }
-.tk-num { color:#c2620a; }
-.tk-cm { color:#9aa1ad; font-style:italic; }
+.tk-kw { color:#6145d6; font-weight:500; }
+.tk-str { color:#17754f; }
+.tk-num { color:#a5520a; }
+.tk-cm { color:#646b78; font-style:italic; }
 .tk-fn { color:#2563c9; }
 
 /* Code panel */
@@ -250,11 +254,11 @@ Date: 2026-11-14
     --fd-bg:#fff;
     --fd-line:#e8eaf0;
     --fd-ink:#20242c;
-    --fd-muted:#8a919d;
+    --fd-muted:#5f6672; /* 5.8:1 on white, 4.8:1 on the jump list's current row (#8a919d was 3.2:1) */
     --fd-band:#f6f4ff;
     --fd-band-2:#fbfaff;
     position:absolute;
-    z-index:6;
+    z-index:75; /* above the Atlas invite (z 70), which covered the file name of the Plain English panel */
     top:56px;
     right:12px;
     bottom:12px;
@@ -337,7 +341,7 @@ body[data-theme="dark"] .cp-tabs { background:#1b1d23; }
 body[data-theme="dark"] .tk-kw { color:#a996ff; }
 body[data-theme="dark"] .tk-str { color:#5fcf9a; }
 body[data-theme="dark"] .tk-num { color:#f0a35a; }
-body[data-theme="dark"] .tk-cm { color:#6b7280; }
+body[data-theme="dark"] .tk-cm { color:#9ca3af; }
 body[data-theme="dark"] .tk-fn { color:#7fb0ff; }
 
 /* An open folder: its children are drawn inside it, so it keeps only its title bar and outline. */
@@ -353,7 +357,7 @@ body[data-theme="dark"] .block-node.is-frame { box-shadow:0 0 0 1px #3a3654, 0 1
 /* Editor (#65): a transparent textarea over the coloured code. Both use exactly the same metrics. */
 .cp-body.edit { padding:0; }
 .cp-editor {
-    --ed-font:12.5px/1.7 'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+    --ed-font:12.5px/1.7 var(--font-mono);
     display:flex;
     min-height:100%;
 }
@@ -483,3 +487,182 @@ body[data-theme="dark"] .qo-input, body[data-theme="dark"] .qo-foot { border-col
 body[data-theme="dark"] .qo-row.active, body[data-theme="dark"] .qo-row:hover { background:#2b2840; }
 body[data-theme="dark"] .cp-gutter { color:#5c6270; }
 body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; color:#f0cf8a; }
+
+/* Reader (code panel, Code tab): fills the canvas area so nothing on the board floats over the code.
+   Calm on purpose: system fonts, 13px code, muted labels, no colour beyond the syntax tokens. */
+.code-panel.reading {
+    --cv-mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --cv-ui:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --cv-line:1.62;
+    --cv-gutter:52px;
+    --cv-soft:#f6f7f9;
+    --cv-label:#4b5260;
+    inset:0;
+    width:auto;
+    z-index:75; /* above the board's floating chips and the Atlas invite (z 70) */
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    font-family:var(--cv-ui);
+    animation:none;
+}
+.code-panel.reading .cp-head { padding:10px 18px; }
+.code-panel.reading .cp-tools { padding:8px 18px; }
+/* Wide screens: the tabs and buttons move up beside the title, one header row instead of two (48px more code:
+   about two more lines at 1280 x 720). The close button stays at the right end of the row. */
+@media (min-width:1240px) { /* narrower, the centred "Working…" toast would sit on the tabs */
+    .code-panel.reading { --cp-head-h:56px; }
+    .code-panel.reading .cp-head { box-sizing:border-box; height:var(--cp-head-h); }
+    .code-panel.reading .cp-head .fd-title { flex:0 1 auto; max-width:calc(100% - 560px); }
+    .code-panel.reading .cp-head .cp-close { margin-left:auto; }
+    .code-panel.reading .cp-tools { position:absolute; top:0; right:60px; height:var(--cp-head-h); box-sizing:border-box; padding:0; border:0; max-width:calc(100% - 340px); }
+    .code-panel.reading .cp-tools .cp-spacer { flex:0 0 12px; }
+}
+.cp-body.code:has(.cv-reader) { padding:0; overflow:hidden; display:flex; }
+.cv-reader { flex:1; display:grid; grid-template-columns:220px minmax(0, 1fr); min-height:0; }
+.cv-reader.no-outline { grid-template-columns:minmax(0, 1fr); }
+.cv-reader { position:relative; }
+
+/* Find in file (⌘F): top right of the code, over the sticky header */
+.cv-find {
+    /* 28px tall at top 3px: it sits inside the 34px sticky header, never over the matched line just under it */
+    position:absolute; top:3px; right:18px; z-index:4; display:flex; align-items:center; gap:2px; box-sizing:border-box; height:28px;
+    padding:2px 2px 2px 8px; border:1px solid var(--fd-line); border-radius:8px; background:var(--fd-bg);
+    box-shadow:0 6px 20px #26324a1f; font:12px/1.4 var(--cv-ui);
+}
+.cv-find[hidden] { display:none; }
+.cv-find-input { width:200px; border:0; outline:none; background:transparent; color:var(--fd-ink); font:13px/1.4 var(--cv-mono); }
+.cv-find-count { min-width:64px; color:var(--fd-muted); font-size:11.5px; text-align:right; font-variant-numeric:tabular-nums; }
+.cv-find-btn { width:22px; height:22px; border:0; border-radius:5px; background:transparent; color:var(--cv-label); font:13px/1 var(--cv-ui); cursor:pointer; }
+.cv-find-btn:hover { background:var(--cv-soft); color:var(--fd-ink); }
+
+/* Jump list */
+.cv-outline { position:relative; overflow:auto; padding:10px 8px 24px; border-right:1px solid var(--fd-line); background:var(--cv-soft); }
+.cv-outline-title { padding:4px 8px 8px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--cv-label); }
+.cv-outline-title span { font-weight:500; color:var(--fd-muted); }
+.cv-jump {
+    display:flex; align-items:center; gap:7px; width:100%;
+    padding:4px 8px 4px calc(8px + var(--d, 0) * 14px);
+    border:0; border-radius:6px; background:transparent; color:var(--fd-ink);
+    font:13px/1.35 var(--cv-ui); text-align:left; cursor:pointer;
+}
+.cv-jump:hover { background:#eceef2; }
+.cv-jump.current { background:#e6e8ee; font-weight:600; }
+.cv-jumps { position:relative; }
+.cv-jumps-window { position:absolute; top:0; left:0; right:0; }
+.cv-jump { height:26px; box-sizing:border-box; } /* fixed: the list draws only the entries in view (JUMP_H in code-view.js) */
+.cv-jump .cv-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cv-jump small { color:var(--fd-muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.cv-kind {
+    flex:none; width:17px; height:17px; display:inline-grid; place-items:center; border-radius:4px;
+    font:600 11px/1 var(--cv-mono); font-style:normal; color:var(--cv-label); background:#e3e6ec;
+}
+.cv-kind.class { background:#e4e1f3; color:#4b3fa6; }
+.cv-kind.interface { background:#dcf0ee; color:#1f6b63; }
+.cv-kind.enum { background:#f6ead4; color:#7a4e0c; }
+.cv-kind.namespace { background:transparent; color:var(--cv-label); box-shadow:inset 0 0 0 1px #c9cdd6; }
+.cv-kind.type { background:#e3efdc; color:#3b6526; }
+
+/* Code */
+.cv-scroll { position:relative; overflow:auto; min-height:0; padding-bottom:40vh; scroll-padding-top:44px; overflow-anchor:none; }
+.cv-scroll:focus { outline:none; }
+.cv-sticky {
+    position:sticky; top:0; left:0; z-index:2; box-sizing:border-box; width:var(--cv-vw, 100%);
+    display:flex; align-items:center; gap:7px; min-height:34px;
+    padding:6px 18px 6px calc(var(--cv-gutter) + 6px);
+    background:var(--fd-bg);
+    border-bottom:1px solid transparent;
+    font-size:13px; color:var(--fd-ink); white-space:nowrap; overflow:hidden;
+}
+.cv-sticky.scrolled { border-bottom-color:var(--fd-line); }
+.cv-sticky b { font-family:var(--cv-mono); font-weight:600; font-size:13px; }
+.cv-sticky .cv-sep { color:var(--fd-muted); }
+.cv-sticky .cv-where { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.cv-sticky .cv-block-name { color:var(--cv-label); }
+.cv-sticky .cv-range, .cv-sticky .cv-file + .cv-range { margin-left:auto; padding-left:12px; color:var(--fd-muted); font-size:12px; }
+.cv-sticky .cv-file { font-weight:600; }
+/* Only the rows in view are in the page (code-view.js renderWindow): .cv-code is as tall as the whole file and
+   .cv-window, moved down to the first drawn row, holds them. Every row has a fixed height (ROW_H in code-view.js):
+   a line is 21px (31px for a top-level def with space above), so lines don't wrap and the code scrolls sideways,
+   the line numbers staying put. */
+.cv-code { position:relative; font:13px/21px var(--cv-mono); color:var(--fd-ink); }
+.cv-window { position:absolute; top:0; left:0; right:0; }
+.cv-line { display:grid; grid-template-columns:var(--cv-gutter) minmax(0, 1fr); box-sizing:border-box; overflow:clip; } /* clip, not hidden: hidden would stop the number column sticking */
+.cv-line .cv-ln {
+    position:sticky; left:0; z-index:1; padding-right:14px; text-align:right; color:#69707c; background:var(--fd-bg);
+    font-size:12px; user-select:none; font-variant-numeric:tabular-nums;
+}
+.cv-line code { font:inherit; white-space:pre; tab-size:4; padding-left:calc(var(--i, 0) * 1ch); padding-right:18px; }
+.cv-line:hover, .cv-line:hover .cv-ln { background:#f7f8fa; }
+.cv-line.cv-hit, .cv-line.cv-hit .cv-ln { background:#fff4c2; }
+/* Find matches in the drawn lines; the current line's are stronger */
+.cv-match { background:#fde68a; color:inherit; border-radius:2px; box-shadow:0 0 0 1px #fde68a; }
+.cv-hit .cv-match { background:#f5b938; box-shadow:0 0 0 1px #f5b938; }
+/* The function a card opened the reader at: a soft band and an accent bar beside its line numbers */
+.cv-line.cv-target, .cv-line.cv-target .cv-ln { background:#f6f4ff; }
+.cv-line.cv-target .cv-ln { box-shadow:inset 3px 0 0 var(--accent, #7357e8); }
+.cv-line.cv-target.cv-hit, .cv-line.cv-target.cv-hit .cv-ln { background:#fff4c2; }
+.cv-more {
+    margin-left:8px; padding:1px 8px; border:1px solid var(--fd-line); border-radius:6px; background:var(--cv-soft);
+    color:var(--cv-label); font:500 12px/1.5 var(--cv-ui); text-indent:0; white-space:nowrap; cursor:pointer;
+}
+.cv-more:hover { color:var(--fd-ink); border-color:#c9cdd6; }
+.cv-more:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.cv-line.cv-gap { padding-top:10px; }
+.cv-line.cv-def.depth-0 .cv-ln { color:var(--fd-ink); }
+.cv-flash { animation:cv-flash 1.2s ease-out; }
+@keyframes cv-flash { from { background:#eef0ff; } to { background:transparent; } }
+
+/* Folds: the import block and the labelled blocks of long functions. A fold's head is one fixed-height row
+   (.cv-row) whose button spans the view (--cv-vw) and stays put when the code scrolls sideways. */
+.cv-row { display:flow-root; box-sizing:border-box; overflow:clip; }
+.cv-row > .cv-fold-head { position:sticky; left:0; box-sizing:border-box; width:var(--cv-vw, 100%); }
+.cv-fold-head {
+    display:flex; align-items:baseline; gap:6px; width:100%;
+    margin:6px 0 2px; padding:3px 18px 3px calc(var(--cv-gutter) + var(--i, 0) * 1ch);
+    border:0; background:transparent; color:var(--cv-label); text-align:left; cursor:pointer;
+    font:12.5px/1.5 var(--cv-ui);
+}
+.cv-fold-head b { font-weight:600; color:var(--fd-ink); }
+.cv-fold-head .cv-sub, .cv-fold-head .cv-range { color:var(--fd-muted); }
+.cv-fold-head .cv-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--cv-mono); font-size:12px; color:var(--fd-muted); }
+.cv-fold-head .cv-range { margin-left:auto; font-size:11.5px; font-variant-numeric:tabular-nums; }
+.cv-fold-head:hover b { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
+.cv-fold-head:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:4px; }
+.cv-chev { display:inline-block; width:10px; color:var(--fd-muted); transition:transform .12s; transform:rotate(0deg); }
+.cv-fold.open > .cv-fold-head .cv-chev { transform:rotate(90deg); }
+.cv-fold.block > .cv-fold-head { border-top:1px dashed var(--fd-line); padding-top:6px; }
+.cv-fold.imports > .cv-fold-head, .cv-fold.about > .cv-fold-head { margin:4px 0 6px; padding-top:6px; padding-bottom:6px; background:var(--cv-soft); border-block:1px solid var(--fd-line); }
+.cv-fold.imports.open > .cv-fold-head { margin-bottom:2px; }
+
+@media (max-width:900px) { .cv-reader { grid-template-columns:minmax(0, 1fr); } .cv-outline { display:none; } }
+@media (prefers-reduced-motion:reduce) { .cv-chev { transition:none; } .cv-flash { animation:none; } }
+
+body[data-theme="dark"] .code-panel.reading { --cv-soft:#1d2027; --cv-label:#b5bac6; }
+body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover, body[data-theme="dark"] .cv-line:hover .cv-ln { background:#2a2e37; }
+body[data-theme="dark"] .cv-line.cv-hit, body[data-theme="dark"] .cv-line.cv-hit .cv-ln { background:#4a4120; }
+body[data-theme="dark"] .cv-line.cv-target, body[data-theme="dark"] .cv-line.cv-target .cv-ln { background:#29273a; }
+body[data-theme="dark"] .cv-match { background:#7a5d12; box-shadow:0 0 0 1px #7a5d12; }
+body[data-theme="dark"] .cv-hit .cv-match { background:#b07d0c; box-shadow:0 0 0 1px #b07d0c; }
+body[data-theme="dark"] .cv-jump.current { background:#323743; }
+body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
+body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }
+body[data-theme="dark"] .cv-kind.interface { background:#24403d; color:#a8e2da; }
+body[data-theme="dark"] .cv-kind.enum { background:#463a24; color:#f1d39c; }
+body[data-theme="dark"] .cv-kind.namespace { background:transparent; color:#c9ceda; box-shadow:inset 0 0 0 1px #4a5060; }
+body[data-theme="dark"] .cv-kind.type { background:#2f4228; color:#bfe0ab; }
+body[data-theme="dark"] .cv-line .cv-ln { color:#7d8494; }
+body[data-theme="dark"] .cv-flash { animation-name:cv-flash-dark; }
+@keyframes cv-flash-dark { from { background:#34365a; } to { background:transparent; } }
+
+/* The labelled comment above a def (Input / Output / Processing / Changed by / Date), folded into one muted line */
+.cv-fold.doc > .cv-doc-head {
+    margin:10px 0 0; padding:1px 18px 1px calc(var(--cv-gutter) + var(--i, 0) * 1ch);
+    font:italic 12.5px/1.6 var(--cv-ui); color:#5f6673; gap:6px; align-items:baseline;
+}
+.cv-fold.doc > .cv-doc-head .cv-doc-mark { flex:none; color:#8a919d; font-style:normal; }
+.cv-fold.doc > .cv-doc-head .cv-doc-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cv-fold.doc > .cv-doc-head:hover .cv-doc-text { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
+body[data-theme="dark"] .cv-fold.doc > .cv-doc-head { color:#a3a9b6; }
+/* With editor tabs open, the reader sits under their strip so the tabs stay reachable */
+body.wb-has-tabs .code-panel.reading { top:40px; }

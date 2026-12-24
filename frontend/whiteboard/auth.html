@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+Input: A browser opening /whiteboard (or /cli/) before signing in, or a /reset-password/<token> link from the email
+Output: The Plovane sign-in page: sign in, create an account, confirm the email code, the sign-in code, forgot and reset password
+Processing: One form whose fields change with the step (auth-form.js decides, auth.js wires it); every call goes to the
+  local whiteboard server (/api/v1/whiteboard/auth/*), which talks to the account service and keeps the tokens.
+  Once signed in the page reloads and the server sends the whiteboard instead.
+Changed by: Claude Opus 5.5
+Date: 2026-12-22
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f7f8fa">
+  <title>Sign in — Plovane</title>
+  <link rel="stylesheet" href="/whiteboard/auth.css">
+</head>
+<body class="auth-page">
+  <main class="auth-shell" id="auth-root">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-brand"><img src="/whiteboard/logo.png" alt="" width="28" height="28"><span>Plovane</span></div>
+      <h1 id="auth-title">Sign in to Plovane</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Use your Plovane account to open your whiteboards.</p>
+      <p id="auth-notice" class="auth-notice" role="status" hidden></p>
+
+      <form id="auth-form" novalidate>
+        <div class="auth-field" data-field="email">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" aria-describedby="auth-email-error">
+          <p class="auth-error" id="auth-email-error" aria-live="polite"></p>
+        </div>
+        <div class="auth-field" data-field="password">
+          <label for="auth-password" id="auth-password-label">Password</label>
+          <div class="auth-input-row">
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" aria-describedby="auth-password-hint auth-password-error">
+            <button type="button" class="auth-toggle" data-for="auth-password" aria-label="Show password">Show</button>
+          </div>
+          <p class="auth-hint" id="auth-password-hint"></p>
+          <p class="auth-error" id="auth-password-error" aria-live="polite"></p>
+          <div class="auth-under"><button type="button" class="auth-link" id="auth-forgot-link" data-go="forgot">Forgot password?</button></div>
+        </div>
+        <div class="auth-field" data-field="confirm">
+          <label for="auth-confirm">Confirm new password</label>
+          <div class="auth-input-row">
+            <input id="auth-confirm" name="confirm" type="password" autocomplete="new-password" aria-describedby="auth-confirm-error">
+            <button type="button" class="auth-toggle" data-for="auth-confirm" aria-label="Show password">Show</button>
+          </div>
+          <p class="auth-error" id="auth-confirm-error" aria-live="polite"></p>
+        </div>
+        <div class="auth-field" data-field="code">
+          <label for="auth-code">6-digit code</label>
+          <input id="auth-code" name="code" class="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-describedby="auth-code-error">
+          <p class="auth-error" id="auth-code-error" aria-live="polite"></p>
+        </div>
+
+        <p id="auth-alert" class="auth-alert" role="alert" hidden><span id="auth-alert-text"></span> <button type="button" class="auth-link" id="auth-alert-action" hidden></button></p>
+
+        <button type="submit" id="auth-submit" class="auth-primary"><span class="auth-spin" aria-hidden="true"></span><span id="auth-submit-text">Sign in</span></button>
+      </form>
+
+      <div class="auth-after" id="auth-after" hidden>
+        <button type="button" class="auth-primary" id="auth-after-button" data-go="signin">Back to sign in</button>
+      </div>
+
+      <nav class="auth-switch" aria-label="Other options">
+        <p data-show="signin">New to Plovane? <button type="button" class="auth-link" data-go="register">Create account</button></p>
+        <p data-show="register">Already have an account? <button type="button" class="auth-link" data-go="signin">Sign in</button></p>
+        <p data-show="verify otp"><button type="button" class="auth-link" id="auth-resend">Send a new code</button> <span class="auth-dot">·</span> <button type="button" class="auth-link" data-go="signin">Use a different email</button></p>
+        <p data-show="forgot reset"><button type="button" class="auth-link" data-go="signin">Back to sign in</button></p>
+      </nav>
+    </section>
+    <p class="auth-foot">You stay signed in on this computer until you sign out.</p>
+  </main>
+  <script src="/whiteboard/auth-form.js"></script>
+  <script src="/whiteboard/auth.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 // Workbench: a VS Code-style editor over the canvas. The Files tab is its Explorer (every project
-// file, collapsible folders); files open in tabs with line numbers, live colours, auto-indent and ⌘S
+// file, collapsible folders); a click reads a file in code-view.js's reader, and the reader's Edit button or a
+// double-click opens it in tabs with line numbers, live colours, auto-indent and ⌘S
 // saving through /file save (undoable, refuses to overwrite newer changes on disk). The tab strip is
 // pinned at the top of the canvas area, so open files stay visible over the whiteboard too; the first
 // tab returns to the whiteboard; the prompt stays at the bottom the whole time.
@@ -11,13 +12,13 @@
   const op = (name, args, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) })
   const highlight = (...a) => window.PlovaneCodeView?.highlight(...a) ?? esc(a[0])
 
-  const LANG = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp' }
-  const LABEL = { python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', cpp: 'C / C++', text: 'Plain text' }
+  const LANG = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp', java: 'java', kt: 'kotlin', kts: 'kotlin', swift: 'swift', m: 'objc', mm: 'objc' }
+  const LABEL = { python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', cpp: 'C / C++', java: 'Java', kotlin: 'Kotlin', swift: 'Swift', objc: 'Objective-C', text: 'Plain text' }
   const ext = p => (p.split('/').pop().split('.').pop() || '').toLowerCase()
   const languageOf = p => LANG[ext(p)] || 'text'
   const ICONS = { py: ['Py', '#3572a5'], js: ['JS', '#c9a400'], jsx: ['JS', '#c9a400'], mjs: ['JS', '#c9a400'], ts: ['TS', '#3178c6'], tsx: ['TS', '#3178c6'],
     c: ['C', '#5c6bc0'], cpp: ['C+', '#00599c'], h: ['H', '#7b61c9'], hpp: ['H', '#7b61c9'], ino: ['∞', '#00979d'], md: ['M', '#6b7280'], json: ['{}', '#b58900'],
-    html: ['<>', '#e34c26'], css: ['#', '#563d7c'], yml: ['Y', '#cb171e'], yaml: ['Y', '#cb171e'], toml: ['T', '#9c4221'], sh: ['$', '#4eaa25'], txt: ['≡', '#8a919d'] }
+    html: ['<>', '#e34c26'], css: ['#', '#563d7c'], yml: ['Y', '#cb171e'], yaml: ['Y', '#cb171e'], toml: ['T', '#9c4221'], sh: ['$', '#4eaa25'], java: ['Jv', '#b07219'], kt: ['Kt', '#a97bff'], kts: ['Kt', '#a97bff'], swift: ['Sw', '#f05138'], m: ['M', '#438eff'], mm: ['M', '#438eff'], txt: ['≡', '#8a919d'] }
   const icon = p => { const [t, c] = ICONS[ext(p)] || ['▧', '#8a919d']; return `<span class="wb-ficon" style="--c:${c}">${t}</span>` }
   const indentUnit = p => languageOf(p) === 'python' ? '    ' : '  '
 
@@ -67,7 +68,8 @@
     }
     for (const f of node.files.sort((a, b) => a.path.localeCompare(b.path))) {
       const t = tabOf(f.path)
-      html += `<div class="wb-row wb-file${st.active === f.path && st.shown ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" tabindex="0" title="${esc(f.path)}">
+      const on = st.shown ? st.active === f.path : window.PlovaneCodeView?.reading === f.path
+      html += `<div class="wb-row wb-file${on ? ' active' : ''}" data-wb="open" data-path="${esc(f.path)}" style="--d:${depth}" role="treeitem" tabindex="0" title="${esc(f.path)} · click to read, double-click to edit">
         <span class="wb-chev"></span>${icon(f.path)}<span class="wb-fname">${esc(f.path.split('/').pop())}</span>${dirty(t) ? '<i class="wb-dot"></i>' : f.on_board ? '<i class="wb-onboard" title="On the board">◆</i>' : ''}</div>`
     }
     return html
@@ -201,6 +203,13 @@
     show(true)
     showTab(path)
   }
+  // Read a file in the reader, over the whiteboard or the editor; the Explorer marks it.
+  function read(path) {
+    path.split('/').slice(0, -1).forEach((_, i, a) => st.open.add(a.slice(0, i + 1).join('/')))
+    saveOpenState()
+    window.PlovaneCodeView.open(path, 'code')
+    paintExplorer()
+  }
   function show(on) {
     st.shown = on
     shell.hidden = !on
@@ -325,6 +334,10 @@
     const el = e.target.closest('[data-wb]')
     if (!el) return
     const action = el.dataset.wb, path = el.dataset.path
+    // Opening a file from the Explorer reads it first (code-view.js's reader: imports folded, labelled blocks);
+    // the reader's Edit button, a double-click here, or a new file go to the editor tabs.
+    if (action === 'open' && window.PlovaneCodeView?.open && e.detail < 2) { read(path); return }
+    if (['open', 'tab', 'board'].includes(action)) window.PlovaneCodeView?.close?.() // the editor shows under the reader
     if (action === 'open') open(path)
     else if (action === 'toggle') { st.open.has(path) ? st.open.delete(path) : st.open.add(path); saveOpenState(); paintExplorer() }
     else if (action === 'collapse') { st.open.clear(); saveOpenState(); paintExplorer() }
@@ -350,5 +363,5 @@
   window.addEventListener('beforeunload', e => { if (st.tabs.some(t => dirty(t) || (t.path === st.active && input.value !== t.text && t.text != null))) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)
 
-  window.PlovaneWorkbench = { open, show, explorerHTML, refreshFiles: catchUp, get shown() { return st.shown } }
+  window.PlovaneWorkbench = { open, read, show, explorerHTML, refreshFiles: catchUp, get shown() { return st.shown } }
 })()

@@ -1,0 +1,20 @@
+plo 2
+# Checks: built-in ones, and overlays written for this project.
+
+check cyber_security
+check test_health
+
+overlay failing_calls "Failing API calls" {
+  on arrow {
+    if type is "api" and live.ok is false { color red; message "last call failed ({live.status})" }
+    otherwise if type is "api" and live.count is above 0 { color green; message "working" }
+  }
+}
+
+overlay slow_calls "Slow calls" {
+  on arrow if live.ms is above 800 { color orange; badge "slow" }
+}
+
+overlay unchecked_money "Money code without error handling" channel badge {
+  on block if path contains "payments" and not code.handles_errors { color orange; badge "no error handling" }
+}

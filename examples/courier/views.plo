@@ -1,0 +1,14 @@
+plo 2
+# Views: the sheets (bases), premade setups, and roles for each team.
+
+base order_flow "Life of an order" top flow bottom parts about "Only what an order passes through, from the web app to the courier." hide kind is "folder"
+base money "Where money moves" top flow bottom parts about "Payments, the card provider and what calls them." hide kind is "page"
+base ml "The ETA model" top flow bottom folders about "Training, features and serving for delivery times."
+
+setup oncall "On call" base order_flow overlays failing_calls, slow_calls focus failing_calls level 1 about "What is failing right now and how far it reaches."
+setup payments_review "Payments review" base money overlays cyber_security, unchecked_money focus unchecked_money level 2 about "Every place money is charged or refunded, and whether it is safe."
+setup ml_training "ML training" base ml overlays test_health level 2 about "The ETA model's training run and its code."
+setup new_engineer "New engineer" base overview overlays test_health level 1 about "The whole system, one box per service, before any detail."
+
+role sre "Site reliability" level 1 overlays failing_calls, slow_calls
+role payments_team "Payments team" level 2 overlays unchecked_money, cyber_security

@@ -1,0 +1,52 @@
+plo 2
+# Courier: a food-delivery platform. The drawing lives here; views, checks and the
+# live dashboard are in the files linked below, so each team can own one.
+
+about "Food delivery: a gateway in front of orders, dispatch and payments, an ETA model trained on a GPU, notifications and a web app."
+
+
+# Drawing
+block web page "Web app" layer 1 at 0,180 size 180x100 path "web"
+block gateway service "Gateway" layer 1 at 260,180 size 180x100 path "gateway"
+block orders service "Orders" layer 1 at 540,40 size 180x100 path "orders"
+block dispatch service "Dispatch" layer 1 at 540,200 size 180x100 path "dispatch"
+block payments service "Payments" layer 1 at 540,360 size 180x100 path "payments"
+block eta service "ETA model" layer 1 at 820,200 size 180x100 path "ml/eta"
+block notifications service "Notifications" layer 1 at 820,40 size 180x100 path "notifications"
+block postgres database "Postgres" layer 1 at 820,360 size 160x90
+block redis database "Redis" layer 1 at 540,520 size 160x90
+block kafka queue "Kafka" layer 1 at 820,520 size 160x90
+block cards external "Card provider" layer 1 at 260,400 size 180x90
+
+arrow web-gateway web -> gateway api
+arrow gateway-orders gateway -> orders api endpoint "orders:POST /orders"
+arrow gateway-dispatch gateway -> dispatch api
+arrow gateway-payments gateway -> payments api endpoint "payments:POST /charge"
+arrow gateway-eta gateway -> eta api
+arrow orders-postgres orders -> postgres database
+arrow orders-kafka orders -> kafka event
+arrow kafka-dispatch kafka -> dispatch event
+arrow kafka-notifications kafka -> notifications event
+arrow dispatch-eta dispatch -> eta api
+arrow dispatch-redis dispatch -> redis database
+arrow dispatch-orders dispatch -> orders api
+arrow payments-cards payments -> cards api
+arrow payments-redis payments -> redis database
+
+endpoint "orders:POST /orders" status built
+endpoint "payments:POST /charge" status built
+
+# Agents working on the project (each has its own block on the agents layer)
+block agent-builder agent "Builder" layer 0 at 0,-160 size 160x70
+block agent-trainer agent "Trainer" layer 0 at 220,-160 size 160x70
+block agent-oncall agent "On call" layer 0 at 440,-160 size 160x70
+agent builder block agent-builder
+agent trainer block agent-trainer
+agent oncall block agent-oncall
+
+# Views, checks and the live dashboard, in their own files. They come after the
+# drawing because their widgets sit on its blocks; checks come before views
+# because the setups use its overlays.
+link "checks.plo"   # first: the views below use its overlays
+link "views.plo"
+link "live.plo"

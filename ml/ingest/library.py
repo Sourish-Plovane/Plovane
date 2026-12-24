@@ -163,6 +163,18 @@ def harvest_one(repo: Any, *, category: str = "auto", min_quality: float = 0.0) 
         return read_records(out)
 
 
+# Input: records (list[dict]), paths (list[str] | None)
+# Output: list[dict]
+# Processing: The records harvested from the given files only (all of them when no files are given): a source found by code search gives the functions of the file that matched, not its whole repository.
+# Changed by: Claude Code
+# Date: 2026-12-14
+def in_paths(records: list[dict[str, Any]], paths: list[str] | None) -> list[dict[str, Any]]:
+    if not paths:
+        return records
+    wanted = set(paths)
+    return [r for r in records if r.get("source_path") in wanted]
+
+
 # Input: harvested (list[dict]), taken_ids (set[str]), taken_code (set[str]), limit (int | None)
 # Output: tuple[list[dict], Counter]
 # Processing: The records to add: searchable, not already in the library, best code quality first, at most limit.
@@ -304,16 +316,17 @@ def source_record(source: Source, repo: Any, added: list[dict[str, Any]], limit:
     return record
 
 
-# Input: specs (list[str]), library (Path | None), sources_file (Path | None), per_source (int | None), min_quality (float), category (str), refresh (bool), dry_run (bool), resolve_fn (Callable), fetch_fn (Callable)
+# Input: specs (list[str]), library (Path | None), sources_file (Path | None), per_source (int | None), min_quality (float), category (str), refresh (bool), dry_run (bool), resolve_fn (Callable), fetch_fn (Callable), only_paths (list[str] | None)
 # Output: dict[str, Any]
-# Processing: Fetch each source, gate its licence, harvest it and append its new entries with their citations; records the source for rebuilds.
+# Processing: Fetch each source, gate its licence, harvest it (only the files in only_paths, when given) and append its new entries with their citations; records the source, and those files, for rebuilds.
 # Changed by: Claude Code
-# Date: 2026-12-11
+# Date: 2026-12-14
 def add(
     specs: list[str], *, library: Path | None = None, sources_file: Path | None = None,
     per_source: int | None = PER_SOURCE, min_quality: float = 0.0, category: str = "auto",
     refresh: bool = False, dry_run: bool = False,
     resolve_fn: Callable[[str], Source] | None = None, fetch_fn: Callable[[Source], Any] | None = None,
+    only_paths: list[str] | None = None,
 ) -> dict[str, Any]:
     """Returns ``{added, sources: [{spec, status, ...}], library_entries}``.
 
@@ -355,9 +368,10 @@ def add(
 
         if source.key in known:  # refresh: this source's old entries make way for the new ones
             records = [r for r in records if not entry_from(r, source)]
-        harvested = harvest_one(repo, category=category, min_quality=min_quality)
+        harvested = in_paths(harvest_one(repo, category=category, min_quality=min_quality), only_paths)
         fresh, skipped = select(
-            harvested, {r["id"] for r in records}, {code_key(r.get("code", "")) for r in records}, per_source,
+            harvested, {r["id"] for r in records}, {code_key(r.get("code", "")) for r in records},
+            None if only_paths else per_source,
         )
         if not fresh and source.key not in known:
             # Nothing usable (the extractor found no standalone functions, or all were
@@ -366,7 +380,9 @@ def add(
                     "reason": f"no new entries ({len(harvested)} found, {dict(skipped) or 'none extractable'})"}
             continue
         records.extend(with_package(fresh, source))
-        entry = source_record(source, repo, fresh, per_source)
+        entry = source_record(source, repo, fresh, None if only_paths else per_source)
+        if only_paths:
+            entry["paths"] = sorted(set(only_paths))
         if source.key in known:
             sources["sources"][known[source.key]] = entry
         else:
@@ -444,9 +460,9 @@ def list_sources(sources_file: Path | None = None) -> list[dict[str, Any]]:
 
 # Input: library (Path | None), sources_file (Path | None), fetch_fn (Callable | None), log (Callable)
 # Output: dict[str, Any]
-# Processing: Rebuild the library from sources.json: each source fetched at its pinned commit and selected as when it was added.
+# Processing: Rebuild the library from sources.json: each source fetched at its pinned commit and selected as when it was added (only its recorded files, when it has some).
 # Changed by: Claude Code
-# Date: 2026-12-11
+# Date: 2026-12-14
 def rebuild(
     *, library: Path | None = None, sources_file: Path | None = None,
     fetch_fn: Callable[[Source], Any] | None = None, log: Callable[[str], None] = print,
@@ -471,7 +487,7 @@ def rebuild(
         if not repo.verdict.usable:
             failed.append(f"{source.key}: {repo.verdict.reason}")
             continue
-        harvested = harvest_one(repo)
+        harvested = in_paths(harvest_one(repo), record.get("paths"))
         if "limit" in record:
             fresh, _ = select(harvested, ids, codes, record.get("limit"))
             with_package(fresh, source)
