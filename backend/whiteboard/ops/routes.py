@@ -11,7 +11,8 @@
 
 Each route becomes an endpoint on the block of the file that handles it, and each caller gets an API
 arrow to that block. Requests reported through ``/traffic`` then colour those arrows green or red.
-Scanning again updates what it found before; it never touches endpoints you made yourself.
+Scanning again updates what it found before; it never touches endpoints you made yourself. Scanning
+one folder leaves the endpoints and arrows of the other folders alone.
 """
 
 from __future__ import annotations
@@ -21,10 +22,11 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from backend.whiteboard import codegen
 from backend.whiteboard.engine import Context
 from backend.whiteboard.model import Arrow, Endpoint
 from backend.whiteboard.ops import live
-from backend.whiteboard.registry import operation
+from backend.whiteboard.registry import OpError, operation
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 ANY = "ANY"
@@ -319,9 +321,23 @@ def read_routes(ctx: Context, base: str = "") -> tuple[list[tuple[str, str, str]
     return served, callers, len(texts)
 
 
+# Input: ctx (Context), endpoint (Endpoint)
+# Output: bool
+# Processing: Whether a person or an agent made an endpoint rather than a scan: it says what it takes or returns, or its handler was written by /endpoint add.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def made_by_hand(ctx: Context, endpoint: Endpoint) -> bool:
+    if any(said is not None for said in (endpoint.request, endpoint.response, endpoint.mock)):
+        return True
+    try:
+        return bool(codegen.find_marked(ctx.fs.read(endpoint.handler), f"endpoint {endpoint.id}"))
+    except (OpError, OSError, UnicodeError):  # its file is gone or is not text
+        return False
+
+
 # Input: ctx (Context), under (str)
 # Output: dict[str, Any]
-# Processing: Find routes and their callers in the code (routers mounted under one app-wide prefix get it); add endpoints and API arrows for them, dropping routes an earlier scan found that are gone.
+# Processing: Find routes and their callers in the code (routers mounted under one app-wide prefix get it); add endpoints and API arrows for them, dropping routes an earlier scan found that are gone. Endpoints made by hand stay as they are, and calls to them lead to them. With a folder, only its own endpoints and the arrows from or to it are added.
 # Changed by: Claude Code
 # Date: 2026-12-24
 @operation("endpoint.scan", command="/endpoint scan")
@@ -329,44 +345,59 @@ def scan(ctx: Context, under: str = "") -> dict[str, Any]:
     """Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI)."""
     base = under.strip("/")
     ctx.require(None)
-    served, callers, files = read_routes(ctx, base)
-    index = blocks_by_path(ctx.board)
-    found: dict[str, Endpoint] = {}
+    served, callers, files = read_routes(ctx)  # all of it: a folder's prefix, callers and routes can be in another one
+    index, board = blocks_by_path(ctx.board), ctx.board
+    inside = {path for path in {p for p, _, _ in served + callers} | {e.handler for e in board.endpoints.values() if e.handler}
+              if not base or path == base or path.startswith(base + "/")}
+    scanned: dict[str, Endpoint] = {}
     unplaced = 0
     for path, method, route in served:
         owner = block_of(index, path)
         if owner:
             key = f"{owner}:{method} {route}"
-            found.setdefault(key, Endpoint(id=key, service=owner, method=method, path=route, status="built", handler=path))
-        else:
+            scanned.setdefault(key, Endpoint(id=key, service=owner, method=method, path=route, status="built", handler=path))
+        elif path in inside:
             unplaced += 1
-    for key in [k for k, e in ctx.board.endpoints.items()  # routes an earlier scan found that are gone (or moved)
-                if e.status == "built" and e.handler and k not in found and k.startswith(f"{e.service}:")
-                and (not base or e.handler.startswith(base.rstrip("/") + "/"))]:
-        del ctx.board.endpoints[key]
+    by_hand = {k: e for k, e in board.endpoints.items() if k not in scanned and e.handler and made_by_hand(ctx, e)}
+    own = {(e.handler, e.method, e.path): e for e in by_hand.values()}
+    routes = {e.id: e for e in (own.get((s.handler, s.method, s.path), s) for s in scanned.values())}
+    found = {k: e for k, e in routes.items() if e.handler in inside}
+    for key in [k for k, e in board.endpoints.items()  # routes an earlier scan found that are gone (or moved)
+                if e.status == "built" and e.handler in inside and k not in routes and k not in by_hand
+                and k.startswith(f"{e.service}:")]:
+        del board.endpoints[key]
     for key, endpoint in found.items():
-        if key not in ctx.board.endpoints:
-            ctx.board.endpoints[key] = endpoint
-    for arrow_id in [a.id for a in ctx.board.arrows.values() if a.meta.get(SCANNED)]:
-        del ctx.board.arrows[arrow_id]
+        board.endpoints.setdefault(key, endpoint)
     links: set[tuple[str, str, str]] = set()
+    near: set[tuple[str, str, str]] = set()  # the ones from or to the folder that is scanned
     for path, method, raw in callers:
         url, source = clean_url(raw), block_of(index, path)
         if not url or not source:
             continue
-        for endpoint in found.values():
+        for endpoint in routes.values():
             if endpoint.method not in (method, ANY) or not live.route_pattern(endpoint.path).match(url):
                 continue
-            if endpoint.service != source and len(links) < MAX_ARROWS:
-                links.add((source, endpoint.service, endpoint.id))
-    for source, target, endpoint_id in sorted(links):
-        arrow_id = ctx.board.new_id(f"{source}-to-{target}", pool=ctx.board.arrows)
-        ctx.board.arrows[arrow_id] = Arrow(id=arrow_id, source=source, target=target, type="api",
-                                           endpoint=endpoint_id, meta={SCANNED: True})
+            if endpoint.service != source and endpoint.id in board.endpoints:
+                link = (source, endpoint.service, endpoint.id)
+                links.add(link)
+                if path in inside or endpoint.handler in inside:
+                    near.add(link)
+    there: set[tuple[str, str, str]] = set()
+    for arrow in [a for a in board.arrows.values() if a.meta.get(SCANNED)]:
+        link = (arrow.source, arrow.target, arrow.endpoint)
+        if link in links and link not in there:
+            there.add(link)
+        else:  # the call or the route is gone
+            del board.arrows[arrow.id]
+    for source, target, endpoint_id in sorted(near - there)[:max(0, MAX_ARROWS - len(there))]:
+        arrow_id = board.new_id(f"{source}-to-{target}", pool=board.arrows)
+        board.arrows[arrow_id] = Arrow(id=arrow_id, source=source, target=target, type="api",
+                                       endpoint=endpoint_id, meta={SCANNED: True})
+        there.add((source, target, endpoint_id))
     if unplaced and not found:
         ctx.notes.append(f"found {unplaced} routes, but their files are not on the board yet: "
                          "import the project first (/project import), then scan again")
     elif not found:
         ctx.notes.append("no API routes found (looked for Flask, FastAPI, Express and Next.js routes)")
-    return {"routes": len(found), "arrows": len(links),
+    return {"routes": len(found), "arrows": len(near & there),
             "endpoints": sorted(found)[:50], "files": files}

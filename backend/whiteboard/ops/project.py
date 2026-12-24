@@ -8,6 +8,7 @@ folder, after showing what depends on it.
 from __future__ import annotations
 
 import ast
+import errno
 import os
 import re
 from typing import Any
@@ -401,6 +402,25 @@ def path_inside(ctx: Context, path: str, inside: str | None) -> tuple[str, str |
     return path, container.id if os.path.dirname(path) == folder else None
 
 
+# Input: ctx (Context), path (str)
+# Output: None
+# Processing: Refuse a new path the disk cannot hold, with the reason: a name that is too long, or a place inside a file.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def check_new_path(ctx: Context, path: str) -> None:
+    parts = path.split("/")
+    for n in range(1, len(parts) + 1):
+        part = "/".join(parts[:n])
+        try:
+            os.lstat(ctx.fs.path(part))
+        except OSError as exc:
+            if exc.errno == errno.ENAMETOOLONG:
+                raise OpError("INVALID_ARGS", f"the name “{parts[n - 1][:40]}…” is too long for this disk; use a shorter one") from None
+            return  # nothing is there yet, so nothing is in the way
+        if n < len(parts) and not ctx.fs.is_dir(part):
+            raise OpError("CONFLICT", f"{part} is a file, so nothing can be put inside it")
+
+
 # Input: ctx (Context), path (str), at, anchor, right_of, left_of, below, above, inside, gap (Any)
 # Output: dict[str, Any]
 # Processing: Create a real folder and its block, in the folder of the block it is added inside.
@@ -413,6 +433,7 @@ def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = 
     """Creates a real folder in the project and its block on the whiteboard."""
     folder, inside = path_inside(ctx, path, inside)
     ctx.require(folder)
+    check_new_path(ctx, folder)
     if ctx.fs.exists(folder) and not ctx.fs.is_dir(folder):
         raise OpError("CONFLICT", f"{folder} exists and is a file")
     existing = ctx.board.block_for_path(folder)
@@ -440,6 +461,7 @@ def create_file(ctx: Context, path: str, template: str | None = None, at: Any = 
     """Creates a real file, optionally from a starter template."""
     file, inside = path_inside(ctx, path, inside)
     ctx.require(file)
+    check_new_path(ctx, file)
     if ctx.fs.exists(file):
         raise OpError("CONFLICT", f"{file} already exists")
     ctx.fs.write(file, codegen.file_content(file, template))

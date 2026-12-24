@@ -406,6 +406,21 @@
   })
 
   /**
+   * Input: box (Element: a question), x (number), y (number: the pointer)
+   * Output: void
+   * Processing: Move it so that all of it is inside the window, whichever edge the pointer was at.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function keepInWindow (box, x, y) {
+    box.style.maxWidth = `${Math.min(320, innerWidth - 16)}px`
+    box.style.left = box.style.top = '8px' // at the edge it would be measured squeezed
+    const { width, height } = box.getBoundingClientRect()
+    box.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`
+    box.style.top = `${Math.max(8, Math.min(y, innerHeight - height - 8))}px`
+  }
+
+  /**
    * Input: from (string), to (string), x (number), y (number)
    * Output: void
    * Processing: Ask whether a dragged arrow is only drawn, or is a real call in the code.
@@ -417,6 +432,7 @@
     const all = wb.blocks(); const a = all[from]?.name || from; const b = all[to]?.name || to
     document.body.insertAdjacentHTML('beforeend', `<div id="connect-pick" class="connect-pick" style="left:${x}px;top:${y}px"><b>${esc(a)} → ${esc(b)}</b><button data-live="arrow-draw">Just draw an arrow</button><button data-live="arrow-api">API call in the code</button><button data-live="arrow-import">Import in the code</button><button data-live="arrow-cancel" class="muted">Cancel</button></div>`)
     $('#connect-pick').dataset.from = from; $('#connect-pick').dataset.to = to
+    keepInWindow($('#connect-pick'), x, y)
   }
 
   const CONTAINERS = ['folder', 'service', 'server', 'group']  // blocks that can hold other blocks
@@ -553,6 +569,7 @@
     const landing = `${toPath}/${fromPath.split('/').pop()}`
     document.body.insertAdjacentHTML('beforeend', `<div id="move-pick" class="connect-pick" style="left:${x}px;top:${y}px"><b>Move ${esc(fromPath)}?</b><small class="muted">On disk it becomes ${esc(landing)}, and every import that points at it is rewritten. ⌘Z undoes all of it.</small><button data-live="move-apply">Move the ${esc(from.kind)} and fix imports</button><button data-live="move-cancel" class="muted">Cancel</button></div>`)
     $('#move-pick').dataset.command = command
+    keepInWindow($('#move-pick'), x, y)
   }
 
   /**
@@ -695,6 +712,6 @@
     clearTimeout(pending); pending = setTimeout(() => wb.refresh(), 250)
   })
 
-  window.PlovaneLive = { afterRender, setDegree, explain }
+  window.PlovaneLive = { afterRender, setDegree, explain, chooseConnection, askMove }
   if (wb.board) wb.render()
 })()

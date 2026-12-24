@@ -234,6 +234,9 @@ body.cli-open .workspace {
     position:relative;
     flex-shrink:0;
 }
+/* The open prompt panel lies over the bottom of the side bar and of the detail panel: both end above it (agent-chat.js clearDock). */
+.sidebar { padding-bottom:var(--dock-over, 0px); scroll-padding-bottom:var(--dock-over, 0px); }
+.sidebar[style*="--dock-over"]:not(.collapsed) { overflow-y:auto; }
 .sidebar.collapsed {
     width:0;
     overflow:hidden;
@@ -1960,7 +1963,7 @@ body[data-theme="dark"] .nest-brief code { background:#2c2f3a; border-color:#3a3
 .breadcrumbs .crumb { border:0; background:none; padding:2px 4px; border-radius:5px; color:var(--muted); font-weight:600; }
 .breadcrumbs .crumb:hover { background:var(--accent-soft); color:var(--accent); }
 .breadcrumbs .crumb.current { color:var(--ink); font-weight:800; }
-.focus-bar { position:absolute; top:var(--focus-top, 58px); left:12px; z-index:30; display:flex; align-items:center; gap:6px; max-width:calc(100% - 24px); padding:5px 6px 5px 10px; border-radius:10px; background:#ffffffeb; border:1px solid var(--line); box-shadow:var(--shadow); backdrop-filter:blur(6px); }
+.focus-bar { flex-wrap:wrap; position:absolute; top:var(--focus-top, 58px); left:12px; z-index:30; display:flex; align-items:center; gap:6px; max-width:calc(100% - 24px); padding:5px 6px 5px 10px; border-radius:10px; background:#ffffffeb; border:1px solid var(--line); box-shadow:var(--shadow); backdrop-filter:blur(6px); }
 .focus-bar .focus-name { font-weight:800; font-family:var(--font-ui); margin-right:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:260px; }
 .focus-bar button { border:1px solid var(--line); background:#fff; border-radius:7px; padding:4px 9px; font-size:12px; white-space:nowrap; }
 .focus-bar button:hover { border-color:var(--accent); color:var(--accent); }
@@ -2261,5 +2264,4 @@ body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar
     .toolbar-left { gap:8px; }
     .toolbar-left > .ov-toggle { margin-left:0; }
     .board-tab { flex-shrink:1; }
-    .focus-bar { flex-wrap:wrap; }
 }

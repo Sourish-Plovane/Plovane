@@ -438,6 +438,7 @@
     const action = el.dataset.wb, path = el.dataset.path
     // Opening a file from the Explorer reads it first (code-view.js's reader: imports folded, labelled blocks);
     // the reader's Edit button, a double-click here, or a new file go to the editor tabs.
+    if (action === 'close' && e.detail > 1) return // the second press of a double click would close the tab that slid under it
     if (action === 'open' && window.PlovaneCodeView?.open && e.detail < 2) { read(path); return }
     if (['open', 'tab', 'board'].includes(action)) window.PlovaneCodeView?.close?.() // the editor shows under the reader
     if (action === 'open') open(path)
@@ -446,7 +447,7 @@
     else if (action === 'refresh') { st.files = null; loadFiles(true) }
     else if (action === 'quick') window.PlovaneCodeView?.quickOpen()
     else if (action === 'new-file') {
-      wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create', run: name => wb.commandProblem(`/file create ${wb.quoteArg(name)}`) }).then(async name => {
+      wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create', run: name => wb.commandProblem(`/file create ${wb.pathArg(name)}`) }).then(async name => {
         if (!name) return
         await loadFiles(true)
         open(name.replace(/^\//, ''))

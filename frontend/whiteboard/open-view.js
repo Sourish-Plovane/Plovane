@@ -105,8 +105,9 @@ Date: 2026-12-22
     const tray = $('#block-tray'), items = tray?.classList.contains('open') ? tray.querySelector('.tray-items') : null
     area.classList.remove('panel-tray')
     if (shown && items && items.getBoundingClientRect().right - A.left > room) area.classList.add('panel-tray')
-    const map = $('#minimap'), T = items?.getBoundingClientRect(), M = map?.getBoundingClientRect()
-    area.classList.toggle('tray-map', !!(shown && T && M?.width && T.right > M.left && T.left < M.right && T.bottom > M.top && T.top < M.bottom))
+    // The map goes while the open tray, or its button, reaches it.
+    const M = $('#minimap')?.getBoundingClientRect(), meets = T => T.width && M?.width && T.right > M.left && T.left < M.right && T.bottom > M.top && T.top < M.bottom
+    area.classList.toggle('tray-map', [items, $('.tray-toggle')].some(e => e && meets(e.getBoundingClientRect())))
   }
 
   // --------------------------------------------------------------- Trace ----

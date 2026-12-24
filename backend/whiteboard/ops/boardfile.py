@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import shlex
+from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -121,15 +122,32 @@ def parent_first(board: Board) -> list[Block]:
     return ordered
 
 
+# Input: spec (dict[str, Any]: a widget), blocks (Container[str]), ends (set[frozenset[str]]: what the arrows connect)
+# Output: dict[str, Any] | None
+# Processing: A widget without the block it sat on when that is gone; None for an animation of a block or arrow that is gone.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def placed_widget(spec: dict[str, Any], blocks: Any, ends: set[frozenset[str]]) -> dict[str, Any] | None:
+    source, arrow, target = str(spec.get("arrow") or "").partition("->")
+    if arrow and frozenset((source.strip(), target.strip())) not in ends:
+        return None
+    if not spec.get("on") or spec["on"] in blocks:
+        return spec
+    return None if spec.get("kind") == "animation" else {k: v for k, v in spec.items() if k != "on"}
+
+
 # Input: board (Board), agents (bool)
 # Output: str
-# Processing: A whiteboard's own .plo text: no timestamp or folder name, so it only changes when the board does.
+# Processing: A whiteboard's own .plo text: no timestamp or folder name, so it only changes when the board does. What pointed at a deleted block or arrow is written without it, or left out: the file could not be read again.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-24
 def render(board: Board, agents: bool = True) -> str:
     from backend.whiteboard import plo
 
-    return plo.render(board, agents)
+    ends = {frozenset((a.source, a.target)) for a in board.arrows.values()}
+    widgets = {wid: spec if spec.get("from") else placed_widget(spec, board.blocks, ends) for wid, spec in board.widgets.items()}
+    return plo.render(replace(board, widgets={wid: spec for wid, spec in widgets.items() if spec},
+                              agents={k: a if a.block in board.blocks else replace(a, block="") for k, a in board.agents.items()}), agents)
 
 
 # Input: board (Board), project (str), agents (bool)
@@ -193,7 +211,7 @@ def file_statements(content: Any) -> list[Any]:
 
 # Input: ctx (Context), content (Any), keep (Board | None)
 # Output: int
-# Processing: Replace the board with the one a file's statements build; keep what a file does not carry. Raises on a bad line. An arrow from a block to itself, which earlier versions could write, is left out with a note, and so is its animation; a layer outside 0 to 100, which they could write too, is kept, as blocks may be on it.
+# Processing: Replace the board with the one a file's statements build; keep what a file does not carry. Raises on a bad line. An arrow from a block to itself, which earlier versions could write, is left out with a note, and so is its animation; a layer outside 0 to 100, which they could write too, is kept, as blocks may be on it. An animation of a deleted block or arrow is left out with a note, and another widget on a deleted block stays without it. An agent keeps the settings a file does not carry.
 # Changed by: Claude Code
 # Date: 2026-12-24
 def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
@@ -233,8 +251,57 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
                   "theme": fresh.view["theme"], "grid": fresh.view["grid"]}
     fresh.layers.update({layer.number: layer for layer in odd_layers})
     ctx.ws.board = fresh
-    run(ctx, statements)
+    for item in statements:
+        if item.op == "widget.put" and not on_board(ctx, item):
+            continue
+        run(ctx, [item])
+    for name, agent in fresh.agents.items():
+        if main and name in old.agents:
+            fresh.agents[name] = with_profile(agent, old.agents[name])
     return len(statements)
+
+
+# Input: ctx (Context), item (Statement: a widget.put)
+# Output: bool
+# Processing: Whether a file's widget can be put on the board. Earlier versions wrote the ones of deleted blocks and arrows: an animation of one is skipped with a note, and any other widget is kept without its block.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def on_board(ctx: Context, item: Any) -> bool:
+    from backend.whiteboard.ops.plo import arrow_ref, block_id
+
+    data = item.args.get("data")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            return True  # running it says what is wrong
+    if not isinstance(data, dict):
+        return True
+    for key, find in (("on", block_id), ("arrow", arrow_ref)):
+        if not data.get(key):
+            continue
+        try:
+            find(ctx, data[key])
+        except OpError:
+            what = f"{data[key]}, which is not on the whiteboard"
+            if data.get("kind") == "animation":
+                ctx.notes.append(f"skipped line {item.line}: it animates {what}")
+                return False
+            ctx.notes.append(f"line {item.line}: the widget {item.args.get('widget')} sat on {what}")
+            item.args = {**item.args, "data": {k: v for k, v in data.items() if k != key}}
+    return True
+
+
+# Input: agent (Agent), was (Agent | None)
+# Output: Agent
+# Processing: An agent read from a file with the settings the file does not carry: how it connects, its model, instructions, approvers and place on the canvas.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def with_profile(agent: Agent, was: Agent | None) -> Agent:
+    if was is None:
+        return agent
+    return replace(agent, connection=was.connection, provider=was.provider, model=was.model, instructions=was.instructions,
+                   approvers=list(was.approvers), place=dict(was.place))
 
 
 # -- Put commands: restore one thing exactly ---------------------------------
@@ -323,9 +390,9 @@ def put_endpoint(ctx: Context, endpoint: str, status: str = "planned", request: 
 
 # Input: ctx (Context), agent, block, grants, regions (Any)
 # Output: dict[str, Any]
-# Processing: Create or overwrite one agent and its access exactly as given.
+# Processing: Create or overwrite one agent and its access exactly as given; an agent that is there keeps its settings. An empty block is an agent whose card was deleted.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-24
 @operation("agent.put", command="/agent put", agents=False)
 def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions: Any = None) -> dict[str, Any]:
     """Restores one agent and its access (whiteboard files)."""
@@ -335,7 +402,7 @@ def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions:
     name, block_id = str(plain(agent)), plain(block)
     if name == "user":
         raise OpError("INVALID_ARGS", "'user' is the person, not an agent")
-    if block_id not in ctx.board.blocks:
+    if block_id and block_id not in ctx.board.blocks:
         raise OpError("NOT_FOUND", f"no block {block_id!r} for agent {name}; blocks come before agents")
     grant_list = parsed(grants or [], "grants", list)
     region_list = parsed(regions or [], "regions", list)
@@ -346,7 +413,8 @@ def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions:
     if any("path" not in g for g in grant_list) or any(len(r.get("area") or []) != 4 for r in region_list):
         raise OpError("INVALID_ARGS", 'grants look like {"path": "src", "mode": "read"}; '
                                       'regions like {"area": [x1, y1, x2, y2], "mode": "read", "layer": 1}')
-    ctx.board.agents[name] = Agent(name=name, block=block_id, grants=grant_list, regions=region_list)
+    ctx.board.agents[name] = with_profile(Agent(name=name, block=block_id or "", grants=grant_list, regions=region_list),
+                                          ctx.board.agents.get(name))
     return {"agent": name, "block": block_id}
 
 

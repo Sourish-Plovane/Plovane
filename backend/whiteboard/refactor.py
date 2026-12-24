@@ -30,7 +30,11 @@ from typing import Any
 
 from backend.whiteboard import codegen
 
-JS_SPEC = re.compile(r"""((?:from\s+|require\(\s*|import\s+)['"])(\.{1,2}/[^'"]+)(['"])""")
+JS_SPEC = re.compile(r"""((?:\bfrom\s*|\bimport\s*(?:\(\s*(?:/\*.*?\*/\s*)*)?|\brequire(?:\.resolve)?\(\s*|\bnew\s+URL\(\s*|\b(?:jest|vi)\.\w+\(\s*)['"])"""
+                     r"""(\.{1,2}/[^'"?#\n]+)((?:[?#][^'"\n]*)?['"])""")
+"""A file named by its place: import and export from, import(), require, require.resolve, new URL and a test's mock, with what follows a ? or #."""
+HTML_SPEC = re.compile(r"""(<(?:script|link)\b[^>]*?\s(?:src|href)\s*=\s*["'])((?![a-z][a-z0-9+.-]*:|/)[^"'?#\s]+)((?:[?#][^"']*)?["'])""", re.I)
+"""A script or style sheet a page loads by its place beside the page."""
 JS_EXTENSIONS = ("", ".js", ".ts", ".jsx", ".tsx", ".mjs", "/index.js", "/index.ts")
 
 
@@ -448,7 +452,7 @@ def apply_edits(text: str, edits: list[Edit]) -> str:
 # -- Imports after a move -------------------------------------------------------------------
 
 LOADERS = frozenset(("patch", "setattr", "delattr", "import_module", "__import__"))
-"""Calls whose first text names a module, or something in one: mock's patch, monkeypatch.setattr, importlib.import_module."""
+"""Calls whose first text names a module, or something in one: mock's patch, monkeypatch.setattr, importlib.import_module. loader knows the ones that take it another way."""
 
 
 # Input: module (str), moves (dict[str, str])
@@ -991,6 +995,10 @@ class _Rewrite:
             return
         elif isinstance(node, ast.Call):
             self.loader(node)
+        elif isinstance(node, ast.Subscript) and self.is_modules(node.value):  # sys.modules["config"]
+            self.named(node.slice)
+        elif isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)) and self.is_modules(node.comparators[0]):
+            self.named(node.left)
         elif isinstance(node, ast.AnnAssign):
             self.annotations(node, names)
         for part in ast.iter_child_nodes(node):
@@ -1074,9 +1082,65 @@ class _Rewrite:
     # Date: 2026-12-24
     def loader(self, node: ast.Call) -> None:
         called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-        if called not in LOADERS or not node.args or not isinstance(node.args[0], ast.Constant):
+        owner = node.func.value if isinstance(node.func, ast.Attribute) else None
+        by_name = {k.arg: k.value for k in node.keywords}
+        texts = [*node.args[:2], *[None] * (2 - len(node.args))]
+        if self.is_modules(owner):  # sys.modules.get("config"), sys.modules.pop("config")
+            self.named(texts[0])
+        elif called in LOADERS or called in ("dict", "multiple") and (getattr(owner, "attr", "") or getattr(owner, "id", "")) == "patch":
+            first = texts[0] or by_name.get("target") or by_name.get("in_dict") or by_name.get("name")
+            if called == "import_module" and isinstance(getattr(first, "value", None), str) and first.value.startswith("."):
+                self.named_from(first, texts[1] or by_name.get("package"))
+            elif called == "dict" and self.is_modules(first):  # patch.dict(sys.modules, {"config": ...})
+                for key in getattr(texts[1] or by_name.get("values"), "keys", None) or []:
+                    self.named(key)
+            else:
+                self.named(first)
+        elif called in ("setitem", "delitem") and self.is_modules(texts[0]):
+            self.named(texts[1])
+
+    # Input: node (ast.AST | None)
+    # Output: bool
+    # Processing: Whether it is sys.modules, whose keys are module names.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    @staticmethod
+    def is_modules(node: ast.AST | None) -> bool:
+        return isinstance(node, ast.Attribute) and node.attr == "modules" and getattr(node.value, "id", "") == "sys"
+
+    # Input: text (ast.AST: ".beta"), package (ast.AST | None: what its dots count from)
+    # Output: None
+    # Processing: Follow a module named from its package, import_module(".beta", "pkg"): with dots while it is still in that package, else by its full name. The package's own name follows too.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def named_from(self, text: ast.AST, package: ast.AST | None) -> None:
+        said, dots = getattr(package, "value", None), len(text.value) - len(text.value.lstrip("."))
+        own = getattr(package, "id", "") == "__package__"
+        if own:
+            said = self.module if self.before.endswith("__init__.py") else self.module.rpartition(".")[0]
+        if not isinstance(said, str) or not said:
             return
-        value = node.args[0].value
+        prefix = self.modules.prefix(said, self.before)
+        if prefix is None:
+            return
+        parts = (prefix + said).split(".")
+        base = ".".join(parts[: len(parts) - dots + 1])
+        if not base or dots > len(parts):
+            return
+        new_base, new = self.place(base), self.place(f"{base}{'.' if text.value[dots:] else ''}{text.value[dots:]}")
+        written = "." * dots + new[len(new_base) + 1:] if new == new_base or new.startswith(new_base + ".") else new
+        if written != text.value:
+            self.inside_text(text, [(0, len(text.value.encode()), written)])
+        if not own:
+            self.named(package)
+
+    # Input: node (ast.AST | None)
+    # Output: None
+    # Processing: Follow the module a text names, or the module of the thing it names ("pkg.alpha.D").
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def named(self, node: ast.AST | None) -> None:
+        value = node.value if isinstance(node, ast.Constant) else None
         if not isinstance(value, str) or not re.fullmatch(r"[^\W\d]\w*(?:\.[^\W\d]\w*)*", value):
             return
         parts = value.split(".")
@@ -1086,7 +1150,7 @@ class _Rewrite:
             if prefix is not None:
                 new = self.say(self.place(prefix + name), prefix)
                 if new and new != name:
-                    self.inside_text(node.args[0], [(0, len(name.encode()), new)])
+                    self.inside_text(node, [(0, len(name.encode()), new)])
                 return
 
     # Input: node (ast.Constant), changes (list[tuple[int, int, str]]: start and end byte in the text, new text)
@@ -1176,3 +1240,26 @@ def rewrite_js_imports(text: str, path_now: str, path_before: str, file_moves: d
         return match.group(0)
 
     return JS_SPEC.sub(fix, text)
+
+
+# Input: text (str), path_now (str), path_before (str), file_moves (dict[str, str]), exists (Callable)
+# Output: str
+# Processing: Fix the scripts and style sheets a page loads, and the imports in its own scripts, after files moved. A name written without "./" stays that way.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def rewrite_html_links(text: str, path_now: str, path_before: str, file_moves: dict[str, str], exists) -> str:
+    # Input: match (re.Match)
+    # Output: str
+    # Processing: The tag with its path recomputed, or unchanged.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def fix(match: re.Match) -> str:
+        said = match.group(2)
+        was = os.path.normpath(os.path.join(os.path.dirname(path_before), said)).replace(os.sep, "/")
+        now = file_moves.get(was) or (was if path_now != path_before and exists(was) else None)
+        if now is None:
+            return match.group(0)
+        rel = os.path.relpath(now, os.path.dirname(path_now) or ".").replace(os.sep, "/")
+        return match.group(1) + (f"./{rel}" if said.startswith(".") and not rel.startswith(".") else rel) + match.group(3)
+
+    return rewrite_js_imports(HTML_SPEC.sub(fix, text), path_now, path_before, file_moves, exists)

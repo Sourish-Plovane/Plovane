@@ -546,12 +546,18 @@ Date: 2026-12-22
   // Input: none
   // Output: void
   // Processing: While the panel is open over the board, hide the board's controls it would cover (half a zoom button
-  //   showed above it) and let the agents move clear of it.
+  //   showed above it), let the agents move clear of it, and end the side bar and the detail panel above it.
   const COVERED = '.zoom-controls, #minimap, .tray-toggle, .tray-items, .studio-palette, .task-chip, .ex-legend, .canvas-hint';
   function clearDock() {
     const over = document.body.classList.contains('dock-auto') && !document.body.classList.contains('dock-slim');
     const top = over ? dock.getBoundingClientRect().top : Infinity;
     for (const n of document.querySelectorAll(COVERED)) n.classList.toggle('under-dock', n.getBoundingClientRect().bottom > top + 1);
+    // The side bar and the detail panel stay in sight: they end above it.
+    for (const n of document.querySelectorAll('.sidebar, .op-panel')) {
+      n.style.removeProperty('--dock-over');
+      const under = over && n.offsetWidth ? Math.ceil(n.getBoundingClientRect().bottom - top) : 0;
+      if (under > 1) n.style.setProperty('--dock-over', `${under}px`);
+    }
     document.dispatchEvent(new CustomEvent('plovane:dock'));
   }
   addEventListener('resize', () => { clearDock(); clearTimeout(slim.settling); slim.settling = setTimeout(clearDock, 240); });

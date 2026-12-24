@@ -572,7 +572,7 @@ Date: 2026-12-22
   // Opens a file to read (the reader above); "Edit" hands it to the editor tabs. opts.line jumps to a line.
   function open(path, tab, opts = {}) {
     if (panel.path !== path && !canLeave()) return
-    if (panel.path !== path) Object.assign(panel, { editing: false, draft: null, notice: '' })
+    if (panel.path !== path) Object.assign(panel, { editing: false, draft: null, notice: '', block: '' })
     panel.path = path
     if (tab) panel.tab = tab
     panel.jump = Number(opts.line) || 0
@@ -583,15 +583,45 @@ Date: 2026-12-22
       panel.el.setAttribute('aria-label', 'Code panel')
       $('.canvas-area').append(panel.el)
       panel.el.addEventListener('click', onClick)
+      setInterval(() => wb.once('look at the file being read', follow), 4000)
       panel.el.addEventListener('wheel', e => e.stopPropagation())
     }
     if (!panel.editing && !(texts.get(path)?.loading)) texts.delete(path) // show the file as it is now
     showPanel()
   }
 
+  // Input: none
+  // Output: Promise<void>
+  // Processing: Keep the reader on its file: read it again when its text changed, follow it to its new name (a rename changes a block's path, never its id), and close when it was deleted.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  async function follow() {
+    const path = panel.path
+    if (!path || !panel.el || panel.el.hidden || panel.editing || document.hidden) return
+    let now
+    try {
+      const data = await wb.request(`code/text?path=${encodeURIComponent(path)}`)
+      now = data.result || data
+    } catch (err) {
+      if (err.code !== 'NOT_FOUND' || panel.path !== path || panel.editing) return
+      const moved = wb.blocks()[panel.block]?.path
+      if (moved && moved !== path) return open(moved, panel.tab)
+      close()
+      wb.toast(`${path} no longer exists, so the reader was closed.`)
+      return
+    }
+    const entry = texts.get(path)
+    if (panel.path !== path || panel.editing || panel.el.hidden || !entry || entry.loading || entry.text == null || now.version === entry.version) return
+    Object.assign(entry, { text: now.content ?? '', version: now.version, error: null, at: Date.now() })
+    showPanel()
+  }
+  let following = 0
+  document.addEventListener('plovane:event', ({ detail }) => { if (['change', 'external'].includes(detail.kind)) { clearTimeout(following); following = setTimeout(follow, 900) } })
+
   function showPanel() {
     if (!panel.el || !panel.path) return
     const path = panel.path, block = blocks().find(b => b.kind === 'file' && b.path === path), has = functionsOf(path).length
+    if (block) panel.block = block.id
     const entry = texts.get(path), loaded = entry?.text != null
     const scroller = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body'), scroll = scroller?.scrollTop || 0
     const status = panel.editing ? (dirty() ? '<span class="cp-dirty" title="Unsaved changes">●</span> Unsaved changes' : 'Editing') : LABELS[languageOf(path)]
@@ -734,7 +764,7 @@ Date: 2026-12-22
     else if (action === 'edit') {
       if (window.PlovaneWorkbench) { // edit in the editor tabs, at the line you were reading
         const line = topLine(), at = around(line).pop()?.start || (line > 1 ? line : 0) // the function you were reading, else the line at the top
-        const p = panel.path; close(); window.PlovaneWorkbench.open(p, at || undefined)
+        const p = panel.path; close(); window.PlovaneWorkbench.open(p, at || line || 1)
       } else startEdit()
     }
     else if (action === 'fold') toggleFold(button.dataset.start)

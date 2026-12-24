@@ -468,9 +468,9 @@ class FileJournal:
 
     # Input: rel (str), text (str)
     # Output: None
-    # Processing: Write a text file, creating its folders, journalled.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Write a text file, creating its folders, journalled. A file whose lines all end the Windows way (or the old Mac way) keeps those ends.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
     def write(self, rel: str, text: str) -> None:
         target = self.path(rel, write=True)
         if target.is_dir():
@@ -479,7 +479,11 @@ class FileJournal:
             self.mkdir(self.rel(target.parent))
         self._remember(rel)
         self._listing.clear()
-        target.write_text(text, encoding="utf-8")
+        ends, was = None, target.read_bytes() if target.is_file() else b""
+        if was.count(b"\r"):
+            windows = was.count(b"\r\n")
+            ends = "\r\n" if windows == was.count(b"\n") == was.count(b"\r") else "\r" if b"\n" not in was else None
+        target.write_text(text.replace("\r\n", "\n") if ends else text, encoding="utf-8", newline=ends)
 
     # Input: rel (str)
     # Output: None

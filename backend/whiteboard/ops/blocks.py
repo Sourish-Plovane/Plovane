@@ -20,8 +20,8 @@ from backend.whiteboard import codegen
 from backend.whiteboard.engine import Context
 from backend.whiteboard.model import Block
 from backend.whiteboard.ops.placement import apply_position, grow_to_fit, resolve_all
-from backend.whiteboard.ops.project import blocks_under, drop_blocks, ensure_folder_block, importers_of, read_imports
-from backend.whiteboard.refactor import (Modules, Symbol, apply_edits, rename_edits, resolve_from, rewrite_js_imports, rewrite_python_imports,
+from backend.whiteboard.ops.project import blocks_under, check_new_path, drop_blocks, ensure_folder_block, importers_of, read_imports
+from backend.whiteboard.refactor import (Modules, Symbol, apply_edits, rename_edits, resolve_from, rewrite_html_links, rewrite_js_imports, rewrite_python_imports,
                                          symbols)
 from backend.whiteboard.registry import OpError, integer, operation
 
@@ -182,6 +182,83 @@ def check_import_names(ctx: Context, modules: Modules, old: str, new: str, was_d
             raise OpError("INVALID_ARGS", f"Python has its own module called “{name}”, and {import_it(users)}: "
                                           "Python could load the wrong one, so use another name")
     check_js_names(ctx, old, new, was_dir, moved, [part for _, part in fresh])
+    check_js_kinds(ctx, moved)
+
+
+# Input: ctx (Context), path (str)
+# Output: list[str]
+# Processing: The files that load a script: the ones that import it, and the ones that name it another way a rename follows (import(), new URL, a page's script tag).
+# Changed by: Claude Code
+# Date: 2026-12-24
+def script_users(ctx: Context, path: str) -> list[str]:
+    users = set(importers_of(ctx, path))
+    for file in ctx.fs.files_under():
+        if file == path or file in users:
+            continue
+        fix = rewrite_html_links if file.lower().endswith((".html", ".htm")) else \
+            rewrite_js_imports if codegen.language_of(file) in ("javascript", "typescript") else None
+        if fix:
+            text = ctx.fs.read(file)
+            if fix(text, file, file, {path: f"{path}.moved"}, lambda _: False) != text:
+                users.add(file)
+    return sorted(users)
+
+
+ES_CODE = re.compile(r"(?m)^\s*(?:import\b(?!\s*\()|export\b)")
+COMMON_CODE = re.compile(r"(?m)\bmodule\.exports\b|^\s*exports\.\w|\brequire\s*\(")
+TYPED_CODE = re.compile(r"""(?mx)^\s*(?:export\s+)?(?:declare\s+)?(?:interface\s+\w+\s*[<{\w]|type\s+\w+\s*(?:<[^=\n]*>)?\s*=|enum\s+\w+\s*\{|namespace\s+\w|abstract\s+class\b)
+    |^\s*(?:import|export)\s+type\b|\b(?:const|let|var)\s+\w+\s*:\s*[\w{[(]|\)\s*:\s*[\w<>\[\]|{}.,\ ]+\s*(?:=>|\{)|\bfunction\b[^(\n]*\(\s*\w+\??\s*:|\bas\s+const\b""")
+"""Code only an ES module, a CommonJS module or a TypeScript file can hold."""
+
+
+# Input: path (str), packages (dict[str, str]: package.json -> its "type")
+# Output: str
+# Processing: Whether JavaScript reads a file as a "module" or as "commonjs", by its ending and the nearest package.json; empty when neither says.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def script_kind(path: str, packages: dict[str, str]) -> str:
+    ending, folder = os.path.splitext(path)[1].lower(), os.path.dirname(path)
+    if ending in (".mjs", ".mts", ".cjs", ".cts"):
+        return "module" if ending[1] == "m" else "commonjs"
+    while True:
+        at = f"{folder}/package.json" if folder else "package.json"
+        if at in packages or not folder:
+            return packages.get(at, "")
+        folder = os.path.dirname(folder)
+
+
+# Input: ctx (Context), moved (dict[str, str])
+# Output: None
+# Processing: Refuse a move after which an imported script would be read as another kind of module than its code is, or a file with types in it as plain JavaScript: the project would stop running.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def check_js_kinds(ctx: Context, moved: dict[str, str]) -> None:
+    scripts = [f for f in moved if f.lower().endswith(JS_FILES)]
+    if not scripts:
+        return
+    packages: dict[str, str] = {}
+    for path in ctx.fs.files_under():
+        if path.rpartition("/")[2] == "package.json":
+            try:
+                packages[path] = str((json.loads(ctx.fs.read(path)) or {}).get("type") or "")
+            except (ValueError, AttributeError):
+                continue
+    later = {moved.get(path, path): kind for path, kind in packages.items()}
+    for path in scripts:
+        new, text = moved[path], ctx.fs.read(path)
+        was, now, es = script_kind(path, packages), script_kind(new, later), bool(ES_CODE.search(text))
+        ending, plain = os.path.splitext(new)[1], os.path.splitext(new)[1].lower() in (".js", ".jsx", ".mjs", ".cjs")
+        if plain and os.path.splitext(path)[1].lower() in (".ts", ".tsx", ".mts", ".cts") and TYPED_CODE.search(text):
+            why = f"it has TypeScript types in it, which a {ending} file cannot hold: keep {os.path.splitext(path)[1]}"
+        elif now and now != was and (es if now == "commonjs" else not es and COMMON_CODE.search(text)):
+            kind = "an ES module (import and export)" if es else "a CommonJS module (require and module.exports)"
+            why = f"it is {kind}, and JavaScript would read {new} as the other kind: " + \
+                  ("give it the ending " + (".mjs" if es else ".cjs") if os.path.splitext(path)[1].lower() in (".js", ".mjs", ".cjs") else "keep it where it is")
+        else:
+            continue
+        users = script_users(ctx, path)
+        if users:
+            raise OpError("INVALID_ARGS", f"{import_it(users)}, but {why}")
 
 
 # Input: ctx (Context)
@@ -248,6 +325,7 @@ def move_with_imports(ctx: Context, old: str, new: str) -> list[str]:
     files' own relative imports are recomputed. Returns the files changed."""
     old, new = old.strip("/"), new.strip("/")
     was_dir = ctx.fs.is_dir(old)
+    check_new_path(ctx, new)
     before = {f: f for f in ctx.fs.files_under(old)} if was_dir else {old: old}
     file_moves = {f: new + f[len(old):] for f in before}
     has_python = any(f.endswith(".py") for f in before)
@@ -271,6 +349,8 @@ def move_with_imports(ctx: Context, old: str, new: str) -> list[str]:
             updated = rewrite_python_imports(text, path, previous, module_moves, modules)
         elif language in ("javascript", "typescript"):
             updated = rewrite_js_imports(text, path, previous, file_moves, lambda p: ctx.fs.path(p).is_file())
+        elif path.lower().endswith((".html", ".htm")):
+            updated = rewrite_html_links(text, path, previous, file_moves, lambda p: ctx.fs.path(p).is_file())
         else:
             continue
         if updated != text:

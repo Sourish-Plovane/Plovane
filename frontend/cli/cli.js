@@ -101,6 +101,7 @@ Date: 2026-11-14
     [...completions.children].forEach((button, index) => {
       button.setAttribute('aria-selected', String(index === matchIndex));
     });
+    completions.children[matchIndex]?.scrollIntoView({ block: 'nearest' });
     return true;
   }
 

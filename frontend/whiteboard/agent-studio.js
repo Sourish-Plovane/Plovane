@@ -40,7 +40,7 @@
   const $ = (s, root = document) => root.querySelector(s)
   const $$ = (s, root = document) => [...root.querySelectorAll(s)]
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const quote = v => wb.quoteArg(String(v))
+  const quote = (v, path = false) => path ? wb.pathArg(String(v)) : wb.quoteArg(String(v))
 
   const board = () => { const d = wb.board || {}; return d.board || d }
   const agents = () => Object.values(board().agents || {})
@@ -211,8 +211,8 @@
       const focus = blockById(wb.realBlock(wb.focus))
       const folder = focus && ['folder', 'service', 'server'].includes(focus.kind) && focus.path ? focus.path.replace(/\/$/, '') : ''
       const inside = focus && ['folder', 'group', 'service', 'server'].includes(focus.kind) ? ` --inside ${quote(focus.id)}` : ''
-      const text = kind === 'folder' ? `/folder create ${quote(folder ? `${folder}/${name}` : name)}`
-        : kind === 'file' ? `/file create ${quote(folder ? `${folder}/${name}` : name)}`
+      const text = kind === 'folder' ? `/folder create ${quote(folder ? `${folder}/${name}` : name, !folder)}`
+        : kind === 'file' ? `/file create ${quote(folder ? `${folder}/${name}` : name, !folder)}`
           : `/block add ${kind} ${quote(name)}${inside}`
       sending = input.readOnly = true
       const refused = await wb.commandProblem(text)
@@ -651,6 +651,7 @@
       if (d.ss === 'pick') { draft.picking = true; draw('input[name=query]') }
       if (d.pick) { if (!draft.grants.some(g => g.path === d.pick)) draft.grants.push({ path: d.pick, mode: 'read' }); draft.picking = false; draft.query = ''; draw() }
       if (d.grant) { draft.grants[Number(d.grant)].mode = d.mode; draw() }
+      if ((d.remove || d.unperson) && e.detail > 1) return  // named by its place, so the second press of a double click would remove the next one
       if (d.remove) { draft.grants.splice(Number(d.remove), 1); draw() }
       if (d.unperson) { draft.approvers.splice(Number(d.unperson), 1); draw() }
     }

@@ -647,3 +647,120 @@ def test_an_imported_script_keeps_an_ending_the_project_can_run(tmp_path):
         ws = project(tmp_path / name, files | extra)
         ok(ws, "/project import")
         ok(ws, f"/block rename {find(ws, 'x.js')} x.jsx")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that every way JavaScript names another file follows a rename and a move: import(), imports without spaces, a query after the name, new URL, require.resolve, a test's mock, and a page's script and style tags.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_every_way_a_script_names_a_file_follows_a_rename(tmp_path):
+    files = {"lib/x.js": "export const x = 1\n", "lib/look.css": "p{}\n", "lib/data.js": "module.exports = 1\n",
+             "a.js": "const m = await import('./lib/x.js')\nconst l = import(/* webpackChunkName: \"x\" */ './lib/x.js')\n",
+             "b.js": "import{x}from'./lib/x.js'\nimport'./lib/x.js'\nexport*from\"./lib/x.js?v=1\"\n",
+             "c.js": "const w = new URL('./lib/x.js', import.meta.url)\nrequire.resolve('./lib/data.js')\njest.mock('./lib/data.js')\n",
+             "web/index.html": '<link rel="stylesheet" href="../lib/look.css?v=2">\n<script type="module" src="../lib/x.js"></script>\n'
+                               '<script src="https://cdn.example.com/lib/x.js"></script>\n<a href="../lib/x.js">x.js</a>\n'}
+    ws = project(tmp_path, files)
+    ok(ws, "/project import")
+    before = on_disk(tmp_path)
+    find = lambda path: next(b.id for b in ws.board.blocks.values() if b.path == path)
+    ok(ws, f"/block rename {find('lib/x.js')} y.js")
+    after = on_disk(tmp_path)
+    text = {k: v.decode() if isinstance(v, bytes) else v for k, v in after.items()}
+    assert text["a.js"].count("./lib/y.js") == 2 and "x.js" not in text["a.js"]
+    assert text["b.js"] == "import{x}from'./lib/y.js'\nimport'./lib/y.js'\nexport*from\"./lib/y.js?v=1\"\n"
+    assert "new URL('./lib/y.js', import.meta.url)" in text["c.js"]
+    assert 'src="../lib/y.js"' in text["web/index.html"] and "https://cdn.example.com/lib/x.js" in text["web/index.html"]
+    ok(ws, "/undo")
+    assert on_disk(tmp_path) == before
+    ok(ws, f"/block rename {find('lib')} kit")
+    text = {k: v.decode() if isinstance(v, bytes) else v for k, v in on_disk(tmp_path).items()}
+    assert "require.resolve('./kit/data.js')" in text["c.js"] and "jest.mock('./kit/data.js')" in text["c.js"]
+    assert 'href="../kit/look.css?v=2"' in text["web/index.html"] and 'src="../kit/x.js"' in text["web/index.html"]
+    ok(ws, f"/block move {find('web/index.html')} --into {find('kit')}")
+    text = {k: v.decode() if isinstance(v, bytes) else v for k, v in on_disk(tmp_path).items()}
+    assert 'src="./x.js"' in text["kit/index.html"] and 'href="./look.css?v=2"' in text["kit/index.html"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that an imported script is not given an ending or a folder where its code is read as another kind of module, or as TypeScript without its types.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_an_imported_script_stays_the_kind_of_module_its_code_is(tmp_path):
+    files = {"package.json": '{"type": "module"}', "c.cjs": "module.exports = 1\n", "use.js": "import c from './c.cjs'\nimport { x } from './x.js'\nimport { k } from './kit.ts'\n",
+             "x.js": "export const x = 1\n", "kit.ts": "export interface Kit { a: number }\nexport const k: Kit = { a: 1 }\n",
+             "plain.ts": "export const p = 1\n", "old/package.json": '{"type": "commonjs"}', "old/z.js": "module.exports = 2\n", "vite.ts": "import { p } from './plain.ts'\n",
+             "group/deep.js": "export const d = 1\n", "group/reads.js": "import { d } from './deep.js'\n"}
+    ws = project(tmp_path, files)
+    ok(ws, "/project import")
+    before = on_disk(tmp_path)
+    find = lambda path: next(b.id for b in ws.board.blocks.values() if b.path == path)
+    for command in (f"/block rename {find('c.cjs')} c.js", f"/block rename {find('kit.ts')} kit.js", f"/block move {find('x.js')} --into {find('old')}",
+                    f"/block move {find('group')} --into {find('old')}"):
+        refused = ws.command(command, confirm=True)
+        assert not refused["ok"] and refused["error"]["code"] == "INVALID_ARGS", command
+        assert on_disk(tmp_path) == before, command
+    ok(ws, f"/block rename {find('plain.ts')} plain.js")
+    ok(ws, f"/block rename {find('x.js')} y.js")
+    ok(ws, f"/block rename {find('c.cjs')} d.cjs")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that module names written as text follow a rename wherever Python loads by them: patch.dict and patch.multiple, named arguments, a dotted name with its package, and sys.modules.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_module_names_in_text_follow_a_rename(tmp_path):
+    files = {"config.py": "D = {'a': 1}\nN = 1\n", "pkg/__init__.py": "", "pkg/beta.py": "D = {'a': 1}\nN = 2\n",
+             "app.py": "import sys\nfrom importlib import import_module\nfrom unittest.mock import patch\nimport config, pkg.beta\n"
+                       "with patch.dict('pkg.beta.D', {'a': 5}), patch.multiple('config', N=7), patch(target='pkg.beta.N', new=9):\n"
+                       "    print(pkg.beta.D, config.N, pkg.beta.N)\n"
+                       "print(import_module(name='config').N, import_module('.beta', 'pkg').N, import_module('.beta', package='pkg').N)\n"
+                       "print(sys.modules['config'].N, 'pkg.beta' in sys.modules, sys.modules.get('config').N)\n"
+                       "print({'config': 1}['config'], 'config'.upper())\n"}
+    after = still_runs(tmp_path, files, [("rename", "config.py", "settings.py"), ("rename", "pkg/beta.py", "gamma.py"), ("rename", "pkg", "kit")])
+    text = after["app.py"]
+    assert "patch.dict('kit.gamma.D'" in text and "patch.multiple('settings'" in text and "target='kit.gamma.N'" in text
+    assert "import_module('.gamma', 'kit')" in text and "package='kit'" in text and "'kit.gamma' in sys.modules" in text
+    assert "print({'config': 1}['config'], 'config'.upper())" in text
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a file keeps its line ends when an import in it changes, and that undo gives back the same bytes.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_rename_keeps_the_line_ends_of_the_files_it_changes(tmp_path):
+    ws = project(tmp_path, {"config.py": "N = 1\n", "win.py": "", "mixed.py": "", "win.js": "", "x.js": "export const x = 1\n"})
+    (tmp_path / "win.py").write_bytes(b"import config\r\nprint(config.N)\r\n")
+    (tmp_path / "mixed.py").write_bytes(b"import config\nprint(config.N)\n# end\r\n")
+    (tmp_path / "win.js").write_bytes(b"import { x } from './x.js'\r\nx\r\n")
+    ok(ws, "/project import")
+    find = lambda path: next(b.id for b in ws.board.blocks.values() if b.path == path)
+    ok(ws, f"/block rename {find('config.py')} settings.py")
+    ok(ws, f"/block rename {find('x.js')} y.js")
+    assert (tmp_path / "win.py").read_bytes() == b"import settings\r\nprint(settings.N)\r\n"
+    assert (tmp_path / "win.js").read_bytes() == b"import { x } from './y.js'\r\nx\r\n"
+    ok(ws, "/undo")
+    ok(ws, "/undo")
+    assert (tmp_path / "win.py").read_bytes() == b"import config\r\nprint(config.N)\r\n"
+    assert (tmp_path / "mixed.py").read_bytes() == b"import config\nprint(config.N)\n# end\r\n"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a new or renamed file whose name the disk cannot hold, or that would lie inside a file, is refused with the reason.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_names_the_disk_cannot_hold_are_refused_with_the_reason(tmp_path):
+    ws = project(tmp_path, {"src/store.py": "a = 1\n", "src/b.py": "b = 1\n"})
+    ok(ws, "/project import")
+    before = on_disk(tmp_path)
+    find = next(b.id for b in ws.board.blocks.values() if b.path == "src/b.py")
+    for command, says in ((f"/file create src/{'a' * 300}.py", "too long"), (f"/folder create {'é' * 300}", "too long"), (f"/block rename {find} {'c' * 300}.py", "too long"),
+                          ("/file create src/store.py/inner.py", "src/store.py is a file"), ("/folder create src/store.py/inner", "src/store.py is a file")):
+        refused = ws.command(command, confirm=True)
+        assert not refused["ok"] and says in refused["error"]["message"], refused
+        assert on_disk(tmp_path) == before
