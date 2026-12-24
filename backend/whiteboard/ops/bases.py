@@ -196,13 +196,21 @@ def setup_ask(ctx: Context, answers: Any = None, apply: Any = True) -> dict[str,
 
 # Input: ctx (Context), overlay (str), off (Any), person (Any)
 # Output: dict[str, Any]
-# Processing: Focus an overlay that is on (only what it is about stays clear; the rest fades), or with off stop focusing it.
+# Processing: Focus an overlay that is on (only what it is about stays clear; the rest fades), or with off stop focusing it (or all of them, when none is named).
 # Changed by: Claude Code
-# Date: 2026-12-15
+# Date: 2026-12-24
 @operation("overlay.focus", command="/overlay focus")
-def overlay_focus(ctx: Context, overlay: str, off: Any = False, person: Any = False) -> dict[str, Any]:
+def overlay_focus(ctx: Context, overlay: str = "", off: Any = False, person: Any = False) -> dict[str, Any]:
     """Shows only what an overlay is about (the rest fades); --off shows everything again."""
     who = viewer(ctx, person)
+    if not overlay and isinstance(off, str) and off.lower() not in ("true", "false"):  # --off NAME
+        overlay, off = off, True
+    if not overlay and not flag(off):
+        raise OpError("INVALID_ARGS", "say which overlay to focus, e.g. /overlay focus cyber_security, "
+                                      "or /overlay focus --off to show everything")
+    if not overlay:
+        ctx.board.views[who] = {**(ctx.board.views.get(who) or {}), "focus": []}
+        return {"overlay": None, "focus": [], "view": who}
     shared = shared_overlays(ctx.ws, ctx.board)
     defs = {**shared, **ctx.board.overlays}
     if overlay not in defs and not flag(off):

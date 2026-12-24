@@ -8,19 +8,33 @@ deletes its code (after showing what depends on it).
 from __future__ import annotations
 
 import ast
+import json
+import keyword
 import os
 import re
+import sys
+import unicodedata
 from typing import Any
 
 from backend.whiteboard import codegen
 from backend.whiteboard.engine import Context
 from backend.whiteboard.model import Block
 from backend.whiteboard.ops.placement import apply_position, grow_to_fit, resolve_all
-from backend.whiteboard.ops.project import blocks_under, drop_blocks, ensure_folder_block, importers_of
-from backend.whiteboard.refactor import Symbol, apply_edits, rename_edits, rewrite_js_imports, rewrite_python_imports, symbols
+from backend.whiteboard.ops.project import blocks_under, drop_blocks, ensure_folder_block, importers_of, read_imports
+from backend.whiteboard.refactor import (Modules, Symbol, apply_edits, rename_edits, resolve_from, rewrite_js_imports, rewrite_python_imports,
+                                         symbols)
 from backend.whiteboard.registry import OpError, integer, operation
 
 LOGICAL_KINDS = ("service", "server", "external", "database", "queue", "group", "note", "slot")
+JS_RESERVED = frozenset("""arguments await break case catch class const continue debugger default delete do else enum eval export
+extends false finally for function if implements import in instanceof interface let new null package private protected public return
+static super switch this throw true try typeof var void while with yield""".split())
+"""Words JavaScript and TypeScript keep for themselves: a function or class cannot have one as its name."""
+JS_FILES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+"""Endings of files a JavaScript or TypeScript import can run."""
+JS_TOOLS = frozenset("""vite webpack rollup parcel esbuild tsup turbopack next nuxt astro gatsby expo react react-scripts react-native preact
+solid-js svelte vue @babel/core @swc/core typescript ts-node tsx bun""".split())
+"""Packages that let a project import .jsx, .ts and .tsx files, which JavaScript alone cannot."""
 
 
 # Input: ctx (Context), block (Block)
@@ -87,23 +101,164 @@ def rename_symbol(ctx: Context, block: Block, new: str) -> list[str]:
     return sorted(changed)
 
 
+# Input: name (str), is_file (bool)
+# Output: bool
+# Processing: Whether a Python import can say this folder name, or this file name without its .py, and look for exactly that name (Python reads letters such as the joined "fi" as plain ones).
+# Changed by: Claude Code
+# Date: 2026-12-24
+def importable(name: str, is_file: bool) -> bool:
+    if is_file:
+        if not name.endswith(".py"):
+            return False
+        name = name[:-3]
+    return name.isidentifier() and not keyword.iskeyword(name) and unicodedata.normalize("NFKC", name) == name
+
+
+# Input: ctx (Context), modules (Modules), moved (dict[str, str]), deepest (int), first (bool)
+# Output: list[str]
+# Processing: Python files with an import of a moved file that spells out the part of its path at position "deepest" or above ("from shop.orders import x" inside app/ leaves out app); with first, only imports that begin with that part.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def python_users(ctx: Context, modules: Modules, moved: dict[str, str], deepest: int, first: bool = False) -> list[str]:
+    cache, users = {}, []
+    for path in modules.files.values():
+        for node in read_imports(ctx, path, cache)[1] or []:
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                module = resolve_from(path, node)
+                names = [module, *(f"{module}.{alias.name}" for alias in node.names)] if module else []
+            hits = [(name, modules.target(name, path)) for name in names]
+            left_out = [len(codegen.module_name(hit).split(".")) - len(name.split(".")) for name, hit in hits if hit in moved]
+            if any(n == deepest if first else n <= deepest for n in left_out):
+                users.append(path)
+                break
+    return sorted(users)
+
+
+# Input: users (list[str])
+# Output: str
+# Processing: "a.py, b.py and others import it", for a refusal.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def import_it(users: list[str]) -> str:
+    return f"{', '.join(users[:3])}{' and others' if len(users) > 3 else ''} import{'s' if len(users) == 1 else ''} it"
+
+
+# Input: ctx (Context), modules (Modules), old (str), new (str), was_dir (bool), moved (dict[str, str])
+# Output: None
+# Processing: Refuse a move or rename whose new path the imports of the moved files could not say, or would look up somewhere else; nothing has been written yet. Names nothing imports stay free.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def check_import_names(ctx: Context, modules: Modules, old: str, new: str, was_dir: bool, moved: dict[str, str]) -> None:
+    if old == new:
+        return  # the move itself says the name is taken
+    before, after = old.split("/"), new.split("/")
+    last = len(after) - 1
+    if before[-1] == "__init__.py" and len(before) > 1:
+        package = old.rpartition("/")[0]
+        users = python_users(ctx, modules, {f: f for f in ctx.fs.files_under(package)}, len(before))
+        if users:
+            raise OpError("INVALID_ARGS", f"{old} is what makes {package} a Python package, and {import_it(users)}: "
+                                          "it has to keep its name and place")
+    shared = len(os.path.commonprefix([before, after]))
+    fresh = [(i, part) for i, part in enumerate(after) if i >= shared]
+    if after[-1] == before[-1]:
+        fresh.pop()  # moved under its own name, which its imports already use
+    is_module = not was_dir and old.endswith(".py")
+    bad = next((i for i, part in fresh if not importable(part, is_module and i == last)), None)
+    if bad is not None and any(f.endswith(".py") for f in moved):
+        renamed = bad == last
+        users = python_users(ctx, modules, moved, len(before) - 1 if renamed else 0)
+        if users or (renamed and was_dir and ctx.fs.exists(f"{old}/__init__.py")):
+            why = import_it(users) if users else f"{old} is a Python package"
+            rule = "keep the .py ending and use" if is_module and renamed else "use"
+            raise OpError("INVALID_ARGS", f"Python cannot import the name “{after[bad]}”, and {why}: {rule} letters, digits and _, "
+                                          "not a digit first and not a word Python keeps for itself (such as class)")
+    if any(i == last for i, _ in fresh) and (was_dir or is_module):
+        name = after[-1] if was_dir else after[-1].removesuffix(".py")
+        users = python_users(ctx, modules, moved, len(before) - 1, first=True) if name in sys.stdlib_module_names else []
+        if users:
+            raise OpError("INVALID_ARGS", f"Python has its own module called “{name}”, and {import_it(users)}: "
+                                          "Python could load the wrong one, so use another name")
+    check_js_names(ctx, old, new, was_dir, moved, [part for _, part in fresh])
+
+
+# Input: ctx (Context)
+# Output: set[str]
+# Processing: The packages named in the project's package.json files.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def js_packages(ctx: Context) -> set[str]:
+    found: set[str] = set()
+    for path in ctx.fs.files_under():
+        if path.rpartition("/")[2] == "package.json":
+            try:
+                data = json.loads(ctx.fs.read(path))
+                found |= {name for key in ("dependencies", "devDependencies", "peerDependencies") for name in data.get(key) or {}}
+            except (ValueError, AttributeError, TypeError):
+                continue
+    return found
+
+
+# Input: ctx (Context), old (str), new (str), was_dir (bool), moved (dict[str, str]), fresh (list[str])
+# Output: None
+# Processing: The same for JavaScript and TypeScript: refuse a new name that ends an import's text early or that an import reads as something else, and an imported script that would stop being a script.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def check_js_names(ctx: Context, old: str, new: str, was_dir: bool, moved: dict[str, str], fresh: list[str]) -> None:
+    ending = "" if was_dir else os.path.splitext(new)[1]
+    if old.lower().endswith(JS_FILES) and not was_dir and ending.lower() not in JS_FILES:
+        users = importers_of(ctx, old)
+        if users:
+            raise OpError("INVALID_ARGS", f"{import_it(users)}, and an import cannot run “{new.rpartition('/')[2]}”: "
+                                          "keep an ending such as .js, .jsx, .ts or .tsx")
+    was = os.path.splitext(old)[1].lower()
+    if old.lower().endswith(JS_FILES) and not was_dir and ending.lower() != was and importers_of(ctx, old):
+        text = ctx.fs.read(old)
+        if ending.lower() not in (".js", ".mjs", ".cjs") and not any(f.lower().endswith(ending.lower()) for f in ctx.fs.files_under()) \
+                and not (JS_TOOLS & js_packages(ctx)):
+            raise OpError("INVALID_ARGS", f"{import_it(importers_of(ctx, old))}, and nothing in this project can run a {ending} file: "
+                                          f"keep {was}, or add the tool that builds it to package.json first")
+        if (ending.lower() == ".cjs" and re.search(r"(?m)^\s*(?:import\b(?!\s*\()|export\b)", text)) or \
+                (ending.lower() == ".mjs" and re.search(r"\bmodule\.exports\b|(?m:^\s*exports\.\w)|\brequire\s*\(", text)):
+            raise OpError("INVALID_ARGS", f"{import_it(importers_of(ctx, old))}, and its code is not the kind a {ending} file holds: "
+                                          "use " + (".mjs" if ending.lower() == ".cjs" else ".cjs") + " or keep " + was)
+    # An import may leave the ending out, so the name is looked for without it.
+    odd = next((part.removesuffix(ending) for part in fresh if any(c in part for c in "'\"\\\n#?%")), None)
+    if odd is None:
+        return
+    there = {moved.get(f, f) for f in ctx.fs.files_under()}
+    for path in ctx.fs.files_under():
+        if codegen.language_of(path) in ("javascript", "typescript"):
+            text = ctx.fs.read(path)
+            updated = rewrite_js_imports(text, moved.get(path, path), path, moved, there.__contains__)
+            if updated.count(odd) > text.count(odd):
+                raise OpError("INVALID_ARGS", f"{path} imports it, and JavaScript would read the name “{odd}{ending}” differently in an "
+                                              "import: use a name without quotes, backslashes, #, ? or %")
+
+
 # Input: ctx (Context), old (str), new (str)
 # Output: list[str]
-# Processing: Move a file or folder and fix every import that pointed into it.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Move a file or folder and fix every import that pointed into it, refusing first when the new name would break those imports.
+# Changed by: Claude Code
+# Date: 2026-12-24
 def move_with_imports(ctx: Context, old: str, new: str) -> list[str]:
     """Imports in other files are pointed at the new location, and the moved
     files' own relative imports are recomputed. Returns the files changed."""
     old, new = old.strip("/"), new.strip("/")
     was_dir = ctx.fs.is_dir(old)
     before = {f: f for f in ctx.fs.files_under(old)} if was_dir else {old: old}
-    ctx.fs.move(old, new)
     file_moves = {f: new + f[len(old):] for f in before}
+    has_python = any(f.endswith(".py") for f in before)
+    modules = Modules({f: ctx.fs.read(f) for f in ctx.fs.files_under() if f.endswith(".py")} if has_python else {})
+    check_import_names(ctx, modules, old, new, was_dir, file_moves)
+    ctx.fs.move(old, new)
     module_moves = {codegen.module_name(o): codegen.module_name(n)
                     for o, n in file_moves.items() if o.endswith(".py")}
     if was_dir and module_moves:
         module_moves[codegen.module_name(old + "/__init__.py")] = codegen.module_name(new + "/__init__.py")
+    leaf = codegen.module_name(old).rpartition(".")[2]
     reverse = {n: o for o, n in file_moves.items()}
     changed = []
     for path in ctx.fs.files_under():
@@ -111,13 +266,18 @@ def move_with_imports(ctx: Context, old: str, new: str) -> list[str]:
         previous = reverse.get(path, path)
         text = ctx.fs.read(path)
         if language == "python" and module_moves:
-            updated = rewrite_python_imports(text, path, previous, module_moves)
+            if path == previous and leaf not in text:
+                continue  # whoever uses something that moved has to name it
+            updated = rewrite_python_imports(text, path, previous, module_moves, modules)
         elif language in ("javascript", "typescript"):
             updated = rewrite_js_imports(text, path, previous, file_moves, lambda p: ctx.fs.path(p).is_file())
         else:
             continue
         if updated != text:
             ctx.require(path)
+            if "\ufffd" in text and "\ufffd".encode() not in ctx.fs.path(path).read_bytes():
+                raise OpError("CONFLICT", f"{path} has an import to update, but its text is not UTF-8, so saving it would damage it: "
+                                          "save it as UTF-8 first")
             ctx.fs.write(path, updated)
             changed.append(path)
     return sorted(changed)
@@ -206,9 +366,9 @@ def repath(ctx: Context, block: Block, old_prefix: str, new_prefix: str) -> None
 
 # Input: ctx (Context), kind (str), name (str), layer (Any), path (str | None), at, anchor, right_of, left_of, below, above, inside, gap (Any)
 # Output: dict[str, Any]
-# Processing: Add a block; folder and file blocks create the real folder or file.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Add a block; folder and file blocks create the real folder or file, in the folder of the block they are added inside unless --path says exactly where.
+# Changed by: Claude Code
+# Date: 2026-12-23
 @operation("block.add", command="/block add")
 def add(ctx: Context, kind: str, name: str, layer: Any = None, path: str | None = None, at: Any = None,
         anchor: str | None = None, right_of: str | None = None, left_of: str | None = None,
@@ -219,6 +379,10 @@ def add(ctx: Context, kind: str, name: str, layer: Any = None, path: str | None 
                 "above": above, "inside": inside, "gap": gap}
     if kind in ("folder", "file"):
         op = "folder.create" if kind == "folder" else "file.create"
+        if path and inside:  # an exact path: "inside" then only says where the block is drawn
+            made = ctx.execute(op, {"path": path})
+            apply_position(ctx, ctx.board.blocks[made["block"]], **position)
+            return made
         return ctx.execute(op, {"path": path or name, **{k: v for k, v in position.items() if v is not None}})
     if kind in ("function", "step", "endpoint", "agent", "scan"):
         raise OpError("INVALID_ARGS", {
@@ -385,14 +549,17 @@ def merge(ctx: Context, blocks: Any) -> dict[str, Any]:
 
 # Input: ctx (Context), block (str), name (str)
 # Output: dict[str, Any]
-# Processing: Rename a block; files, folders and functions are renamed in code too.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Rename a block; files, folders and functions are renamed in code too, refusing a name the code cannot use. Spaces around the name are dropped.
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("block.rename", command="/block rename")
 def rename(ctx: Context, block: str, name: str) -> dict[str, Any]:
     """Renames a block."""
     target = ctx.board.block(block)
     ctx.require(target)
+    name = str(name).strip()
+    if not name:
+        raise OpError("INVALID_ARGS", "give the new name")
     if "/" in name:
         raise OpError("INVALID_ARGS", "a name cannot contain /; use /block move to change folders")
     changed: list[str] = []
@@ -405,8 +572,11 @@ def rename(ctx: Context, block: str, name: str) -> dict[str, Any]:
         refresh_import_arrows(ctx)
         changed = sorted({new_path, *fixed})
     elif target.kind in ("function", "class"):
-        if not re.match(r"^[A-Za-z_]\w*$", name):
+        if not re.fullmatch(r"[A-Za-z_]\w*", name):
             raise OpError("INVALID_ARGS", f"{name!r} is not a valid identifier")
+        language = codegen.language_of(target.meta.get("file") or "")
+        if keyword.iskeyword(name) if language == "python" else name in JS_RESERVED and language in ("javascript", "typescript"):
+            raise OpError("INVALID_ARGS", f"“{name}” is a word {language.capitalize()} keeps for itself, so it cannot be a name")
         old_qualname = target.symbol or target.name
         changed = rename_symbol(ctx, target, name)
         new_qualname = old_qualname.rsplit(".", 1)[0] + "." + name if "." in old_qualname else name

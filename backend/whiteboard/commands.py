@@ -268,7 +268,7 @@ COMMANDS: tuple[Command, ...] = (
             example="/agent put claude --block agent-claude --grants '[{\"path\":\"src\",\"mode\":\"read\"}]'"),
     Command("template put", "template.put", ("template",),
             example="/template put api --blocks '[{\"kind\":\"service\",\"name\":\"api\"}]' --arrows '[]'"),
-    Command("layer put", "layer.put", ("number",), example='/layer put 6 --name "Tests" --zoom 100-110 --show note'),
+    Command("layer put", "layer.put", ("number",), example='/layer put 6 --name "Tests" --zoom 90-100 --show note'),
     Command("board", "board.read", example="/board  or  /board --layer 3  or  /board --block payments"),
     # Live view: what agents are working on, API pass/fail, attacks (ops/live.py)
     Command("agent working", "agent.working", ("target", "task"), rest=True,
@@ -331,7 +331,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("when remove", "when.remove", ("when",), example="/when remove trained"),
     Command("when check", "when.check", example="/when check"),
     Command("overlay builtin", "overlay.builtin", ("overlay",), example="/overlay builtin leaked_secrets"),
-    Command("overlay focus", "overlay.focus", ("overlay",), example="/overlay focus cyber_security  or  --off"),
+    Command("overlay focus", "overlay.focus", ("overlay",), example="/overlay focus cyber_security  or  /overlay focus --off"),
     Command("base list", "base.list", example="/base list"),
     Command("base use", "base.use", ("base",), example="/base use overview"),
     Command("base put", "base.put", ("base",), example='/base put api --data \'{"label": "The API", "top": "flow", "bottom": "parts"}\''),
@@ -353,11 +353,42 @@ COMMANDS: tuple[Command, ...] = (
 BY_PHRASE = {c.phrase: c for c in COMMANDS}
 
 
+# Input: body (str)
+# Output: str
+# Processing: Put spaces around each bare "->", so "a->b" reads as three words. One inside quotes is text and one in a --flag is part of its name, so both stay.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def spaced_arrows(body: str) -> str:
+    out: list[str] = []
+    quote = ""
+    start = index = 0  # start: where the current word begins
+    while index < len(body):
+        char = body[index]
+        if char == "\\" and quote != "'":  # the next character is taken as it is
+            out.append(body[index:index + 2])
+            index += 2
+            continue
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char.isspace():
+            start = index + 1
+        elif body.startswith("->", index) and not body.startswith("--", start):
+            out.append(" -> ")
+            index += 2
+            start = index
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 # Input: tokens (list[str])
 # Output: list[str]
-# Processing: Join "payments:POST" "/charge" into one endpoint token, split "a->b".
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Join "payments:POST" "/charge" into one endpoint token.
+# Changed by: Claude Code
+# Date: 2026-12-24
 def normalise(tokens: list[str]) -> list[str]:
     out: list[str] = []
     index = 0
@@ -367,11 +398,7 @@ def normalise(tokens: list[str]) -> list[str]:
             out.append(f"{token} {tokens[index + 1]}")
             index += 2
             continue
-        if "->" in token and token != "->" and not token.startswith("--"):
-            left, _, right = token.partition("->")
-            out.extend(part for part in (left, "->", right) if part)
-        else:
-            out.append(token)
+        out.append(token)
         index += 1
     return out
 
@@ -399,7 +426,7 @@ def unknown_message(tokens: list[str]) -> str:
 # Output: tuple[str, dict[str, Any]]
 # Processing: Parse one command into an operation name and arguments (/sketch, /batch and /plo run|check take every line after them); english reads NAME VALUE after the command's own words as --NAME VALUE (.plo files).
 # Changed by: Claude Code
-# Date: 2026-12-15
+# Date: 2026-12-24
 def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
     stripped = text.strip()
     if not stripped:
@@ -423,7 +450,7 @@ def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
         lines = [first_line.strip()[len("batch"):].strip(), *remainder.splitlines()]
         return "batch", {"commands": [line.strip() for line in lines if line.strip()]}
     try:
-        tokens = normalise(shlex.split(body))
+        tokens = normalise(shlex.split(spaced_arrows(body)))
     except ValueError as exc:
         raise OpError("INVALID_COMMAND", f"could not read the command: {exc}") from None
     command = None
@@ -465,6 +492,8 @@ def parse(text: str, english: bool = False) -> tuple[str, dict[str, Any]]:
         words = words[1:]
         args["layer"] = words.pop(0) if words else None
     if command.arrow:
+        if "->" not in words:  # quoted as a whole: "a -> b"
+            words = [part.strip() for word in words for part in re.split("(->)", word, maxsplit=1) if part.strip()]
         if "->" not in words:
             raise OpError("INVALID_COMMAND", f"/{command.phrase} needs FROM -> TO, e.g. {command.example}")
         split = words.index("->")

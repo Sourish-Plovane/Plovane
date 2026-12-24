@@ -147,7 +147,8 @@ Date: 2026-12-20
     try { await navigator.clipboard.writeText(code); wb.toast(`Copied ${st.detail.name}`) } catch { wb.toast('Could not copy; select the code instead', true) }
   }
   async function meaning() {
-    const q = st.query.trim(); if (!q || !st.all) return
+    const q = st.query.trim(); if (!q || !st.all || st.asking) return
+    st.asking = true
     count.innerHTML = '<span>✦ Asking the ranking model… (the first search loads it, which can take a minute)</span>'
     try {
       const found = await op('library.rank', { query: q, k: 25, language: st.language || undefined })
@@ -155,6 +156,7 @@ Date: 2026-12-20
       st.meaning = (found.recommendations || []).map(c => ({ ...(byId.get(c.block_id) || { block_id: c.block_id, name: c.name, language: c.language, category: '', description: c.description || '' }), score: c.score }))
       st.selected = 0; filter(); renderList()
     } catch (e) { wb.toast(e.message, true); renderList() }
+    finally { st.asking = false }
   }
 
   // -- Events -----------------------------------------------------------------------------------

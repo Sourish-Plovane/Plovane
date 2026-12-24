@@ -112,5 +112,6 @@ body[data-theme="dark"] .connections rect.wb-pill { fill:#1d2027; stroke:#3a3f4b
 .whole-card .wc-kids li > .wc-t { flex:none; white-space:pre; }
 #blocks .nest-card.whole-card.lod-title > header { flex:none; flex-wrap:nowrap; align-items:baseline; justify-content:flex-start; padding:0; }
 #blocks .nest-card.whole-card.lod-title > header > :is(.nest-icon, .wc-count) { display:inline; }
+#blocks .nest-card.whole-card.lod-title.lod-bare > header > :is(.nest-icon, .wc-count) { display:none; } /* no room beside the name (lod.js) */
 #blocks .nest-card.whole-card.lod-title > .wc-kids { display:flex; }
 #blocks .nest-card.whole-card.lod-title > header > .nest-name { font-size:max(min(var(--lod-fs), 1em), calc(11.5px / var(--z, 1))) !important; text-align:left; }

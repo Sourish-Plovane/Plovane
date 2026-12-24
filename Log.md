@@ -84,3 +84,5 @@
 [2026-12-23 20:56] Claude Code — pushed aarav to GitHub (dev merge and landing page colours) — no issue — lowercase aarav, from 952befe
 [2026-12-23 21:21] Claude Code — posted the QA retest results as a comment on the issue — issue #94 — 15 bugs fixed, 16 partly fixed, 6 other bugs found, with the action for each; the issue stays open
 [2026-12-23 22:33] Claude Code — removed the "Plain English · 4 parts" pill from the landing page picture and pushed all changes to aarav — no issue — frontend/landing-film/img/steps.jpg, index.html; board.json and .plovane/.gitignore as rewritten by the whiteboard server
+[2026-12-24 15:40] Claude Code — opened an issue for the 7 whiteboard command bugs — issue #98 — status In progress; 6 fixed and 1 partly fixed when it was opened
+[2026-12-24 16:22] Claude Code — committed the whiteboard fixes and pushed them to aarav — issue #94, #98 — open bugs from the QA comment and all 7 command bugs, each with a test that failed first; 5 problems found since are fixed in the next commit

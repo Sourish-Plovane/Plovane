@@ -1,9 +1,12 @@
 /* "Atlas asks": the questions that assemble a setup, one at a time, like a chat question with options. */
-.vs-ask { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:70; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
+.vs-ask { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:45; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
+.vs-ask:not(.vs-invite) { box-sizing:border-box; overflow-y:auto; } /* view-setup.js dock sets how tall it may be: it stays under the bars */
 .vs-ask[hidden] { display:none; }
-.vs-ask.vs-invite { display:flex; align-items:center; gap:10px; width:auto; max-width:calc(100% - 40px); padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
+.vs-ask.vs-invite { display:flex; align-items:center; gap:10px; z-index:41; left:12px; right:12px; bottom:auto; transform:none; width:fit-content; max-width:calc(100% - 24px); box-sizing:border-box; margin:0 auto; padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
+/* Under a side bar opened over the board, an open sheet and the detail panel; with the panel or the block tray open there is no line free for it. */
+.canvas-area:has(.op-panel.show, .block-tray.open) > .vs-invite:not(.vs-docked) { visibility:hidden; }
 /* Docked in the overlay bar's right end (view-setup.js sets top), so it covers no cards. */
-.vs-ask.vs-invite.vs-docked { left:auto; right:12px; bottom:auto; transform:none; animation:none; height:32px; padding:0 4px 0 6px; gap:8px; font-size:12px; box-shadow:0 4px 14px rgba(30, 20, 70, .12); }
+.vs-ask.vs-invite.vs-docked { left:auto; right:12px; margin:0; flex-wrap:nowrap; bottom:auto; transform:none; animation:none; height:32px; padding:0 4px 0 6px; gap:8px; font-size:12px; box-shadow:0 4px 14px rgba(30, 20, 70, .12); }
 .vs-ask.vs-invite.vs-docked .vs-avatar { width:20px; height:20px; font-size:11px; }
 .vs-ask.vs-invite.vs-docked button { padding:3px 10px; }
 .vs-ask.vs-invite button { padding:5px 12px; border-radius:999px; font:inherit; cursor:pointer; }
@@ -65,5 +68,12 @@ body[data-theme="dark"] .vc-overlay pre { background:#1d2027; }
 .vs-ask.vs-invite button.secondary { background:transparent; color:var(--muted); font-weight:500; }
 .vs-ask.vs-invite button.secondary:hover { background:rgba(127,127,127,.1); color:var(--ink); }
 body[data-theme="dark"] .vs-ask.vs-invite { background:color-mix(in srgb, #1b1e26 92%, transparent); }
-@keyframes vs-in { from { opacity:0; transform:translate(-50%, 10px); } to { opacity:1; transform:translate(-50%, 0); } }
+@keyframes vs-in { from { opacity:0; translate:0 10px; } to { opacity:1; translate:0 0; } }
 @media (prefers-reduced-motion:reduce) { .vs-ask.vs-invite { animation:none; } }
+
+/* In a narrow window the invite wraps, and the questions open above the buttons at the bottom of the board and scroll. */
+@media (max-width:900px) {
+  .vs-ask.vs-invite:not(.vs-docked) { flex-wrap:wrap; justify-content:center; border-radius:16px; white-space:normal; }
+  .vs-ask:not(.vs-invite) { bottom:82px; max-height:calc(100% - 190px); overflow:auto; box-sizing:border-box; }
+}
+@media (max-width:900px) and (max-height:700px) { .canvas-area:has(> .vs-ask:not(.vs-invite):not([hidden])) .studio-palette { visibility:hidden; } }

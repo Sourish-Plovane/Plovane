@@ -27,7 +27,7 @@ Date: 2026-12-16
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const op = (name, args = {}) => wb.request('op', { method: 'POST', body: JSON.stringify({ op: name, args }) }).then(d => d.result || {});
+  const op = (name, args = {}, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) }).then(d => d.result || {});
   const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const fmt = n => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(Math.round(n)));
@@ -587,6 +587,7 @@ Date: 2026-12-16
   svg.addEventListener('pointermove', e => {
     const d = state.drag;
     if (!d) return hover(e);
+    if (!(e.buttons & 1)) return dropDrag();
     const far = Math.hypot(e.clientX - (d.x0 ?? e.clientX), e.clientY - (d.y0 ?? e.clientY)) > 4;
     if (d.kind === 'pan') {
       if (!far && !d.moved) return;
@@ -622,7 +623,23 @@ Date: 2026-12-16
   });
 
   svg.addEventListener('pointerup', e => finishDrag(e));
-  svg.addEventListener('pointercancel', () => { state.drag = null; clearPreview(); render(); });
+  // Input: none
+  // Output: void
+  // Processing: A drag whose release the page never saw (a move with no button held, a cancelled pointer, the window losing focus) ends with everything where it was, so nothing keeps following the mouse.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function dropDrag() {
+    state.three.drag = null;
+    if (!state.drag) return;
+    state.drag = null;
+    root.classList.remove('panning', 'moving');
+    hideGhost();
+    markTarget(null);
+    clearPreview();
+    render();
+  }
+  svg.addEventListener('pointercancel', dropDrag);
+  window.addEventListener('blur', dropDrag);
   svg.addEventListener('dblclick', e => {
     const trim = e.target.closest('[data-trim]');
     if (trim) { e.stopPropagation(); return act(op('context.trim', { context: trim.dataset.trim, budget: 0 }), 'Budget lifted: this context can grow again.'); }
@@ -800,16 +817,18 @@ Date: 2026-12-16
     if (!chip) return;
     e.preventDefault();
     state.drag = { kind: 'agent', agent: chip.dataset.agent, from: null, x0: e.clientX, y0: e.clientY, moved: false };
+    const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
     const move = ev => {
+      if (!(ev.buttons & 1)) dropDrag();
       const d = state.drag;
-      if (!d) return;
+      if (!d) return stop();  // dropped, so the next drag is another one
       d.moved = true;
       const [wx, wy] = toWorld(ev.clientX, ev.clientY), t = hit(wx, wy);
       d.target = t?.kind === 'context' ? t : null;
       showGhost(ev, d);
       markTarget(d.target);
     };
-    const up = ev => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); finishDrag(ev); };
+    const up = ev => { stop(); finishDrag(ev); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   });
@@ -884,16 +903,51 @@ Date: 2026-12-16
       html = `<header class="mb-ins-head" style="--h:${hue(s.id)}"><span class="mb-swatch round"></span><div><small>Agent</small><b>${esc(s.id)}</b></div></header>
         <p class="mb-explain">${where ? `Works in <b>${esc(where.label)}</b>: it reads that memory${g.shared.some(o => o.between.includes(where.id)) ? ' and the overlaps it touches' : ''}.` : 'In no context: it starts each task without shared memory.'} Drag it onto another context to move it.</p>`;
     }
+    const kept = drafts();
     inspector.innerHTML = `<button class="mb-ins-close" data-mb="deselect" aria-label="Close">×</button>${html}`;
+    kept.forEach(putBack => putBack());
   }
+
+  const FIELDS = 'input[data-edit], textarea[data-edit], .mb-add input';
+  // Input: field (Element)
+  // Output: string
+  // Processing: What a field on the right is for, the same after it is drawn again.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  const fieldKey = field => field.dataset.edit ? `${field.dataset.edit} ${field.dataset.key}` : field.closest('.mb-add').dataset.add;
+  // Input: none
+  // Output: function[]
+  // Processing: What is typed on the right and not saved, each as a step that puts it (and the caret) back once the panel is drawn again, as it is when an agent saves a memory meanwhile or a change could not be saved.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function drafts() {
+    return $$(FIELDS, inspector).filter(f => f.value !== f.defaultValue || f === document.activeElement).map(f => {
+      const key = fieldKey(f), { value, selectionStart, selectionEnd } = f, typed = value !== f.defaultValue, focus = f === document.activeElement;
+      return () => {
+        const again = $$(FIELDS, inspector).find(x => fieldKey(x) === key);
+        if (!again) return;
+        if (typed) again.value = value;
+        if (focus) { again.focus({ preventScroll: true }); again.setSelectionRange(selectionStart, selectionEnd); }
+      };
+    });
+  }
+
+  // Input: field (Element)
+  // Output: void
+  // Processing: Save a name or description that was changed. One that could not be saved stays in its box, and leaving the box again tries once more.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function saveField(field) {
+    if (field.value === field.defaultValue) return;
+    const { edit, key } = field.dataset, value = field.value;
+    wb.once(`edit ${edit} ${key} ${value}`, () => act(op('context.edit', { target: edit, [key]: value }).then(result => { const now = $$(FIELDS, inspector).find(x => fieldKey(x) === `${edit} ${key}`); if (now?.value === value) now.defaultValue = value; return result; }), 'Saved.'));
+  }
+  inspector.addEventListener('focusout', e => { if (e.target.matches('[data-edit]')) saveField(e.target); });
 
   inspector.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.edit) {
-      const args = { target: t.dataset.edit };
-      args[t.dataset.key] = t.value;
-      act(op('context.edit', args), 'Saved.');
-    } else if (t.dataset.join && t.value) {
+    if (t.dataset.edit) saveField(t);
+    else if (t.dataset.join && t.value) {
       act(op('context.join', { context: t.dataset.join, agent: t.value }), `${t.value} now works in ${t.dataset.join}.`);
     } else if (t.dataset.move && t.value) {
       act(op('context.move', { source: t.dataset.move, index: +t.dataset.index, target: t.value }), 'Moved.').then(() => select(null));
@@ -911,17 +965,28 @@ Date: 2026-12-16
     markCut(c, set);
   });
   inspector.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input[data-edit]')) e.target.blur(); });
+  let forgetting = false;
   inspector.addEventListener('submit', e => {
     e.preventDefault();
     const form = e.target, input = $('input', form), text = input.value.trim();
     if (!text) return;
-    input.value = '';
-    act(op('context.remember', { text, ...JSON.parse(form.dataset.add) }), 'Saved to memory.');
+    const args = JSON.parse(form.dataset.add);
+    input.value = '';  // one that could not be saved comes back
+    wb.once(`remember ${form.dataset.add}`, async () => {
+      if (await act(op('context.remember', { text, ...args }), 'Saved to memory.')) return;
+      const again = [...inspector.querySelectorAll('.mb-add')].find(f => f.dataset.add === JSON.stringify(args)), box = again && $('input', again);
+      if (box && !box.value) { box.value = text; box.focus(); }
+    });
   });
   inspector.addEventListener('click', e => {
     const li = e.target.closest('.mb-memlist li');
-    if (e.target.closest('[data-forget]') && li) return act(op('context.forget', { source: li.dataset.owner, index: +li.dataset.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).');
-    if (e.target.closest('[data-forget-sel]')) { const s = state.selected; return act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(() => select(null)); }
+    // A memory is named by its place in the list, so the second press of a double click would forget the next one.
+    const forgets = e.target.closest('[data-forget], [data-forget-sel]');
+    if (forgets && (e.detail > 1 || forgetting)) return;
+    if (forgets) { forgetting = true; setTimeout(() => { forgetting = false; }, 8000); }
+    const done = result => { forgetting = false; return result; };
+    if (e.target.closest('[data-forget]') && li) return act(op('context.forget', { source: li.dataset.owner, index: +li.dataset.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(done);
+    if (e.target.closest('[data-forget-sel]')) { const s = state.selected; return act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(done).then(() => select(null)); }
     if (li) return select({ kind: 'memory', owner: li.dataset.owner, index: +li.dataset.index });
     const sh = e.target.closest('[data-select-shared]'); if (sh) return select({ kind: 'shared', id: sh.dataset.selectShared });
     const cx = e.target.closest('[data-select-ctx]'); if (cx) return select({ kind: 'context', id: cx.dataset.selectCtx });
@@ -956,7 +1021,7 @@ Date: 2026-12-16
   // Processing: Read the memory from the server; redraw only when it changed (agents remember while you watch).
   async function load(quiet = false) {
     try {
-      const result = await op('context.show');
+      const result = await op('context.show', {}, quiet);
       if (quiet && result.text === state.lastSeen) return;
       const first = !state.graph;
       state.lastSeen = result.text;
@@ -997,7 +1062,8 @@ Date: 2026-12-16
   // Input: none
   // Output: Promise<void>
   // Processing: Save the edited .plc text; a mistake is shown under it with its line.
-  async function saveFile() {
+  const saveFile = () => wb.once('save the memory file', saveText);
+  async function saveText() {
     try {
       const result = await op('context.save', { text: $('#mb-text', root).value });
       state.text = state.lastSeen = result.text;
@@ -1125,7 +1191,8 @@ Date: 2026-12-16
     T.raf = requestAnimationFrame(loop3d);
   }
   canvas.addEventListener('pointerdown', e => { const T = state.three; canvas.setPointerCapture(e.pointerId); T.drag = { x: e.clientX, y: e.clientY, yaw: T.yaw, pitch: T.pitch }; T.spin = false; });
-  canvas.addEventListener('pointermove', e => { const T = state.three; if (!T.drag) return; T.yaw = T.drag.yaw + (e.clientX - T.drag.x) * 0.008; T.pitch = clamp(T.drag.pitch + (e.clientY - T.drag.y) * 0.006, 0.08, 1.45); });
+  canvas.addEventListener('pointercancel', dropDrag);
+  canvas.addEventListener('pointermove', e => { const T = state.three; if (T.drag && !(e.buttons & 1)) dropDrag(); if (!T.drag) return; T.yaw = T.drag.yaw + (e.clientX - T.drag.x) * 0.008; T.pitch = clamp(T.drag.pitch + (e.clientY - T.drag.y) * 0.006, 0.08, 1.45); });
   canvas.addEventListener('pointerup', () => { state.three.drag = null; });
   canvas.addEventListener('wheel', e => { e.preventDefault(); state.three.dist = clamp(state.three.dist * Math.exp(e.deltaY * 0.0015), 500, 5000); }, { passive: false });
   canvas.addEventListener('dblclick', () => Object.assign(state.three, { yaw: -0.65, pitch: 0.62, dist: 1500, spin: true }));
@@ -1200,6 +1267,19 @@ Date: 2026-12-16
     setTimeout(() => { if (!state.open) root.hidden = true; }, reduced() ? 0 : 180);
   }
 
+  // Input: none
+  // Output: void
+  // Processing: One step back, for Escape and the browser's Back: a question gets its safe answer, else the ⋯ menu closes, else what is selected is let go of, else the page closes.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function back() {
+    const dialog = $('#mb-dialog', root), menu = $('#mb-more-menu', root);
+    if (!dialog.hidden) return $('[data-cancel]', dialog)?.click();
+    if (!menu.hidden) { menu.hidden = true; return $('.mb-more', root).setAttribute('aria-expanded', 'false'); }
+    if (state.selected) return select(null);
+    close();
+  }
+
   root.addEventListener('click', async e => {
     const mode = e.target.closest('[data-mode]')?.dataset.mode;
     if (mode) { $('#mb-more-menu', root).hidden = true; if (mode === 'file') $('.mb-back', root).hidden = false; return setMode(mode); }
@@ -1214,30 +1294,29 @@ Date: 2026-12-16
     else if (action === 'fit') fit();
     else if (action === 'deselect') select(null);
     else if (action === 'save-file') saveFile();
-    else if (action === 'add-context') {
+    else if (action === 'add-context') wb.once('add a context', async () => {
       const g = state.graph, names = new Set(g.contexts.map(c => c.id));
       let n = g.contexts.length + 1; while (names.has(`context-${n}`)) n++;
       const plane = state.selected?.kind === 'plane' ? state.selected.id : g.contexts.find(c => c.id === state.selected?.id)?.plane || g.planes[0]?.id;
       const result = await act(op('context.add', { name: `context-${n}`, plane, label: `Context ${n}` }), 'New context: name it on the right, then drag it where it belongs.');
       if (result) { select({ kind: 'context', id: `context-${n}` }); setTimeout(() => $('.mb-field input', inspector)?.select(), 50); }
-    } else if (action === 'add-plane') {
+    });
+    else if (action === 'add-plane') wb.once('add a plane', async () => {
       const names = new Set(state.graph.planes.map(p => p.id));
       let n = state.graph.planes.length + 1; while (names.has(`plane-${n}`)) n++;
       const result = await act(op('context.plane', { name: `plane-${n}`, label: `Plane ${n}` }), 'New plane: a separate memory space. Drag contexts onto it.');
       if (result) { select({ kind: 'plane', id: `plane-${n}` }); fit(); }
-    }
+    });
   });
 
-  // Most memory work is done by asking Atlas: the request goes to the prompt Atlas reads, and the map updates as it works.
+  // Most memory work is done by asking Atlas, and the map updates as it works. The question stays in this box until
+  // Atlas has answered it, and the main prompt, hidden under this page, keeps what was typed there.
   $('#mb-ask', root).addEventListener('submit', e => {
     e.preventDefault();
-    const input = $('input', e.target), text = input.value.trim(), prompt = document.getElementById('prompt-input'), send = document.getElementById('send-prompt');
-    if (!text || !prompt || !send) return;
-    prompt.value = `About the agents' memory (.plovane/context.plc): ${text}`;
-    prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    send.click();
-    input.value = '';
-    wb.toast('Atlas is on it: the memory updates here as it works.');
+    const input = $('input', e.target), text = input.value.trim();
+    if (!text) return;
+    if (!wb.planning) wb.toast('Atlas is on it: the memory updates here as it works.');
+    wb.plan(`About the agents' memory (.plovane/context.plc): ${text}`, '').then(done => { if (done && input.value.trim() === text) input.value = ''; });
   });
 
   document.addEventListener('keydown', e => {
@@ -1245,10 +1324,8 @@ Date: 2026-12-16
     const typing = e.target.closest?.('input,textarea,select,[contenteditable="true"]');
     if (e.key === 'Escape') {
       e.stopImmediatePropagation();
-      if (!$('#mb-dialog', root).hidden) return $('#mb-dialog [data-cancel]', root)?.click();  // Escape picks the safe answer
-      if (typing) return e.target.blur();
-      if (state.selected) return select(null);
-      return close();
+      if (typing && $('#mb-dialog', root).hidden && $('#mb-more-menu', root).hidden) return e.target.blur();
+      return back();
     }
     if (typing) return;
     const box = stage.getBoundingClientRect();
@@ -1258,7 +1335,7 @@ Date: 2026-12-16
     else if (e.key === '-') zoomAt(0.8, box.width / 2, box.height / 2);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected?.kind === 'memory') {
       const s = state.selected;
-      act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(() => select(null));
+      if (!forgetting && !e.repeat) { forgetting = true; act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(() => { forgetting = false; select(null); }); }
     } else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1269,5 +1346,5 @@ Date: 2026-12-16
   document.addEventListener('click', e => {
     if (e.target.closest('[data-action="memory-board"]')) { e.preventDefault(); e.stopPropagation(); $$('.menu-wrap').forEach(x => x.classList.remove('open')); open(); }
   }, true);
-  window.PlovaneMemory = { open, close, load, get graph() { return state.graph; } };
+  window.PlovaneMemory = { open, close, back, load, get graph() { return state.graph; } };
 })();

@@ -601,9 +601,9 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: dict[str, Any]
-    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing), skipping the import (and its board lock) when neither the files nor that whiteboard changed since the last one; then redraw the main whiteboard from the code if the import ran or a redraw is still owed.
-    # Changed by: Claude Opus 5.5
-    # Date: 2026-12-22
+    # Processing: Import new files onto the File explorer whiteboard (and mark deleted ones missing), skipping the import (and its board lock) when neither the files nor that whiteboard changed since the last one; then redraw the main whiteboard from the code if the import ran or a redraw is still owed. The person did not ask for this import, so it is no undo step and leaves redo alone.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
     def sync_explorer() -> dict[str, Any]:
         target = open_board(explorer.FILE_EXPLORER)
         tree = explorer.tree_fingerprint(workspace.root)  # before the import: a file changed during it counts next time
@@ -615,7 +615,7 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
                 "files_found": int(saved.get("files_found") or 0), "blocks_added": [], "routes_found": 0,
                 "unchanged": True}}}
         with lock:
-            reply = target.execute("project.import", {}, actor=USER)
+            reply = target.execute("project.import", {}, actor=USER, record=False)
             if reply["ok"]:
                 found = (reply.get("data") or {}).get("result", {}).get("files_found", 0)
                 explorer.save_sync(workspace.store.dir, workspace.root, tree, found)
@@ -659,16 +659,16 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
         # Input: none
         # Output: None
-        # Processing: Draw the main whiteboard from the code under the lock, report real failures, and clear the running flag.
+        # Processing: Draw the main whiteboard from the code under the lock, report real failures, and clear the running flag. The import arrows drawn without an AI are no undo step.
         # Changed by: Claude Code
-        # Date: 2026-12-11
+        # Date: 2026-12-24
         def run() -> None:
             try:
                 with lock:
                     reply = workspace.execute("diagram.draw", {}, actor=USER)
                     if not reply["ok"] and reply["error"]["code"] == "LLM_UNAVAILABLE":
                         # No working AI: still show how the files use each other.
-                        workspace.execute("project.import", {"arrows": True}, actor=USER)
+                        workspace.execute("project.import", {"arrows": True}, actor=USER, record=False)
                 if not reply["ok"] and reply["error"]["code"] not in ("LLM_UNAVAILABLE", "NOT_FOUND"):
                     print(f"plovane: could not redraw from the code: {reply['error']['message']}", file=sys.stderr)
             finally:

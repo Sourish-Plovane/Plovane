@@ -9,7 +9,10 @@ Date: 2026-12-22
 /* Title only: everything but the name goes, and the name grows to fill the card (or its title band). */
 #blocks .nest-card.lod-title > *:not(header) { display:none; }
 #blocks .nest-card.lod-title > header { flex:1 1 auto; flex-wrap:nowrap; align-items:center; justify-content:center; padding:0 .35em; overflow:hidden; }
-#blocks .nest-card.lod-title > header > *:not(.nest-name) { display:none; }
+#blocks .nest-card.lod-title > header > *:not(.nest-name, .nest-pin) { display:none; }
+/* The pin stays in the corner: it says the whiteboard AI leaves this card alone, whatever the zoom. */
+#blocks .nest-card.lod-title > header > .nest-pin { position:absolute; top:0; right:calc(1px / var(--z, 1)); margin:0; font-size:calc(9px / var(--z, 1)); line-height:1.1; }
+#blocks .nest-card.lod-title:not(.whole-card) > header:has(> .nest-pin) { padding-top:calc(7px / var(--z, 1)); }
 /* A card with its own title band (cards with previews) lets a two-line title grow out of the band rather than be cut. */
 #blocks .nest-card.lod-title > header[style*="height"] { height:auto !important; overflow:visible; padding-top:.3em; }
 /* A card's title never goes: it fills the card, on up to two lines, and is never drawn under 11px on screen (ellipsis last). */

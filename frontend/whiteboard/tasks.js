@@ -291,9 +291,9 @@
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Load the tasks already running, then follow new task events every few seconds.
+   * Processing: Load the tasks already running, then follow new task events every few seconds, as background work (no "Working…").
    * Changed by: Claude Code
-   * Date: 2026-11-26
+   * Date: 2026-12-24
    */
   async function poll() {
     if (!wb()?.request) return
@@ -301,7 +301,7 @@
       if (st.seq == null) {
         const recent = await wb().request('events/recent?after=999999999')
         st.seq = recent.seq || 0
-        const listed = await wb().request('command', { method: 'POST', body: JSON.stringify({ command: '/task list' }) })
+        const listed = await wb().request('command', { method: 'POST', quiet: true, body: JSON.stringify({ command: '/task list' }) })
         for (const task of listed?.result?.tasks || []) st.tasks.set(task.id, task)
         render()
       } else if (!document.hidden && !wb().live) { // with live events on, updates arrive by themselves

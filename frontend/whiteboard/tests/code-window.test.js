@@ -108,6 +108,50 @@ const py = ['def f():', '    """Doc', '    more', '    """', '    return 1'];
 cache = CB.lineStates.create(py.length);
 assert.deepEqual(CB.lineStates(cache, py, 'python', 2), { block: false, triple: '"""' });
 assert.deepEqual(CB.lineStates(cache, py, 'python', 4), { block: false, triple: null });
+// What each language counts as a comment, a string or neither (issue #94): the comments and the strings of a text, line by line.
+const seen = (text, path) => { const state = { block: false, triple: null }, cm = [], str = []; for (const line of text.split('\n')) { const parts = pieces(line, CB.colourOf(path), state); assert.equal(parts.map(p => p[1]).join(''), line); parts.forEach(([c, t]) => c === 'cm' ? cm.push(t) : c === 'str' && str.push(t)); } return { cm, str }; };
+for (const [path, text, cm, str] of [
+  // a slash that is no regular expression: a closing tag, a division after ++ or a bracket, JSX values
+  ['a.jsx', '<li><b>a</b> and <i>b</i></li>', [], []],
+  ['a.tsx', '<Header></Header> {/* note */}', ['/* note */'], []],
+  ['a.js', 'i++ / 2; // half / of it', ['// half / of it'], []],
+  ['a.js', 'n-- / 2 / k; // rest', ['// rest'], []],
+  ['a.jsx', '<b>{a}/{b}</b> {/* c */}', ['/* c */'], []],
+  ['a.jsx', '<b>{a}</b>/<i>{b}</i> {/* c */}', ['/* c */'], []],
+  // ...and one that is
+  ['a.js', 'const r = /a"b/g, s = x.replace(/[/"]/, "y"); // z', ['// z'], ['/a"b/g', '/[/"]/', '"y"']],
+  ['a.js', 'list.filter(x => /^"/.test(x)) // q', ['// q'], ['/^"/']],
+  ['a.js', 'if (a && /b"/.test(c) || !/d"/.test(e)) return /f"/ // g', ['// g'], ['/b"/', '/d"/', '/f"/']],
+  ['a.js', 'x = 1 + /2"/.source.length', [], ['/2"/']],
+  // text between JSX tags on one line is not code
+  ['a.jsx', '<a href="x">https://a.b/c</a> {/* d */}', ['/* d */'], ['"x"']],
+  ['a.jsx', "<p>don't</p> {/* e */}", ['/* e */'], []],
+  ['a.jsx', "  return <p className='q'>it's {n} o'clock</p> // f", ['// f'], ["'q'"]],
+  ['a.ts', 'const m = new Map<string, "a">([["b", 1]]) // g', ['// g'], ['"a"', '"b"']],
+  ['a.ts', 'if (a < b && c > d) { s = "e" } // h', ['// h'], ['"e"']],
+  ['a.ts', 'const id = <T>(x: T) => { return "k" } // i', ['// i'], ['"k"']],
+  // a tag over several lines still opens its script or style
+  ['a.html', '<script\n  type="module"\n  src>\nlet a = 1 // b\n</script>\n<p>http://x</p>', ['// b'], ['"module"']],
+  ['a.html', '<script\n  type="text/template">\n<p>// c</p>\n</script>', [], ['"text/template"']],
+  ['a.html', '<style\n>\nb { } /* c */ // d\n</style>', ['/* c */'], []],
+  ['a.html', '<!-- <script\n> --> x // y', ['<!-- <script', '> -->'], []],
+  ['a.vue', '<style lang="scss" scoped>\na { } // b\n</style>\n<style>\nc { } // d\n</style>', ['// b'], ['"scss"']],
+  ['a.vue', '<style\n  lang="scss">\na { } // b\n</style>', ['// b'], ['"scss"']],
+  // a triple quote written with a backslash does not end the string
+  ['a.py', 's = """a \\""" b\nc\n"""\nd = 1  # e', ['# e'], ['"""a \\""" b', 'c', '"""']],
+  ['a.py', '"""a \\\\"""  # f', ['# f'], ['"""a \\\\"""']],
+  ['a.py', '"""a\nb \\""" c"""  # g', ['# g'], ['"""a', 'b \\""" c"""']],
+  // other files
+  ['a.ini', '; one\nkey = a;b ; two\n# three', ['; one', '; two', '# three'], []],
+  ['a.cfg', '; one\nurl = http://x#y', ['; one'], []],
+  ['a.php', '$a = 1; # one\n$b = 2; // two\n#[Pure]\n/* c */ "d"', ['# one', '// two', '/* c */'], ['"d"']],
+  ['a.toml', 's = """\n# not one\n"""\nt = 1 # one', ['# one'], ['"""', '# not one', '"""']],
+  ['a.sh', "echo don\\'t # c", ['# c'], []],
+  ['a.sh', 'echo "a # b" # c', ['# c'], ['"a # b"']],
+  ['a.yaml', "a: it's # c", ['# c'], []],
+]) assert.deepEqual(seen(text, path), { cm, str }, `${path}: ${text}`);
+// The same when the state is carried from line to line, as the reader does.
+{ const lines = '<script\n  type="module"\n>\nlet a = `x\ny` // b\n</script>\n<style lang="scss"\n>\n// c\n</style>'.split('\n'), whole = CB.lineStates.create(lines.length); for (let k = 0; k <= lines.length; k++) { const one = CB.lineStates(CB.lineStates.create(lines.length), lines, 'html', k), step = CB.lineStates(whole, lines, 'html', k), direct = { block: false, triple: null }; for (let j = 0; j < k; j++) CB.scanLine(lines[j], 'html', direct); for (const s of [one, step]) assert.deepEqual([!!s.block, s.triple || null, s.inner || '', s.tag || ''], [!!direct.block, direct.triple || null, direct.inner || '', direct.tag || ''], `line ${k}`); } }
 // A line drawn without colours (clipped) doesn't move the state.
 cache = CB.lineStates.create(js.length);
 assert.deepEqual(CB.lineStates(cache, js, 'javascript', 3, t => !t.includes('opens')), { block: false, triple: null });

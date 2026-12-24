@@ -183,7 +183,7 @@ Date: 2026-12-22
     const old = reader.view
     if (old && old.path === path && old.text === text) return old
     const CB = window.PlovaneCodeBlocks
-    const lines = text.replace(/\n$/, '').split('\n'), language = languageOf(path)
+    const lines = text.replace(/\n$/, '').split('\n'), language = CB.colourOf(path)
     const info = analysis(path, lines)
     const folds = []
     if (info.imports && (info.imports.count >= 2 || info.imports.end > info.imports.start)) {
@@ -192,10 +192,10 @@ Date: 2026-12-22
     }
     const head = info.header
     if (head && head.end - head.start + 1 >= 8 && !(info.imports && info.imports.start <= head.end)) { // a long opening docstring or comment
-      folds.push({ kind: 'about', start: head.start, end: head.end, title: 'About this file', sub: `${head.end - head.start + 1} lines`, detail: head.text, indent: 0 })
+      folds.push({ kind: 'about', start: head.start, end: head.end, title: 'About this file', sub: `${head.end - head.start + 1} ${head.end === head.start ? 'line' : 'lines'}`, detail: head.text, indent: 0 })
     }
     info.blocks.forEach(b => folds.push({ kind: 'block', start: b.start, end: b.end, title: b.title, from: b.from, indent: b.indent,
-      sub: `${b.end - b.start + 1} lines` }))
+      sub: `${b.end - b.start + 1} ${b.end === b.start ? 'line' : 'lines'}` }))
     // The labelled comment above a def (Input / Output / Processing / Changed by / Date) folds into one muted
     // line with its Processing text; dropped where it would cross another fold's edge.
     const crosses = d => folds.some(f => f.start <= d.end && f.end >= d.start && !(f.start <= d.start && d.end <= f.end))
@@ -337,14 +337,14 @@ Date: 2026-12-22
   // Sticky header: name what the top line of the view belongs to, and mark it in the jump list.
   function updateSticky() {
     const root = panel.el, scroller = root?.querySelector('.cv-scroll'), sticky = root?.querySelector('.cv-sticky')
-    if (!scroller || !sticky || !reader.info) return
+    if (!scroller || !sticky || !reader.info || !panel.path) return
     const line = topLine()
     const chain = line ? around(line) : [], inner = chain[chain.length - 1]
     const fold = reader.info.folds.filter(f => f.start <= line && line <= f.end).pop() // innermost
     let text
     if (inner) {
       text = `${kindIcon(inner)} <span class="cv-where"><b>${chain.map(item => esc(item.name)).join(' <span class="cv-sep">›</span> ')}</b>${fold && fold.kind === 'block' ? ` <span class="cv-sep">›</span> <span class="cv-block-name">${esc(fold.title)}</span>` : ''}</span> <span class="cv-range">lines ${inner.start}–${inner.end}</span>`
-    } else text = `<span class="cv-file">${esc(panel.path.split('/').pop())}</span> <span class="cv-range">${line && fold?.kind === 'imports' ? 'Setup' : line && fold?.kind === 'about' ? 'About this file' : `${reader.info.lines} lines`}</span>`
+    } else text = `<span class="cv-file">${esc(panel.path.split('/').pop())}</span> <span class="cv-range">${line && fold?.kind === 'imports' ? 'Setup' : line && fold?.kind === 'about' ? 'About this file' : `${reader.info.lines} ${reader.info.lines === 1 ? 'line' : 'lines'}`}</span>`
     if (sticky.innerHTML !== text) sticky.innerHTML = text
     sticky.classList.toggle('scrolled', scroller.scrollTop > 4)
     const current = inner ? chain.filter(item => item.depth <= 2).pop() : null, at = current ? current.start : 0
@@ -626,7 +626,7 @@ Date: 2026-12-22
   function paint(input) {
     const text = input.value, lines = text.split('\n'), highlighter = panel.el.querySelector('.cp-hl'), gutter = panel.el.querySelector('.cp-gutter')
     if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) highlighter.textContent = text
-    else { const language = languageOf(panel.path), state = { block: false }; highlighter.innerHTML = lines.map(line => highlight(line, language, state)).join('\n') + '\n' }
+    else { const language = window.PlovaneCodeBlocks?.colourOf(panel.path) || 'text', state = { block: false }; highlighter.innerHTML = lines.map(line => highlight(line, language, state)).join('\n') + '\n' }
     if (gutter.childElementCount !== lines.length) gutter.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
     input.style.height = '0px'
     input.style.height = input.scrollHeight + 'px'
@@ -698,8 +698,12 @@ Date: 2026-12-22
     Object.assign(panel, { path: null, editing: false, draft: null, notice: '' })
   }
 
-  // Frame a file so its blocks fill most of the view.
+  // Frame a file so its blocks fill most of the view. What lies over the board there goes: the API diagram, and in a
+  // narrow window the reader itself.
   function show(path) {
+    window.PlovaneOpen?.apis?.(false)
+    const reading = panel.el?.getBoundingClientRect(), board = $('#canvas-viewport')?.getBoundingClientRect()
+    if (reading && board && reading.width > board.width * .7) { close(); if (panel.path) return }
     // The nested-zoom whiteboard flies down to the file itself, through its folders.
     const target = blocks().find(b => b.kind === 'file' && b.path === path)
     if (wb.flyTo) { if (target) wb.flyTo(target.id); return }
@@ -729,7 +733,7 @@ Date: 2026-12-22
     else if (action === 'show') show(path)
     else if (action === 'edit') {
       if (window.PlovaneWorkbench) { // edit in the editor tabs, at the line you were reading
-        const at = +(panel.el.querySelector('.cv-sticky .cv-range')?.textContent.match(/\d+/)?.[0] || 0)
+        const line = topLine(), at = around(line).pop()?.start || (line > 1 ? line : 0) // the function you were reading, else the line at the top
         const p = panel.path; close(); window.PlovaneWorkbench.open(p, at || undefined)
       } else startEdit()
     }
@@ -761,18 +765,9 @@ Date: 2026-12-22
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && panel.editing) { e.preventDefault(); save() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) { e.preventDefault(); quickOpen() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && panel.path && panel.el && !panel.el.hidden && !panel.editing && panel.tab === 'code' && reader.view?.rows) { e.preventDefault(); openFind() }
-    else if (e.key === 'Escape' && quick.el && !quick.el.hidden) closeQuick()
   })
-  // Esc closes the reader. Caught on window before anything else: open-view.js's capture listener used to take it to
-  // close the card panel hidden behind the reader, so the first Esc after "Read code" did nothing you could see.
-  // Esc in the find bar closes the find bar (its own listener); typing elsewhere (the Atlas prompt) keeps its Esc.
-  window.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !panel.path || !panel.el || panel.el.hidden || panel.editing || document.querySelector('dialog[open]')) return
-    if ((quick.el && !quick.el.hidden) || e.target.closest?.('.cv-find')) return
-    if (e.target.matches?.('input, textarea, select, [contenteditable="true"]') && !panel.el.contains(e.target)) return
-    e.preventDefault(); e.stopImmediatePropagation()
-    close()
-  }, true)
+  // Esc closes the reader through whiteboard.js escapeKey, which knows what is on top. Esc in the find bar closes the find
+  // bar (its own listener); typing elsewhere (the Atlas prompt) keeps its Esc.
   window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = '' } })
 
   // -- Quick open (#66) ------------------------------------------------------------------------
@@ -829,7 +824,7 @@ Date: 2026-12-22
   function closeQuick() { if (quick.el) quick.el.hidden = true }
   document.addEventListener('click', e => { if (e.target.closest('[data-action="open-file"]')) { e.preventDefault(); e.stopPropagation(); document.querySelectorAll('.menu-pop').forEach(m => m.closest('.menu-wrap')?.classList.remove('open')); quickOpen() } }, true)
 
-  window.PlovaneCodeView = { open, read: open, close, show, highlight, quickOpen, jump,
+  window.PlovaneCodeView = { open, read: open, close, closeQuick, show, highlight, quickOpen, jump,
     get reading() { return panel.el && !panel.el.hidden ? panel.path : null } }
   if (wb.board) wb.render()
 })()

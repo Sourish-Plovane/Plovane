@@ -155,7 +155,7 @@
     if (!t) return
     const text = input.value, lines = text.split('\n')
     if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) hl.textContent = text
-    else { const state = { block: false }; hl.innerHTML = lines.map(l => highlight(l, languageOf(t.path), state)).join('\n') + '\n' }
+    else { const state = { block: false }, language = window.PlovaneCodeBlocks?.colourOf(t.path) || languageOf(t.path); hl.innerHTML = lines.map(l => highlight(l, language, state)).join('\n') + '\n' }
     if (gutter.childElementCount !== lines.length) gutter.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
     input.style.height = '0px'
     input.style.width = '0px'
@@ -165,6 +165,19 @@
   const schedulePaint = () => { cancelAnimationFrame(painting); painting = requestAnimationFrame(() => { paintCode(); paintStatus() }) }
   scroller.addEventListener('scroll', () => { gutter.scrollTop = scroller.scrollTop })
 
+  /**
+   * Input: t (object: a tab)
+   * Output: void
+   * Processing: Show or clear the line above the code that says something is wrong with the file; a file that is gone has nothing to reload.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function paintNotice(t) {
+    const line = $('.wb-notice', shell)
+    line.hidden = !t.notice
+    line.innerHTML = t.notice ? `<span>${esc(t.notice)}</span>${t.gone ? '' : '<button data-wb="reload">Reload from disk</button>'}` : ''
+  }
+
   function showTab(path) {
     const prev = tabOf(st.active)
     if (prev && prev.path !== path) { prev.draft = input.value; prev.scroll = scroller.scrollTop; prev.sel = [input.selectionStart, input.selectionEnd] }
@@ -173,15 +186,15 @@
     st.active = path
     input.value = t.draft ?? t.text ?? ''
     input.readOnly = t.text == null
-    $('.wb-notice', shell).hidden = !t.notice
-    $('.wb-notice', shell).innerHTML = t.notice ? `<span>${esc(t.notice)}</span><button data-wb="reload">Reload from disk</button>` : ''
+    paintNotice(t)
     gutter.innerHTML = ''
     paintTabs(); paintCrumbs(t); paintCode()
     requestAnimationFrame(() => {
       scroller.scrollTop = t.scroll || (t.line ? Math.max(0, (t.line - 4) * LINE) : 0)
-      if (t.line && !t.sel) { const at = input.value.split('\n').slice(0, t.line - 1).join('\n').length + (t.line > 1 ? 1 : 0); t.sel = [at, at] }
+      // A file not read here before starts at its top (or the line asked for): a text box puts the caret after new text.
+      if (!t.sel) { const line = t.line || 1, at = input.value.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0); t.sel = [at, at] }
       input.focus({ preventScroll: true })
-      if (t.sel) input.setSelectionRange(...t.sel)
+      input.setSelectionRange(...t.sel)
       paintStatus()
     })
     paintExplorer()
@@ -196,6 +209,8 @@
         const r = (await op('code.open', { target: path })).result || {}
         t.text = r.content ?? ''
         t.version = r.version
+        t.block = blockOf(path)
+        loadFiles()  // so a file that appears later can be told from the ones there now (movedTo)
       } catch (err) { t.text = ''; t.notice = err.message }
     } else if (line) { t.line = Number(line); t.sel = null; t.scroll = 0 }
     path.split('/').slice(0, -1).forEach((_, i, a) => st.open.add(a.slice(0, i + 1).join('/')))
@@ -211,6 +226,7 @@
     paintExplorer()
   }
   function show(on) {
+    if (on) window.PlovaneOpen?.apis?.(false) // the API diagram was drawn over the file
     st.shown = on
     shell.hidden = !on
     document.body.classList.toggle('wb-editing', on)
@@ -241,13 +257,12 @@
     try {
       const r = (await op('file.save', { path: t.path, content: t.draft, base: t.version })).result || {}
       Object.assign(t, { text: t.draft, version: r.version, saved: true, notice: '' })
-      $('.wb-notice', shell).hidden = true
+      paintNotice(t)
       wb.toast(r.blocks_refreshed ? `Saved ${t.path} and updated its blocks` : `Saved ${t.path}`)
       wb.refresh()
     } catch (err) {
       t.notice = /changed on disk/.test(err.message) ? 'This file changed on disk since you opened it, so it was not saved. Copy your edits, then reload.' : err.message
-      $('.wb-notice', shell).hidden = false
-      $('.wb-notice', shell).innerHTML = `<span>${esc(t.notice)}</span><button data-wb="reload">Reload from disk</button>`
+      paintNotice(t)
     }
     paintTabs(); paintStatus(); paintExplorer()
   }
@@ -262,20 +277,89 @@
   }
 
   /**
-   * Input: none
-   * Output: Promise<void>
-   * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits and warn on the ones that have some.
+   * Input: path (string)
+   * Output: string
+   * Processing: The id of a file's block on the open board, or nothing. A rename or move changes a block's path, never its id.
    * Changed by: Claude Code
    * Date: 2026-12-23
    */
-  async function catchUp() {
-    if (st.files) loadFiles(true)
+  const blockOf = path => Object.values(wb.blocks()).find(b => b.kind === 'file' && b.path === path)?.id || ''
+
+  /**
+   * Input: t (object: a tab whose file is gone), before (Set<string>: the project's files as last listed)
+   * Output: Promise<string>
+   * Processing: Where the file went: the path its block has now, else the one new file with the same text (a move made outside this board); nothing when it was deleted.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  async function movedTo(t, before) {
+    const now = wb.blocks()[t.block]?.path
+    if (now && now !== t.path) return now
+    const same = []
+    for (const path of (st.files || []).map(f => f.path).filter(p => !before.has(p) && ext(p) === ext(t.path)).slice(0, 40)) {
+      try { if (((await op('code.open', { target: path }, true)).result || {}).content === t.text) same.push(path) } catch (_) { /* gone again */ }
+    }
+    return same.length === 1 && t.text.trim() ? same[0] : ''
+  }
+
+  /**
+   * Input: t (object: a tab whose file is gone), before (Set<string>)
+   * Output: Promise<void>
+   * Processing: A tab whose file was renamed or moved follows it, unsaved text and all. One whose file was deleted closes, or stays with a notice while it has unsaved text.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  async function settleGone(t, before) {
+    const path = await movedTo(t, before), old = t.path
+    if (!st.tabs.includes(t)) return
+    if (st.active === old && st.shown) { t.draft = input.value; t.sel = [input.selectionStart, input.selectionEnd]; t.scroll = scroller.scrollTop }
+    if (path && !tabOf(path)) {
+      let r
+      try { r = (await op('code.open', { target: path }, true)).result || {} } catch (_) { return }
+      const edited = dirty(t)
+      Object.assign(t, { path, saved: false, gone: false, block: blockOf(path) || t.block, notice: '' })
+      if (!edited) Object.assign(t, { text: r.content ?? '', draft: null, version: r.version })
+      else if (r.content === t.text) t.version = r.version
+      else t.notice = 'This file was renamed, and other lines in it changed with it. Copy your edits, then reload.'
+      if (st.active === old) st.active = path
+    } else if (dirty(t)) Object.assign(t, { gone: true, notice: 'This file no longer exists. Your unsaved text is kept here: copy it before you close the tab.' })
+    else {
+      const i = st.tabs.indexOf(t)
+      st.tabs.splice(i, 1)
+      wb.toast(`${old} no longer exists, so its tab was closed.`)
+      if (st.active === old) st.active = (st.tabs[i] || st.tabs[i - 1])?.path || null
+      if (!st.active && st.shown) show(false)
+    }
+    // Set the box to the tab now active without saving the old one's text over it.
+    const active = tabOf(st.active)
+    if (active && st.shown) { const at = st.active; st.active = null; showTab(at) } else if (active) input.value = active.draft ?? active.text ?? ''
+    paintTabs(); paintExplorer()
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits, warn on the ones that have some, and settle the ones whose file is gone (settleGone). One check at a time.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  const CHANGED = /^This file changed on disk/
+  let checking = Promise.resolve()
+  const catchUp = () => (checking = checking.then(checkTabs, checkTabs))
+  async function checkTabs() {
+    const before = new Set((st.files || []).map(f => f.path)), gone = []
+    if (st.files) await loadFiles(true)
     for (const t of [...st.tabs]) {
       if (t.text == null) continue
       let r
-      try { r = (await op('code.open', { target: t.path }, true)).result || {} } catch (_) { continue }
-      if (r.version === t.version || !st.tabs.includes(t)) continue
-      const active = st.shown && st.active === t.path
+      try { r = (await op('code.open', { target: t.path }, true)).result || {} } catch (err) { if (err.code === 'NOT_FOUND') gone.push(t); continue }
+      if (!st.tabs.includes(t)) continue
+      t.block = blockOf(t.path) || t.block
+      const active = st.shown && st.active === t.path, returned = t.gone
+      if (returned) Object.assign(t, { gone: false, notice: '' })
+      const settled = r.version === t.version && CHANGED.test(t.notice || '') // it is again as it was when opened
+      if (settled) t.notice = ''
+      if (r.version === t.version) { if ((returned || settled) && active) paintNotice(t); continue }
       if (active) t.draft = input.value
       t.saved = false  // what is on disk is no longer what was saved here
       if (dirty(t) && r.content !== t.draft) t.notice = 'This file changed on disk while you were editing it. Copy your edits, then reload.'
@@ -285,9 +369,27 @@
         continue
       }
       const at = [input.selectionStart, input.selectionEnd], top = scroller.scrollTop
-      $('.wb-notice', shell).hidden = !t.notice
-      $('.wb-notice', shell).innerHTML = t.notice ? `<span>${esc(t.notice)}</span><button data-wb="reload">Reload from disk</button>` : ''
+      paintNotice(t)
       if (!t.notice) { input.value = t.text; paintCode(); input.setSelectionRange(...at); scroller.scrollTop = top; paintStatus() }
+    }
+    if (!gone.length) return
+    await wb.refresh()  // the board may still show the files where they were
+    for (const t of gone) await settleGone(t, before)
+  }
+  // Another program's edit raises no event when nothing on the board changes, so open files are looked at again when the window is used again, and every few seconds while the editor shows.
+  const lookAgain = () => { if (!document.hidden && st.tabs.length) wb.once('look at the open tabs', checkOpen) }
+  window.addEventListener('focus', lookAgain)
+  setInterval(() => { if (st.shown) lookAgain() }, 4000)
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Compare the tabs' files with what is on disk (catchUp) when one of them changed or is gone; just looking changes nothing on screen.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  async function checkOpen() {
+    for (const t of st.tabs.filter(t => t.text != null && !t.gone)) {
+      try { if (((await op('code.open', { target: t.path }, true)).result || {}).version !== t.version || CHANGED.test(t.notice || '')) return catchUp() } catch (err) { if (err.code === 'NOT_FOUND') return catchUp() }
     }
   }
   let catching = 0

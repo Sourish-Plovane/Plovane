@@ -20,9 +20,13 @@ UTF-8 byte offsets.
 from __future__ import annotations
 
 import ast
+import builtins
 import os
 import re
+import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 from backend.whiteboard import codegen
 
@@ -349,8 +353,8 @@ def _attr_edit(node: ast.Attribute, new: str) -> Edit:
 # Input: files (dict[str, str]), defining (str), qualname (str), new (str)
 # Output: tuple[dict[str, list[Edit]], list[str]]
 # Processing: Every edit that renames one Python symbol across the project, and notes.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-24
 def rename_edits(files: dict[str, str], defining: str, qualname: str, new: str) -> tuple[dict[str, list[Edit]], list[str]]:
     """``files`` maps every project .py path to its text. Methods are renamed
     in their class only (with ``self.``/``cls.`` uses); callers through other
@@ -359,7 +363,7 @@ def rename_edits(files: dict[str, str], defining: str, qualname: str, new: str) 
     notes: list[str] = []
     text = files[defining]
     tree = ast.parse(text)
-    lines = text.splitlines()
+    lines = source_lines(text)
     node = definition(text, qualname)
     if node is None:
         return {}, [f"{qualname} is not defined in {defining}"]
@@ -426,10 +430,10 @@ def rename_edits(files: dict[str, str], defining: str, qualname: str, new: str) 
 # Input: text (str), edits (list[Edit])
 # Output: str
 # Processing: Apply byte-range edits to a text, last first so offsets hold.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Changed by: Claude Code
+# Date: 2026-12-24
 def apply_edits(text: str, edits: list[Edit]) -> str:
-    lines = text.splitlines(keepends=True)
+    lines = source_lines(text)
     seen = set()
     for edit in sorted(edits, key=lambda e: (e.line, e.start), reverse=True):
         key = (edit.line, edit.start, edit.end)
@@ -442,6 +446,9 @@ def apply_edits(text: str, edits: list[Edit]) -> str:
 
 
 # -- Imports after a move -------------------------------------------------------------------
+
+LOADERS = frozenset(("patch", "setattr", "delattr", "import_module", "__import__"))
+"""Calls whose first text names a module, or something in one: mock's patch, monkeypatch.setattr, importlib.import_module."""
 
 
 # Input: module (str), moves (dict[str, str])
@@ -458,57 +465,682 @@ def moved_module(module: str | None, moves: dict[str, str]) -> str | None:
     return None
 
 
-# Input: text (str), path_now (str), path_before (str), moves (dict[str, str])
-# Output: str
-# Processing: Fix a Python file's imports after modules moved (module name -> module name).
-# Changed by: Sourish
-# Date: 2026-10-22
-def rewrite_python_imports(text: str, path_now: str, path_before: str, moves: dict[str, str]) -> str:
-    """Imports of a moved module are pointed at its new name. When this file
-    itself moved, its relative imports are rewritten as absolute ones, since
-    the dots now count from a different package."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return text
-    lines = text.splitlines()
-    edits: list[Edit] = []
-    dotted: dict[str, str] = {}
-    self_moved = path_now != path_before
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
+# Input: text (str)
+# Output: ast.Module
+# Processing: Parse a file's text; a byte order mark in front of it is not Python.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def parse_source(text: str) -> ast.Module:
+    return ast.parse(text.removeprefix("\ufeff"))
+
+
+class Modules:
+    """The project's Python modules before a move, for telling what the names in an import stand for.
+
+    A name in ``from pkg import x`` is the file ``pkg/x.py`` only when the package does not give ``x`` another
+    meaning itself (``from .x import x``), and a module can be named without the folders Python's search path
+    leads to (``import helper`` beside helper.py, ``from core import x`` for src/core)."""
+
+    # Input: texts (dict[str, str]: path -> text of every .py file)
+    # Output: None
+    # Processing: Note every module and the packages and folders above it.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def __init__(self, texts: dict[str, str]) -> None:
+        self.texts = texts
+        self.files = {codegen.module_name(path): path for path in texts}
+        self.known = {".".join(parts[:n]) for parts in (m.split(".") for m in self.files) for n in range(1, len(parts) + 1)}
+        self.sources = sorted({"/".join(parts[: i + 1]) for parts in (p.split("/")[:-1] for p in texts)
+                               for i, part in enumerate(parts) if part == "src"})
+        self._names: dict[str, tuple[set[str], set[str], bool]] = {}
+        self._taken: set[tuple[str, str]] | None = None
+
+    # Input: name (str), path (str)
+    # Output: str | None
+    # Processing: What goes in front of a module name written in a file to get the module's place in the project ("" for one written in full, "src." for one found through src/); None when the project has no such module.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def prefix(self, name: str, path: str) -> str | None:
+        if name in self.known:
+            return ""
+        if name.split(".")[0] in sys.stdlib_module_names:
+            return None
+        folder, folders = os.path.dirname(path), []
+        while folder:
+            folders.append(folder)
+            folder = os.path.dirname(folder)
+        return next((p for p in (codegen.module_name(f) + "." for f in [*folders, *self.sources]) if p + name in self.known), None)
+
+    # Input: name (str), path (str)
+    # Output: str | None
+    # Processing: The file a module name written in a file leads to.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def target(self, name: str, path: str) -> str | None:
+        prefix = self.prefix(name, path)
+        return None if prefix is None else self.files.get(prefix + name)
+
+    # Input: module (str)
+    # Output: tuple[set[str], set[str], bool]
+    # Processing: The names a module's own code gives a meaning, those among them that stand for its submodule of that name, and whether it takes in names that cannot be known (a star import from outside the project).
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def names(self, module: str) -> tuple[set[str], set[str], bool]:
+        if module in self._names:
+            return self._names[module]
+        self._names[module] = (set(), set(), False)  # a circle of star imports ends here
+        path = self.files.get(module)
+        try:
+            tree = parse_source(self.texts[path]) if path else None
+        except (SyntaxError, ValueError):
+            tree = None
+        if tree is None:
+            return self._names[module]
+        said, itself, unknown = _bound_otherwise(tree), set(), False
+        for node in _own_nodes(tree):
+            if isinstance(node, ast.Import):
+                said |= {alias.asname or alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                home = self.home(node, path)
+                for alias in node.names:
+                    if alias.name == "*":
+                        inner = self.names(home) if home in self.files else (set(), set(), True)
+                        said |= {n for n in inner[0] if not n.startswith("_")}
+                        unknown = unknown or inner[2]
+                        continue
+                    name = alias.asname or alias.name
+                    said.add(name)
+                    if home == module and name == alias.name and self.is_module(module, name, said - {name}):
+                        itself.add(name)
+        self._names[module] = (said, itself, unknown)
+        return self._names[module]
+
+    # Input: node (ast.ImportFrom), path (str)
+    # Output: str | None
+    # Processing: The module an ImportFrom takes names from, by its place in the project; None for one outside it.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def home(self, node: ast.ImportFrom, path: str) -> str | None:
+        module = resolve_from(path, node)
+        if module is None or node.level:
+            return module
+        prefix = self.prefix(module, path)
+        return None if prefix is None else prefix + module
+
+    # Input: package (str), name (str), other (set[str] | None: names known to mean something else, instead of the package's own)
+    # Output: bool
+    # Processing: Whether a name in a package is its submodule, not something the package's own code put there.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def is_module(self, package: str, name: str, other: set[str] | None = None) -> bool:
+        if f"{package}.{name}" not in self.known:
+            return False
+        if other is not None:
+            return name not in other
+        said, itself, _ = self.names(package)
+        return name not in said or name in itself
+
+    # Input: module (str), name (str)
+    # Output: bool
+    # Processing: Whether another file takes this name from this module, so it has to keep it.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def is_taken(self, module: str, name: str) -> bool:
+        if self._taken is None:
+            self._taken = set()
+            for path, text in self.texts.items():
+                try:
+                    nodes = [n for n in ast.walk(parse_source(text)) if isinstance(n, ast.ImportFrom)]
+                except (SyntaxError, ValueError):
+                    continue
+                self._taken |= {(home, alias.name) for node in nodes if (home := self.home(node, path)) for alias in node.names}
+        return (module, name) in self._taken or (module, "*") in self._taken
+
+
+# Input: scope (ast.AST: a module, function or class)
+# Output: Iterator[ast.AST]
+# Processing: Every node that belongs to a scope itself, not to a function, class or comprehension in it.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
+    stack = list(getattr(scope, "body", []))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp,
+                                 ast.GeneratorExp, ast.DictComp)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+# Input: scope (ast.AST: a module, function or class)
+# Output: set[str]
+# Processing: Names a scope gives a meaning other than by an import: parameters, assignments, functions, classes, loop and error names.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def _bound_otherwise(scope: ast.AST) -> set[str]:
+    bound: set[str] = set()
+    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        args = scope.args
+        bound |= {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg] if a is not None}
+    for node in _own_nodes(scope):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            bound.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound.add(node.rest)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            bound |= set(node.names)  # set from inside a function: not an import's name alone
+    return bound
+
+
+# Input: text (str)
+# Output: list[str]
+# Processing: A text's lines with their ends, split where Python splits them. splitlines() also splits at page breaks and a few other characters, which moved every edit below one.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def source_lines(text: str) -> list[str]:
+    return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z", text)
+
+
+# Input: lines (list[bytes]: with their line ends), start (tuple[int, int]), end (tuple[int, int]) (line, byte), text (str)
+# Output: list[Edit]
+# Processing: The edits that replace a stretch of source reaching over one or more lines.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def _replace(lines: list[bytes], start: tuple[int, int], end: tuple[int, int], text: str) -> list[Edit]:
+    if start[0] == end[0]:
+        return [Edit(start[0], start[1], end[1], text)]
+    return [Edit(start[0], start[1], len(lines[start[0] - 1]), text),
+            *(Edit(n, 0, len(lines[n - 1]), "") for n in range(start[0] + 1, end[0])), Edit(end[0], 0, end[1], "")]
+
+
+# Input: node (ast.AST)
+# Output: tuple[tuple[int, int], tuple[int, int]]
+# Processing: Where a node starts and ends, as (line, byte) pairs.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def _span(node: ast.AST) -> tuple[tuple[int, int], tuple[int, int]]:
+    return (node.lineno, node.col_offset), (node.end_lineno or node.lineno, node.end_col_offset or 0)
+
+
+class _Rewrite:
+    """One Python file's imports, and the uses of what they import, after modules moved."""
+
+    # Input: text (str: without a byte order mark), path_now (str), path_before (str), moves (dict[str, str]), modules (Modules)
+    # Output: None
+    # Processing: Parse the file and note where its package is now.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def __init__(self, text: str, path_now: str, path_before: str, moves: dict[str, str], modules: Modules) -> None:
+        self.tree = ast.parse(text)
+        self.nodes = list(ast.walk(self.tree))
+        self.lines = [line.encode() for line in source_lines(text)]
+        self.now, self.before, self.moves, self.modules = path_now, path_before, moves, modules
+        self.module = codegen.module_name(path_before)
+        self.edits: list[Edit] = []
+        self.said_instead: dict[str, str] = {}  # module (new place) -> the name this file has to use for it
+        self.extra: dict[int, set[str]] = {}  # import statement (id) -> modules to import after it as well
+        scopes = [n for n in self.nodes if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        self.others = {id(scope): _bound_otherwise(scope) for scope in scopes}
+        self.taken = set().union(*self.others.values())
+        for node in self.nodes:
+            if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+                self.taken |= local_names(node)
+
+    # Input: module (str: old place)
+    # Output: str
+    # Processing: A module's place after the move.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def place(self, module: str) -> str:
+        return moved_module(module, self.moves) or module
+
+    # Input: module (str: new place), prefix (str: what the file left out in front of it, by its old place)
+    # Output: str
+    # Processing: How this file names a module, leaving out the same folders as before while they still lead to it.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def say(self, module: str, prefix: str) -> str:
+        if not prefix:
+            return module
+        folder = self.place(prefix[:-1])
+        reached = folder.split(".")[-1] == "src" or codegen.module_name(self.now).startswith(folder + ".")
+        if reached and module == folder:
+            return ""
+        return module[len(folder) + 1:] if reached and module.startswith(folder + ".") else module
+
+    # Input: module (str: new place), node (ast.ImportFrom), prefix (str)
+    # Output: str
+    # Processing: How a "from" names a module: with dots, as it did, while both are in the package the dots counted from, else by its full name.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def say_from(self, module: str, node: ast.ImportFrom, prefix: str) -> str:
+        if not node.level:
+            return self.say(module, prefix)
+        # Input: path (str)
+        # Output: list[str]
+        # Processing: The package a file's dots count from.
+        # Changed by: Claude Code
+        # Date: 2026-12-24
+        def package(path: str) -> list[str]:
+            parts = codegen.module_name(path).split(".")
+            return parts if path.endswith("__init__.py") else parts[:-1]
+
+        was, here, there = package(self.before), package(self.now), module.split(".") if module else []
+        top = self.place(".".join(was[: len(was) - node.level + 1])).split(".")
+        if top != [""] and here[: len(top)] == top and there[: len(top)] == top:
+            same = len(os.path.commonprefix([here, there]))
+            return "." * (len(here) - same + 1) + ".".join(there[same:])
+        source = next((s for s in self.modules.sources if self.before.startswith(s + "/")), None)
+        return self.say(module, codegen.module_name(source) + "." if source else "")
+
+    # Input: none
+    # Output: list[Edit]
+    # Processing: Every edit this file needs: the import statements, the uses of the names they bind, and module names given as text to a loader.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def run(self) -> list[Edit]:
+        self.imported = {self.place(p + a.name) for n in self.nodes if isinstance(n, ast.Import) for a in n.names
+                         if (p := self.modules.prefix(a.name, self.before)) is not None}
+        self.kept: set[str] = set()  # names whose uses stay as they are, since the import keeps the name
+        self.plain_import_names()
+        self.visit(self.tree, {})
+        for node in self.nodes:
+            if isinstance(node, ast.Import):
+                self.plain_import(node)
+            elif isinstance(node, ast.ImportFrom):
+                self.from_import(node)
+        return self.edits
+
+    # Input: none
+    # Output: None
+    # Processing: Decide how each "import x" that changes is said: by its new name, or, where that name already means something here or others take the old one from this file, "as" a name of its own.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def plain_import_names(self) -> None:
+        from_names = {a.asname or a.name for n in self.nodes if isinstance(n, ast.ImportFrom) for a in n.names}
+        from_names |= {a.asname for n in self.nodes if isinstance(n, ast.Import) for a in n.names if a.asname}
+        for node in self.nodes:
+            for alias in node.names if isinstance(node, ast.Import) else ():
+                prefix = self.modules.prefix(alias.name, self.before)
+                if prefix is None or alias.asname:
+                    continue
+                new = self.say(self.place(prefix + alias.name), prefix)
+                old_top, new_top = alias.name.split(".")[0], new.split(".")[0]
+                if new == alias.name or not new:
+                    continue
+                if "." not in alias.name and (old_top in self.taken or self.now.endswith("__init__.py")
+                                              or self.modules.is_taken(self.module, old_top)):
+                    self.kept.add(old_top)
+                elif new_top != old_top and (new_top in self.taken | from_names or hasattr(builtins, new_top)):
+                    if "." not in alias.name:
+                        self.kept.add(old_top)
+                    else:
+                        free = name = new.replace(".", "_")
+                        while free in self.taken | from_names:
+                            free += "_"
+                        self.said_instead[self.place(prefix + alias.name)] = free if free != name else name
+
+    # Input: node (ast.Import)
+    # Output: None
+    # Processing: Point one "import a, b" at where each module lives now. "import pkg.x as y" gives y what the package itself calls x, when it has another meaning for that name, so then it is asked for by that name.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def plain_import(self, node: ast.Import) -> None:
+        own = {id(a): prefix for a in node.names if a.asname and "." in a.name and (prefix := self.modules.prefix(a.name, self.before)) is not None
+               and self.place(prefix + a.name) != prefix + a.name and not self.modules.is_module(*(prefix + a.name).rsplit(".", 1))}
+        if own:
+            begin, end = _span(node)
+            between = "\n" + self.lines[begin[0] - 1][: begin[1]].decode() if not self.lines[begin[0] - 1][: begin[1]].strip() else "; "
+            parts = []
             for alias in node.names:
-                target = moved_module(alias.name, moves)
-                if target:
-                    edits.append(Edit(alias.lineno, alias.col_offset, alias.col_offset + len(alias.name.encode()), target))
-                    if alias.asname is None:
-                        dotted[alias.name] = target
-        elif isinstance(node, ast.ImportFrom):
-            resolved = resolve_from(path_before, node)
-            target = moved_module(resolved, moves)
-            single = node.names[0] if len(node.names) == 1 else None
-            submodule = moved_module(f"{resolved}.{single.name}", moves) if resolved and single else None
-            if submodule and not target:
-                # from pkg import orders, where pkg.orders moved
-                package, _, leaf = submodule.rpartition(".")
-                alias_text = leaf if leaf == single.name or single.asname else f"{leaf} as {single.name}"
-                raw = lines[node.lineno - 1].encode()
-                header = re.compile(rb"from\s+[.\w]*\s+import\s+").match(raw, node.col_offset)
-                if header and package and node.lineno == node.end_lineno:
-                    alias_end = single.col_offset + len(single.name.encode())
-                    edits.append(Edit(node.lineno, node.col_offset, alias_end,
-                                      f"from {package} import {alias_text}"))
+                package, _, leaf = alias.name.rpartition(".")
+                if id(alias) in own:
+                    parts.append(f"from {self.say(self.place(own[id(alias)] + package), own[id(alias)])} import {leaf} as {alias.asname}")
+                else:
+                    prefix = self.modules.prefix(alias.name, self.before)
+                    name = alias.name if prefix is None else self.say(self.place(prefix + alias.name), prefix)
+                    said = alias.asname or (self.said_instead.get(self.place((prefix or "") + alias.name)) if name != alias.name else None)
+                    parts.append(f"import {name}" + (f" as {said}" if said else f" as {alias.name}" if alias.name in self.kept and name != alias.name else ""))
+            self.edits.extend(_replace(self.lines, begin, end, between.join(parts)))
+            return self.also_import(node)
+        for alias in node.names:
+            prefix = self.modules.prefix(alias.name, self.before)
+            if prefix is None:
                 continue
-            if target or (self_moved and node.level > 0 and resolved):
-                new_module = target or resolved
-                raw = lines[node.lineno - 1].encode()
-                header = re.compile(rb"from\s+[.\w]*\s+import").match(raw, node.col_offset)
-                if header:
-                    edits.append(Edit(node.lineno, header.start(), header.end(), f"from {new_module} import"))
-    text = apply_edits(text, edits)
-    for old, new in dotted.items():  # uses like pkg.orders.total()
-        text = re.sub(rf"(?<![\w.]){re.escape(old)}(?=\.\w)", new, text)
-    return text
+            module = self.place(prefix + alias.name)
+            new = self.say(module, prefix)
+            if new == alias.name or not new:
+                continue
+            top = alias.name.split(".")[0]
+            if alias.asname is None and module in self.said_instead:
+                new += f" as {self.said_instead[module]}"
+            elif alias.asname is None and "." not in alias.name and top in self.kept:
+                new += f" as {top}"
+            elif alias.asname is None and new.split(".")[0] != top and top in getattr(self, "still_used", set()):
+                new = f"{top}, {new}"  # other uses go through the package this import used to bring in
+            (line, start), _ = _span(alias)
+            self.edits.append(Edit(line, start, start + len(alias.name.encode()), new))
+        self.also_import(node)
+
+    # Input: node (ast.stmt)
+    # Output: None
+    # Processing: Import, right after a statement, modules its names no longer lead to.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def also_import(self, node: ast.stmt) -> None:
+        wanted = sorted(self.extra.get(id(node), ()))
+        if wanted:
+            (line, start), (last, end) = _span(node)
+            lead = self.lines[line - 1][:start]
+            between = "\n" + lead.decode() if not lead.strip() else "; "
+            self.edits.append(Edit(last, end, end, "".join(f"{between}import {name}" for name in wanted)))
+
+    # Input: node (ast.ImportFrom)
+    # Output: None
+    # Processing: Point one "from package import a, b" at where each thing it names lives now. A module renamed in place keeps the name the file uses ("a2 as a"); modules that left the package get an import line of their own just before, and the rest of the line, with its brackets and comments, stays. A line that is still right is not touched.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def from_import(self, node: ast.ImportFrom) -> None:
+        self.also_import(node)
+        old = resolve_from(self.before, node)
+        prefix = "" if node.level else self.modules.prefix(old, self.before) if old else None
+        if not old or prefix is None:
+            return
+        package = prefix + old
+        home_now = self.place(package)
+        homes: list[tuple[str, str]] = []  # for each name: the package it is in now, and how to write it
+        for alias in node.names:
+            home, leaf = home_now, alias.name
+            if alias.name != "*" and self.modules.is_module(package, alias.name):
+                home, _, leaf = self.place(f"{package}.{alias.name}").rpartition(".")
+            homes.append((home, leaf if leaf == alias.name and not alias.asname else f"{leaf} as {alias.asname or alias.name}"))
+        stays = home_now if any(home == home_now for home, _ in homes) else homes[0][0]
+        leaving: dict[str, list[str]] = {}
+        for home, written in homes:
+            if home != stays:
+                leaving.setdefault(home, []).append(written)
+        name_now, name_before = self.say_from(stays, node, prefix), "." * node.level + (node.module or "")
+        renamed = [alias.name for alias, (_, written) in zip(node.names, homes) if written.split(" as ")[0] != alias.name]
+        if not leaving and not renamed and name_now == name_before:
+            return
+        begin, end = _span(node)
+        raw = b"".join(self.lines[begin[0] - 1: end[0]])
+        alone = not raw[: begin[1]].strip()
+        between = "\n" + raw[: begin[1]].decode() if alone else "; "
+
+        # Input: home (str), names (list[str])
+        # Output: str
+        # Processing: One import statement; a module at the top of the project is imported by its own name.
+        # Changed by: Claude Code
+        # Date: 2026-12-24
+        def statement(home: str, names: list[str]) -> str:
+            said = self.say_from(home, node, prefix)
+            return f"from {said} import {', '.join(names)}" if said else f"import {', '.join(names)}"
+
+        before = "".join(statement(home, names) + between for home, names in leaving.items())
+        gap = rb"(?:[ \t\f]|\\\r?\n)*"  # a statement may go on after a backslash
+        header = re.compile(rb"from" + gap + rb"(?:\." + gap + rb")*(?:[\w\x80-\xff]+(?:" + gap + rb"\." + gap + rb"[\w\x80-\xff]+)*)?"
+                            + gap + rb"import(?![\w\x80-\xff])").match(raw, begin[1])
+        if not name_now or header is None:  # nothing of the line can stay as it is written
+            kept = [written for home, written in homes if home == stays]
+            self.edits.extend(_replace(self.lines, begin, end, before + statement(stays, kept)))
+            return
+
+        # Input: offset (int: into raw)
+        # Output: tuple[int, int]
+        # Processing: The same place as a (line, byte) pair.
+        # Changed by: Claude Code
+        # Date: 2026-12-24
+        def spot(offset: int) -> tuple[int, int]:
+            head = raw[:offset]
+            return begin[0] + head.count(b"\n"), offset - (head.rfind(b"\n") + 1)
+
+        if name_now != name_before:
+            self.edits.extend(_replace(self.lines, spot(header.start()), spot(header.end()), f"{before}from {name_now} import"))
+        elif before:
+            self.edits.append(Edit(*begin, begin[1], before))
+        spots = [_span(alias) for alias in node.names]
+        if leaving and not raw[header.end():].lstrip(b" \t\f\\\r\n").startswith(b"("):
+            self.edits.extend(_replace(self.lines, spots[0][0], spots[-1][1], ", ".join(w for home, w in homes if home == stays)))
+            return
+        for alias, (home, written), (start, stop) in zip(node.names, homes, spots):
+            if home == stays:
+                if written.split(" as ")[0] != alias.name:
+                    self.edits.extend(_replace(self.lines, start, stop, written))
+                continue
+            row = self.lines[stop[0] - 1]
+            comma = re.compile(rb"[ \t]*,[ \t]*").match(row, stop[1])
+            cut = comma.end() if comma else stop[1]
+            if start[0] == stop[0] and not row[: start[1]].strip() and not row[cut:].strip():
+                self.edits.append(Edit(start[0], 0, len(row), ""))  # it had the line to itself
+            else:
+                self.edits.extend(_replace(self.lines, start, (stop[0], cut), ""))
+
+    # Input: scope (ast.AST: a module, function or class), outer (dict[str, tuple])
+    # Output: dict[str, tuple]
+    # Processing: What the names imported in a scope stand for: name -> (module by its old place, folders left out in front, whether it is the first part of a full name, the statement); names bound another way hide the outer ones.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def scope(self, scope: ast.AST, outer: dict[str, Any]) -> dict[str, Any]:
+        found: dict[str, Any] = {name: None for name in self.others[id(scope)]}
+        for node in _own_nodes(scope):
+            if isinstance(node, (ast.Global, ast.Nonlocal)):
+                found.update({name: outer.get(name) for name in node.names})
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    prefix = self.modules.prefix(alias.name, self.before)
+                    if alias.asname:
+                        whole = None if prefix is None else prefix + alias.name
+                        is_module = whole and ("." not in alias.name or self.modules.is_module(*whole.rsplit(".", 1)))
+                        found[alias.asname] = (whole, prefix, False, node) if is_module else None
+                    else:
+                        top = alias.name.split(".")[0]
+                        found[top] = None if prefix is None else (prefix + top, prefix, True, node)
+            elif isinstance(node, ast.ImportFrom):
+                home = self.modules.home(node, self.before)
+                prefix = "" if node.level or not home else home[: len(home) - len(node.module or "")]
+                for alias in node.names:
+                    is_module = home and alias.name != "*" and self.modules.is_module(home, alias.name)
+                    found[alias.asname or alias.name] = (f"{home}.{alias.name}", prefix, False, node) if is_module else None
+        return {**outer, **found}
+
+    # Input: node (ast.AST), names (dict[str, tuple])
+    # Output: None
+    # Processing: Walk the code with what each name stands for at that place, and edit the uses of modules that moved.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def visit(self, node: ast.AST, names: dict[str, Any]) -> None:
+        if isinstance(node, ast.Module):
+            names = self.scope(node, names)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.annotations(node, names)
+            args = node.args
+            for part in [*node.decorator_list, *args.defaults, *args.kw_defaults, node.returns,
+                         *(a.annotation for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg] if a)]:
+                if part is not None:
+                    self.visit(part, names)
+            inner = self.scope(node, {k: v for k, v in names.items() if k != "\0class"} | names.get("\0class", {}))
+            for part in node.body:
+                self.visit(part, inner)
+            return
+        elif isinstance(node, ast.ClassDef):
+            for part in [*node.decorator_list, *node.bases, *(k.value for k in node.keywords)]:
+                self.visit(part, names)
+            inner = self.scope(node, names)
+            hidden = {k: names.get(k) for k in inner if inner[k] is not names.get(k)}  # a method does not see its class's names
+            for part in node.body:
+                self.visit(part, {**inner, "\0class": hidden})
+            return
+        elif isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            first = node.generators[0].iter if hasattr(node, "generators") else None
+            if first is not None:
+                self.visit(first, names)
+            inner = {**names, **{name: None for name in local_names(node)}}
+            for part in ast.iter_child_nodes(node):
+                for piece in ast.iter_child_nodes(part) if isinstance(part, ast.comprehension) else [part]:
+                    if piece is not first:
+                        self.visit(piece, inner)
+            return
+        elif isinstance(node, (ast.Name, ast.Attribute)) and self.use(node, names):
+            return
+        elif isinstance(node, ast.Call):
+            self.loader(node)
+        elif isinstance(node, ast.AnnAssign):
+            self.annotations(node, names)
+        for part in ast.iter_child_nodes(node):
+            self.visit(part, names)
+
+    # Input: node (ast.Name | ast.Attribute), names (dict[str, tuple])
+    # Output: bool
+    # Processing: Edit one use (config, pkg.alpha.f) whose module moved; False when the node holds something else to look into.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def use(self, node: ast.AST, names: dict[str, Any]) -> bool:
+        chain, root = [], node
+        while isinstance(root, ast.Attribute):
+            chain.append(root)
+            root = root.value
+        if not isinstance(root, ast.Name):
+            return False
+        meant = names.get(root.id)
+        if not meant or not isinstance(root.ctx, ast.Load):
+            return True
+        module, prefix, is_plain, statement = meant
+        chain.reverse()
+        depth = 0
+        while depth < len(chain):
+            name = chain[depth].attr
+            inner = f"{module}.{name}"
+            said, itself, _ = self.modules.names(module)
+            # A name the package's own code gives a meaning stays valid there, whatever happens to the file.
+            if inner not in self.modules.known or (name in said and not (name in itself and self.place(inner) in self.imported)):
+                break
+            module, depth = inner, depth + 1
+        new = self.place(module)
+        first = meant[0]
+        if is_plain:
+            old_text = ".".join([root.id, *(a.attr for a in chain[:depth])])
+            text = self.said_instead.get(new) or self.said_under(new) or self.say(new, prefix)
+            if depth == 0 and root.id in self.kept:
+                text = root.id
+            elif root.id in self.kept and new.startswith(self.place(first) + "."):
+                text = root.id + new[len(self.place(first)):]
+            if text == old_text:
+                self.note_use(root.id)
+                return True
+            if new not in self.imported and not any(m.startswith(new + ".") for m in self.imported) \
+                    and text.split(".")[0] != root.id:
+                self.extra.setdefault(id(statement), set()).add(text)
+        else:
+            home = self.place(first)
+            if depth == 0 or new == home + module[len(first):]:
+                return True
+            if new.startswith(home + "."):
+                text = root.id + new[len(home):]
+            else:
+                text = self.say(new, prefix)
+                self.extra.setdefault(id(statement), set()).add(text)
+        end = _span(chain[depth - 1] if depth else root)[1]
+        self.edits.extend(_replace(self.lines, _span(root)[0], end, text))
+        return True
+
+    # Input: module (str: new place)
+    # Output: str | None
+    # Processing: How to say a module inside one that goes by a name of its own here.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def said_under(self, module: str) -> str | None:
+        over = next((m for m in self.said_instead if module.startswith(m + ".")), None)
+        return self.said_instead[over] + module[len(over):] if over else None
+
+    # Input: name (str)
+    # Output: None
+    # Processing: Remember that a first part of a full name is still used as it was, so an import has to keep bringing it in.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def note_use(self, name: str) -> None:
+        self.__dict__.setdefault("still_used", set()).add(name)
+
+    # Input: node (ast.Call)
+    # Output: None
+    # Processing: Follow a module named in text for a loader: patch("pkg.orders.total"), import_module("pkg.orders").
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def loader(self, node: ast.Call) -> None:
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if called not in LOADERS or not node.args or not isinstance(node.args[0], ast.Constant):
+            return
+        value = node.args[0].value
+        if not isinstance(value, str) or not re.fullmatch(r"[^\W\d]\w*(?:\.[^\W\d]\w*)*", value):
+            return
+        parts = value.split(".")
+        for size in range(len(parts), 0, -1):
+            name = ".".join(parts[:size])
+            prefix = self.modules.prefix(name, self.before)
+            if prefix is not None:
+                new = self.say(self.place(prefix + name), prefix)
+                if new and new != name:
+                    self.inside_text(node.args[0], [(0, len(name.encode()), new)])
+                return
+
+    # Input: node (ast.Constant), changes (list[tuple[int, int, str]]: start and end byte in the text, new text)
+    # Output: None
+    # Processing: Edit inside a text written plainly on one line.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def inside_text(self, node: ast.Constant, changes: list[tuple[int, int, str]]) -> None:
+        (line, start), (last, end) = _span(node)
+        written, value = self.lines[line - 1][start:end], node.value.encode()
+        at = written.find(value)
+        if line == last and at > 0 and written[:at].strip(b"rRuU") in (b'"', b"'", b'"""', b"'''"):
+            self.edits.extend(Edit(line, start + at + a, start + at + b, text) for a, b, text in changes)
+
+    # Input: node (ast.AST), names (dict[str, tuple])
+    # Output: None
+    # Processing: Follow the modules in types written as text: def f(x: "pkg.orders.Cart").
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def annotations(self, node: ast.AST, names: dict[str, Any]) -> None:
+        if isinstance(node, ast.AnnAssign):
+            types = [node.annotation]
+        else:
+            args = node.args
+            types = [node.returns, *(a.annotation for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg] if a)]
+        for text in (n for t in types if t is not None for n in ast.walk(t) if isinstance(n, ast.Constant) and isinstance(n.value, str)):
+            try:
+                inner = ast.parse(text.value, mode="eval").body
+            except (SyntaxError, ValueError):
+                continue
+            kept, self.edits = self.edits, []
+            self.visit(inner, names)
+            found, self.edits = self.edits, kept
+            if all(e.line == 1 for e in found):
+                self.inside_text(text, [(e.start, e.end, e.text) for e in found])
+
+
+# Input: text (str), path_now (str), path_before (str), moves (dict[str, str]), modules (Modules | None: the project before the move; without it a name counts as a module when it is one that moved)
+# Output: str
+# Processing: Fix a Python file's imports, and its uses of what they import, after modules moved (module name -> module name).
+# Changed by: Claude Code
+# Date: 2026-12-24
+def rewrite_python_imports(text: str, path_now: str, path_before: str, moves: dict[str, str], modules: Modules | None = None) -> str:
+    """Imports of a moved module are pointed at its new name. When this file itself moved, its relative imports are
+    written for its new place: with dots while they stay in the same package, else by the full name. Anything that is
+    still right is left as it is written."""
+    mark, body = ("\ufeff", text[1:]) if text.startswith("\ufeff") else ("", text)
+    if modules is None:
+        modules = Modules({**{old.replace(".", "/") + ".py": "" for old in moves}, path_before: body})
+    try:
+        edits = _Rewrite(body, path_now, path_before, moves, modules).run()
+    except (SyntaxError, ValueError):
+        return text
+    return mark + apply_edits(body, edits)
 
 
 # Input: text (str), path_now (str), path_before (str), file_moves (dict[str, str]), exists (Callable)

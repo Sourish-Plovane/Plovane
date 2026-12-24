@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import copy
 import json
 import os
 import shutil
@@ -315,13 +316,13 @@ class Store:
 
     # Input: history (dict[str, list])
     # Output: None
-    # Processing: Save the stacks, keeping the newest HISTORY_LIMIT entries.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Processing: Save the stacks, keeping the newest HISTORY_LIMIT entries; an entry from an earlier version, with two full boards, is saved as what changed between them.
+    # Changed by: Claude Code
+    # Date: 2026-12-23
     def save_history(self, history: dict[str, list]) -> None:
         self.ensure()
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
-        trimmed = {k: v[-HISTORY_LIMIT:] for k, v in history.items()}
+        trimmed = {k: [slim_entry(entry) for entry in v[-HISTORY_LIMIT:]] for k, v in history.items()}
         self.history_path.write_text(json.dumps(trimmed), encoding="utf-8")
 
     # Input: entry (dict[str, Any])
@@ -592,6 +593,76 @@ class FileJournal:
             "dirs_created": list(self._dirs_created),
             "dirs_removed": list(self._dirs_removed),
         }, direction="undo")
+
+
+# Input: before (Any), after (Any)
+# Output: dict[str, Any] | None
+# Processing: What differs between two pieces of board data, key order included, small enough to keep for undo; None when they are the same.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def board_delta(before: Any, after: Any) -> dict[str, Any] | None:
+    """{"old", "new"} is a replaced value; {"old", "at"} a removed key and {"new", "at"} an added one, with its place among
+    the keys; {"keys"} the changes inside an object, with {"order"} when its other keys changed places."""
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        same = type(before) is type(after) and before == after
+        if same and isinstance(before, (list, tuple)):  # 1 == 1.0 == True, and equal objects may differ in key order
+            same = json.dumps(before, default=str) == json.dumps(after, default=str)
+        return None if same else {"old": before, "new": after}
+    keys: dict[str, Any] = {}
+    for at, (key, value) in enumerate(before.items()):
+        inner = {"old": value, "at": at} if key not in after else board_delta(value, after[key])
+        if inner:
+            keys[key] = inner
+    keys |= {key: {"new": value, "at": at} for at, (key, value) in enumerate(after.items()) if key not in before}
+    delta: dict[str, Any] = {"keys": keys} if keys else {}
+    if [k for k in before if k in after] != [k for k in after if k in before]:
+        delta["order"] = [list(before), list(after)]
+    return delta or None
+
+
+# Input: data (Any), delta (dict[str, Any] | None), direction (str)
+# Output: Any
+# Processing: Board data with a recorded delta taken back (undo) or made again (redo); anything the delta does not name stays as it is.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def apply_delta(data: Any, delta: dict[str, Any] | None, *, direction: str) -> Any:
+    if not delta:
+        return data
+    wanted = "old" if direction == "undo" else "new"
+    if "keys" not in delta and "order" not in delta:
+        return copy.deepcopy(delta[wanted])
+    out = dict(data) if isinstance(data, dict) else {}
+    back = []
+    for key, change in delta.get("keys", {}).items():
+        if "at" in change:
+            out.pop(key, None)
+            if wanted in change:
+                back.append((change["at"], key, copy.deepcopy(change[wanted])))
+        elif "old" in change or key in out:  # a change inside something that is gone by now has nothing to change
+            out[key] = apply_delta(out.get(key), change, direction=direction)
+    if back:  # put returning keys at the places they had
+        rest, placed = list(out.items()), []
+        for at, key, value in sorted(back, key=lambda b: b[0]):
+            take = max(0, at - len(placed))
+            placed += [*rest[:take], (key, value)]
+            rest = rest[take:]
+        out = dict(placed + rest)
+    if "order" in delta:
+        order = [k for k in delta["order"][0 if direction == "undo" else 1] if k in out]
+        out = {k: out[k] for k in [*order, *(k for k in out if k not in set(order))]}
+    return out
+
+
+# Input: entry (dict[str, Any])
+# Output: dict[str, Any]
+# Processing: A history entry that keeps only what changed on the board, made from the two full boards older versions kept.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def slim_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    if "board_before" not in entry:
+        return entry
+    slim = {k: v for k, v in entry.items() if k not in ("board_before", "board_after")}
+    return slim | {"board": board_delta(entry["board_before"], entry["board_after"])}
 
 
 # Input: root (Path), changes (dict[str, Any]), direction (str)

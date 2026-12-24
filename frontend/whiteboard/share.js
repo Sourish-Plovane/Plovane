@@ -167,7 +167,7 @@
 
   const ROOT = location.protocol === 'file:' ? './' : '/whiteboard/';
   const API = `${window.PLOVANE_API_ORIGIN || location.origin}/api/v1/whiteboard/collab`;
-  const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || '';
+  const token = () => document.querySelector('meta[name="plovane-token"]')?.content || '';  // read on use: it changes when the server is started again
   const TICK_MS = 1000;
   const AVATARS_SHOWN = 3;
   const VIEW_ONLY_HINT = 'View only — ask the owner for edit access';
@@ -185,15 +185,20 @@
   /**
    * Input: path (string), options ({method, body, keepalive})
    * Output: Promise<object> the envelope's data
-   * Processing: Call a collab route for the whiteboard open now; a refusal throws with the server's sentence.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Processing: Call a collab route for the whiteboard open now; a refusal throws with the server's sentence. A server started again wants a new token: the board fetches it (whiteboard.js renewToken) and the call is made once more.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
    */
-  async function api(path, { method = 'GET', body, keepalive = false } = {}) {
+  async function api(path, { method = 'GET', body, keepalive = false, renewed = false } = {}) {
+    const sent = token();
     const headers = { 'Content-Type': 'application/json', 'X-Plovane-Board': S.file || wb()?.plo || 'whiteboard.plo' };
-    if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+    if (token()) headers.Authorization = `Bearer ${token()}`;
     const reply = await nativeFetch(`${API}/${path}`, { method, headers, keepalive, body: body ? JSON.stringify(body) : undefined });
     let env = null; try { env = await reply.json() } catch (_) {}
+    if (env?.error?.code === 'UNAUTHENTICATED' && !renewed && !keepalive) {
+      if (token() === sent) await wb()?.renewToken?.();
+      if (token() !== sent) return api(path, { method, body, renewed: true });
+    }
     if (!env || !env.ok) { const err = new Error(env?.error?.message || `Sharing request failed (${reply.status})`); err.code = env?.error?.code; throw err }
     return env.data;
   }
@@ -268,7 +273,6 @@
     right.insertBefore(banner, btn);
     btn.addEventListener('click', () => toggle(!S.open));
     panel.addEventListener('keydown', trapKeys);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open && !panel.contains(e.target)) toggle(false) });
     document.addEventListener('mousedown', e => { if (S.open && !panel.contains(e.target) && !btn.contains(e.target)) toggle(false, false) });
     panel.addEventListener('click', onPanelClick);
     panel.addEventListener('change', onPanelChange);
@@ -794,6 +798,6 @@
     const focusName = $('.focus-name'); if (focusName?.parentElement) new MutationObserver(applyTitle).observe(focusName.parentElement, { childList: true, subtree: true });
   }
 
-  window.PlovaneShare = { refresh: loadStatus, bye, get state() { return S } };
+  window.PlovaneShare = { refresh: loadStatus, bye, close: () => toggle(false), get state() { return S } };
   start();
 })();

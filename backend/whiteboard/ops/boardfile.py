@@ -193,9 +193,9 @@ def file_statements(content: Any) -> list[Any]:
 
 # Input: ctx (Context), content (Any), keep (Board | None)
 # Output: int
-# Processing: Replace the board with the one a file's statements build; keep what a file does not carry. Raises on a bad line.
+# Processing: Replace the board with the one a file's statements build; keep what a file does not carry. Raises on a bad line. An arrow from a block to itself, which earlier versions could write, is left out with a note, and so is its animation; a layer outside 0 to 100, which they could write too, is kept, as blocks may be on it.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-24
 def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
     """Agents belong to the project: a whiteboard other than the main one keeps the
     project's agents and skips any ``/agent put`` lines."""
@@ -203,6 +203,7 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
 
     main = ctx.ws.is_main
     statements = []
+    odd_layers: list[Layer] = []
     for item in file_statements(content):
         bad = [op for op in ops_in([item]) if op not in LOADABLE]
         if bad:
@@ -211,6 +212,15 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
         if item.op == "agent.put" and not main:
             ctx.notes.append(f"skipped line {item.line}: agents belong to the whole project, so only "
                              f"{MAIN_BOARD} sets them")
+            continue
+        if item.op == "arrow.put" and plain(item.args.get("source")) == plain(item.args.get("target")):
+            ctx.notes.append(f"skipped line {item.line}: {plain(item.args.get('source'))} cannot be connected to itself")
+            continue
+        if item.op == "widget.put" and loops(item.args.get("data")):
+            ctx.notes.append(f"skipped line {item.line}: it animates an arrow from a block to itself, which cannot exist")
+            continue
+        if item.op == "layer.put" and not in_range(layer := layer_of(**item.args)):
+            odd_layers.append(layer)
             continue
         statements.append(item)
     old = keep or ctx.board
@@ -221,6 +231,7 @@ def build_board(ctx: Context, content: Any, keep: Board | None = None) -> int:
     fresh.alerts, fresh.compiles, fresh.views = old.alerts, old.compiles, old.views
     fresh.view = {**{k: v for k, v in old.view.items() if k != "about"},  # the file says what the project is
                   "theme": fresh.view["theme"], "grid": fresh.view["grid"]}
+    fresh.layers.update({layer.number: layer for layer in odd_layers})
     ctx.ws.board = fresh
     run(ctx, statements)
     return len(statements)
@@ -261,9 +272,9 @@ def put_block(ctx: Context, block: str, kind: str, name: str, layer: Any, at: An
 
 # Input: ctx (Context), source, target, id, type, endpoint, status, style, meta (Any)
 # Output: dict[str, Any]
-# Processing: Create or overwrite one arrow exactly as given; no code is written.
+# Processing: Create or overwrite one arrow exactly as given; no code is written. An arrow from a block to itself is refused, as in /connect.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-24
 @operation("arrow.put", command="/arrow put")
 def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, type: str = "calls",
               endpoint: str | None = None, status: str = "built", style: Any = None,
@@ -274,6 +285,8 @@ def put_arrow(ctx: Context, source: str, target: str, id: str | None = None, typ
     for end in (source, target):
         if end not in ctx.board.blocks:
             raise OpError("NOT_FOUND", f"no block {end!r}; blocks come before arrows")
+    if source == target:
+        raise OpError("INVALID_ARGS", f"{ctx.board.blocks[source].name} cannot be connected to itself; name two different blocks")
     if type not in ARROW_TYPES:
         raise OpError("INVALID_ARGS", f"arrow type is one of {list(ARROW_TYPES)}")
     arrow_id = plain(id) or ctx.board.new_id(f"{source}-to-{target}", pool=ctx.board.arrows)
@@ -337,19 +350,55 @@ def put_agent(ctx: Context, agent: str, block: str, grants: Any = None, regions:
     return {"agent": name, "block": block_id}
 
 
+# Input: data (Any)
+# Output: bool
+# Processing: Whether a widget's definition animates an arrow from a block to itself.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def loops(data: Any) -> bool:
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            return False
+    source, arrow, target = str(data.get("arrow") or "").partition("->") if isinstance(data, dict) else ("", "", "")
+    return bool(arrow) and source.strip() == target.strip()
+
+
+# Input: number, zoom, name, show (Any)
+# Output: Layer
+# Processing: The layer a /layer put describes.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def layer_of(number: Any, zoom: Any, name: str | None = None, show: Any = None) -> Layer:
+    n = integer(number, "layer number")
+    low, high = span(zoom, "zoom")
+    return Layer(n, str(plain(name) or f"Layer {n}"), low, high, items(plain(show)))
+
+
+# Input: layer (Layer)
+# Output: bool
+# Processing: Whether a layer's zoom range is one that exists.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def in_range(layer: Layer) -> bool:
+    return 0 <= layer.zoom_min < layer.zoom_max <= 100
+
+
 # Input: ctx (Context), number, name, zoom, show (Any)
 # Output: dict[str, Any]
-# Processing: Create or overwrite one layer exactly as given.
+# Processing: Create or overwrite one layer exactly as given; its zoom range must be one that exists, as in /layer define.
 # Changed by: Claude Code
-# Date: 2026-11-15
+# Date: 2026-12-24
 @operation("layer.put", command="/layer put")
 def put_layer(ctx: Context, number: Any, zoom: Any, name: str | None = None, show: Any = None) -> dict[str, Any]:
     """Restores one layer exactly (whiteboard files)."""
     ctx.require(None)
-    n = integer(number, "layer number")
-    low, high = span(zoom, "zoom")
-    ctx.board.layers[n] = Layer(n, str(plain(name) or f"Layer {n}"), low, high, items(plain(show)))
-    return {"layer": n}
+    layer = layer_of(number, zoom, name, show)
+    if not in_range(layer):
+        raise OpError("INVALID_ARGS", "zoom ranges run from 0 to 100, low below high")
+    ctx.board.layers[layer.number] = layer
+    return {"layer": layer.number}
 
 
 # Input: ctx (Context), template, description, blocks, arrows (Any)

@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from backend.whiteboard import explorer
-from whiteboard_helpers import project
+from backend.whiteboard.engine import Workspace
+from whiteboard_helpers import ok, project
 
 
 # Input: tmp_path
@@ -255,3 +256,77 @@ def test_board_not_held_behind_a_long_operation(tmp_path):
     worker.join()
     waiting.join(5)
     assert answer["ok"] and "stale" not in answer["data"]
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check that the File explorer's own imports are not undo steps: undo on a project just opened has nothing to undo, a file appearing on disk does not take away redo, and an import the person asks for can still be undone.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_syncing_the_files_is_not_an_undo_step(tmp_path):
+    pytest.importorskip("flask")
+    from backend.whiteboard.server import create_app
+
+    app = create_app(project(tmp_path, {"src/app.py": "print('hi')\n"}))
+    app.config["plovane_watch"] = False
+    client = app.test_client()
+    on_files = {"X-Plovane-Board": explorer.FILE_EXPLORER}
+    run = lambda path, **body: client.post(f"/api/v1/whiteboard/{path}", json=body, headers=on_files).get_json()
+    paths = lambda: {b.get("path") for b in client.get("/api/v1/whiteboard/board", headers=on_files).get_json()["data"]["board"]["blocks"].values()}
+    client.post("/api/v1/whiteboard/explorer")
+    assert "src/app.py" in paths()
+    assert run("undo")["error"]["code"] == "NOTHING_TO_UNDO" and "src/app.py" in paths()
+    assert run("command", command="/folder create extra")["ok"]
+    assert run("undo")["ok"] and not (tmp_path / "extra").exists()
+    (tmp_path / "src/new.py").write_text("x = 1\n")
+    client.post("/api/v1/whiteboard/explorer")
+    assert "src/new.py" in paths()
+    assert run("redo")["ok"] and (tmp_path / "extra").is_dir()
+    (tmp_path / "src/asked.py").write_text("x = 1\n")
+    assert run("command", command="/project import")["ok"]
+    assert "src/asked.py" in paths()
+    assert run("undo")["data"]["result"]["op"] == "folder.create"  # the next sync would bring the files back anyway
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check that an import asked for on the File explorer, which always shows the files as they are, is no undo step there: undo takes back the last edit, and redo is kept.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_an_import_on_the_file_explorer_is_not_an_undo_step(tmp_path):
+    ws = project(tmp_path, {"src/app.py": "print('hi')\n"})
+    explorer.ensure_board(ws)
+    files = Workspace(tmp_path, board=explorer.FILE_EXPLORER)
+    ok(files, "/project import")
+    ok(files, "/file create src/one.py")
+    (tmp_path / "src/outside.py").write_text("X = 1\n")
+    ok(files, "/project import")
+    assert files.board.block_for_path("src/outside.py")
+    assert ok(files, "/undo")["op"] == "file.create" and not (tmp_path / "src/one.py").exists()
+    ok(files, "/project import")
+    assert ok(files, "/redo")["op"] == "file.create" and (tmp_path / "src/one.py").exists()
+    ok(ws, "/project import")
+    assert ok(ws, "/undo")["op"] == "project.import"  # on a drawn whiteboard it is
+
+
+# Input: tmp_path
+# Output: None
+# Processing: Check that a file or folder made again, after its card was marked missing, gets that card back instead of a second one.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_file_made_again_gets_its_card_back(tmp_path):
+    ws = project(tmp_path, {"src/app.py": "print('hi')\n"})
+    explorer.ensure_board(ws)
+    files = Workspace(tmp_path, board=explorer.FILE_EXPLORER)
+    ok(ws, "/file create src/new/fresh.py")
+    ok(files, "/project import")
+    ok(ws, "/undo")
+    ok(files, "/project import")
+    ok(files, "/folder create src/new")
+    ok(files, "/file create src/new/fresh.py")
+    ok(files, "/project import")
+    cards = [b for b in files.board.blocks.values() if (b.path or "").startswith("src/new")]
+    assert sorted((b.kind, b.path) for b in cards) == [("file", "src/new/fresh.py"), ("folder", "src/new")]
+    assert all(b.status != "missing" for b in cards) and files.board.block_for_path("src/new/fresh.py").parent == files.board.block_for_path("src/new").id
+    ok(files, "/undo")
+    assert not (tmp_path / "src/new/fresh.py").exists()

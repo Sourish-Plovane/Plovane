@@ -196,7 +196,7 @@
         el.textContent = `${el.textContent} ${mark}`.trim()
         if (failing.length) {
           el.insertAdjacentHTML('afterbegin', `<title>${esc(failing.map(ep => `${ep}: ${state.api[ep].fails} of ${state.api[ep].count} failed`).join('\n'))}\nClick to ask the AI why</title>`)
-          el.addEventListener('click', () => explain(failing[0]))
+          el.addEventListener('click', () => wb.once(`why ${failing[0]}`, () => explain(failing[0])))
         }
       }
     })
@@ -263,11 +263,20 @@
   /**
    * Input: path (string), value (string)
    * Output: Promise<void>
-   * Processing: Change a file's parse degree and show the English for it. Step edits not compiled yet are only discarded after asking.
+   * Processing: Change a file's parse degree and show the English for it, one change at a time. Step edits not compiled yet are only discarded after asking.
    * Changed by: Claude Code
    * Date: 2026-12-23
    */
-  async function setDegree (path, value, provider) {
+  function setDegree (...change) { return wb.once('detail', () => changeDegree(...change), () => $$('.degree button, [data-action="split-functions"]')) }
+
+  /**
+   * Input: path (string), value (string), provider (string | undefined)
+   * Output: Promise<void>
+   * Processing: The work of setDegree: ask for the English at that degree and show it.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  async function changeDegree (path, value, provider) {
     const before = degree[path]
     degree[path] = value === 'summary' || value === 'lines' ? value : Number(value)
     try {
@@ -295,13 +304,13 @@
   /**
    * Input: root (Element)
    * Output: void
-   * Processing: Connector dots on each card's edges; dragging one to another block draws an arrow.
+   * Processing: Connector dots on each card's edges; dragging one to another block draws an arrow. A group card has none: it is not a block an arrow can start from.
    * Changed by: Claude Code
-   * Date: 2026-11-18
+   * Date: 2026-12-24
    */
   function addDots (root) {
     $$('.nest-card', root).forEach(card => {
-      if (card.querySelector('.conn-dot')) return
+      if (card.querySelector('.conn-dot') || wb.blocks()[card.dataset.block]?.meta?.virtual) return
       card.insertAdjacentHTML('beforeend', ['top', 'right', 'bottom', 'left'].map(side => `<span class="conn-dot ${side}" data-side="${side}" title="Drag to another block to connect"></span>`).join(''))
     })
   }
@@ -331,17 +340,44 @@
     return el ? (el.dataset.block || el.dataset.tile) : null
   }
 
+  /**
+   * Input: x (number), y (number)
+   * Output: string | null
+   * Processing: The block something dropped at a screen point lands on: the card or tile there (a group means the folder it is in), else the folder whose section it is: its title or the room between its cards.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function placeAt (x, y) {
+    const id = blockAt(x, y)
+    if (id) return wb.realBlock(id)
+    const section = document.elementsFromPoint(x, y).find(el => el.closest?.('.wb-section'))?.closest('.wb-section')
+    return section?.querySelector('[data-section-go]')?.dataset.sectionGo || null
+  }
+
+  /**
+   * Input: id (string)
+   * Output: Element | null
+   * Processing: What a block is drawn as on the open level: its card, its tile, or its section.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function drawnAs (id) {
+    const key = CSS.escape(id)
+    return document.querySelector(`#blocks [data-block="${key}"], #blocks [data-tile="${key}"]`) || document.querySelector(`#blocks [data-section-go="${key}"]`)?.closest('.wb-section') || null
+  }
+
   let drag = null
   document.addEventListener('pointerdown', e => {
     const dot = e.target.closest?.('.conn-dot')
     if (!dot) return
     e.preventDefault(); e.stopPropagation()
     const card = dot.closest('.nest-card'); const start = worldPoint(e)
-    drag = { from: card.dataset.block, start }
+    drag = { from: card.dataset.block, start, at: [e.clientX, e.clientY] }
     $('#connections').insertAdjacentHTML('beforeend', `<line id="drag-line" class="drag-line" x1="${start.x}" y1="${start.y}" x2="${start.x}" y2="${start.y}"/>`)
   }, true)
   document.addEventListener('pointermove', e => {
     if (!drag) return
+    if (!(e.buttons & 1)) { endDrag(); return }
     const p = worldPoint(e); const line = $('#drag-line')
     if (line) { line.setAttribute('x2', p.x); line.setAttribute('y2', p.y) }
     $$('.connect-target').forEach(el => el.classList.remove('connect-target'))
@@ -349,12 +385,24 @@
     if (id && id !== drag.from) document.querySelector(`[data-block="${CSS.escape(id)}"],[data-tile="${CSS.escape(id)}"]`)?.classList.add('connect-target')
   })
   let dragEnded = 0
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Stop drawing a connection: take the line and the marked block away. Used when the button is released, and when the page never saw the release (a move with no button held, the window losing focus, a cancelled pointer).
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function endDrag () { drag = null; $('#drag-line')?.remove(); $$('.connect-target').forEach(el => el.classList.remove('connect-target')) }
+
   document.addEventListener('pointerup', e => {
     if (!drag) return
-    const from = drag.from; drag = null; dragEnded = Date.now()
-    $('#drag-line')?.remove(); $$('.connect-target').forEach(el => el.classList.remove('connect-target'))
+    const { from, at } = drag; dragEnded = Date.now()
+    endDrag()
     const to = blockAt(e.clientX, e.clientY)
-    if (to && to !== from) chooseConnection(from, to, e.clientX, e.clientY)
+    if (to && wb.blocks()[to]?.meta?.virtual) wb.toast(`${wb.blocks()[to].name} is a group of blocks. Zoom into it, then drop the arrow on one of them.`)
+    else if (to && to !== from) chooseConnection(from, to, e.clientX, e.clientY)
+    else if (to && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 5) wb.toast(`${wb.blocks()[from]?.name || 'A block'} cannot be connected to itself. Drop the arrow on another block.`)
   })
 
   /**
@@ -430,12 +478,13 @@
     if (!handle || e.target.closest('.conn-dot, button')) return
     const card = handle.closest('[data-block], [data-tile]')
     const id = card?.dataset.block || card?.dataset.tile
-    if (!id) return
+    if (!id || wb.blocks()[id]?.meta?.virtual) return  // a group is only how a crowded folder is drawn: there is nothing to move
     e.stopPropagation()  // the canvas must not pan while a block is being picked up
     move = { id, card, x: e.clientX, y: e.clientY, pointer: e.pointerId, active: false }
   }, true)
   document.addEventListener('pointermove', e => {
     if (!move || move.pointer !== e.pointerId) return
+    if (!(e.buttons & 1)) { endMove(); return }
     if (!move.active) {
       if (Math.hypot(e.clientX - move.x, e.clientY - move.y) < 5) return  // a click, not a drag
       move.active = true
@@ -447,37 +496,44 @@
     const ghost = $('#move-ghost')
     if (ghost) { ghost.style.left = `${e.clientX + 12}px`; ghost.style.top = `${e.clientY + 14}px` }
     $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
-    const over = blockAt(e.clientX, e.clientY)
+    const over = placeAt(e.clientX, e.clientY)
     if (!over || over === move.id) return
     const all = wb.blocks(); const target = dropTarget(over, move.id)
     const mark = target && !moveRefusal(all[move.id], all[target]) ? target : over
-    document.querySelector(`[data-block="${CSS.escape(mark)}"], [data-tile="${CSS.escape(mark)}"]`)
-      ?.classList.add(mark === target ? 'move-target' : 'move-bad')
+    drawnAs(mark)?.classList.add(mark === target ? 'move-target' : 'move-bad')
   })
   document.addEventListener('pointerup', e => {
     if (!move || move.pointer !== e.pointerId) return
-    const dragged = move; move = null
-    $('#move-ghost')?.remove()
-    dragged.card.classList.remove('moving')
-    document.body.classList.remove('block-moving')
-    $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
+    const dragged = move
+    endMove()
     if (!dragged.active) return
     moveEnded = Date.now()
     const all = wb.blocks(); const from = all[dragged.id]; const name = from?.name || dragged.id
-    const over = blockAt(e.clientX, e.clientY)
+    const over = placeAt(e.clientX, e.clientY)
     const to = over && over !== dragged.id ? dropTarget(over, dragged.id) : null
     if (!to) { wb.toast(`Drop ${name} on a folder or a service to move it there.`); return }
     const why = moveRefusal(from, all[to])
     if (why) { wb.toast(`${name} cannot go there: ${why}.`, true); return }
     askMove(from, all[to], e.clientX, e.clientY)
   })
-  document.addEventListener('pointercancel', () => {  // a cancelled pointer must not leave the ghost behind
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put a dragged block down where it was: no ghost, no marked target. Used by a drop, and when the page never saw the release (see endDrag).
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function endMove () {
     if (!move) return
     move.card.classList.remove('moving'); move = null
     $('#move-ghost')?.remove()
     document.body.classList.remove('block-moving')
     $$('.move-target, .move-bad').forEach(el => el.classList.remove('move-target', 'move-bad'))
-  })
+  }
+  document.addEventListener('pointercancel', () => { endDrag(); endMove() })
+  // Escape drops what is being dragged (whiteboard.js escapeKey asks); the button is still held, so its release and the click after it mean nothing.
+  document.addEventListener('plovane:canceldrag', e => { if (!drag && !move?.active) return; e.preventDefault(); endDrag(); endMove(); moveEnded = Infinity; window.addEventListener('pointerup', () => { moveEnded = Date.now() }, { once: true }) })
+  window.addEventListener('blur', () => { endDrag(); endMove() })
   document.addEventListener('click', e => {
     if (Date.now() - moveEnded < 300 && !e.target.closest?.('#move-pick')) { e.stopPropagation(); e.preventDefault() }
   }, true)  // the click that ends a drag must not also open the block
@@ -500,11 +556,25 @@
   }
 
   /**
-   * Input: none
-   * Output: void
-   * Processing: The block tray: kinds to drag onto the board. A name the server refuses stays in the dialog with the reason.
+   * Input: id (string | null)
+   * Output: string
+   * Processing: The project folder a block stands for or sits in, or nothing at the top of the project.
    * Changed by: Claude Code
    * Date: 2026-12-23
+   */
+  function folderAround (id) {
+    const all = wb.blocks()
+    let b = all[id]
+    for (let guard = 0; b && guard < 50; guard++) { if (b.kind !== 'file' && b.path) return b.path.replace(/^\/+|\/+$/g, ''); b = all[b.parent] }
+    return ''
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The block tray: kinds to drag onto the board. A block goes in the folder or service it is dropped on (a file means the folder around it), else in the one zoomed into; for a file or folder the dialog says the path it will have, cleaned the way the server does (ops/project.py path_inside). A name the server refuses stays in the dialog with the reason.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
    */
   function addTray () {
     const view = $('#canvas-viewport')
@@ -515,9 +585,17 @@
       const kind = e.dataTransfer?.getData('text/plovane-kind')
       if (!kind) return
       e.preventDefault()
-      const into = blockAt(e.clientX, e.clientY) || wb.focus
+      const into = dropTarget(placeAt(e.clientX, e.clientY)) || dropTarget(wb.realBlock(wb.focus))
+      const base = folderAround(into)
+      const landing = name => {
+        const parts = name.replace(/\\/g, '/').split('/').map(p => p.trim()).filter(p => p && p !== '.'), path = parts.join('/')
+        if (!path) return ''
+        if (parts.includes('..')) return 'Write the path from the folder it is in, without “..”.'
+        return `Creates ${!base || path.startsWith(`${base}/`) ? path : `${base}/${path}`} in the project.`
+      }
       const label = KINDS.find(k => k[0] === kind)?.[2] || kind
       await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add',
+        note: ['file', 'folder'].includes(kind) ? landing : '',
         run: name => wb.commandProblem(`/block add ${kind} ${q(name)}${into ? ` --inside ${q(into)}` : ''}`) })
     })
   }
@@ -550,7 +628,7 @@
     }
     const act = el.dataset.live; const pick = $('#connect-pick')
     e.preventDefault(); e.stopPropagation()
-    if (act === 'explain') explain(el.dataset.endpoint)
+    if (act === 'explain') wb.once(`why ${el.dataset.endpoint}`, () => explain(el.dataset.endpoint), () => $$('[data-live="explain"]').filter(b => b.dataset.endpoint === el.dataset.endpoint))
     else if (act === 'degree') setDegree(el.dataset.path, el.dataset.degree)
     else if (act === 'lines-ai') setDegree(el.dataset.path, 'lines', document.querySelector('#provider-select')?.value || localStorage.getItem('plovane-provider') || 'anthropic')
     else if (act === 'tray') $('#block-tray').classList.toggle('open')

@@ -22,7 +22,9 @@ from __future__ import annotations
 import base64
 import copy
 import difflib
+import http.client
 import inspect
+import json
 import os
 import re
 import subprocess
@@ -32,7 +34,8 @@ from typing import Any, Callable
 
 from backend.whiteboard.model import DEFAULT_SIZE, LAYER_FOR_KIND, Block, Board
 from backend.whiteboard.registry import OPERATIONS, OpError, OpSpec
-from backend.whiteboard.store import BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes, now
+from backend.whiteboard.store import (BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes, apply_delta,
+                                      board_delta, now, slim_entry)
 
 USER = "user"
 BOARD_AI = "plovane"
@@ -42,13 +45,13 @@ MODES = {"none": 0, "read": 1, "read-write": 2}
 
 # Input: before (dict[str, Any]), after (dict[str, Any]), files (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: What an operation changed: blocks, arrows, endpoints, agents, overlays, widgets, reactions and files.
+# Processing: What an operation changed: blocks, arrows, endpoints, agents, layers, styles, templates, overlays, bases, setups, widgets, reactions and files. A change that is not in here is no undo step.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-24
 def summarise(before: dict[str, Any], after: dict[str, Any], files: dict[str, Any]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
-    for key in ("blocks", "arrows", "endpoints", "agents", "overlays", "roles", "views", "widgets",
-                "reactions"):  # agents: grants show live and undo (#71)
+    for key in ("blocks", "arrows", "endpoints", "agents", "layers", "presets", "templates", "overlays", "roles", "bases",
+                "setups", "views", "widgets", "reactions"):  # agents: grants show live and undo (#71)
         old, new = before.get(key, {}), after.get(key, {})
         added = sorted(set(new) - set(old))
         removed = sorted(set(old) - set(new))
@@ -371,6 +374,17 @@ def board_name(root: Path, name: str | None) -> str:
     return rel
 
 
+# Input: reason (str: no_key, refused, limit, busy, offline or failed), message (str)
+# Output: OpError
+# Processing: The error for an AI that did not answer. The code stays LLM_UNAVAILABLE for everything that only needs to know that; reason says which kind it was.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def unavailable(reason: str, message: str) -> OpError:
+    error = OpError("LLM_UNAVAILABLE", message)
+    error.reason = reason
+    return error
+
+
 # Input: none
 # Output: str
 # Processing: The AI provider to use when none is named: PLOVANE_LLM_PROVIDER, else the first of Claude, DeepSeek and OpenAI with a key (exported or in the secret store; Claude when none is, so the message says how to add one).
@@ -615,45 +629,66 @@ class Workspace:
     # Input: prompt (str), system (str | None)
     # Output: str
     # Processing: Ask the configured LLM; Claude by default.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Changed by: Claude Code
+    # Date: 2026-12-24
     def llm(self, prompt: str, system: str | None = None) -> str:
         reply = self.llm_result(prompt, system)
         if "error" in reply:
-            raise OpError("LLM_UNAVAILABLE", reply["error"])
+            raise unavailable("failed", reply["error"])
         return reply["text"]
 
     # Input: prompt (str), system (str | None), provider (str | None)
     # Output: dict[str, Any]
-    # Processing: Ask Claude, DeepSeek or OpenAI and keep its token usage, handing the secret store's key to that one call (never via os.environ); a missing or refused key says how to fix it. With no provider named, use the first one that has a key.
-    # Changed by: Claude Opus 5.5
-    # Date: 2026-12-22
+    # Processing: Ask Claude, DeepSeek or OpenAI (by any name a person uses for them) and keep its token usage, handing the secret store's key to that one call (never via os.environ); a missing or refused key, a limit, a busy service, a lost connection and an unreadable answer each say so (unavailable). With no provider named, use the first one that has a key.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
     def llm_result(self, prompt: str, system: str | None = None, *, provider: str | None = None) -> dict[str, Any]:
         if self._llm is not None:
             return {"text": self._llm(prompt, system), "usage": {}}
         from ml.serving import llm
 
-        provider = provider or default_provider()
         from backend.whiteboard import llm_agent
 
-        if llm_agent.canonical(provider) == llm_agent.OWN:
+        try:
+            provider = llm_agent.canonical(provider or default_provider())  # "claude" is anthropic
+        except llm_agent.AgentError as exc:
+            raise OpError("INVALID_ARGS", str(exc)) from None
+        if provider == llm_agent.OWN:
             try:
                 text, usage = llm_agent.complete(llm_agent.OWN, llm_agent.model_for(llm_agent.OWN), system or "", prompt,
                                                  max_tokens=4096)
             except llm_agent.AgentError as exc:
                 raise OpError("LLM_UNAVAILABLE", str(exc)) from exc
             return {"text": text, "usage": usage}
-        reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096, key=llm_agent.api_key(provider))
+        name = {"anthropic": "claude"}.get(provider, provider)
+        try:
+            reply = llm.ask(prompt, provider=provider, system=system, max_tokens=4096, key=llm_agent.api_key(provider))
+        except (OSError, http.client.HTTPException) as exc:
+            raise unavailable("offline", f"the connection to the {name} AI broke off or took too long; try again") from exc
+        except (ValueError, KeyError, IndexError) as exc:
+            raise unavailable("failed", f"the {name} AI sent an answer that could not be read; try again") from exc
         if "error" in reply:
             if "is not set" in reply["error"]:
-                name = {"anthropic": "claude"}.get(provider, provider)
-                raise OpError("LLM_UNAVAILABLE", f"no API key for {name}: add one under AI providers "
-                                                 f"(the A button, top right) or run 'plovane connect {name}'")
-            name = {"anthropic": "claude"}.get(provider, provider)
-            if re.search(r"HTTP 40[13]\b", reply["error"]):
-                raise OpError("LLM_UNAVAILABLE", f"the {name} key was refused (it may be wrong or expired); "
-                                                 f"replace it with 'plovane connect {name}'")
-            raise OpError("LLM_UNAVAILABLE", f"the {name} AI could not answer: {reply['error']}")
+                raise unavailable("no_key", f"no API key for {name}: add one under AI providers "
+                                            f"(the A button, top right) or run 'plovane connect {name}'")
+            status = re.search(r"HTTP (\d{3})\b", reply["error"])
+            code = int(status.group(1)) if status else 0
+            if code in (401, 403):
+                raise unavailable("refused", f"the {name} key was refused (it may be wrong or expired); "
+                                             f"replace it with 'plovane connect {name}'")
+            if code == 402:
+                raise unavailable("limit", f"the {name} account has no credit left; add some, or use another provider's key")
+            if code == 429:
+                raise unavailable("limit", f"the {name} key has reached its limit; wait a little, or use another provider's key")
+            if code >= 500:
+                raise unavailable("busy", f"the {name} AI is busy or down right now; try again in a few minutes")
+            if "could not reach" in reply["error"]:
+                raise unavailable("offline", f"could not reach the {name} AI; check the internet connection")
+            try:  # the provider's own words, when it sent any
+                said = str(json.loads(reply.get("detail") or "{}")["error"]["message"])[:300]
+            except (ValueError, KeyError, TypeError):
+                said = ""
+            raise unavailable("failed", f"the {name} AI could not answer: {reply['error']}" + (f" ({said})" if said else ""))
         return reply
 
     # Input: op (str)
@@ -702,10 +737,10 @@ class Workspace:
     # Output: dict[str, Any]
     # Processing: Run one operation under the project lock, after picking up other processes' changes.
     # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Date: 2026-12-24
     def execute(
         self, op: str, args: dict[str, Any] | None = None, *, actor: str = USER,
-        confirm: bool = False, dry_run: bool = False,
+        confirm: bool = False, dry_run: bool = False, record: bool = True,
     ) -> dict[str, Any]:
         spec = OPERATIONS.get(op)
         if not self.is_main and op.startswith("agent.") and spec is not None and spec.mutates:
@@ -714,11 +749,15 @@ class Workspace:
             with self.store.locked():
                 self.refresh_agents()
             return reply
+        from backend.whiteboard.explorer import FILE_EXPLORER  # explorer imports this module
+
+        if op == "project.import" and self.board_file == FILE_EXPLORER:
+            record = False  # this whiteboard always shows the files as they are: undone, they would be back at the next sync
         if op == "library.discover" and (args or {}).get("query") and not dry_run:
             self.search_online(args)  # outside the lock: cloning a repository takes a while
         with self.store.locked():
             self.sync()
-            reply = self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
+            reply = self._execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run, record=record)
         if op in LIBRARY_LOOKUPS and actor != USER and reply.get("ok"):
             import time
 
@@ -738,14 +777,14 @@ class Workspace:
         except Exception:  # noqa: BLE001  (network or licence problems: the operation reports them)
             pass
 
-    # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool)
+    # Input: op (str), args (dict | None), actor (str), confirm (bool), dry_run (bool), record (bool)
     # Output: dict[str, Any]
     # Processing: Run one operation with the project lock held and the board current.
     # Changed by: Claude Code
-    # Date: 2026-11-09
+    # Date: 2026-12-24
     def _execute(
         self, op: str, args: dict[str, Any] | None = None, *, actor: str = USER,
-        confirm: bool = False, dry_run: bool = False,
+        confirm: bool = False, dry_run: bool = False, record: bool = True,
     ) -> dict[str, Any]:
         args = dict(args or {})
         try:
@@ -760,7 +799,7 @@ class Workspace:
                                "Review the preview, then run it again with confirm.",
                     "preview": preview,
                 })
-            return envelope(self._transaction(spec, args, actor, dry_run=dry_run, confirmed=confirm))
+            return envelope(self._transaction(spec, args, actor, dry_run=dry_run, confirmed=confirm, record=record))
         except OpError as exc:
             self._log(op, args, actor, ok=False, detail=exc.message)
             return {"ok": False, "data": None, "error": {"code": exc.code, "message": exc.message}}
@@ -779,12 +818,13 @@ class Workspace:
             return {"ok": False, "data": None, "error": {"code": exc.code, "message": exc.message}}
         return self.execute(op, args, actor=actor, confirm=confirm, dry_run=dry_run)
 
-    # Input: spec (OpSpec), args (dict), actor (str), dry_run (bool), confirmed (bool)
+    # Input: spec (OpSpec), args (dict), actor (str), dry_run (bool), confirmed (bool), record (bool)
     # Output: dict[str, Any]
-    # Processing: Run a handler atomically; record undo, log and save.
-    # Changed by: Sourish
-    # Date: 2026-10-22
-    def _transaction(self, spec: OpSpec, args: dict[str, Any], actor: str, *, dry_run: bool, confirmed: bool) -> dict[str, Any]:
+    # Processing: Run a handler atomically; record undo (only what changed on the board; nothing when record is off, for what the app does by itself), log and save.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def _transaction(self, spec: OpSpec, args: dict[str, Any], actor: str, *, dry_run: bool, confirmed: bool,
+                     record: bool = True) -> dict[str, Any]:
         before = self.board.to_dict()
         fs = FileJournal(self.root)
         ctx = Context(self, fs, actor, dry_run, confirmed)
@@ -853,11 +893,11 @@ class Workspace:
             self.board = Board.from_dict(before)
             out["dry_run"] = True
             return out
-        if spec.mutates and summary:
+        if spec.mutates and summary and record:
             history = self.store.load_history()
             history["undo"].append({
                 "op": spec.name, "actor": actor, "at": now(), "args": _short(args),
-                "board_before": before, "board_after": after, "files": changes,
+                "board": board_delta(before, after), "files": changes,
             })
             history["redo"] = []
             self.store.save_history(history)
@@ -898,19 +938,29 @@ class Workspace:
         self.store.append_log({"at": now(), "actor": actor, "op": op, "args": _short(args), "ok": ok,
                                "detail": detail})
 
-    # Input: direction (str), actor (str)
+    # Input: delta (dict[str, Any] | None), direction (str)
     # Output: dict[str, Any]
-    # Processing: Undo or redo the newest entry, refusing if files changed since, and announce it.
+    # Processing: The board's data with one history step applied, without arrows, endpoints or parents left pointing at a block that step takes away.
     # Changed by: Claude Code
-    # Date: 2026-11-09
-    def step_history(self, direction: str, actor: str = USER) -> dict[str, Any]:
-        history = self.store.load_history()
-        source, target = ("undo", "redo") if direction == "undo" else ("redo", "undo")
-        if not history[source]:
-            raise OpError("NOTHING_TO_" + direction.upper(), f"nothing to {direction}")
-        entry = history[source][-1]
-        if actor != USER and entry["actor"] != actor:
-            raise OpError("FORBIDDEN", f"agent {actor!r} may only {direction} its own changes")
+    # Date: 2026-12-23
+    def _stepped(self, delta: dict[str, Any] | None, direction: str) -> dict[str, Any]:
+        now_data = self.board.to_dict()
+        data = apply_delta(now_data, delta, direction=direction)
+        gone = set(now_data["blocks"]) - set(data["blocks"])
+        if gone:  # something added since, outside the history, may still name them
+            data["arrows"] = {k: a for k, a in data["arrows"].items() if not {a["source"], a["target"]} & gone}
+            data["endpoints"] = {k: e for k, e in data["endpoints"].items() if e["service"] not in gone}
+            for block in data["blocks"].values():
+                if block["parent"] in gone:
+                    block["parent"] = None
+        return data
+
+    # Input: entry (dict[str, Any]), direction (str)
+    # Output: list[str]
+    # Processing: The files a history step would change that are no longer as that step left them.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def _drifted(self, entry: dict[str, Any], direction: str) -> list[str]:
         expected = 1 if direction == "undo" else 0
         drifted = []
         for rel, states in entry["files"]["files"].items():
@@ -919,11 +969,46 @@ class Workspace:
             want = None if states[expected] is None else base64.b64decode(states[expected])
             if now_bytes != want:
                 drifted.append(rel)
+        return drifted
+
+    # Input: history (dict[str, list]), direction (str), actor (str)
+    # Output: list[str]
+    # Processing: Take steps off the top of the undo list that only made or changed other whiteboards which were drawn on since: undoing one would throw that drawing away, and leaving it there would block every older step. The whiteboards passed over stay as they are; returns them, without those that are gone.
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def pass_over_whiteboards(self, history: dict[str, list], direction: str, actor: str = USER) -> list[str]:
+        kept: list[str] = []
+        while direction == "undo" and history["undo"]:
+            entry = slim_entry(history["undo"][-1])
+            files, drifted = entry["files"]["files"], self._drifted(entry, "undo")
+            if not drifted or any(not rel.endswith(BOARD_EXTENSION) for rel in files) or entry["board"] \
+                    or (actor != USER and entry["actor"] != actor):
+                break
+            kept.extend(rel for rel in sorted(files) if (self.root / rel).is_file())
+            history["undo"].pop()
+        return kept
+
+    # Input: direction (str), actor (str)
+    # Output: dict[str, Any]
+    # Processing: Undo or redo the newest entry, refusing if files changed since, and announce it. Only what the entry changed on the board is put back; whiteboards made earlier and drawn on since are passed over (kept names them).
+    # Changed by: Claude Code
+    # Date: 2026-12-24
+    def step_history(self, direction: str, actor: str = USER) -> dict[str, Any]:
+        history = self.store.load_history()
+        source, target = ("undo", "redo") if direction == "undo" else ("redo", "undo")
+        kept = self.pass_over_whiteboards(history, direction, actor)
+        if not history[source]:
+            raise OpError("NOTHING_TO_" + direction.upper(), f"nothing to {direction}")
+        entry = history[source][-1]
+        if actor != USER and entry["actor"] != actor:
+            raise OpError("FORBIDDEN", f"agent {actor!r} may only {direction} its own changes")
+        drifted = self._drifted(entry, direction)
         if drifted:
             raise OpError("CONFLICT", f"{drifted} changed since {entry['op']}; {direction} would "
                                       "discard those edits. Commit or revert them first.")
         apply_changes(self.root, entry["files"], direction=direction)
-        self.board = Board.from_dict(entry["board_before" if direction == "undo" else "board_after"])
+        entry = slim_entry(entry)
+        self.board = Board.from_dict(self._stepped(entry["board"], direction))
         history[source].pop()
         history[target].append(entry)
         self.store.save_history(history)
@@ -933,7 +1018,7 @@ class Workspace:
         self.emit({"kind": "change", "actor": actor, "op": f"history.{direction}",
                    "command": f"/{direction}", "changes": {"undone" if direction == "undo" else "redone": entry["op"]}})
         return {"action": direction, "op": entry["op"], "at": entry["at"],
-                "files": sorted(entry["files"]["files"])}
+                "files": sorted(entry["files"]["files"]), **({"kept": kept} if kept else {})}
 
 
 # Input: args (dict[str, Any])

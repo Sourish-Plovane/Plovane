@@ -99,7 +99,7 @@ def python_modules(ctx: Context) -> dict[str, str]:
 # Output: tuple[str | None, list[ast.AST] | None]
 # Processing: A file's text and, for Python, its import statements, read and parsed once per cache; (None, None) when the file can't be read or Python doesn't parse.
 # Changed by: Claude Code
-# Date: 2026-12-21
+# Date: 2026-12-24
 def read_imports(ctx: Context, path: str, cache: dict[Any, Any]) -> tuple[str | None, list[ast.AST] | None]:
     if path not in cache:
         try:
@@ -109,7 +109,7 @@ def read_imports(ctx: Context, path: str, cache: dict[Any, Any]) -> tuple[str | 
         nodes = None
         if text is not None and codegen.language_of(path) == "python":
             try:
-                nodes = [n for n in ast.walk(ast.parse(text)) if isinstance(n, (ast.Import, ast.ImportFrom))]
+                nodes = [n for n in ast.walk(ast.parse(text.removeprefix("\ufeff"))) if isinstance(n, (ast.Import, ast.ImportFrom))]
             except SyntaxError:
                 text = None
         cache[path] = (text, nodes)
@@ -372,24 +372,55 @@ def drop_blocks(ctx: Context, ids: set[str]) -> dict[str, list[str]]:
     return {"blocks": sorted(ids), "arrows": sorted(arrows), "endpoints": sorted(endpoints)}
 
 
+# Input: ctx (Context), path (str), inside (str | None)
+# Output: tuple[str, str | None]
+# Processing: Where a new file or folder really goes when it is added inside a block: in that block's folder (or the folder around it), unless the path already starts there. The path is cleaned of "./", "//" and spaces around its parts, backslashes count as slashes, and one with ".." is refused, as it could leave that folder. Also gives the block to draw it in, or None for the block of its own folder.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def path_inside(ctx: Context, path: str, inside: str | None) -> tuple[str, str | None]:
+    parts = [part for part in (part.strip() for part in str(path).replace("\\", "/").split("/")) if part not in ("", ".")]
+    if ".." in parts:
+        raise OpError("INVALID_PATH", f"{path!r} goes up with “..”; write the path from the folder it is in")
+    if not parts:
+        raise OpError("INVALID_ARGS", "give the name of the file or folder to create")
+    path = "/".join(parts)
+    if not inside:
+        return path, None
+    container = ctx.board.block(inside)
+    if container.kind == "file" or container.meta.get("file"):
+        raise OpError("INVALID_ARGS", f"{container.name} is part of a file, and a file cannot hold another file or folder; "
+                                      "add it inside a folder")
+    around: Block | None = container
+    while around is not None and not (around.path and ctx.fs.is_dir(around.path)):
+        around = ctx.board.blocks.get(around.parent or "")
+    if around is None:
+        return path, container.id
+    folder = around.path.strip("/")
+    if not path.startswith(folder + "/"):
+        path = f"{folder}/{path}"
+    return path, container.id if os.path.dirname(path) == folder else None
+
+
 # Input: ctx (Context), path (str), at, anchor, right_of, left_of, below, above, inside, gap (Any)
 # Output: dict[str, Any]
-# Processing: Create a real folder and its block.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Create a real folder and its block, in the folder of the block it is added inside.
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("folder.create", command="/folder create")
 def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = None, right_of: str | None = None,
                   left_of: str | None = None, below: str | None = None, above: str | None = None,
                   inside: str | None = None, gap: Any = None) -> dict[str, Any]:
     """Creates a real folder in the project and its block on the whiteboard."""
-    folder = path.strip("/")
+    folder, inside = path_inside(ctx, path, inside)
     ctx.require(folder)
     if ctx.fs.exists(folder) and not ctx.fs.is_dir(folder):
         raise OpError("CONFLICT", f"{folder} exists and is a file")
     existing = ctx.board.block_for_path(folder)
-    if existing:
+    if existing and ctx.fs.exists(folder):
         raise OpError("CONFLICT", f"{folder} already has a block ({existing.id})")
     ctx.fs.mkdir(folder)
+    if existing:
+        existing.status = "built"  # its folder was gone and is back
     block_id = ensure_folder_block(ctx, folder)
     block = ctx.board.blocks[block_id]
     apply_position(ctx, block, at=at, anchor=anchor, right_of=right_of, left_of=left_of, below=below,
@@ -399,22 +430,26 @@ def create_folder(ctx: Context, path: str, at: Any = None, anchor: str | None = 
 
 # Input: ctx (Context), path (str), template (str | None), at, anchor, right_of, left_of, below, above, inside, gap (Any)
 # Output: dict[str, Any]
-# Processing: Create a real file, optionally from a template, and its block.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Create a real file, optionally from a template, and its block, in the folder of the block it is added inside.
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("file.create", command="/file create")
 def create_file(ctx: Context, path: str, template: str | None = None, at: Any = None, anchor: str | None = None,
                 right_of: str | None = None, left_of: str | None = None, below: str | None = None,
                 above: str | None = None, inside: str | None = None, gap: Any = None) -> dict[str, Any]:
     """Creates a real file, optionally from a starter template."""
-    file = path.strip("/")
+    file, inside = path_inside(ctx, path, inside)
     ctx.require(file)
     if ctx.fs.exists(file):
         raise OpError("CONFLICT", f"{file} already exists")
     ctx.fs.write(file, codegen.file_content(file, template))
     parent = ensure_folder_block(ctx, os.path.dirname(file))
-    block = ctx.new_block("file", os.path.basename(file), parent=parent, path=file,
-                          meta={"language": codegen.language_of(file)})
+    block = ctx.board.block_for_path(file)
+    if block is None:
+        block = ctx.new_block("file", os.path.basename(file), parent=parent, path=file,
+                              meta={"language": codegen.language_of(file)})
+    else:
+        block.status = "built"  # its file was gone and is back: one file has one card
     apply_position(ctx, block, at=at, anchor=anchor, right_of=right_of, left_of=left_of, below=below,
                    above=above, inside=inside, gap=gap)
     return {"block": block.id, "path": file, "template": template, "layer": block.layer}
@@ -584,7 +619,7 @@ def pack_tree(ctx: Context, added: list[str]) -> None:
 # Output: dict[str, Any]
 # Processing: Create blocks for the project's existing folders, files and imports. A first import also adds free one-line summaries and the app's API routes (/summary, /endpoint scan).
 # Changed by: Claude Code
-# Date: 2026-11-21
+# Date: 2026-12-24
 @operation("project.import", command="/project import")
 def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str, Any]:
     """Maps existing folders, files and imports onto blocks; Git stays the source of truth."""
@@ -615,7 +650,7 @@ def import_project(ctx: Context, path: str = "", arrows: Any = True) -> dict[str
             source = ctx.board.block_for_path(file)
             for target_path in imports_of(ctx, file, modules, parsed):
                 target = ctx.board.block_for_path(target_path)
-                if not source or not target:
+                if not source or not target or source.id == target.id:
                     continue
                 arrow = next((a for a in ctx.board.arrows.values()
                               if a.source == source.id and a.target == target.id and a.type == "import"), None)

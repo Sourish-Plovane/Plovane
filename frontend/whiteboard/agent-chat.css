@@ -219,6 +219,11 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
 .dc-member-text small { font-size:9.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dc-member.busy small { color:var(--accent); }
 .dc-roster-empty { margin:8px 6px; font-size:10.5px; color:var(--muted); line-height:1.5; }
+/* "Add a key…" under an error: the browser's own button had dark text on dark, and black on red, in two of the themes. */
+.chat-error .dc-key { margin-left:4px; padding:3px 10px; border:1px solid currentColor; border-radius:6px; background:#fff; color:#8f2f24; font:inherit; font-weight:600; cursor:pointer; }
+.chat-error .dc-key:hover, .chat-error .dc-key:focus-visible { background:#8f2f24; border-color:#8f2f24; color:#fff; }
+body[data-theme="dark"] .chat-error .dc-key { background:#22252d; color:#f0a69d; }
+body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat-error .dc-key:focus-visible { background:#f0a69d; border-color:#f0a69d; color:#22252d; }
 .dc-roster-empty button { border:0; background:none; padding:0; color:var(--accent); font-weight:600; font-size:inherit; }
 
 .dc-avatar {

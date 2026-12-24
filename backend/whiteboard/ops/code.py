@@ -94,9 +94,9 @@ def diff(ctx: Context, block: str, since: str | None = None) -> dict[str, Any]:
 
 # Input: ctx (Context), target (str), ai (Any)
 # Output: dict[str, Any]
-# Processing: Explain a block or file in plain English, by LLM or from its structure.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Explain a block or file in plain English, by LLM or from its structure; when the AI could not be asked, also why: a sentence, and reason (no_key, refused, limit, busy, offline or failed).
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("code.explain", command="/explain", mutates=False)
 def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
     """Explains a block in plain English."""
@@ -111,6 +111,7 @@ def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
         from backend.whiteboard.ops.blocks import function_unit
 
         focus = function_unit(ctx, block)[0].code
+    unanswered: dict[str, str] = {}
     if flag(ai):
         try:
             answer = ctx.llm(f"Explain what this code does in plain English, in a short paragraph and then "
@@ -120,7 +121,8 @@ def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
         except OpError as exc:
             if exc.code != "LLM_UNAVAILABLE":
                 raise
-            ctx.notes.append("no LLM key set, so this is a structural summary")
+            unanswered = {"why": exc.message, "reason": getattr(exc, "reason", "failed")}
+            ctx.notes.append(f"{exc.message}. This is a summary of the code's structure instead")
     units = [u for u in symbols(focus, path) if u.kind != "class"]
     lines = [f"{path} is a {codegen.language_of(path) or 'text'} file with {len(units)} function(s)."]
     for unit in units:
@@ -130,7 +132,7 @@ def explain(ctx: Context, target: str, ai: Any = True) -> dict[str, Any]:
         outgoing = [a.target for a in ctx.board.arrows.values() if a.source == block.id]
         if outgoing:
             lines.append(f"It connects to: {', '.join(outgoing)}.")
-    return {"target": target, "explanation": "\n".join(lines), "source": "structure"}
+    return {"target": target, "explanation": "\n".join(lines), "source": "structure", **unanswered}
 
 
 # Input: ctx (Context), path (str | None)

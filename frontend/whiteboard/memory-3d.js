@@ -325,8 +325,24 @@ export function mount(host, scene, hooks = {}) {
   }
 
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
-  let down = null;
-  renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  let down = null, held = null;
+  renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; held = e.pointerId; });
+  /**
+   * Input: none
+   * Output: void
+   * Processing: End a drag whose release the page never saw (a move with no button held, the window losing focus), so the view stops turning with the mouse and nothing is picked.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function letGo() {
+    if (held === null) return;
+    const id = held;
+    down = held = null;
+    renderer.domElement.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id, bubbles: true }));
+  }
+  renderer.domElement.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && !e.buttons) letGo(); }, true);
+  renderer.domElement.addEventListener('pointerup', () => { held = null; }, true);
+  window.addEventListener('blur', letGo);
   renderer.domElement.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     const r = renderer.domElement.getBoundingClientRect();

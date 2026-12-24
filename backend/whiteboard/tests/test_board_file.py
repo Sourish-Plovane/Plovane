@@ -255,3 +255,60 @@ def test_watcher_picks_up_a_pulled_plo(tmp_path):
             break
         time.sleep(0.05)
     assert "pay" in pay.board.blocks and events and events[-1]["board"] == "designs/payments.plo"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that endpoints keep any request, response and mock through a saved whiteboard file: a schema's name, an object, a list, a number.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_saved_whiteboard_keeps_endpoint_schemas_of_every_shape(tmp_path):
+    ws = project(tmp_path, FILES)
+    ok(ws, '/block add service "shop" --path shop')
+    ok(ws, "/endpoint add shop POST /pay --request ChargeRequest --response Receipt")
+    ok(ws, "/endpoint add shop GET /total --response '{\"total\": \"int\"}'")
+    ok(ws, "/endpoint add shop GET /legacy")
+    endpoints = ws.board.endpoints
+    endpoints["shop:GET /total"].mock, endpoints["shop:GET /total"].request = -3.5, 1e-07
+    endpoints["shop:GET /legacy"].response, endpoints["shop:GET /legacy"].mock = ["Order", 1e-07, None, True], 'say "hi" -> C:\\new\n\u2028 #1 {x}'
+    endpoints["shop:POST /pay"].last_test = {"status": 200, "body": None}
+    before = {key: vars(e).copy() for key, e in endpoints.items()}
+    ok(ws, "/board save copy")
+    ok(ws, "/board load copy.plo", confirm=True)
+    assert {key: vars(e) for key, e in ws.board.endpoints.items()} == before
+    ok(ws, "/board save")  # the main file, read again by a new session
+    again = Workspace(tmp_path, library=ws._library, llm=ws._llm)
+    assert {key: vars(e) for key, e in again.board.endpoints.items()} == before
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /layer put refuses a zoom range outside 0 to 100, as /layer define does, and that a file from before with such a layer still opens as it was.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_layer_put_refuses_a_zoom_range_that_does_not_exist(tmp_path):
+    ws = project(tmp_path, FILES)
+    for zoom in ("130-140", "90-101", "50-50", "60-40"):
+        assert fails(ws, f'/layer put 8 --name "Tests" --zoom {zoom} --show note') == "INVALID_ARGS"
+    assert 8 not in ws.board.layers
+    ok(ws, '/layer put 8 --name "Tests" --zoom 90-100 --show note')
+    ok(ws, '/block add note "kept" --layer 8')
+    ws.board.layers[8].zoom_min, ws.board.layers[8].zoom_max = 130, 140  # as an earlier version could write it
+    ok(ws, "/board save old")
+    assert 'layer 8 "Tests" zoom 130-140' in (tmp_path / "old.plo").read_text()
+    ok(ws, "/board load old.plo", confirm=True)
+    layer = ws.board.layers[8]
+    assert (layer.zoom_min, layer.zoom_max, layer.name, layer.shows) == (130, 140, "Tests", ["note"])
+    assert ws.board.blocks["kept"].layer == 8
+
+
+# Input: none
+# Output: None
+# Processing: Check that the example shown for /layer put has a zoom range the command accepts.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_the_layer_put_example_is_a_range_that_exists():
+    from backend.whiteboard.commands import BY_PHRASE, parse
+
+    low, high = parse(BY_PHRASE["layer put"].example)[1]["zoom"].split("-")
+    assert 0 <= float(low) < float(high) <= 100

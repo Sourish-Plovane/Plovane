@@ -861,7 +861,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .zoom-controls {
     position:absolute;
-    right:17px;
+    right:calc(17px + var(--panel-room, 0px)); /* left of the open detail panel */
     bottom:15px;
     background:#fff;
     border:1px solid #e9eaf0;
@@ -892,7 +892,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 /* Bottom right, beside the zoom buttons: in the strip fit() already keeps clear (whiteboard.js freeRoom), never over a level's title. */
 .minimap {
     position:absolute;
-    right:134px;
+    right:calc(134px + var(--panel-room, 0px));
     bottom:15px;
     width:150px;
     height:56px;
@@ -1348,7 +1348,8 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     text-align:center;
 }
 /* In the browser's top layer (a popover) it needs its place and look set again. */
-.toast[popover] { inset:72px 20px auto auto; margin:0; border:0; overflow:visible; }
+.toast[popover] { inset:72px 0 auto 0; width:fit-content; margin:0 auto; border:0; overflow:visible; transform:translateY(-6px); }
+.toast[popover].show { transform:none; } /* centred by its margins: shifting it by half its width too put it past the left edge of a narrow window */
 .toast.show {
     opacity:1;
     transform:translate(-50%,0);
@@ -1500,6 +1501,7 @@ body[data-theme="dark"] .template-row span { color:#b4b9c4; }
     grid-column:1 / -1;
     width:100%;
 }
+.settings-control textarea { grid-column:1 / -1; }
 .settings-control select {
     padding:8px;
     border:1px solid #e8eaf0;
@@ -1813,6 +1815,7 @@ body[data-theme="dark"] .zoom-controls button:hover {
         bottom:0;
         width:var(--sidebar-width);
         box-shadow:3px 0 14px #25294013;
+        z-index:42; /* it opens over the board here: above the block tray, a panel and an open editor */
     }
     .sidebar.collapsed {
         width:0;
@@ -1858,9 +1861,12 @@ body[data-theme="dark"] .zoom-controls button:hover {
         font-size:8px;
         left:10px;
         bottom:12px;
+        max-width:calc(100% - 134px); /* up to the zoom buttons */
+        overflow:hidden;
+        white-space:nowrap;
     }
     .zoom-controls {
-        right:9px;
+        right:calc(9px + var(--panel-room, 0px));
         bottom:8px;
     }
 }
@@ -2040,15 +2046,22 @@ body[data-theme="dark"] .mc-label { fill:#e5e7ee; }
 .agent-strip { display:flex; gap:6px; align-items:center; max-width:42vw; overflow-x:auto; scrollbar-width:none; }
 .agent-strip .agent-chip { font-size:11.5px; padding:3px 9px; cursor:pointer; }
 .agent-strip .agent-chip:hover { filter:brightness(.97); box-shadow:0 1px 4px #26324a1f; }
-.agent-strip-empty { font-size:11.5px; color:var(--muted); }
+.agent-strip-empty { padding:3px 6px; border:0; border-radius:6px; background:none; font:inherit; font-size:11.5px; color:var(--muted); cursor:pointer; white-space:nowrap; }
+.agent-strip-empty:hover, .agent-strip-empty:focus-visible { background:var(--accent-soft); color:var(--accent); }
 body[data-theme="dark"] .agent-chip { background:hsl(var(--hue,250) 35% 20%); border-color:hsl(var(--hue,250) 40% 38%); color:hsl(var(--hue,250) 80% 82%); }
 body[data-theme="dark"] .agent-chip.ro, body[data-theme="dark"] .agent-chip.none { background:transparent; }
 
 /* Whiteboard tabs (#72): one per .plo file, at the left of the canvas toolbar. */
-.toolbar-left { display:flex; align-items:center; gap:14px; min-width:0; }
-.board-tabs { display:flex; align-items:center; gap:4px; flex-shrink:0; }
-.board-tab { display:inline-flex; align-items:center; border:1px solid var(--line); border-radius:8px; background:#fff; overflow:hidden; }
-.board-tab button { border:0; background:none; font:inherit; font-size:12px; color:var(--muted); padding:5px 10px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.toolbar-left { display:flex; align-items:center; gap:14px; min-width:0; flex:1 1 auto; }
+/* A long path gives way to the buttons beside it: its names are cut short, the current one last. */
+.toolbar-left > .ov-toggle, .canvas-actions { flex:none; }
+.breadcrumbs { flex:0 100 auto; min-width:0; overflow:hidden; white-space:nowrap; }
+.breadcrumbs > * { flex:none; }
+.breadcrumbs > .crumb { flex:0 8 auto; min-width:18px; overflow:hidden; text-overflow:ellipsis; }
+.breadcrumbs > .crumb.current { flex-shrink:1; }
+.board-tabs { display:flex; align-items:center; gap:4px; flex:0 1 auto; min-width:0; } /* the path beside it is cut first */
+.board-tab { display:inline-flex; min-width:0; align-items:center; border:1px solid var(--line); border-radius:8px; background:#fff; overflow:hidden; }
+.board-tab button { min-width:0; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); padding:5px 10px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .board-tab.active { border-color:var(--accent); background:var(--accent-soft); }
 .board-tab.active button { color:var(--accent); font-weight:600; }
 .board-tab-arrow { border:1px solid var(--line); background:none; border-radius:8px; height:26px; min-width:26px; padding:0 7px; color:var(--muted); cursor:pointer; font-size:14px; line-height:1; display:inline-flex; align-items:center; gap:4px; }
@@ -2073,6 +2086,19 @@ body[data-theme="dark"] .board-pick, body[data-theme="dark"] .board-tab-add { bo
 .ask-box { width:min(440px,calc(100vw - 32px)); }
 .ask-box .settings-control { grid-template-columns:1fr; gap:7px; }
 .ask-box .modal-actions { justify-content:flex-end; }
+/* While the server works on what was asked (whiteboard.js askText run): what is happening, and that closing would not stop it. */
+.ask-box .ask-working { margin:10px 0 0; font-size:12px; line-height:1.45; color:var(--muted); }
+.ask-box button:disabled { opacity:.5; cursor:default; }
+/* A long preview scrolls in its own box, so the buttons that answer it stay on screen (Review). */
+.modal[open]:has(.review-preview) { display:flex; flex-direction:column; overflow:hidden; }
+.modal:has(.review-preview) .modal-head, .modal:has(.review-preview) .modal-actions { flex:none; }
+.modal:has(.review-preview) .modal-body { display:flex; flex-direction:column; flex:0 1 auto; min-height:0; max-height:none; }
+.modal-body .review-preview { flex:0 1 auto; min-height:80px; overflow:auto; overscroll-behavior:contain; }
+/* A line in the zoomed-in editor saying its file changed or is gone. */
+.editor-notice { display:flex; align-items:center; gap:10px; padding:7px 12px; background:#fff4e2; color:#7a4a08; font-size:12px; line-height:1.45; }
+.editor-notice[hidden] { display:none; }
+.editor-notice button { flex:none; padding:4px 10px; border:1px solid currentColor; border-radius:6px; background:none; color:inherit; font:inherit; cursor:pointer; }
+body[data-theme="dark"] .editor-notice { background:#3a2f1c; color:#f0cf96; }
 .nest-pin { margin-left:.35em; font-size:.75em; }
 .send-btn.busy { opacity:.55; }
 .mc-card:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
@@ -2185,9 +2211,49 @@ body:has(.code-panel.reading:not([hidden])) .busy-pill { top:auto; bottom:16px; 
 /* The overlay legend ("API requests", explorer.js) sat on the bottom-left cards (exponotif's top level and src). It is a
    one-line pill in the row of "+ Blocks" (a row fitted levels already keep clear, whiteboard.js freeRoom) and opens
    upward into its numbered list while pointed at or focused. */
-body .ex-legend:not(:hover):not(:focus-within) { left:96px; bottom:44px; width:auto; max-width:min(420px, calc(100% - 420px)); max-height:none; overflow:hidden; padding:0 12px; height:29px; box-sizing:border-box; display:flex; align-items:center; gap:10px; border-radius:8px; cursor:default; }
+body .ex-legend:not(:hover):not(:focus-within) { left:96px; bottom:44px; width:auto; max-width:min(420px, calc(100% - 420px - var(--panel-room, 0px))); max-height:none; overflow:hidden; padding:0 12px; height:29px; box-sizing:border-box; display:flex; align-items:center; gap:10px; border-radius:8px; cursor:default; }
 body .ex-legend:not(:hover):not(:focus-within)[hidden] { display:none; }
 body .ex-legend:not(:hover):not(:focus-within) > :not(.ex-legend-head) { display:none; }
 body .ex-legend:not(:hover):not(:focus-within) .ex-legend-head { display:flex; align-items:baseline; gap:6px; padding:0; white-space:nowrap; min-width:0; }
 body .ex-legend:not(:hover):not(:focus-within) .ex-legend-head small { overflow:hidden; text-overflow:ellipsis; }
-body .ex-legend:hover, body .ex-legend:focus-within { left:96px; bottom:44px; }
+body .ex-legend:hover, body .ex-legend:focus-within { left:96px; bottom:44px; z-index:21; }
+/* No overview map beside it in a narrow window, so the pill can have that room; in a short one the palette is there instead. */
+@media(max-width:850px) { body .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, calc(100% - 110px)); } }
+@media(max-width:850px) and (max-height:700px) { body .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, calc(100% - 230px)); } }
+
+/* An open menu is above everything on the board: the bar saying where you are, the block tray, a panel, an editor. */
+.topbar:has(.menu-wrap.open) { z-index:100; }
+
+/* Dialogs in a small window. The buttons that answer one stay at its bottom edge while its text scrolls, and a preview's
+   names go above their values, so neither is squeezed to a few letters a line. */
+.modal-body > .modal-actions:last-child { position:sticky; bottom:-17px; z-index:1; margin:14px -20px -17px; padding:10px 20px 14px; background:var(--panel, #fff); }
+body[data-theme="dark"] .modal-body > .modal-actions:last-child { background:#22252d; }
+body[data-theme="plovane"] .modal-body > .modal-actions:last-child { background:var(--pv-card); }
+/* A file open for editing fills the board, so the board's own controls wait behind it, and so does the invitation while the
+   API diagram is open. */
+body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar, body.wb-editing .vs-invite,
+.canvas-area:has(> .ov-structure:not([hidden])) .vs-invite { display:none; }
+@media(max-width:620px) {
+    .result-fields > div { grid-template-columns:minmax(0, 1fr); gap:2px; }
+    .result-fields .result-fields, .result-fields .result-list { padding-left:8px; }
+    .modal-body .modal-actions { flex-wrap:wrap; }
+}
+.selection-popup { max-width:calc(100% - 16px); flex-wrap:wrap; }
+
+/* The prompt panel opened over the bottom of the board: a control it would half cover waits until it shrinks (agent-chat.js clearDock). */
+.under-dock { visibility:hidden; }
+/* The panel's close button has the corner to itself. */
+@media (max-width:1200px) { .prompt-dock { padding-left:38px; } }
+/* A phone's width: what is typed has a row of its own above the buttons, not the few letters left between them, and the
+   shrunk bar keeps its room for the text too. The bars over the board drop their label or take a second row, so
+   none of their buttons ends outside the window. */
+@media (max-width:620px) {
+    .prompt-box { height:auto; min-height:64px; flex-wrap:wrap; row-gap:4px; padding:8px 10px; }
+    .prompt-box textarea { order:-1; flex:1 0 100%; max-height:52px; }
+    .prompt-box .provider-select { margin-left:auto; }
+    body.dock-slim .prompt-box { flex-wrap:nowrap; min-height:0; }
+    body.dock-slim .prompt-box textarea { order:0; flex:1 1 0; min-width:0; }
+    body.dock-slim .prompt-box .provider-select { display:none; }
+    .ex-bar .ex-label { display:none; }
+    .focus-bar { flex-wrap:wrap; }
+}

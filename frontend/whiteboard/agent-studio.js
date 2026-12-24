@@ -40,7 +40,7 @@
   const $ = (s, root = document) => root.querySelector(s)
   const $$ = (s, root = document) => [...root.querySelectorAll(s)]
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const quote = v => /^[\w./:-]+$/.test(v) ? v : `"${String(v).replaceAll('"', '\\"')}"`
+  const quote = v => wb.quoteArg(String(v))
 
   const board = () => { const d = wb.board || {}; return d.board || d }
   const agents = () => Object.values(board().agents || {})
@@ -122,6 +122,28 @@
     title="${esc(it.tip || `Drag onto the board to add a ${it.label.toLowerCase()}`)}" aria-label="Add ${esc(it.label)}"><span>${it.icon}</span><small>${esc(it.label)}</small></button>`).join('')
   viewport.append(palette)
 
+  /**
+   * Input: move ((PointerEvent) => void), end ((PointerEvent | null) => void)
+   * Output: void
+   * Processing: Follow the pointer until its button is released: end gets the release, or null when the drag was lost (a move with no button held because the page never saw the release, a cancelled pointer, the window losing focus), so nothing keeps following the mouse.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function followDrag(move, end) {
+    const stop = last => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', lost)
+      window.removeEventListener('blur', lost)
+      end(last)
+    }
+    const lost = () => stop(null), onMove = ev => ev.buttons & 1 ? move(ev) : lost()
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', lost)
+    window.addEventListener('blur', lost)
+  }
+
   palette.addEventListener('pointerdown', e => {
     const item = e.target.closest('.sp-item')
     if (!item || e.button !== 0) return
@@ -142,11 +164,8 @@
       ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`
     }
     const up = ev => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
       viewport.classList.remove('studio-dropping')
-      if (ev.type === 'pointercancel') { ghost?.remove(); return }
+      if (!ev) { ghost?.remove(); return }
       const v = viewport.getBoundingClientRect()
       let x = ev.clientX, y = ev.clientY
       if (ghost) {
@@ -155,9 +174,7 @@
       } else { x = v.left + v.width / 2; y = v.top + v.height / 2 } // a click drops in the middle
       drop(kind, x, y)
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    followDrag(move, up)
   })
 
   function drop(kind, x, y) {
@@ -167,7 +184,8 @@
     namePopover(kind, x - v.left, y - v.top)
   }
 
-  // A small name box where something was dropped; Enter creates it inside the block you are looking at.
+  // A small name box where something was dropped; Enter creates it inside the block you are looking at. A name the server
+  // refuses stays in the box with the reason, and it is sent once however often Enter is pressed.
   function namePopover(kind, x, y) {
     $('.sp-name')?.remove()
     const spec = ITEMS.find(i => i.kind === kind)
@@ -177,25 +195,33 @@
     box.style.top = `${Math.min(y, viewport.clientHeight - 120)}px`
     const placeholder = { folder: 'folder name', file: 'file name, e.g. app.py', note: 'what the note says' }[kind] || `${spec.label.toLowerCase()} name`
     box.innerHTML = `<span class="sp-name-icon">${spec.icon}</span><input aria-label="${esc(spec.label)} name" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">
-      <button class="sp-name-ok" type="submit">Add</button>`
+      <button class="sp-name-ok" type="submit">Add</button><p class="sp-name-why" role="alert" hidden></p>`
     viewport.append(box)
-    const input = $('input', box)
+    const input = $('input', box), why = $('.sp-name-why', box)
+    let sending = false
     input.focus()
-    const close = () => box.remove()
+    const close = () => { if (!sending) box.remove() }
     input.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close() } })
     input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close() }, 150))
     box.addEventListener('submit', async e => {
       e.preventDefault()
       const name = input.value.trim()
+      if (sending) return
       if (!name) return close()
-      close()
-      const focus = blockById(wb.focus)
+      const focus = blockById(wb.realBlock(wb.focus))
       const folder = focus && ['folder', 'service', 'server'].includes(focus.kind) && focus.path ? focus.path.replace(/\/$/, '') : ''
       const inside = focus && ['folder', 'group', 'service', 'server'].includes(focus.kind) ? ` --inside ${quote(focus.id)}` : ''
       const text = kind === 'folder' ? `/folder create ${quote(folder ? `${folder}/${name}` : name)}`
         : kind === 'file' ? `/file create ${quote(folder ? `${folder}/${name}` : name)}`
           : `/block add ${kind} ${quote(name)}${inside}`
-      await wb.runCommand(text)
+      sending = input.readOnly = true
+      const refused = await wb.commandProblem(text)
+      sending = input.readOnly = false
+      if (!refused) return close()
+      why.textContent = refused
+      why.hidden = false
+      box.style.top = `${Math.max(8, Math.min(y, viewport.clientHeight - box.offsetHeight - 12))}px`
+      input.focus()
     })
   }
 
@@ -239,49 +265,60 @@
     fitBubbles()
   }
 
+  // Everything drawn over the board that a bubble must stay clear of, or it could not be picked up again.
+  const CONTROLS = '.canvas-toolbar, .ex-bar, .minimap, .zoom-controls, .widget-strip, .canvas-hint, #focus-bar, .studio-palette, .tray-toggle, .block-tray.open .tray-items, .task-chip, .ex-legend, .relax-exit, .vs-ask, .op-panel.show, .prompt-dock'
+
+  /**
+   * Input: box ({x, y, w, h}), blocked (object[]), room ({l, t, r, b}: the area it may be in)
+   * Output: {x, y} | null
+   * Processing: The free spot nearest to a box: where it is, else against an edge of the room or of something in the way; null when there is none.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function nearestFree(box, blocked, room) {
+    const free = (x, y) => !blocked.some(o => x < o.x + o.w && x + box.w > o.x && y < o.y + o.h && y + box.h > o.y)
+    const within = (v, lo, hi) => Math.min(Math.max(lo, v), Math.max(lo, hi)), maxX = room.r - box.w, maxY = room.b - box.h
+    const x0 = within(box.x, room.l, maxX), y0 = within(box.y, room.t, maxY)
+    if (free(x0, y0)) return { x: x0, y: y0 }
+    const xs = [x0, room.l, maxX, ...blocked.flatMap(o => [o.x - box.w, o.x + o.w])].filter(x => x >= room.l && x <= maxX)
+    const ys = [y0, room.t, maxY, ...blocked.flatMap(o => [o.y - box.h, o.y + o.h])].filter(y => y >= room.t && y <= maxY)
+    let best = null
+    for (const x of new Set(xs)) for (const y of new Set(ys)) {
+      const far = Math.hypot(x - box.x, y - box.y)
+      if ((!best || far < best.far) && free(x, y)) best = { x, y, far }
+    }
+    return best
+  }
+
   /**
    * Input: none
    * Output: void
-   * Processing: Nudge each agent bubble into a clear spot: inside the board, below its toolbar, off the minimap and
-   *   zoom controls and the cards on screen, and not on top of another bubble. Only the drawn spot moves; the saved place stays as it is.
-   *   A bubble near the right edge opens its name to the left.
+   * Processing: Draw each agent bubble in the nearest clear spot: inside the board, off every control and the cards on screen, and
+   *   not on top of another bubble (over a card when there is no other room, and over another bubble before a control). Only the drawn spot moves; the saved place stays as it is.
+   *   Nothing is placed while the bubbles are hidden (a file's code), since a hidden bubble has no size. A bubble near the right edge opens its name to the left.
    * Changed by: Claude Code
-   * Date: 2026-12-16
+   * Date: 2026-12-24
    */
   function fitBubbles() {
     const v = viewport.getBoundingClientRect()
-    if (!v.width || !v.height) return
-    const pad = 10, hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-    const keepOut = ['.canvas-toolbar', '.ex-bar', '.minimap', '.zoom-controls', '.widget-strip', '.canvas-hint']
-      .map(sel => viewport.querySelector(sel) || viewport.parentElement?.querySelector(sel))
-      .filter(el => el && (watched.has(el) || (watched.add(el), fitWatch.observe(el), true)) && el.offsetParent)
-      .map(el => { const r = el.getBoundingClientRect(); return { x: r.left - v.left - 6, y: r.top - v.top - 6, w: r.width + 12, h: r.height + 12 } })
-      .filter(r => r.w > 12 && r.h > 12)
+    if (!v.width || !v.height || !layer.getClientRects().length) return
+    const pad = 10, room = { l: pad, t: pad, r: v.width - pad, b: v.height - pad }
+    const around = (r, by) => ({ x: r.left - v.left - by, y: r.top - v.top - by, w: r.width + 2 * by, h: r.height + 2 * by })
+    const onScreen = r => r.width > 1 && r.height > 1 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom
+    const controls = $$(CONTROLS).filter(el => {
+      if (!watched.has(el)) { watched.add(el); fitWatch.observe(el) }
+      return getComputedStyle(el).visibility !== 'hidden' && !el.matches('.ex-legend:hover, .ex-legend:focus-within') // the legend opens over the board while pointed at
+    }).map(el => el.getBoundingClientRect()).filter(onScreen).map(r => around(r, 6))
     // Cards on screen are kept clear too, so a face never hides a block's name.
-    for (const card of viewport.querySelectorAll('.nest-card')) {
-      const r = card.getBoundingClientRect()
-      if (r.width > 20 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom) keepOut.push({ x: r.left - v.left - 4, y: r.top - v.top - 4, w: r.width + 8, h: r.height + 8 })
-    }
-    // Bars across the whole board near its top (the tab row, the view bar) push everything below them.
-    const top = Math.max(pad, ...keepOut.filter(r => r.y < 140 && r.w > v.width * .6).map(r => r.y + r.h))
+    const cards = $$('#blocks > .nest-card').map(el => el.getBoundingClientRect()).filter(r => r.width > 20 && onScreen(r)).map(r => around(r, 4))
     const placed = []
     layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
       // Layout offsets ignore the transform, so a bubble still easing to its last spot is measured from its saved one.
-      const home = { x: b.offsetLeft, y: b.offsetTop }, box = { ...home, w: b.offsetWidth, h: b.offsetHeight }
-      const clamp = () => { box.x = Math.min(Math.max(pad, box.x), v.width - box.w - pad); box.y = Math.min(Math.max(top, box.y), v.height - box.h - pad) }
-      clamp()
-      for (let tries = 0; tries < 12; tries++) {
-        const block = [...keepOut, ...placed].find(o => hit(box, o))
-        if (!block) break
-        const left = block.x - box.w - 6, below = block.y + block.h + 6
-        if (left >= pad && tries % 2 === 0) box.x = left
-        else if (below + box.h <= v.height - pad) box.y = below
-        else box.x = Math.max(pad, left)
-        clamp()
-      }
-      placed.push({ ...box, x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 })
-      b.classList.toggle('flip', box.x + box.w + 240 > v.width)  // near the right edge its name opens to the left
-      const dx = Math.round(box.x - home.x), dy = Math.round(box.y - home.y)
+      const home = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
+      const at = nearestFree(home, [...controls, ...cards, ...placed], room) || nearestFree(home, [...controls, ...placed], room) || nearestFree(home, controls, room) || home
+      placed.push({ x: at.x - 3, y: at.y - 3, w: home.w + 6, h: home.h + 6 })
+      b.classList.toggle('flip', at.x + home.w + 240 > v.width)  // near the right edge its name opens to the left
+      const dx = Math.round(at.x - home.x), dy = Math.round(at.y - home.y)
       b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
     })
   }
@@ -290,7 +327,10 @@
   const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBubbles() }) } }
   const fitWatch = new ResizeObserver(fitSoon), watched = new WeakSet()
   fitWatch.observe(viewport)
+  fitWatch.observe(layer)  // it shows again after a file's code, where it is hidden
   document.addEventListener('plovane:bars', fitSoon)
+  document.addEventListener('plovane:dock', fitSoon)  // the prompt panel opened over the board, or shrank
+  document.addEventListener('plovane:invite', fitSoon)  // the Atlas invitation moved to another place
 
   // Highlight the cards an agent can reach while you hover or select it.
   function showReach(name) {
@@ -330,12 +370,9 @@
       document.body.classList.toggle('agent-over-dock', overPrompt(ev))
     }
     const up = ev => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
       bubble.classList.remove('dragging')
       document.body.classList.remove('agent-over-dock')
-      if (ev.type === 'pointercancel') { lastKey = ''; renderBubbles(); return } // the system took the pointer: put it back
+      if (!ev) { lastKey = ''; renderBubbles(); return } // the drag was lost: put it back
       if (!moved) {
         // Selecting redraws the bubble, so the browser never sends it a dblclick: two quick clicks are counted here.
         const twice = tapped.name === name && performance.now() - tapped.at < 450
@@ -354,9 +391,7 @@
       const x = (ev.clientX - offset.x - v.left) / v.width, y = (ev.clientY - offset.y - v.top) / v.height
       op('agent.configure', { agent: name, place: [Math.min(.95, Math.max(0, x)), Math.min(.95, Math.max(0, y))] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    followDrag(move, up)
   })
   layer.addEventListener('click', e => {
     const part = e.target.closest('[data-ab]')?.dataset.ab, bubble = e.target.closest('.agent-bubble')
@@ -370,10 +405,10 @@
   }
 
   // The card under a point. Tiles drawn on top of a card don't carry its id, so go by geometry:
-  // the smallest card whose box holds the point.
+  // the smallest card whose box holds the point, or the section of a folder drawn as one.
   function cardAt(x, y) {
     let best = null, area = Infinity
-    for (const n of $$('#blocks [data-block]')) {
+    for (const n of $$('#blocks [data-block], #blocks .wb-section:has([data-section-go])')) {
       const r = n.getBoundingClientRect()
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height < area) { best = n; area = r.width * r.height }
     }
@@ -396,20 +431,15 @@
       if (hit !== target) { target?.classList.remove('link-target'); target = hit; target?.classList.add('link-target') }
     }
     const up = ev => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
       link.classList.remove('show')
       target?.classList.remove('link-target')
       showReach(selected)
-      if (!target || ev.type === 'pointercancel') return
-      const block = blockById(target.dataset.block), filePath = pathOf(block)
+      if (!target || !ev) return
+      const block = blockById(target.dataset.block || $('[data-section-go]', target).dataset.sectionGo), filePath = pathOf(block)
       if (!filePath) { wb.toast(`${block?.name || 'That block'} has no files behind it. Drop the arrow on a folder or file.`, true); return }
       grantPopover(name, filePath, ev.clientX - v.left, ev.clientY - v.top)
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    followDrag(move, up)
     move(e)
   }
 
@@ -461,7 +491,6 @@
     if (!sheet.contains(at) || (e.shiftKey ? at === first : at === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus() }
   })
   sheet.addEventListener('pointerdown', e => { if (e.target === sheet) closeSheet() })
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden && !e.defaultPrevented) closeSheet() })
 
   let providerCache = null
   async function providers() {
@@ -469,13 +498,20 @@
     return providerCache
   }
 
-  // -- New agent: name, then the provider and key Plovane's AI runs it with ----------------------
-  async function newAgent(place = null) {
+  /**
+   * Input: from ([number, number] | {name (string), place ([number, number])} | null)
+   * Output: Promise<void>
+   * Processing: The add-agent sheet: name, then the provider and key Plovane's AI runs it with. It opens with the name asked for, if any, and puts the agent where it was dropped, if it was.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  async function newAgent(from = null) {
+    const { name: wanted = '', place = null } = Array.isArray(from) ? { place: from } : from || {}
     const list = await providers()
     const used = new Set(agents().map(a => a.name))
     let n = 1
     while (used.has(`agent-${n}`)) n++
-    const state = { name: `agent-${n}`, connection: 'api', provider: list.find(p => p.configured && PROVIDERS.some(x => x.id === p.provider))?.provider || 'anthropic', place, added: '', keyless: false }
+    const state = { name: wanted.trim() || `agent-${n}`, connection: 'api', provider: list.find(p => p.configured && PROVIDERS.some(x => x.id === p.provider))?.provider || 'anthropic', place, added: '', keyless: false }
     openSheet()
     const draw = () => {
       const p = list.find(x => x.provider === state.provider) || {}
@@ -506,6 +542,7 @@
       e.preventDefault()
       const form = e.target, name = form.name.value.trim().replace(/\s+/g, '-')
       if (!/^[A-Za-z0-9][\w-]{0,39}$/.test(name)) { wb.toast('Use letters, numbers and dashes for the name.', true); return }
+      if (/^(atlas|whiteboard|plovane|all|user)$/i.test(name)) { wb.toast(`${name} is a name Plovane uses itself (Atlas answers to it), so an agent can't have it. Choose another one.`, true); return }
       if (!state.added && used.has(name)) { wb.toast(`There is already an agent called ${name}.`, true); return }
       const key = form.key?.value.trim(), submit = $('.ss-primary', form)
       if (!key && !state.keyless && !list.find(p => p.provider === state.provider)?.configured) { Object.assign(state, { name, keyless: true }); draw(); $('input[name=key]', sheet).focus(); return }
@@ -631,5 +668,5 @@
   // ======================================================================== Wiring =====
   renderBubbles()
   presencePoll.start()
-  window.PlovaneStudio = { newAgent, permissions, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
+  window.PlovaneStudio = { newAgent, permissions, close: closeSheet, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()

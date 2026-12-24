@@ -80,12 +80,13 @@ Date: 2026-12-15
     card.hidden = !step && !ask.busy && !ask.invite
     card.classList.toggle('vs-invite', ask.invite && !step && !ask.busy)
     if (card.hidden) return
-    dock()
     if (card.classList.contains('vs-invite')) {
       card.innerHTML = `<span class="vs-avatar">✦</span><span>Atlas can set up this view for you in three quick questions.</span>
         <button data-vs-restart>Set up my view</button><button class="secondary" data-vs-close>Not now</button>`
+      dock()
       return
     }
+    dock()
     const head = `<header><span class="vs-avatar">✦</span><b>Atlas asks</b><button class="vs-close" data-vs-close aria-label="Close">×</button></header>`
     if (ask.busy && !step) { card.innerHTML = `${head}<p class="vs-q">Thinking…</p>`; return }
     if (step.error) { card.innerHTML = `${head}<p class="vs-q">I couldn't set up your view: ${esc(step.error)}</p>`; return }
@@ -112,17 +113,33 @@ Date: 2026-12-15
   /**
    * Input: none
    * Output: void
-   * Processing: Dock the one-line invite in the empty right end of the overlay bar, so it never sits over the cards;
-   *   with no bar (or a narrow window) it floats at the bottom as before. Re-docks whenever the bar shows, hides or resizes.
+   * Processing: Put the invite where it covers no control and no card: in the empty right end of the overlay bar when it
+   *   fits there, else on a line of its own under the board's name. The questions themselves open at the bottom, no taller than the room under the bars.
+   *   Placed again whenever the bar shows, hides or resizes, or the board's width changes. The board and the agents make room for it
+   *   (plovane:invite).
    * Changed by: Claude Code
-   * Date: 2026-12-21
+   * Date: 2026-12-24
    */
   function dock() {
-    const bar = document.querySelector('.ex-bar')
-    if (bar && !dock.watched && window.ResizeObserver) { dock.watched = true; new ResizeObserver(() => dock()).observe(bar) }  // the bar can appear after the invite
-    const on = !card.hidden && card.classList.contains('vs-invite') && bar && !bar.hidden && bar.offsetHeight > 0 && window.innerWidth >= 1000
-    card.classList.toggle('vs-docked', !!on)
-    card.style.top = on ? `${bar.offsetTop + Math.max(0, (bar.offsetHeight - 32) / 2)}px` : ''
+    const bar = document.querySelector('.ex-bar'), area = card.parentElement, invite = !card.hidden && card.classList.contains('vs-invite')
+    if (!dock.watched) { dock.watched = true; new ResizeObserver(() => dock()).observe(area); document.addEventListener('plovane:bars', () => dock()) }  // the bar can appear after the invite
+    const told = () => { const now = invite ? `${card.style.top} ${card.offsetHeight} ${card.classList.contains('vs-docked')}` : ''; if (now !== (dock.was || '')) { dock.was = now; document.dispatchEvent(new CustomEvent('plovane:invite')) } }
+    card.style.maxHeight = ''
+    if (!invite) {
+      card.classList.remove('vs-docked'); card.style.top = ''
+      if (!card.hidden) { // the questions open from the bottom up to the last bar, and scroll in a short window
+        const A = area.getBoundingClientRect(), bars = [...area.querySelectorAll('.canvas-toolbar, .ex-bar, #focus-bar')].filter(n => n.offsetHeight).map(n => n.getBoundingClientRect().bottom)
+        card.style.maxHeight = `${Math.max(140, Math.round(A.bottom - Math.max(A.top, ...bars) - 32))}px`
+      }
+      return told()
+    }
+    const last = bar && !bar.hidden && bar.offsetHeight > 0 ? [...bar.children].filter(n => n.offsetWidth).pop() : null
+    card.classList.toggle('vs-docked', !!last)
+    if (last && bar.getBoundingClientRect().right - last.getBoundingClientRect().right >= card.offsetWidth + 24) { card.style.top = `${bar.offsetTop + Math.max(0, (bar.offsetHeight - 32) / 2)}px`; return told() }
+    card.classList.remove('vs-docked')
+    const name = document.querySelector('#focus-bar'), from = name?.offsetHeight ? name : bar
+    card.style.top = from ? `${from.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8}px` : ''
+    told()
   }
 
   /**
@@ -139,6 +156,9 @@ Date: 2026-12-15
     await next()
   }
 
+  // It slides into place, so what makes room for it looks again once it is there.
+  card.addEventListener('animationend', e => { if (e.target === card) document.dispatchEvent(new CustomEvent('plovane:invite')) })
+
   card.addEventListener('click', e => {
     const t = e.target.closest('[data-vs-pick],[data-vs-close],[data-vs-restart],[data-vs-back]')
     if (!t) return
@@ -149,14 +169,14 @@ Date: 2026-12-15
       delete ask.answers[keys[keys.length - 1]]
       return next()
     }
-    ask.step = null; ask.invite = false; paint()
+    close()
   })
   card.addEventListener('submit', e => {
     e.preventDefault()
     answer(e.target.elements.other.value)
   })
   card.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { ask.step = null; ask.invite = false; paint() }
+    if (e.key === 'Escape') close()
     const n = Number(e.key)
     if (n && !e.target.closest('input')) card.querySelectorAll('.vs-option')[n - 1]?.click()
   })
@@ -233,30 +253,30 @@ Date: 2026-12-15
   /**
    * Input: text (string)
    * Output: Promise<void>
-   * Processing: Run a command from the panel, then redraw the panel with what changed.
+   * Processing: Run a command from the panel, once while it runs, then redraw the panel with what changed.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-24
    */
   async function fromPanel(text) {
-    try { await command(text) } catch (e) { wb.toast(e.message, true) }
+    try { await wb.once('layer components', () => command(text), () => document.querySelectorAll('#modal .vc table button, #modal .vc-actions button, #modal [data-vc-unlink]')) } catch (e) { wb.toast(e.message, true) }
     if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
   }
 
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Ask for a .plo file in the project and link it.
+   * Processing: Ask for a .plo file in the project and link it. A refusal stays in the dialog with what was typed.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-24
    */
   async function link() {
-    const file = window.prompt('Which .plo file in this project should this board link? (for example security.plo)', '')
-    if (!file || !file.trim()) return
-    try {
-      const result = await command(`/plo link "${file.trim().replace(/"/g, '')}"`)
-      const added = Object.values(result.added || {}).flat()
-      wb.toast(`Linked ${result.linked}${added.length ? `: ${added.join(', ')}` : ''}.`)
-    } catch (e) { wb.toast(e.message, true) }
+    await wb.askText('Link a .plo file', { label: 'Which .plo file in this project should this board link?', placeholder: 'e.g. security.plo', ok: 'Link it',
+      run: async file => {
+        const result = await command(`/plo link ${wb.quoteArg(file)}`)
+        const added = Object.values(result.added || {}).flat()
+        wb.toast(`Linked ${result.linked}${added.length ? `: ${added.join(', ')}` : ''}.`)
+        return ''
+      } })
     if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
   }
 
@@ -292,5 +312,14 @@ Date: 2026-12-15
     paint()
   }
 
-  window.PlovaneViewSetup = { ask: start, components, link, afterRender: maybeAskFirstTime }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put the questions, or the offer to ask them, away.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function close() { ask.step = null; ask.invite = false; paint() }
+
+  window.PlovaneViewSetup = { ask: start, close, components, link, afterRender: maybeAskFirstTime }
 })()

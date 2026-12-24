@@ -171,3 +171,21 @@ def test_plo_reads_like_english() -> None:
     assert [(s.op, s.args) for s in statement] == [
         ("style", {"block": "db", "fill": "#E6F4EA"}), ("grid", {"size": "10", "snap": "off"}),
         ("project.describe", {"text": "A shop"}), ("layer.remove", {"number": "3"})]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /overlay focus --off shows everything again, whichever overlays were focused, and that one can still be let go by name.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_focus_off_without_a_name_shows_everything(tmp_path):
+    ws = project(tmp_path, FILES)
+    for name in ("leaked_secrets", "api_endpoints"):
+        ok(ws, f"/overlay on {name}")
+        ok(ws, f"/overlay focus {name}")
+    assert ok(ws, "/overlay focus --off leaked_secrets")["focus"] == ["api_endpoints"]
+    ok(ws, "/overlay focus leaked_secrets")
+    assert ok(ws, "/overlay focus --off")["focus"] == [] and ws.board.views["user"]["focus"] == []
+    assert ok(ws, "/overlay focus --off")["focus"] == []
+    reply = ws.command("/overlay focus")
+    assert reply["error"]["code"] == "INVALID_ARGS" and "cyber_security" in reply["error"]["message"]

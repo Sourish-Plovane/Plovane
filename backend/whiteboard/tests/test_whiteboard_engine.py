@@ -4,6 +4,7 @@ agent permissions and persistence."""
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 
@@ -286,3 +287,258 @@ def test_outline_and_symbol_commands(tmp_path):
     assert not outside["ok"] and outside["error"]["code"] == "INVALID_ARGS"
     typo = ws.execute("code.symbol", {"path": "src/pay.py", "name": "totl"})
     assert not typo["ok"] and "did you mean total" in typo["error"]["message"]
+
+
+# Input: ws (Workspace)
+# Output: tuple[str, str | None]
+# Processing: The board and its .plo file exactly as they are, key order included.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def exact(ws):
+    return json.dumps(ws.board.to_dict()), ws.store.read_plo()
+
+
+STEPS = ("/folder create src", "/file create src/a.py", "/file create src/b.py", '/block add service "auth" --at 400,100',
+         "/connect src/a.py -> src/b.py --type import", "/connect auth -> src --label uses", '/block rename auth "Auth service"',
+         "/endpoint add auth POST /login", "/block move auth --at 40,900", "/agent add ada", "/block add note remember",
+         "/overlay from test_health", "/overlay off test_health", "/block rename src lib", "/disconnect auth -> src",
+         "/block delete lib/a.py", "/layout left-to-right --layer 1", "/block add database store", "/block delete auth")
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that undoing a run of different commands one by one, and redoing them, gives back every earlier board, .plo file and key order exactly.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_undo_and_redo_give_back_every_board_exactly(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, "/file create readme.md")
+    states = [exact(ws)]
+    for command in STEPS:
+        ok(ws, command, confirm=True)
+        states.append(exact(ws))
+    assert len(ws.store.load_history()["undo"]) == len(STEPS) + 1
+    for _ in range(2):
+        for state in reversed(states[:-1]):
+            ok(ws, "/undo")
+            assert exact(ws) == state
+        for state in states[1:]:
+            ok(ws, "/redo")
+            assert exact(ws) == state
+    again = Workspace(tmp_path)  # another process reads the same history
+    ok(again, "/undo")
+    board, plo = exact(again)
+    assert json.loads(board) == json.loads(states[-2][0]) and plo == states[-2][1]  # a reload sorts the keys
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that one undo step stores only what changed: a small edit on a big board takes a few KB, not two copies of the board.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_an_undo_step_stores_only_what_changed(tmp_path):
+    ws = project(tmp_path, {f"src/part{n}/file{m}.py": f"X{m} = {n}\n" for n in range(20) for m in range(15)})
+    ok(ws, "/project import")
+    ok(ws, '/block add service "auth"')
+    size = ws.store.history_path.stat().st_size
+    for n in range(10):
+        ok(ws, f"/block move auth --at {100 + 20 * n},100")
+    board = len(json.dumps(ws.board.to_dict()))
+    grew = (ws.store.history_path.stat().st_size - size) / 10
+    assert board > 100_000 and grew < 4_000, (board, grew)
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that undo steps saved by earlier versions, with two full boards each, still undo and redo, and are stored small from the next save on.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_undo_steps_from_earlier_versions_still_work(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, "/folder create src")
+    states, boards = [exact(ws)], [ws.board.to_dict()]
+    for command in ("/file create src/a.py", '/block add service "auth"', "/connect auth -> src"):
+        ok(ws, command)
+        states.append(exact(ws))
+        boards.append(ws.board.to_dict())
+    history = ws.store.load_history()
+    for entry, before, after in zip(history["undo"][-3:], boards, boards[1:]):
+        for key in [k for k in entry if k.startswith("board")]:
+            del entry[key]
+        entry |= {"board_before": before, "board_after": after}
+    ws.store.history_path.write_text(json.dumps(history))
+    ok(ws, '/block add service "billing"')
+    assert '"board_before"' not in ws.store.history_path.read_text()
+    ok(ws, "/undo")
+    for state in reversed(states[:-1]):
+        ok(ws, "/undo")
+        assert exact(ws) == state
+    for state in states[1:]:
+        ok(ws, "/redo")
+        assert exact(ws) == state
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that undo keeps what was not part of the undone step: a change to the board made outside the history stays.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_undo_keeps_changes_that_are_not_in_the_history(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "auth"')
+    ok(ws, '/block add service "billing"')
+    ws.board.view["zoom_note"] = "kept"
+    ws.save()
+    ok(ws, "/undo")
+    assert "billing" not in ws.board.blocks and "auth" in ws.board.blocks
+    assert ws.board.view.get("zoom_note") == "kept"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a change run without recording (the app's own imports) leaves undo and redo as they were, and that both still work around it.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_change_the_app_makes_by_itself_stays_out_of_undo_and_redo(tmp_path):
+    ws = project(tmp_path, {"src/a.py": "A = 1\n"})
+    ok(ws, '/block add service "auth"')
+    ok(ws, '/block add service "pay"')
+    ok(ws, "/undo")
+    (tmp_path / "src/b.py").write_text("B = 1\n")
+    history = ws.store.load_history()
+    reply = ws.execute("project.import", {}, record=False)
+    assert reply["ok"] and any(b.path == "src/b.py" for b in ws.board.blocks.values())
+    assert ws.store.load_history() == history
+    ok(ws, "/redo")
+    assert "pay" in ws.board.blocks and any(b.path == "src/b.py" for b in ws.board.blocks.values())
+    ok(ws, "/undo")
+    ok(ws, "/undo")
+    assert not {"pay", "auth"} & set(ws.board.blocks) and any(b.path == "src/b.py" for b in ws.board.blocks.values())
+    assert not ws.command("/undo")["ok"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that making a whiteboard and then drawing on it does not block undo on the board it was made from: the whiteboard stays, the change before it is undone, and an untouched whiteboard is still taken away.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_new_whiteboard_drawn_on_does_not_block_undo(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "auth"')
+    ok(ws, "/board new designs/plan.plo")
+    plan = Workspace(tmp_path, board="designs/plan.plo")
+    ok(plan, '/block add service "idea"')
+    drawn = (tmp_path / "designs/plan.plo").read_bytes()
+    done = ok(ws, "/undo")
+    assert done["op"] == "block.add" and done["kept"] == ["designs/plan.plo"] and "auth" not in ws.board.blocks
+    assert (tmp_path / "designs/plan.plo").read_bytes() == drawn
+    ok(ws, "/redo")
+    assert "auth" in ws.board.blocks and (tmp_path / "designs/plan.plo").read_bytes() == drawn
+    ok(ws, "/board new designs/other.plo")
+    assert ok(ws, "/undo")["op"] == "board.new" and not (tmp_path / "designs/other.plo").exists()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that undo still refuses when a code file changed since: only whiteboards are passed over.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_undo_still_refuses_to_discard_code_edits(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, "/file create a.py")
+    (tmp_path / "a.py").write_text("mine = 1\n")
+    reply = ws.command("/undo")
+    assert not reply["ok"] and reply["error"]["code"] == "CONFLICT" and (tmp_path / "a.py").read_text() == "mine = 1\n"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a whiteboard file from an earlier version, holding an arrow from a block to itself, still opens: without that arrow, with everything else, and with later changes saved.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_whiteboard_file_with_an_old_self_arrow_still_opens(tmp_path):
+    ws = project(tmp_path, {"src/a.py": "A = 1\n"})
+    ok(ws, "/project import")
+    ok(ws, '/block add service "auth"')
+    ok(ws, '/block add service "pay"')
+    ok(ws, "/arrow put auth -> pay --id real --type calls")
+    path = tmp_path / "whiteboard.plo"
+    line = next(row for row in path.read_text().splitlines() if row.strip().startswith("arrow real "))
+    path.write_text(path.read_text().replace(line, line + "\n" + line.replace("arrow real auth -> pay", "arrow loop auth -> auth")))
+    assert "auth -> auth" in path.read_text()
+    again = Workspace(tmp_path)  # the state folder still there: the file changed outside
+    assert again.plo_error is None and set(again.board.arrows) == {"real"} and {"auth", "pay"} <= set(again.board.blocks)
+    ok(again, '/block add service "third"')
+    text = path.read_text()
+    assert "third" in text and "auth -> auth" not in text
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a whiteboard deleted outside Plovane is not reported as one that was drawn on.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_undo_does_not_say_a_deleted_whiteboard_stays(tmp_path):
+    ws = project(tmp_path, {"a.py": "A = 1\n"})
+    ok(ws, "/block add service one")
+    ok(ws, "/board new designs/one")
+    ok(ws, "/board new designs/two")
+    (tmp_path / "designs/one.plo").unlink()
+    ok(Workspace(tmp_path, board="designs/two.plo"), "/block add service drawn")
+    undone = ok(ws, "/undo")
+    assert undone["op"] == "block.add" and undone["kept"] == ["designs/two.plo"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that every edit of the board's own settings (layers, styles, templates, bases, setups) is an undo step of its own, which leaves the edit before it alone.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_layers_styles_and_templates_are_undone_too(tmp_path):
+    ws = project(tmp_path, {"a.py": "x = 1\n"})
+    ok(ws, '/block add service "qb"')
+    ok(ws, '/template create "mine" --blocks qb')
+    ok(ws, '/block rename qb "renamed"')
+    for command, confirm in (('/layer put 9 --name "Zed" --zoom 42-62 --show note', False), ('/layer rename 2 "Dirs"', False),
+                             ("/layer edit 5 --zoom 95-100", False), ("/layer remove 5", True),
+                             ("/preset define qa --fill #112233", False), ('/template create "other" --blocks qb', False),
+                             ("/template edit mine --add-slot cache", False),
+                             ("""/base put apis --data '{"label": "The API", "top": "flow", "bottom": "parts"}'""", False),
+                             ("""/setup put ops --data '{"label": "Ops", "base": "overview", "overlays": []}'""", False)):
+        before = ws.board.to_dict()
+        ok(ws, command, confirm=confirm)
+        after = ws.board.to_dict()
+        assert after != before, command
+        ok(ws, "/undo")
+        assert ws.board.to_dict() == before, command
+        ok(ws, "/redo")
+        assert ws.board.to_dict() == after, command
+        ok(ws, "/undo")
+    assert ok(ws, "/undo")["op"] == "block.rename" and ws.board.blocks["qb"].name == "qb"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a file from an earlier version whose arrow from a block to itself is animated still opens, without that arrow and its animation, and takes new blocks.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_an_animated_arrow_to_itself_does_not_stop_a_file_from_opening(tmp_path):
+    ws = project(tmp_path, {"a.py": "x = 1\n"})
+    for name in ("one", "two"):
+        ok(ws, f'/block add service "{name}"')
+    ok(ws, "/connect one -> two")
+    ok(ws, '/plo run "animate one -> two flow"')
+    path = tmp_path / "whiteboard.plo"
+    text = path.read_text()
+    line = next(row for row in text.splitlines() if row.strip().startswith("arrow ") and "one -> two" in row)
+    moved = next(row for row in text.splitlines() if row.strip().startswith("animate"))
+    name = line.split()[1]
+    path.write_text(text.replace(line, line + "\n" + line.replace(f"arrow {name} one -> two", "arrow loop one -> one")).replace(
+        moved, moved + "\n" + moved.replace("two", "one")))
+    assert path.read_text().count("one -> one") == 2
+    shutil.rmtree(tmp_path / ".plovane")
+    again = Workspace(tmp_path)
+    assert again.plo_error is None and set(again.board.blocks) == {"one", "two"} and set(again.board.arrows) == {name}
+    assert [w["arrow"] for w in again.board.widgets.values()] == ["one -> two"]
+    ok(again, '/block add service "three"')
+    assert "three" in path.read_text() and "one -> one" not in path.read_text()

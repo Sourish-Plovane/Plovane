@@ -88,6 +88,10 @@
 }
 .sp-name-icon { color:var(--accent); font-size:16px; }
 .sp-name input { flex:1; min-width:0; border:0; outline:none; background:transparent; font:inherit; font-size:13px; color:inherit; }
+.sp-name { flex-wrap:wrap; }
+.sp-name-why { flex:1 0 100%; margin:0; padding:6px 8px; border-radius:8px; background:#fdecea; color:#a3241b; font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.sp-name-why[hidden] { display:none; }
+body[data-theme="dark"] .sp-name-why { background:#3a2220; color:#f0a69d; }
 .sp-name-ok { padding:6px 11px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:12px; font-weight:600; }
 
 /* Agent bubbles float above the canvas at every zoom level. */
@@ -324,7 +328,7 @@ body[data-theme="dark"] .ss-hello { background:#2b2840; color:#c9bfff; }
 body[data-theme="dark"] .ss-warn { background:#3a2f1c; color:#f0cf96; }
 /* A short window has no room for it in a column between the bar and the block tray. */
 @media (max-height:700px) {
-    .studio-palette { left:auto; right:14px; top:auto; bottom:56px; transform:none; flex-direction:row; }
+    .studio-palette { left:auto; right:calc(14px + var(--panel-room, 0px)); top:auto; bottom:56px; transform:none; flex-direction:row; }
     .sp-sep { width:1px; height:auto; margin:6px 4px; }
 }
 

@@ -290,16 +290,12 @@ def block_of(index: dict[str, str], path: str) -> str | None:
     return None
 
 
-# Input: ctx (Context), under (str)
-# Output: dict[str, Any]
-# Processing: Find routes and their callers in the code (routers mounted under one app-wide prefix get it); add endpoints and API arrows for them, dropping routes an earlier scan found that are gone.
+# Input: ctx (Context), base (str)
+# Output: tuple[list[tuple[str, str, str]], list[tuple[str, str, str]], int]
+# Processing: Every route in the code under a folder and every call to one, each as (file, method, path or address), and how many files were read. Routers mounted under one app-wide prefix get it.
 # Changed by: Claude Code
-# Date: 2026-11-21
-@operation("endpoint.scan", command="/endpoint scan")
-def scan(ctx: Context, under: str = "") -> dict[str, Any]:
-    """Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI)."""
-    base = under.strip("/")
-    ctx.require(None)
+# Date: 2026-12-24
+def read_routes(ctx: Context, base: str = "") -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]], int]:
     texts: dict[str, str] = {}
     for path in ctx.fs.files_under(base):
         if path.endswith(CODE):
@@ -311,23 +307,39 @@ def scan(ctx: Context, under: str = "") -> dict[str, Any]:
                 texts[path] = text
     config = config_prefixes(texts)
     mounted = mount_prefix(texts, config)
-    index = blocks_by_path(ctx.board)
-    found: dict[str, Endpoint] = {}
+    served: list[tuple[str, str, str]] = []
     callers: list[tuple[str, str, str]] = []
-    unplaced = 0
     for path, text in texts.items():
         routes, calls = python_routes(path, text, config) if path.endswith(".py") else js_routes(path, text)
         if mounted and path.endswith(".py") and path != mounted[1]:
             routes = [(m, r if r.startswith(mounted[0] + "/") or r == mounted[0] else join_route(mounted[0], r))
                       for m, r in routes]
-        owner = block_of(index, path)
-        unplaced += 0 if owner else len(routes)
-        for method, route in routes:
-            if owner:
-                key = f"{owner}:{method} {route}"
-                found.setdefault(key, Endpoint(id=key, service=owner, method=method, path=route, status="built",
-                                               handler=path))
+        served += [(path, method, route) for method, route in routes]
         callers += [(path, method, url) for method, url in calls]
+    return served, callers, len(texts)
+
+
+# Input: ctx (Context), under (str)
+# Output: dict[str, Any]
+# Processing: Find routes and their callers in the code (routers mounted under one app-wide prefix get it); add endpoints and API arrows for them, dropping routes an earlier scan found that are gone.
+# Changed by: Claude Code
+# Date: 2026-12-24
+@operation("endpoint.scan", command="/endpoint scan")
+def scan(ctx: Context, under: str = "") -> dict[str, Any]:
+    """Finds the app's API routes and the code calling them; adds endpoints and API arrows (no AI)."""
+    base = under.strip("/")
+    ctx.require(None)
+    served, callers, files = read_routes(ctx, base)
+    index = blocks_by_path(ctx.board)
+    found: dict[str, Endpoint] = {}
+    unplaced = 0
+    for path, method, route in served:
+        owner = block_of(index, path)
+        if owner:
+            key = f"{owner}:{method} {route}"
+            found.setdefault(key, Endpoint(id=key, service=owner, method=method, path=route, status="built", handler=path))
+        else:
+            unplaced += 1
     for key in [k for k, e in ctx.board.endpoints.items()  # routes an earlier scan found that are gone (or moved)
                 if e.status == "built" and e.handler and k not in found and k.startswith(f"{e.service}:")
                 and (not base or e.handler.startswith(base.rstrip("/") + "/"))]:
@@ -357,4 +369,4 @@ def scan(ctx: Context, under: str = "") -> dict[str, Any]:
     elif not found:
         ctx.notes.append("no API routes found (looked for Flask, FastAPI, Express and Next.js routes)")
     return {"routes": len(found), "arrows": len(links),
-            "endpoints": sorted(found)[:50], "files": len(texts)}
+            "endpoints": sorted(found)[:50], "files": files}

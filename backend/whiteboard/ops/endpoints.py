@@ -199,9 +199,9 @@ def add(ctx: Context, service: str, method: str, path: str, request: Any = None,
 
 # Input: ctx (Context), source (str), endpoint (str), request (Any)
 # Output: dict[str, Any]
-# Processing: Connect a block to an endpoint and write the client call.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Connect a block to another block's endpoint and write the client call.
+# Changed by: Claude Code
+# Date: 2026-12-23
 @operation("endpoint.link", command="/endpoint link")
 def link(ctx: Context, source: str, endpoint: str, request: Any = None) -> dict[str, Any]:
     """Connects a block to an endpoint with an API arrow and generates the client call code."""
@@ -209,6 +209,8 @@ def link(ctx: Context, source: str, endpoint: str, request: Any = None) -> dict[
     ctx.require(caller)
     service_ref, verb, route = split_ref(endpoint)
     svc = ctx.board.block(service_ref)
+    if svc.id == caller.id:
+        raise OpError("INVALID_ARGS", f"{caller.name} cannot be connected to itself; pick another block")
     key = f"{svc.id}:{verb} {route}"
     target = ctx.board.endpoints.get(key)
     if target is None:
@@ -425,21 +427,29 @@ def mock(ctx: Context, endpoint: str, response: Any = "sample") -> dict[str, Any
 
 # Input: ctx (Context), target (str)
 # Output: dict[str, Any]
-# Processing: Check every API arrow against its endpoint; mismatches turn red.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Check every API arrow against its endpoint; mismatches turn red. An endpoint's code is the handler the whiteboard wrote (marked) or a route a person wrote in that file; one marked failing whose code is there is built again.
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("endpoint.check", command="/endpoint check")
 def check(ctx: Context, target: str = "all") -> dict[str, Any]:
     """Checks every API arrow: caller request matches endpoint schema; mismatches turn red."""
     scope = None if target == "all" else ctx.board.block(target).id
     problems = []
+    routes: set[tuple[str, str, str]] | None = None  # read once, and only when an endpoint has no marked handler
     for endpoint in ctx.board.endpoints.values():
         if scope and endpoint.service != scope:
             continue
-        if endpoint.status == "built":
+        if endpoint.status in ("built", "failing"):
             text = ctx.fs.read(endpoint.handler) if endpoint.handler and ctx.fs.exists(endpoint.handler) else ""
-            if not codegen.find_marked(text, f"endpoint {endpoint.id}"):
-                endpoint.status = "failing"
+            there = codegen.find_marked(text, f"endpoint {endpoint.id}") is not None
+            if text and not there:
+                if routes is None:
+                    from backend.whiteboard.ops.routes import read_routes
+
+                    routes = set(read_routes(ctx)[0])
+                there = (endpoint.handler, endpoint.method, endpoint.path) in routes
+            endpoint.status = "built" if there else "failing"
+            if not there:
                 problems.append({"endpoint": endpoint.id, "problem": "handler code is missing"})
     for arrow in ctx.board.arrows.values():
         if arrow.type != "api" or (scope and ctx.board.endpoints.get(arrow.endpoint or "") and

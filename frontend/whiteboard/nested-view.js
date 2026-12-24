@@ -119,7 +119,7 @@ Date: 2026-12-22
 
   // -- Browser wiring -------------------------------------------------------------------------------------------
   const API_ORIGIN = window.PLOVANE_API_ORIGIN || (window.location.pathname.startsWith('/whiteboard') ? window.location.origin : 'http://127.0.0.1:8700');
-  const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || '';
+  const token = () => document.querySelector('meta[name="plovane-token"]')?.content || window.PLOVANE_TOKEN || '';  // read on use: it changes when the server is started again
 
   // Input: text (string), reply (object)  Output: void  Processing: A small, calm pill at the bottom left of the canvas naming how the level was grouped.
   function showBadge(text, reply) {
@@ -178,7 +178,7 @@ Date: 2026-12-22
   root.PlovaneNested = createNested({
     fetch: (url, init) => window.fetch(url, init),
     api: `${API_ORIGIN}/api/v1/whiteboard`,
-    headers: () => Object.assign(window.PlovaneWhiteboard?.plo ? { 'X-Plovane-Board': window.PlovaneWhiteboard.plo } : {}, TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+    headers: () => Object.assign(window.PlovaneWhiteboard?.plo ? { 'X-Plovane-Board': window.PlovaneWhiteboard.plo } : {}, token() ? { Authorization: `Bearer ${token()}` } : {}),
     onApplied: () => window.PlovaneWhiteboard?.refresh?.(),
     onShow: showLevel,
     onSkip: block => block && window.PlovaneWhiteboard?.flyTo?.(block.id),

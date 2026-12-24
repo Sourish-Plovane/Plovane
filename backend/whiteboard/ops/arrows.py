@@ -19,13 +19,15 @@ from backend.whiteboard.registry import OpError, flag, integer, operation
 
 # Input: ctx (Context), source (Block), target (Block), type_ (str), endpoint (str | None), status (str)
 # Output: Arrow
-# Processing: Add an arrow with a fresh id.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Add an arrow with a fresh id. Every command that draws a new arrow comes through here, so this is where one from a block to itself is refused.
+# Changed by: Claude Code
+# Date: 2026-12-24
 def new_arrow(ctx: Context, source: Block, target: Block, type_: str, endpoint: str | None = None,
               status: str = "built") -> Arrow:
     if type_ not in ARROW_TYPES:
         raise OpError("INVALID_ARGS", f"arrow type is one of {list(ARROW_TYPES)}")
+    if source.id == target.id:
+        raise OpError("INVALID_ARGS", f"{source.name} cannot be connected to itself; pick another block")
     arrow = Arrow(id=ctx.board.new_id(f"{source.id}-to-{target.id}", pool=ctx.board.arrows),
                   source=source.id, target=target.id, type=type_, endpoint=endpoint, status=status)
     ctx.board.arrows[arrow.id] = arrow
@@ -74,9 +76,9 @@ def arrow_record(arrow: Arrow) -> dict[str, Any]:
 
 # Input: ctx (Context), source (str), target (str), type (str), endpoint (str | None), request (Any), curve, color, label, width, dash (Any)
 # Output: dict[str, Any]
-# Processing: Draw a typed arrow and write the code it stands for.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Draw a typed arrow between two different blocks and write the code it stands for.
+# Changed by: Claude Code
+# Date: 2026-12-23
 @operation("connect", command="/connect")
 def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoint: str | None = None,
             request: Any = None, curve: Any = None, color: Any = None, label: Any = None, width: Any = None,
@@ -85,6 +87,8 @@ def connect(ctx: Context, source: str, target: str, type: str = "calls", endpoin
     a, b = ctx.board.block(source), ctx.board.block(target)
     ctx.require(a)
     ctx.require(b, "read")
+    if a.id == b.id:
+        raise OpError("INVALID_ARGS", f"{a.name} cannot be connected to itself; pick another block")
     style = validate_style({k: v for k, v in {"curve": curve, "color": color, "label": label, "width": width,
                                                "dash": dash}.items() if v is not None}, ARROW_STYLE)
     if type == "api" and endpoint:

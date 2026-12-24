@@ -24,7 +24,9 @@
 .task-news time { font-variant-numeric:tabular-nums; margin-right:.4em; }
 .task-card footer { display:flex; justify-content:space-between; align-items:center; gap:.6em; font-size:.75em; color:var(--muted); margin-top:.4em; }
 .task-card footer button { font:inherit; font-weight:700; color:var(--accent); background:none; border:0; cursor:pointer; padding:0; white-space:nowrap; }
-.task-chip { position:absolute; right:14px; bottom:14px; z-index:20; display:flex; gap:4px; }
+/* Above the overview map and the zoom buttons, which it used to cover; beside the palette when a short window has that at the bottom right. */
+.task-chip { position:absolute; right:17px; bottom:79px; z-index:20; display:flex; gap:4px; white-space:nowrap; }
+@media (max-height:700px) { .task-chip { right:134px; } }
 .task-chip button { font:700 12px var(--font-ui); border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:6px 12px; box-shadow:var(--shadow); cursor:pointer; }
 .task-chip button:hover { border-color:var(--accent); color:var(--accent); }
 .task-chip [data-notify] { padding:6px 9px; }

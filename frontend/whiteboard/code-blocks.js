@@ -31,6 +31,28 @@ Date: 2026-12-22
     return LANGUAGES[(String(path || '').split('/').pop().split('.').pop() || '').toLowerCase()] || 'text';
   }
 
+  // How to colour the files languageOf calls text, by their ending or whole name: 'hash' for # comments, 'data' for none.
+  const COLOURS = { java: 'java', kt: 'kotlin', kts: 'kotlin', swift: 'swift', m: 'objc', mm: 'objc', css: 'css', scss: 'scss', sass: 'scss', less: 'scss',
+    html: 'html', htm: 'html', xml: 'html', svg: 'html', vue: 'html', svelte: 'html', sql: 'sql', lua: 'sql', json: 'data', plo: 'data', ini: 'ini', cfg: 'ini', php: 'php', toml: 'toml',
+    ...Object.fromEntries('yaml yml sh bash zsh fish rb conf env properties r pl ex exs jl cmake mk ps1 graphql gql dockerfile makefile gemfile rakefile gitignore dockerignore plc'.split(' ').map(e => [e, 'hash'])),
+    ...Object.fromEntries('go rs cs dart scala groovy gradle proto glsl wgsl zig sol jsonc json5'.split(' ').map(e => [e, 'clike'])) };
+  // What starts a comment in each (line, also: to the end of the line, block: until its closing mark). Others: // and /* */.
+  const COMMENTS = { python: { line: '#' }, text: {}, data: {}, hash: { line: '#', apart: true }, css: { block: ['/*', '*/'] }, scss: { line: '//', apart: true, block: ['/*', '*/'] },
+    html: { block: ['<!--', '-->'] }, sql: { line: '--', block: ['/*', '*/'] }, toml: { line: '#', apart: true }, ini: { line: ';', also: '#', apart: true }, php: { line: '//', also: '#', block: ['/*', '*/'] } };
+  const C_COMMENTS = { line: '//', block: ['/*', '*/'] };
+  const PROSE = new Set(['text', 'data', 'hash', 'toml', 'ini', 'css', 'scss', 'html']);  // an apostrophe after a letter is not the start of a string here
+
+  /**
+   * Input: path (string)
+   * Output: string: the language scanLine colours a file as: its own when languageOf knows it, else by its ending
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function colourOf(path) {
+    const known = languageOf(path);
+    return known !== 'text' ? known : COLOURS[(String(path || '').split('/').pop().split('.').pop() || '').toLowerCase()] || 'text';
+  }
+
   // The file's badge, the same text and colour as the cards' language icon (open-view.js LANG_ICON), so the reader's
   // header shows "Py" or "JS" rather than a glyph too small to read.
   const BADGES = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], cpp: ['C+', '#A9C7FF'] };
@@ -655,46 +677,145 @@ Date: 2026-12-22
 
   // -- Syntax tokens (the reader's colours) ----------------------------------------------------------
   const TRIPLE = /[rbuf]{0,2}("{3}|'{3})/iy, STRING = /"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?/y;
+  // The text of a JavaScript template string up to its end, its next ${ or the line's end, and a regular expression (its quotes, backticks and slashes are not code).
+  const TEMPLATE = /(?:\\.|\$(?!\{)|[^`\\$])*/y, REGEX = /\/(?![*\/])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\[])+\/[a-z]*/y, BEFORE_REGEX = /(?:^|[(,=:[!&|?{;*%~^]|=>|(?:^|[^+])\+|(?:^|[^-])-|\b(?:return|typeof|case|in|of|do|else))\s*$/;
+  // A JSX tag closed on its own line, and the text after it up to the next tag or {value}, where quotes and slashes are only text.
+  const TAG = /<(?:[A-Za-z][\w.:-]*(?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|\{[^{}]*\}))?)*\s*\/?|\/[A-Za-z][\w.:-]*\s*|\/?)>/y, TAG_TEXT = /[^<{}]+(?=<[\/A-Za-z>]|\{)/y;
+  // The attributes of a page's <script> or <style>: one that is not JavaScript, a style sheet that is not plain CSS, and the end of the tag.
+  const OTHER_SCRIPT = /\btype\s*=\s*["']?(?!module|text\/(?:java|ecma)script|application\/(?:java|ecma)script|text\/css)[\w/]/i, SCSS = /\blang\s*=\s*["']?(?:scss|sass|less)\b/i, TAG_END = /^(?:"[^"]*"|'[^']*'|[^>"'])*>/;
   const NUMBER = /\d[\w.]*/y, WORD = /[A-Za-z_]\w*/y, CALL = /\s*\(/y, DIRECTIVE = /#\s*\w+/y;
   const at = (re, text, i) => { re.lastIndex = i; const m = re.exec(text); return m ? m[0] : null; };
 
   /**
-   * Input: line (string), language ('python', 'javascript', 'cpp', 'java', 'objc', 'text', ...), state ({ block, triple },
-   *   changed in place: inside a /* *\/ comment or a Python triple-quoted string at the line's end), emit (optional
+   * Input: line (string), quote (string: three quotes), from (number)
+   * Output: number (where they close the string, or -1)
+   * Processing: The first three quotes not written with a backslash before them.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function tripleEnd(line, quote, from) {
+    for (let i = line.indexOf(quote, from); i >= 0; i = line.indexOf(quote, i + 1)) {
+      let slashes = 0;
+      while (i - slashes > from && line[i - slashes - 1] === '\\') slashes++;
+      if (slashes % 2 === 0) return i;
+    }
+    return -1;
+  }
+
+  /**
+   * Input: as scanLine
+   * Output: none; emit sees the whole line in order
+   * Processing: scanLine for a web page: what is inside <script> and <style> is read as JavaScript and CSS (SCSS when it says so),
+   *   the rest as HTML. state.inner says which of them the line's end is inside, and state.tag what an opening tag that goes on
+   *   in the next line will open. A tag in a comment opens nothing.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function scanPage(line, state, emit) {
+    // What a tag with these attributes opens; "other" is a script that is not JavaScript.
+    const opens = (now, text) => now === 'javascript' ? OTHER_SCRIPT.test(text) ? 'other' : now : now === 'css' && SCSS.test(text) ? 'scss' : now;
+    const enter = (what, text) => { delete state.tag; if (what !== 'other' && !/\/>?$/.test(text)) state.inner = what; };
+    let i = 0;
+    while (i < line.length || (i === 0 && !line)) {
+      const rest = line.slice(i);
+      if (state.inner) {
+        const end = rest.search(state.inner === 'javascript' ? /<\/script/i : /<\/style/i);
+        scanPlain(end < 0 ? rest : rest.slice(0, end), state.inner, state, emit);
+        if (end < 0) return;
+        state.block = false; state.triple = null; delete state.nest; delete state.inner; i += end;
+        // The closing tag itself is HTML, so step over it before looking for the next one.
+        scanPlain(line.slice(i, i + 2), 'html', state, emit); i += 2; continue;
+      }
+      if (state.tag) {
+        const part = TAG_END.exec(rest)?.[0];
+        scanPlain(part || rest, 'html', state, emit);
+        state.tag = opens(state.tag, part || rest);
+        if (!part) return;
+        i += part.length; enter(state.tag, part); continue;
+      }
+      const tag = /<(script|style)\b([^>]*)(>|$)/i.exec(rest);
+      if (!tag) return scanPlain(rest, 'html', state, emit);
+      const stop = tag.index + tag[0].length, what = opens(tag[1].toLowerCase() === 'style' ? 'css' : 'javascript', tag[2]);
+      scanPlain(rest.slice(0, stop), 'html', state, emit); i += stop;
+      if (state.block) continue;
+      if (tag[3]) enter(what, tag[2]); else state.tag = what;
+    }
+  }
+
+  /**
+   * Input: line (string), language ('python', 'javascript', 'cpp', 'java', 'objc', 'text', ..., from colourOf), state ({ block, triple, inner, tag, nest },
+   *   changed in place: inside a block comment or a string of several lines (Python's triple quotes, a JavaScript template)
+   *   at the line's end, inside which part of a web page or the opening tag of one, and the brackets open in each ${ of a template), emit (optional
    *   (cls, text) callback: cls is 'cm', 'str', 'num', 'kw' (a C preprocessor directive), 'id', 'call' (a name before
    *   '(') or '' for anything else)
    * Output: none; emit sees the whole line in order
    * Processing: One left-to-right pass with sticky regexes (no slicing). Without emit it only carries the state, which
    *   the reader runs over the lines above the visible window so a comment opened off screen still colours.
+   *   What starts a comment depends on the language (COMMENTS); "apart" ones only after a space, so a web address
+   *   in a style sheet or a # inside a YAML word is not one.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
    */
   function scanLine(line, language, state, emit) {
-    const hashComment = language === 'python', cLike = language !== 'python' && language !== 'text';
+    if (language === 'html') scanPage(line, state, emit); else scanPlain(line, language, state, emit);
+  }
+
+  /**
+   * Input: as scanLine
+   * Output: none; emit sees the whole line in order
+   * Processing: scanLine for a line that is all in one language.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function scanPlain(line, language, state, emit) {
+    const script = language === 'javascript' || language === 'typescript';
+    const python = language === 'python', triples = python || language === 'toml', escapes = language === 'hash', marks = COMMENTS[language] || C_COMMENTS, prose = PROSE.has(language);
     const directives = language === 'cpp' || language === 'objc', n = line.length;
-    let i = 0, m;
+    let i = 0, m, depth = 0, textAt = -1;  // the JSX tags open on this line, and where the text after the last one starts
     const out = emit || (() => {});
     while (i < n) {
-      if (state.block) {
-        const end = line.indexOf('*/', i), stop = end < 0 ? n : end + 2;
+      const opens = !state.block && !state.triple && marks.block && line.startsWith(marks.block[0], i);
+      if (state.block || opens) { // the opening mark is stepped over first: "/*/" does not close itself
+        const close = marks.block ? marks.block[1] : '*/', end = line.indexOf(close, opens ? i + marks.block[0].length : i), stop = end < 0 ? n : end + close.length;
         out('cm', line.slice(i, stop)); i = stop;
-        if (end >= 0) state.block = false;
+        state.block = end < 0;
+        continue;
+      }
+      if (state.triple === '`') { // inside a JavaScript template string; ${...} in it is code again, which can hold another one
+        let rest = at(TEMPLATE, line, i) || '';
+        if (line.startsWith('${', i + rest.length)) { rest += '${'; state.triple = null; (state.nest ||= []).push(0); }
+        else if (line[i + rest.length] === '`') { rest += '`'; state.triple = null; }
+        else rest = line.slice(i);
+        out('str', rest); i += rest.length;
         continue;
       }
       if (state.triple) { // inside a Python triple-quoted string (docstrings)
-        const end = line.indexOf(state.triple, i), stop = end < 0 ? n : end + 3;
+        const end = tripleEnd(line, state.triple, i), stop = end < 0 ? n : end + 3;
         out('str', line.slice(i, stop)); i = stop;
         if (end >= 0) state.triple = null;
         continue;
       }
       const c = line[i];
-      if (hashComment && (m = at(TRIPLE, line, i)) && !(i > 0 && /\w/.test(line[i - 1]))) {
-        const q = m.slice(-3), close = line.indexOf(q, i + m.length);
+      if (i === textAt && depth > 0 && (m = at(TAG_TEXT, line, i)) && !(m[0] === '(' && line[i + m.length] === '{')) { out('', m); i += m.length; continue; }
+      if (triples && (m = at(TRIPLE, line, i)) && !(i > 0 && /\w/.test(line[i - 1]))) {
+        const q = m.slice(-3), close = tripleEnd(line, q, i + m.length);
         if (close < 0) { state.triple = q; out('str', line.slice(i)); return; }
         out('str', line.slice(i, close + 3)); i = close + 3; continue;
       }
-      if (cLike && c === '/' && line[i + 1] === '*') { state.block = true; continue; }
-      if ((hashComment && c === '#') || (cLike && c === '/' && line[i + 1] === '/')) { out('cm', line.slice(i)); return; }
+      if (marks.line && (line.startsWith(marks.line, i) || marks.also && line.startsWith(marks.also, i) && line[i + 1] !== '[') && !(marks.apart && i && !/[\s;(]/.test(line[i - 1]))) { out('cm', line.slice(i)); return; }
       if (directives && c === '#' && !line.slice(0, i).trim() && (m = at(DIRECTIVE, line, i))) { out('kw', m); i += m.length; continue; }
-      if ((c === '"' || c === "'" || c === '`') && (m = at(STRING, line, i))) { out('str', m); i += m.length; continue; }
+      if (script && state.nest && (c === '{' || c === '}')) {
+        const last = state.nest.length - 1;
+        if (c === '{') state.nest[last]++;
+        else if (state.nest[last]) state.nest[last]--;
+        else { state.nest.pop(); if (!last) delete state.nest; state.triple = '`'; out('str', c); i++; continue; }
+      }
+      if (escapes && c === '\\') { out('', line.slice(i, i + 2)); i += 2; continue; }
+      if (script && c === '<' && !(i && /[\w$)\]]/.test(line[i - 1])) && (m = at(TAG, line, i))) { depth += m[1] === '/' ? -1 : m.endsWith('/>') ? 0 : 1; textAt = i + m.length; }
+      if (script && c === '}' && depth > 0) textAt = i + 1;
+      if (script && c === '`') { state.triple = '`'; out('str', c); i++; continue; }
+      if (script && c === '/' && BEFORE_REGEX.test(line.slice(0, i)) && (m = at(REGEX, line, i))) { out('str', m); i += m.length; continue; }
+      if ((c === '"' || c === "'" || c === '`') && !(prose && i && /\w/.test(line[i - 1])) && (m = at(STRING, line, i))) { out('str', m); i += m.length; continue; }
       if (c >= '0' && c <= '9') { m = at(NUMBER, line, i); out('num', m); i += m.length; continue; }
       if ((m = at(WORD, line, i))) {
         if (emit) emit(at(CALL, line, i + m.length) !== null ? 'call' : 'id', m);
@@ -704,9 +825,22 @@ Date: 2026-12-22
     }
   }
 
-  // State codes for lineStates: 0 plain, 1 inside /* */, 2 inside """, 3 inside '''.
-  const encode = s => (s.block ? 1 : s.triple === '"""' ? 2 : s.triple === "'''" ? 3 : 0);
-  const decode = code => ({ block: code === 1, triple: code === 2 ? '"""' : code === 3 ? "'''" : null });
+  // State codes for lineStates: 0 plain, 1 inside /* */, 2 inside """, 3 inside ''', 4 inside a JavaScript template; plus 8 inside a page's
+  // <script>, 16 inside its <style>, 24 inside a style sheet in SCSS; 32, 64, 96 and 128 inside the opening tag of one of those or of another script. 255: inside a ${ of a template, kept whole in cache.deep.
+  const INNER = ['javascript', 'css', 'scss', 'other'];
+  const encode = s => s.nest ? 255 : (s.block ? 1 : s.triple === '"""' ? 2 : s.triple === "'''" ? 3 : s.triple === '`' ? 4 : 0) + 8 * (INNER.indexOf(s.inner) + 1) + 32 * (INNER.indexOf(s.tag) + 1);
+  const decode = code => ({ block: (code & 7) === 1, triple: [null, null, '"""', "'''", '`'][code & 7], ...(code & 24 ? { inner: INNER[(code >> 3 & 3) - 1] } : {}), ...(code > 31 ? { tag: INNER[(code >> 5) - 1] } : {}) });
+
+  /**
+   * Input: cache (from lineStates.create), line (0-based line index already scanned)
+   * Output: a state of its own for the start of that line, free to change
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function stateAt(cache, line) {
+    const deep = cache.states[line] === 255 && cache.deep.get(line);
+    return deep ? { ...deep, nest: [...deep.nest] } : decode(cache.states[line]);
+  }
 
   /**
    * Input: cache ({ states: Uint8Array(lines + 1), done }, from lineStates.create), lines (string[]), language,
@@ -719,15 +853,16 @@ Date: 2026-12-22
   function lineStates(cache, lines, language, upTo, colour) {
     upTo = Math.max(0, Math.min(upTo, lines.length));
     if (cache.done < upTo) {
-      const state = decode(cache.states[cache.done]);
+      const state = stateAt(cache, cache.done);
       for (let k = cache.done; k < upTo; k++) {
         const text = lines[k];
         if (!colour || colour(text)) scanLine(text, language, state);
         cache.states[k + 1] = encode(state);
+        if (state.nest) (cache.deep ||= new Map()).set(k + 1, { ...state, nest: [...state.nest] });
       }
       cache.done = upTo;
     }
-    return decode(cache.states[upTo]);
+    return stateAt(cache, upTo);
   }
   lineStates.create = count => ({ states: new Uint8Array(count + 1), done: 0 });
 
@@ -799,7 +934,7 @@ Date: 2026-12-22
     return { from: Math.max(0, first - overscan), to: Math.min(rows.length, last + 1 + overscan) };
   }
 
-  const api = { languageOf, clipLine, LONG_LINE, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG,
+  const api = { languageOf, colourOf, clipLine, LONG_LINE, fileBadge, importRange, headerRange, outline, splitBlocks, titleFor, commentTitle, phrase, words, docComments, analyse, LONG,
     scanLine, lineStates, readerRows, rowAt, rowOfLine, windowRange };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PlovaneCodeBlocks = api;

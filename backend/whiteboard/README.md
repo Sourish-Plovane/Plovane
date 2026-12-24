@@ -993,7 +993,7 @@ command answers `needs_confirmation` first.
 | `/endpoint put` | `endpoint.put` |  | Restores one endpoint exactly (whiteboard files); does not write handlers. | `/endpoint put 'auth:POST /login' --status built` |
 | `/agent put` | `agent.put` |  | Restores one agent and its access (whiteboard files). | `/agent put claude --block agent-claude --grants '[{"path":"src","mode":"read"}]'` |
 | `/template put` | `template.put` |  | Restores one custom template exactly (whiteboard files). | `/template put api --blocks '[{"kind":"service","name":"api"}]' --arrows '[]'` |
-| `/layer put` | `layer.put` |  | Restores one layer exactly (whiteboard files). | `/layer put 6 --name "Tests" --zoom 100-110 --show note` |
+| `/layer put` | `layer.put` |  | Restores one layer exactly (whiteboard files). | `/layer put 6 --name "Tests" --zoom 90-100 --show note` |
 | `/board` | `board.read` |  | Reads the whiteboard: blocks, arrows, endpoints and status, for an AI to get the picture first. | `/board  or  /board --layer 3  or  /board --block payments` |
 | `/agent working` | `agent.working` |  | Shows that an agent is working on a file, or orchestrating every file in a folder. | `/agent working src/payments "add refunds"` |
 | `/agent done` | `agent.done` |  | Clears an agent's working marks and orchestration banners. | `/agent done src/payments` |

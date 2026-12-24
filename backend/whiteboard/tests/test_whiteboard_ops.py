@@ -644,3 +644,316 @@ def test_insert_config_template(tmp_path):
     text = (tmp_path / ".github/workflows/ci.yml").read_text()
     assert text.startswith("# From the Plovane library: demo:python-app.yml") and "runs-on" in text
     assert ok(ws, "/insert demo:python-app.yml --into ci")["file"] == "ci/python-app.yml"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a file or folder added inside a folder block is created in that folder on disk, by every command that can add one, and that undo and redo follow.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_a_file_added_inside_a_folder_is_created_in_that_folder(tmp_path):
+    ws = project(tmp_path, {"backend/credits/engine.py": "X = 1\n"})
+    ok(ws, "/project import")
+    home = ws.board.block_for_path("backend/credits")
+    cases = [("/block add file one.py", "one.py", "is_file"), ("/file create two.py", "two.py", "is_file"),
+             ("/block add folder three", "three", "is_dir"), ("/folder create four", "four", "is_dir"),
+             ("/block add file sub/five.py", "sub/five.py", "is_file"),
+             ("/file create backend/credits/six.py", "six.py", "is_file")]
+    for command, name, kind in cases:
+        made = ok(ws, f"{command} --inside {home.id}")
+        target = tmp_path / "backend/credits" / name
+        assert getattr(target, kind)(), command
+        assert not (tmp_path / name.split("/")[0]).exists(), f"{command} also made it at the project root"
+        block = ws.board.blocks[made["block"]]
+        assert block.path == f"backend/credits/{name}"
+        parent = ws.board.blocks[block.parent]
+        assert parent.path == block.path.rsplit("/", 1)[0], command
+        ok(ws, "/undo")
+        assert not target.exists() and (name != "sub/five.py" or not target.parent.exists())
+        ok(ws, "/redo")
+        assert getattr(target, kind)(), command
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a group inside a folder uses the folder around it, a service without a folder leaves the file at the root, and a file cannot hold another file.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_adding_inside_a_group_a_service_or_a_file(tmp_path):
+    ws = project(tmp_path, {"src/a.py": "", "src/b.py": ""})
+    ok(ws, "/project import")
+    group = ok(ws, '/block group src/a.py,src/b.py --name "Core"')["group"]
+    made = ok(ws, f"/block add file c.py --inside {group}")
+    assert (tmp_path / "src/c.py").is_file() and ws.board.blocks[made["block"]].parent == group
+    ok(ws, "/block add service auth")
+    made = ok(ws, "/block add file d.py --inside auth")
+    assert (tmp_path / "d.py").is_file() and ws.board.blocks[made["block"]].parent == "auth"
+    before = set(ws.board.blocks)
+    for command in ("/block add file e.py", "/file create e.py", "/block add folder e", "/folder create e"):
+        assert fails(ws, f"{command} --inside src/a.py") == "INVALID_ARGS"
+    assert set(ws.board.blocks) == before and not (tmp_path / "e.py").exists() and not (tmp_path / "src/e.py").exists()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a block cannot be connected to itself, by any arrow type or through one of its own endpoints, and that nothing is left behind.
+# Changed by: Claude Code
+# Date: 2026-12-23
+def test_a_block_cannot_be_connected_to_itself(tmp_path):
+    ws = project(tmp_path, {"app.py": "X = 1\n"})
+    ok(ws, "/project import")
+    ok(ws, "/block add service auth")
+    ok(ws, "/endpoint add auth POST /login")
+    board, text = ws.board.to_dict(), (tmp_path / "app.py").read_text()
+    for command in ("/connect auth -> auth", "/connect auth -> Auth --type api", "/connect app.py -> app-py --type import",
+                    '/connect auth -> auth --type api --endpoint "POST /login"', "/endpoint link auth -> auth:POST /login",
+                    '/connect auth -> auth --type api --endpoint "GET /new"'):
+        reply = ws.command(command)
+        assert not reply["ok"] and reply["error"]["code"] == "INVALID_ARGS", command
+        assert "itself" in reply["error"]["message"], reply["error"]
+    assert ws.board.to_dict() == board and (tmp_path / "app.py").read_text() == text
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a path added inside a folder stays in it: ".." is refused, "./" and "//" are cleaned up, and a folder may have the name of the one around it.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_path_added_inside_a_folder_cannot_leave_it(tmp_path):
+    ws = project(tmp_path, {"src/a.py": "", "src/core/b.py": ""})
+    ok(ws, "/project import")
+    core, src = (ws.board.block_for_path(p).id for p in ("src/core", "src"))
+    before = ws.board.to_dict()
+    for command in ("/block add file ../up.py", "/file create ../../up.py", "/block add folder sub/../../up", "/folder create ..", "/file create ../core/up.py"):
+        assert fails(ws, f"{command} --inside {core}") == "INVALID_PATH", command
+    assert ws.board.to_dict() == before and not list(tmp_path.rglob("up*"))
+    for path, real in (("./one.py", "one.py"), ("x//two.py", "x/two.py"), ("x/./three.py", "x/three.py")):
+        assert ok(ws, f"/file create {path} --inside {core}")["path"] == f"src/core/{real}"
+        assert (tmp_path / "src/core" / real).is_file()
+    assert ok(ws, f"/folder create src --inside {src}")["path"] == "src/src"
+    assert (tmp_path / "src/src").is_dir()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /arrow put, the exact form whiteboard files use, refuses an arrow from a block to itself like /connect does, and that a whiteboard file holding one says which line is wrong.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_arrow_put_refuses_an_arrow_from_a_block_to_itself(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "auth"')
+    ok(ws, '/block add service "pay"')
+    reply = ws.command("/arrow put auth -> auth --type calls")
+    assert not reply["ok"] and reply["error"]["code"] == "INVALID_ARGS" and "itself" in reply["error"]["message"]
+    assert not ws.board.arrows
+    ok(ws, "/arrow put auth -> pay --type calls")
+    assert len(ws.board.arrows) == 1
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /explain says why the AI could not be asked: no key saved, a refused key, a limit reached, no credit, a busy service or no connection, and still gives the free description.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_explain_says_why_the_ai_could_not_answer(tmp_path, monkeypatch):
+    from backend.whiteboard import llm_agent
+    from ml.serving import llm
+
+    ws = project(tmp_path, {"orders.py": ORDERS})
+    ok(ws, "/project import")
+    ws._llm = None  # the real path to a provider, with the network call replaced below
+    monkeypatch.setattr(llm_agent, "own_status", lambda: {"running": False})
+    monkeypatch.setattr(llm_agent, "api_key", lambda provider: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    said = ok(ws, "/explain orders.py")
+    assert said["source"] == "structure" and said["reason"] == "no_key" and "total(items)" in said["explanation"]
+    monkeypatch.setattr(llm_agent, "api_key", lambda provider: "sk-test")
+    for error, reason, words in (
+            ("anthropic returned HTTP 401", "refused", "refused"), ("anthropic returned HTTP 403", "refused", "refused"),
+            ("anthropic returned HTTP 429", "limit", "limit"), ("deepseek returned HTTP 402", "limit", "credit"),
+            ("anthropic returned HTTP 529", "busy", "busy"), ("anthropic returned HTTP 500", "busy", "busy"),
+            ("could not reach anthropic: timed out", "offline", "reach"), ("anthropic returned HTTP 400", "failed", "400")):
+        monkeypatch.setattr(llm, "ask", lambda *a, **k: {"error": error})
+        said = ok(ws, "/explain orders.py")
+        assert said["source"] == "structure" and said["reason"] == reason and words in said["why"], (error, said)
+        assert "sk-test" not in said["why"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that no route draws an arrow from a block to itself: a template with one is refused whole, and so are a script and a batch.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_no_route_draws_an_arrow_from_a_block_to_itself(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "auth"')
+    one = {"key": "api", "kind": "service", "name": "api", "layer": 1, "dx": 0, "dy": 0, "w": 200, "h": 100, "style": {},
+           "preset": "service", "parent": None, "meta": {}}
+    ok(ws, f"/template put loopy --blocks '{json.dumps([one])}' --arrows '[{{\"from\":\"api\",\"to\":\"api\",\"type\":\"calls\"}}]'")
+    before = ws.board.to_dict()
+    for op, args in (("template.apply", {"template": "loopy"}), ("connect", {"source": "auth", "target": "auth"}),
+                     ("arrow.put", {"source": "auth", "target": "auth"}), ("sketch", {"script": "auth -> auth"})):
+        reply = ws.execute(op, args)
+        assert not reply["ok"] and "itself" in reply["error"]["message"], (op, reply)
+        assert ws.board.to_dict() == before, op
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a new file or folder cannot leave the folder it is added in with Windows-style backslashes either, and that such a path is otherwise read like one with slashes.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_a_path_with_backslashes_cannot_leave_the_folder_either(tmp_path):
+    ws = project(tmp_path, {"src/core/a.py": "A = 1\n", "docs/b.md": "b\n"})
+    ok(ws, "/project import")
+    core = next(b.id for b in ws.board.blocks.values() if b.path == "src/core")
+    for op, args in (("block.add", {"kind": "file", "name": "..\\back.py", "inside": core}),
+                     ("file.create", {"path": "..\\..\\docs\\y.py", "inside": core}),
+                     ("folder.create", {"path": "..\\up", "inside": core})):
+        reply = ws.execute(op, args)
+        assert not reply["ok"] and reply["error"]["code"] == "INVALID_PATH", (op, reply)
+    assert sorted(p.name for p in tmp_path.rglob("*.py")) == ["a.py"] and not (tmp_path / "src/up").exists()
+    assert ws.execute("file.create", {"path": "deep\\c.py", "inside": core})["ok"]
+    assert (tmp_path / "src/core/deep/c.py").is_file()
+    assert all("\\" not in (b.path or "") for b in ws.board.blocks.values())
+
+
+# Input: tmp_path (Path), monkeypatch (pytest.MonkeyPatch)
+# Output: None
+# Processing: Check that /explain still describes the file when the request to the AI breaks off, takes too long or comes back unreadable, and passes on what the provider said was wrong.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_explain_survives_a_broken_answer_and_passes_on_the_reason(tmp_path, monkeypatch):
+    import http.client
+
+    from backend.whiteboard import llm_agent
+    from ml.serving import llm
+
+    ws = project(tmp_path, {"orders.py": ORDERS})
+    ok(ws, "/project import")
+    ws._llm = None
+    monkeypatch.setattr(llm_agent, "own_status", lambda: {"running": False})
+    monkeypatch.setattr(llm_agent, "api_key", lambda provider: "sk-test")
+    broken = [(TimeoutError("timed out"), "offline"), (ConnectionResetError("reset"), "offline"),
+              (http.client.IncompleteRead(b"x"), "offline"), (http.client.RemoteDisconnected("gone"), "offline"),
+              (json.JSONDecodeError("bad", "x", 0), "failed"), (KeyError("choices"), "failed")]
+    for problem, reason in broken:
+        def broke(*args, **kwargs):
+            raise problem
+        monkeypatch.setattr(llm, "ask", broke)
+        said = ok(ws, "/explain orders.py")
+        assert said["reason"] == reason and "total(items)" in said["explanation"], (problem, said)
+    detail = json.dumps({"error": {"type": "invalid_request_error", "message": "model: no such model"}})
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: {"error": "anthropic returned HTTP 404", "detail": detail})
+    said = ok(ws, "/explain orders.py")
+    assert said["reason"] == "failed" and "no such model" in said["why"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that spaces around the parts of a path do not end up in the names, or in an internal error.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_spaces_around_the_parts_of_a_path_are_left_out(tmp_path):
+    ws = project(tmp_path, {"src/core/a.py": "A = 1\n"})
+    ok(ws, "/project import")
+    folder = ws.board.block_for_path("src/core").id
+    assert ok(ws, f'/file create "x / y.py" --inside {folder}')["path"] == "src/core/x/y.py"
+    assert ok(ws, f'/block add file "a /b.py" --inside {folder}')["path"] == "src/core/a/b.py"
+    assert ok(ws, '/file create "new folder/ c.py"')["path"] == "new folder/c.py"
+    assert ok(ws, '/folder create " one /  two "')["path"] == "one/two"
+    assert fails(ws, '/file create " / "') == "INVALID_ARGS"
+    names = [p.name for p in tmp_path.rglob("*") if ".plovane" not in p.parts]
+    assert all(n == n.strip() for n in names) and (tmp_path / "new folder/c.py").is_file()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that an arrow inside quotes is text: in a file's content, a note, a name; while a -> b works bare, without spaces, and quoted as a whole.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_an_arrow_inside_quotes_is_text(tmp_path):
+    ws = project(tmp_path, {"a.py": "x = 1\n"})
+    code = "def f(a) -> int:\n    return a  # x->y\n"
+    ok(ws, f"/file save a.py --content '{code}'")
+    assert (tmp_path / "a.py").read_text() == code
+    ok(ws, '/file save a.py --content "def g() -> str: return \'a->b\'"')
+    assert (tmp_path / "a.py").read_text() == "def g() -> str: return 'a->b'"
+    assert ok(ws, "/note 'x->y ->z'")["noted"] == "x->y ->z"
+    assert ok(ws, "/note plain x->y")["noted"] == "plain x -> y"  # not quoted: as it was
+    assert ws.board.blocks[ok(ws, '/block add note "in -> out"')["block"]].name == "in -> out"
+    for name in ("one", "two", "three"):
+        ok(ws, f'/block add service "{name}"')
+    for written in ("one -> two", "one->two", "'one' -> 'two'", '"one -> two"', "'one->two'"):
+        ok(ws, f"/connect {written}")
+        assert [(a.source, a.target) for a in ws.board.arrows.values()] == [("one", "two")], written
+        ok(ws, f"/disconnect {written}", confirm=True)
+        assert not ws.board.arrows, written
+    ok(ws, "/connect two -> three --label 'sends a -> b'")
+    assert next(iter(ws.board.arrows.values())).style["label"] == "sends a -> b"
+    assert fails(ws, "/connect one two") == "INVALID_COMMAND"
+    assert fails(ws, "/note 'never closed -> x") == "INVALID_COMMAND"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /endpoint check finds the code of routes a person wrote (found by a scan), marks one failing when its route is gone, and mends one an earlier check marked wrongly.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_endpoint_check_finds_routes_written_by_hand(tmp_path):
+    route = 'from flask import Flask\napp = Flask(__name__)\n\n\n@app.route("/pay", methods=["POST"])\ndef pay():\n    return {}\n'
+    ws = project(tmp_path, {"api/app.py": route, "api/server.js": "const app = require('express')()\napp.get('/eta', (q, s) => s.json({}))\n",
+                            "web/client.py": 'import requests\n\n\ndef go():\n    return requests.post("http://localhost:5000/pay", json={})\n'})
+    ok(ws, "/project import")
+    ok(ws, "/endpoint scan")
+    written = {key for key in ws.board.endpoints}
+    assert len(written) == 2
+    assert ok(ws, "/endpoint check all") == {"checked": "all", "ok": True, "problems": []}
+    assert {e.status for e in ws.board.endpoints.values()} == {"built"}
+    assert {a.status for a in ws.board.arrows.values() if a.type == "api"} == {"built"}
+    for endpoint in ws.board.endpoints.values():
+        endpoint.status = "failing"  # what the check did to every scanned route before
+    assert ok(ws, "/endpoint check all")["ok"] and {e.status for e in ws.board.endpoints.values()} == {"built"}
+    (tmp_path / "api/app.py").write_text(route.replace("/pay", "/charge"))
+    pay = next(key for key in written if key.endswith("POST /pay"))
+    assert ok(ws, "/endpoint check all")["problems"] == [{"endpoint": pay, "problem": "handler code is missing"}]
+    assert ws.board.endpoints[pay].status == "failing"
+
+
+# Input: tmp_path (Path), monkeypatch (pytest fixture)
+# Output: None
+# Processing: Check that the AI is asked under its real name whatever the person calls it, and that an unknown name is refused with the names that work.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_the_ai_can_be_named_as_the_examples_do(tmp_path, monkeypatch):
+    from ml.serving import llm
+
+    ws = project(tmp_path, {"a.py": "def f():\n    return 1\n"})
+    ws._llm = None
+    asked = []
+    monkeypatch.setattr(llm, "ask", lambda prompt, **kw: asked.append(kw["provider"]) or {"text": '{"a.py": "Returns one"}', "usage": {}})
+    for name in ("claude", "anthropic", "Claude", "deepseek", "openai"):
+        (tmp_path / "a.py").write_text(f"def f():\n    return {len(asked)}\n")
+        ok(ws, f"/summary a.py --provider {name}")
+    assert asked == ["anthropic", "anthropic", "anthropic", "deepseek", "openai"]
+    reply = ws.command("/summary a.py --provider nobody")
+    assert reply["error"]["code"] == "INVALID_ARGS" and "claude, deepseek, openai" in reply["error"]["message"]
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that /compile takes the --discard its own refusal asks for, and only where it means something.
+# Changed by: Claude Code
+# Date: 2026-12-24
+def test_compile_takes_the_discard_it_asks_for(tmp_path):
+    ws = project(tmp_path, {"a.py": "def f(x):\n    y = x + 1\n    return y\n"})
+    ok(ws, "/blocks view a.py")
+    step = next(b.id for b in ws.board.blocks.values() if b.kind == "step")
+    ok(ws, f'/block edit {step} "Add two"')
+    reply = ws.command("/compile code-to-blocks a.py")
+    assert reply["error"]["code"] == "CONFLICT" and "--discard" in reply["error"]["message"]
+    assert fails(ws, "/compile blocks-to-code a.py --discard") == "INVALID_ARGS"
+    assert ws.board.blocks[step].meta.get("changed")
+    ok(ws, "/compile code-to-blocks a.py --discard")
+    assert not any(b.meta.get("changed") for b in ws.board.blocks.values() if b.kind == "step")
+    assert (tmp_path / "a.py").read_text() == "def f(x):\n    y = x + 1\n    return y\n"

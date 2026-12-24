@@ -67,6 +67,23 @@ Date: 2026-12-21
 
   /**
    * Input: none
+   * Output: void
+   * Processing: Keep the open menu of the bar inside the board: it hangs from its button, and moves left as far as it has to on a narrow screen.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function fitMenu() {
+    const menu = bar.querySelector('.ex-menu')
+    if (!menu) return
+    const B = bar.getBoundingClientRect()
+    menu.style.left = ''; menu.style.maxWidth = `${Math.round(B.width - 16)}px`
+    const M = menu.getBoundingClientRect(), over = Math.min(M.right - (B.right - 8), M.left - (B.left + 8))
+    if (over > 0) menu.style.left = `${-Math.round(over)}px`
+  }
+  window.addEventListener('resize', fitMenu)
+
+  /**
+   * Input: none
    * Output: none
    * Processing: Draw the compact view bar: the base you look at, one Overlays dropdown (each overlay on or off, focus, and
    *             the built-in checks not on the board yet) and a ⋯ menu (View layer components, set up my view, new
@@ -97,6 +114,7 @@ Date: 2026-12-21
     const moreButton = `<span class="ex-pop"><button class="ex-chip ex-more" data-ex-pop="more" aria-expanded="${st.pop === 'more'}" aria-label="More" title="More">⋯</button>${st.pop === 'more' ? moreMenu() : ''}</span>`
     const html = `<span class="ex-label">${onFiles ? 'Show on your files' : 'View'}</span>${baseButton}${overlayButton}${moreButton}`
     if (html !== st.barHTML) { st.barHTML = html; bar.innerHTML = html } // an unchanged bar keeps its buttons, so a click is never lost
+    fitMenu()
   }
 
   /**
@@ -171,40 +189,56 @@ Date: 2026-12-21
   /**
    * Input: id (string)
    * Output: void
-   * Processing: Switch an overlay on or off; switching on a built-in check that is not on the board adds it first.
+   * Processing: Switch an overlay on or off; switching on a built-in check that is not on the board adds it first. Undo waits for it (wb.once), so it is stepped past and not overtaken.
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-23
    */
   async function toggle(id) {
     const on = overlayState()?.active.includes(id)
-    try { await command(`/overlay ${on ? 'off' : 'on'} ${id}`) } catch (e) { wb.toast(e.message, true) }
+    try { await wb.once(`command overlay ${id}`, () => command(`/overlay ${on ? 'off' : 'on'} ${id}`)) } catch (e) { wb.toast(e.message, true) }
   }
 
   /**
    * Input: text (string)
    * Output: Promise<void>
-   * Processing: Run a view command and say what is showing now.
+   * Processing: Run a view command, once while it runs, and say what is showing now.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-23
    */
   async function run(text) {
     try {
-      const reply = await command(text)
+      const reply = await wb.once(`command ${text}`, () => command(text))
       const result = reply?.result || reply?.data?.result || {}
       if (result.label) wb.toast(`Now showing ${result.label}.`)
     } catch (e) { wb.toast(e.message, true) }
   }
 
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Ask what a new overlay should show and have the AI design it. A refusal stays in the dialog with what was typed.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
   async function suggest() {
-    const focus = await wb.askText('New overlay with AI', { label: 'What should it help you see? Leave empty to let the AI decide.', placeholder: 'e.g. files without tests', ok: 'Design it', allowEmpty: true })
-    if (focus === null) return
+    await wb.askText('New overlay with AI', { label: 'What should it help you see? Leave empty to let the AI decide.', placeholder: 'e.g. files without tests', ok: 'Design it', allowEmpty: true, leavable: true, run: focus => wb.once('design overlay', () => design(focus)) })
+  }
+
+  /**
+   * Input: focus (string)
+   * Output: Promise<string>
+   * Processing: Have the AI design an overlay and say which one was added: nothing, or why it could not.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  async function design(focus) {
     st.suggesting = true; renderBar()
     try {
       const reply = await command(`/overlay suggest ${focus.trim()}`.trim())
       const added = reply?.result?.added || reply?.data?.result?.added || []
       wb.toast(added.length ? `Added ${added.map(a => a.label || a.overlay).join(', ')}.` : 'No new overlays.')
-    } catch (e) { wb.toast(e.message, true) }
-    st.suggesting = false; renderBar()
+      return ''
+    } catch (e) { return e.message } finally { st.suggesting = false; renderBar() }
   }
 
   // ------------------------------------------------------- Start card (empty board) -----
@@ -507,5 +541,13 @@ Date: 2026-12-21
   }, true)
 
   queueDraw()
-  window.PlovaneExplorer = { redraw: queueDraw, FILES }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Close the view bar's open menu.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function closeMenu() { if (st.pop) { st.pop = null; renderBar() } }
+  window.PlovaneExplorer = { redraw: queueDraw, closeMenu, nameOf, FILES }
 })()

@@ -221,7 +221,7 @@ class Lexer:
 
     # Input: none
     # Output: Any
-    # Processing: A JSON value starting at the next token ({...} or [...]), read whole.
+    # Processing: A JSON value starting at the next token ({...}, [...] or a number such as 1e-07), read whole.
     # Changed by: Claude Code
     # Date: 2026-12-14
     def json(self) -> Any:
@@ -616,9 +616,9 @@ def following(lx: Lexer) -> str:
 
 # Input: lx (Lexer), props (dict[str, str])
 # Output: dict[str, Any]
-# Processing: NAME VALUE pairs to the end of the statement (or a { body }); props maps each name to its type: text, word, number, pair, size, json, flag.
+# Processing: NAME VALUE pairs to the end of the statement (or a { body }); props maps each name to its type: text, word, number, pair, size, json (an object or a list), value (any JSON), flag.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-24
 def properties(lx: Lexer, props: dict[str, str]) -> dict[str, Any]:
     found: dict[str, Any] = {}
     while not lx.ended() and lx.peek().text != "{":
@@ -634,6 +634,9 @@ def properties(lx: Lexer, props: dict[str, str]) -> dict[str, Any]:
             if lx.peek().text not in ("{", "["):
                 raise PloError(f"{name} takes JSON, e.g. {name} {{\"color\": \"red\"}}", token.line)
             found[key] = lx.json()
+        elif kind == "value":  # any JSON: a schema's fields, or just its name ("ChargeRequest")
+            value = lx.json() if lx.peek().text[:1] in tuple("{[-0123456789") else literal(lx)
+            found[key] = json.dumps(value) if isinstance(value, str) else value  # the command reads text as JSON
         elif kind == "pair":
             x = literal(lx)
             lx.expect(",")
@@ -655,7 +658,7 @@ def properties(lx: Lexer, props: dict[str, str]) -> dict[str, Any]:
 BLOCK_PROPS = {"layer": "number", "at": "pair", "size": "word", "parent": "word", "path": "text",
                "symbol": "text", "preset": "word", "status": "word", "style": "json", "meta": "json"}
 ARROW_PROPS = {"endpoint": "text", "status": "word", "style": "json", "meta": "json"}
-ENDPOINT_PROPS = {"status": "word", "handler": "text", "request": "json", "response": "json", "mock": "json",
+ENDPOINT_PROPS = {"status": "word", "handler": "text", "request": "value", "response": "value", "mock": "value",
                   "last-test": "json"}
 OVERLAY_PROPS = {"by": "word", "channel": "word", "priority": "number", "appearance": "json", "style": "json"}
 WIDGET_FLAGS = {"on": "word", "color": "word", "value": "number", "max": "number", "unit": "text",

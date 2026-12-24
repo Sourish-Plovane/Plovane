@@ -28,22 +28,29 @@ Date: 2026-11-14
   }
 
   // The server puts the person's token in the page; every API call needs it.
-  const TOKEN = document.querySelector('meta[name="plovane-token"]')?.content || '';
+  // The board's page renews its own when the server is started again (whiteboard.js renewToken), so that one is read first.
+  const token = () => parent.document.querySelector('meta[name="plovane-token"]')?.content || document.querySelector('meta[name="plovane-token"]')?.content || '';
 
   /**
    * Input: path (string), options (RequestInit)
    * Output: Promise<object>
-   * Processing: Call the whiteboard API with the person token and return the envelope's data.
+   * Processing: Call the whiteboard API with the person token and return the envelope's data. A server started again wants a new token: the board's page fetches it (whiteboard.js renewToken), and the call is made once more. With the server away it says so in the board's words.
    * Changed by: Claude Code
-   * Date: 2026-11-09
+   * Date: 2026-12-24
    */
   async function request(path, options) {
-    const response = await fetch(`${API}/${path}`, {
+    const sent = token();
+    let response;
+    try { response = await fetch(`${API}/${path}`, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+      headers: { 'Content-Type': 'application/json', ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
         ...(options?.headers || {}) },
-    });
+    }); } catch (_) { throw new Error("Can't reach the whiteboard server. Is it still running? Start it again with: plovane open"); }
     const envelope = await response.json();
+    if (envelope.error?.code === 'UNAUTHENTICATED' && !options?.renewed) {
+      if (token() === sent) await parent.PlovaneWhiteboard?.renewToken?.();
+      if (token() !== sent) return request(path, { ...options, renewed: true });
+    }
     if (!response.ok || !envelope.ok) {
       throw new Error(envelope.error?.message || `Request failed (${response.status})`);
     }
@@ -60,12 +67,14 @@ Date: 2026-11-14
     }
   }
 
+  let chosen = false;  // a row was picked with the arrow keys, so Enter takes it instead of running what is typed
   function showCompletions() {
     const value = input.value.trimStart();
     matches = value.startsWith('/')
       ? commands.filter(command => command.command.startsWith(value) || command.example.startsWith(value)).slice(0, 8)
       : [];
     matchIndex = matches.length ? 0 : -1;
+    chosen = false;
     completions.replaceChildren();
     for (const [index, command] of matches.entries()) {
       const button = document.createElement('button');
@@ -88,6 +97,7 @@ Date: 2026-11-14
   function selectCompletion(direction) {
     if (!matches.length) return false;
     matchIndex = (matchIndex + direction + matches.length) % matches.length;
+    chosen = true;
     [...completions.children].forEach((button, index) => {
       button.setAttribute('aria-selected', String(index === matchIndex));
     });
@@ -95,8 +105,8 @@ Date: 2026-11-14
   }
 
   function useCompletion() {
-    if (matchIndex < 0 || !matches[matchIndex]) return false;
-    input.value = matches[matchIndex].example || matches[matchIndex].command;
+    if (completions.hidden || matchIndex < 0 || !matches[matchIndex]) return false;
+    input.value = (matches[matchIndex].example || matches[matchIndex].command).split(/\s+or\s+(?=\/)/)[0];  // some show two ways to write it
     completions.hidden = true;
     return true;
   }
@@ -192,9 +202,22 @@ Date: 2026-11-14
     await run(command);
   });
 
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Close the list of suggested commands. It belongs to what is being typed, so it goes when typing stops: the box loses focus (a press elsewhere here or on the board), or the CLI is closed or opened again.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  function closeCompletions() { completions.hidden = true; }
+
+  // A press on a suggestion keeps the focus in the box, so the list is still there for the click that picks it.
+  completions.addEventListener('pointerdown', event => event.preventDefault());
+  completions.addEventListener('mousedown', event => event.preventDefault());
+  input.addEventListener('blur', closeCompletions);
   input.addEventListener('input', showCompletions);
   input.addEventListener('keydown', event => {
-    if (event.key === 'Tab' && useCompletion()) {
+    if ((event.key === 'Tab' || (event.key === 'Enter' && chosen)) && useCompletion()) {
       event.preventDefault();
     } else if (event.key === 'ArrowDown' && !completions.hidden) {
       event.preventDefault();
@@ -208,8 +231,10 @@ Date: 2026-11-14
     } else if (event.key === 'ArrowDown' && completions.hidden) {
       event.preventDefault();
       if (historyIndex < history.length - 1) input.value = history[++historyIndex];
-      else { historyIndex = history.length; input.value = ''; }
+      else if (historyIndex < history.length) { historyIndex = history.length; input.value = ''; }
     } else if (event.key === 'Escape') {
+      // With no suggestions to close, Escape is for what is open on the board: this frame keeps the key from the page.
+      if (completions.hidden) parent.PlovaneWhiteboard?.closeTop?.();
       completions.hidden = true;
     }
   });
@@ -219,9 +244,12 @@ Date: 2026-11-14
     if (event.origin !== location.origin || event.data?.type !== 'plovane-cli-focus') return;
     // The whiteboard sends text to prefill, e.g. "/agent add " (agents are added here, in the CLI).
     if (typeof event.data.text === 'string') input.value = event.data.text;
+    closeCompletions();
     input.focus();
   });
   new MutationObserver(updateTheme).observe(parent.document.body, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { if (!parent.document.body.classList.contains('cli-open')) closeCompletions(); })
+    .observe(parent.document.body, { attributes: true, attributeFilter: ['class'] });
   updateTheme();
   if (parent.document.body.classList.contains('cli-open')) input.focus();
 

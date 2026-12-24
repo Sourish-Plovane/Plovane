@@ -21,6 +21,12 @@ Date: 2026-11-25
     log_errors: 'Errors in logs', test_health: 'Untested code', api_requests: 'API requests', api_endpoints: 'Endpoints',
     library_code: 'Verified code', agent_access: 'Agent access' }
 
+  // What an overlay from a template (backend overlay_templates.py) is called once it is on the board, for the list of the ones that are not yet.
+  const TEMPLATE_NAMES = {
+    failing_api_calls: 'Failing API calls', slow_api_calls: 'Slow API calls', unguarded_outside_calls: 'Outside calls without error handling',
+    outside_edits: 'Changed outside the whiteboard', ai_edits: 'Recent AI changes', untested_changes: 'Changed but untested', error_hot_spots: 'Error hot spots',
+    never_ran: 'Code that never ran', todo_markers: 'TODOs', big_files: 'Big files' }
+
   const overlayState = () => wb.board?.overlays
 
   /**
@@ -32,7 +38,7 @@ Date: 2026-11-25
    */
   function nameOf(id) {
     const spec = overlayState()?.defs?.[id]
-    return (spec?.source !== 'custom' && NAMES[id]) || spec?.label || id
+    return (spec?.source !== 'custom' && NAMES[id]) || spec?.label || TEMPLATE_NAMES[id] || id
   }
 
   const colorOf = spec => {

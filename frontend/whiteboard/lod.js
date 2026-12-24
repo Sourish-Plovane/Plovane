@@ -307,7 +307,8 @@ Date: 2026-12-22
    * Output: void
    * Processing: A title too long for its card at the size it is drawn (two lines, broken between its pieces) is first
    *   drawn smaller, down to HIDE_BELOW (11px) on screen; still too long, it is cut in its middle to one line at 11px
-   *   between whole words ("cancelAllScheduled…Async.ts"), with the whole name as its tooltip. A name of NO_CUT letters
+   *   between whole words ("cancelAllScheduled…Async.ts"), with the whole name as its tooltip. An icon and a count beside
+   *   the name go before the name does (lod-bare). A name of NO_CUT letters
    *   or fewer (or one no cut fits) is never cut: the card shows no title (lod-block) until it fits at SHOW_AT (apply).
    *   Once it fits again, the whole name comes back at its own size.
    */
@@ -331,12 +332,13 @@ Date: 2026-12-22
       if (over()) { want = middleCut(n.full, t => { put(t); return !over(); }); put(null); }
     } else if (s.level === 'title') {
       if (n.size) { name.style.removeProperty('font-size'); n.size = null; } // read the size lod.css draws it at
+      el.classList.remove('lod-bare');
       const head = name.parentElement, hs = getComputedStyle(head);
       let fs = parseFloat(getComputedStyle(name).fontSize) || 0;
       // What the header's other shown children (a whole card's icon and count) take is not the name's to use.
       const gap = parseFloat(hs.columnGap) || 0, side = [...head.children].filter(c => c !== name && c.offsetWidth > 0 && getComputedStyle(c).position !== 'absolute');
       const others = hs.flexDirection.startsWith('column') ? 0 : side.reduce((a, c) => { const cs = getComputedStyle(c); return a + c.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0) + gap; }, 0);
-      const avail = (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - others) * 0.94;
+      let avail = (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - others) * 0.94;
       if (!n.em && fs > 0) {
         // Canvas widths run a few per cent narrower than the page draws bold text: calibrated once on the whole name
         // as drawn on one line.
@@ -363,6 +365,8 @@ Date: 2026-12-22
         }
       }
       if (n.em && fs > 0 && avail > 0) {
+        // The name goes before what is beside it (a whole card's icon and count): they make room when it would not fit.
+        if (others && !ok(HIDE_BELOW / scale)) { el.classList.add('lod-bare'); avail += others * 0.94; }
         n.avail = avail; n.headH = headH;
         if (!ok(fs)) {
           // Smaller first (never under HIDE_BELOW on screen), then a cut at that size, else no title at all.
@@ -404,14 +408,16 @@ Date: 2026-12-22
 
 
   /**
-   * Input: scale (number: the camera's zoom)
+   * Input: scale (number: the camera's zoom), fresh (boolean, optional: decide as on a first look, not from what showed
+   *   before: the view was fitted, and should not depend on how it was reached)
    * Output: void
    * Processing: Sets lod-full / lod-title / lod-block on each card and tile (cards always keep their title; a tile
    *   too small for its title hides all its card's tiles, and its card says "N inside" instead; a card's tiles share
    *   one title size), and lod-hide on code previews, small
    *   print and arrow labels too small to read; only classes that change are touched.
    */
-  function apply(scale) {
+  function apply(scale, fresh = false) {
+    const before = v => (fresh ? undefined : v);
     if (typeof document === 'undefined' || !(scale > 0)) return;
     const host = document.getElementById('blocks');
     if (host) {
@@ -430,8 +436,13 @@ Date: 2026-12-22
       for (const el of els) {
         const s = seen.get(el), fit = s.shared ?? s.fit;
         const isCard = el.classList.contains('nest-card');
-        if (isCard) s.legible = titleLegible(s.w * scale, fit * scale, s.chars, s.legible);
-        let level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, s.level, isCard && s.legible);
+        if (isCard) {
+          s.legible = titleLegible(s.w * scale, fit * scale, s.chars, before(s.legible));
+          // That counts letters; a short name in narrow ones ("mail") may still fit whole as measured.
+          if (!s.legible && s.name && !(s.name.whole > 0)) s.name.whole = emWidth(s.name.span.parentElement, s.name.full);
+          if (!s.legible && s.name?.whole > 0) s.legible = s.name.whole * 1.1 * MIN_TITLE <= s.w * scale * 0.86;
+        }
+        let level = cardLevel({ bodyPx: s.body * scale, titlePx: fit * scale }, before(s.level), isCard && s.legible);
         // A title shortenName could neither shrink to 11px nor cut keeps its card a plain block until it fits at 12px.
         if (level === 'title' && s.name && s.name.hidden) {
           if (nameFitsAt(s.name, SHOW_AT / scale, s.name.span.parentElement)) { s.name.hidden = false; s.name.at = null; } else level = 'block';
@@ -465,16 +476,16 @@ Date: 2026-12-22
           if (was !== undefined && n > 0) fadeIn(card, '::after');
         }
       }
-      for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale);
+      for (const el of host.querySelectorAll(':scope > .nest-code, :scope > .nest-empty, .wb-section > header small, .nest-frame > header small')) toggleText(el, null, scale, fresh);
       for (const el of host.querySelectorAll('.wb-section > header > b, .nest-frame > header > b')) {
         let s = seen.get(el);
         if (!s) { s = { fs: parseFloat(getComputedStyle(el).fontSize) || 0 }; seen.set(el, s); }
-        const level = headerLevel(s.fs * scale, s.head);
+        const level = headerLevel(s.fs * scale, before(s.head));
         if (level !== s.head) { el.classList.toggle('lod-grow', level === 'grow'); el.classList.toggle('lod-hide', level === 'hide'); s.head = level; }
       }
     }
     const svg = document.getElementById('connections');
-    if (svg) for (const el of svg.querySelectorAll('[data-lod-fs]')) toggleText(el, parseFloat(el.dataset.lodFs), scale);
+    if (svg) for (const el of svg.querySelectorAll('[data-lod-fs]')) toggleText(el, parseFloat(el.dataset.lodFs), scale, fresh);
     if (svg) queueRefit(svg, scale);
   }
 
@@ -672,12 +683,12 @@ Date: 2026-12-22
     try { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out', ...(pseudo ? { pseudoElement: pseudo } : {}) }); } catch (e) { /* no pseudo-element animation: it just shows */ }
   }
 
-  // Input: el (Element), fs (number | null: its font size, read once when null), scale (number)  Output: void
+  // Input: el (Element), fs (number | null: its font size, read once when null), scale (number), fresh (boolean: as on a first look)  Output: void
   // Processing: lod-hide on text whose on-screen size is under the line (with hysteresis).
-  function toggleText(el, fs, scale) {
+  function toggleText(el, fs, scale, fresh = false) {
     let s = seen.get(el);
     if (!s) { s = { fs: fs ?? (parseFloat(getComputedStyle(el).fontSize) || 0) }; seen.set(el, s); }
-    const shown = textVisible(s.fs * scale, s.shown);
+    const shown = textVisible(s.fs * scale, fresh ? undefined : s.shown);
     if (shown !== s.shown) { el.classList.toggle('lod-hide', !shown); s.shown = shown; }
   }
 

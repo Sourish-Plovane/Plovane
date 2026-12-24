@@ -141,10 +141,12 @@ Date: 2026-12-22
 
   // Input: word (string)
   // Output: string
-  // Processing: The agent called word (any case), or ''.
+  // Processing: The agent called word, or '': spelled the same if there is one, else in any case.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
   function findAgent(word) {
-    const low = word.toLowerCase();
-    return agentNames().find(n => n.toLowerCase() === low) || '';
+    const low = word.toLowerCase(), names = agentNames();
+    return names.find(n => n === word) || names.find(n => n.toLowerCase() === low) || '';
   }
 
   // Input: word (string)
@@ -222,6 +224,13 @@ Date: 2026-12-22
     return String(text).replace(/\b[A-Z]\w*(?:Error|Exception): /, '');
   }
 
+  // Input: error (Error)
+  // Output: boolean
+  // Processing: Whether a request was refused because an AI key is missing or not accepted; a key that reached its limit is neither.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  const noKey = error => error.code === 'LLM_UNAVAILABLE' && /\bno (API )?key\b|\bkey was refused\b|_KEY\b/i.test(error.message);
+
   // Input: name (string)
   // Output: boolean
   // Processing: Whether Plovane runs this agent with a provider that has no key yet.
@@ -242,7 +251,7 @@ Date: 2026-12-22
         ? `<details class="dc-commands"><summary>${event.commands.length} command${event.commands.length === 1 ? '' : 's'}</summary><pre>${esc(event.commands.join('\n'))}</pre></details>` : '';
       return `<div class="dc-row">${labelled ? avatar(name) : ''}<div class="chat-msg chat-agent">${who}${window.PlovaneMarkdown ? `<div class="dc-md">${window.PlovaneMarkdown.render(event.text)}</div>` : format(event.text)}${list}</div></div>`;
     }
-    if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(plainError(event.text))}${event.key ? ' <button type="button" data-dc="keys">Add a key…</button>' : ''}</div>`;
+    if (event.role === 'error') return `<div class="chat-note chat-error">${who}${format(plainError(event.text))}${event.key ? ' <button type="button" class="dc-key" data-dc="keys">Add a key…</button>' : ''}</div>`;
     if (event.role === 'tool') {
       const state = event.needs_confirmation ? 'wait' : event.ok ? 'ok' : 'fail';
       const mark = { ok: '✓', fail: '✕', wait: '⏸' }[state];
@@ -317,11 +326,18 @@ Date: 2026-12-22
     return all.sort((a, b) => String(a[1].at || '').localeCompare(String(b[1].at || '')));
   }
 
+  // Whether the log stays at its newest line: until the person scrolls up, and again once they send something. Only
+  // scrolling counts, so a chat that opened, shrank or grew with a full log in it still shows the answer that comes.
+  let following = true;
+  log.addEventListener('scroll', () => { if (log.clientHeight) following = log.scrollHeight - log.scrollTop - log.clientHeight < 40; });
+  new ResizeObserver(() => { if (following) log.scrollTop = log.scrollHeight; }).observe(log);
+
   // Input: none
   // Output: void
-  // Processing: Redraw the log for the open tab, keeping the reader at the bottom when they were there.
+  // Processing: Redraw the log for the open tab, keeping the reader at the bottom when they were there (following).
+  // Changed by: Claude Code
+  // Date: 2026-12-24
   function renderLog() {
-    const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const shown = visibleEvents();
     const labelled = ui.active === ALL;
     let html = shown.map(([name, e]) => eventHtml(name, e, labelled)).join('');
@@ -337,7 +353,8 @@ Date: 2026-12-22
         : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`;
     }
     log.innerHTML = html;
-    if (stick || log.dataset.tab !== ui.active) log.scrollTop = log.scrollHeight;
+    if (log.dataset.tab !== ui.active) following = true;
+    if (following) log.scrollTop = log.scrollHeight;
     log.dataset.tab = ui.active;
   }
 
@@ -442,21 +459,29 @@ Date: 2026-12-22
     return x < innerWidth / 2 ? 'left' : 'right';
   }
 
-  // Input: handle (Element), event (PointerEvent), onMove (Function), onEnd (Function)
+  // Input: handle (Element), event (PointerEvent), onMove (Function), onEnd ((lost: boolean) => void)
   // Output: void
-  // Processing: Follow one pointer drag on a handle until it is let go.
+  // Processing: Follow one pointer drag on a handle until it is let go, or lost: a move with no button held because the page never saw the release, a cancelled pointer, the window losing focus.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
   function drag(handle, event, onMove, onEnd) {
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
-    const stop = () => {
-      handle.onpointermove = null;
-      handle.onpointerup = null;
-      handle.onpointercancel = null;
-      onEnd();
+    // The page listens, not the handle: once the release is missed the handle has lost the pointer, and moves go to
+    // whatever is under it.
+    const stop = lost => {
+      removeEventListener('pointermove', move, true);
+      removeEventListener('pointerup', up, true);
+      removeEventListener('pointercancel', drop, true);
+      removeEventListener('blur', drop);
+      onEnd(lost);
     };
-    handle.onpointermove = onMove;
-    handle.onpointerup = stop;
-    handle.onpointercancel = stop;
+    const up = () => stop(false), drop = () => stop(true);
+    const move = ev => ev.buttons & 1 ? onMove(ev) : drop();
+    addEventListener('pointermove', move, true);
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', drop, true);
+    addEventListener('blur', drop);
   }
 
   // Drag the grip to move the chat; the target dock lights up while you drag.
@@ -471,10 +496,10 @@ Date: 2026-12-22
       document.body.classList.add('dc-dragging');
       zone = zoneAt(ev.clientX, ev.clientY);
       $$('.dc-zone', zones).forEach(z => z.classList.toggle('on', z.dataset.zone === zone));
-    }, () => {
+    }, lost => {
       zones.hidden = true;
       document.body.classList.remove('dc-dragging');
-      if (moved && zone !== ui.place) moveTo(zone);
+      if (moved && !lost && zone !== ui.place) moveTo(zone);
     });
   });
 
@@ -520,13 +545,29 @@ Date: 2026-12-22
 
   // Input: none
   // Output: void
+  // Processing: While the panel is open over the board, hide the board's controls it would cover (half a zoom button
+  //   showed above it) and let the agents move clear of it.
+  const COVERED = '.zoom-controls, #minimap, .tray-toggle, .tray-items, .studio-palette, .task-chip, .ex-legend, .canvas-hint';
+  function clearDock() {
+    const over = document.body.classList.contains('dock-auto') && !document.body.classList.contains('dock-slim');
+    const top = over ? dock.getBoundingClientRect().top : Infinity;
+    for (const n of document.querySelectorAll(COVERED)) n.classList.toggle('under-dock', n.getBoundingClientRect().bottom > top + 1);
+    document.dispatchEvent(new CustomEvent('plovane:dock'));
+  }
+  addEventListener('resize', () => { clearDock(); clearTimeout(slim.settling); slim.settling = setTimeout(clearDock, 240); });
+  document.addEventListener('plovane:bars', clearDock);
+  // Input: none
+  // Output: void
   // Processing: Set body.dock-auto (the panel opens over the board, which keeps the room) and body.dock-slim (shrunk
-  //   to the bar): auto needs the 'auto' choice, the panel shown and the CLI closed; slim also needs it asleep and the
-  //   prompt empty. Labels the keep-open button for the current choice.
+  //   to the bar): auto needs the 'auto' choice, the panel shown and the CLI closed; slim also needs it asleep. What is
+  //   typed stays in the bar. Labels the keep-open button for the current choice.
   function slimSync() {
     const auto = slim.mode === 'auto' && !dock.classList.contains('closed') && !dock.classList.contains('cli-open');
     document.body.classList.toggle('dock-auto', auto);
-    document.body.classList.toggle('dock-slim', auto && !slim.awake && !input.value.trim());
+    document.body.classList.toggle('dock-slim', auto && !slim.awake);
+    clearDock();
+    clearTimeout(slim.settling);
+    slim.settling = setTimeout(clearDock, 240);  // once it has slid to its place
     pin.textContent = slim.mode === 'auto' ? 'Keep open' : 'Shrink to one line';
     pin.title = slim.mode === 'auto' ? 'Keep the prompt panel open while you work on the board' : 'Shrink the prompt panel to one line while you work on the board (it opens when you type)';
   }
@@ -542,8 +583,8 @@ Date: 2026-12-22
   new MutationObserver(slimSync).observe(dock, { attributes: true, attributeFilter: ['class'] });
   dock.addEventListener('focusin', () => setAwake(true));
   dock.addEventListener('pointerdown', () => setAwake(true));
-  input.addEventListener('input', slimSync);
-  input.addEventListener('keydown', e => { if (e.key === 'Escape' && !input.value.trim() && slim.mode === 'auto') { setAwake(false); input.blur(); } });
+  input.addEventListener('input', () => { if (input.value.trim()) setAwake(true); });  // also text another part of the page puts there
+  input.addEventListener('keydown', e => { if (e.key === 'Escape' && slim.mode === 'auto') { setAwake(false); input.blur(); } });
   // On press, not click: the panel opens under the pointer, so the button is gone before the click would land.
   wake.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setAwake(true); input.focus(); });
   pin.addEventListener('click', () => {
@@ -552,11 +593,11 @@ Date: 2026-12-22
     slim.awake = slim.mode === 'auto' ? false : slim.awake;
     slimSync();
   });
-  // Back to the board (a press on the canvas, the side panels or the bars) with nothing typed shrinks it again.
+  // Back to the board (a press on the canvas, the side panels or the bars) shrinks it again; what was typed stays in the bar.
   document.addEventListener('pointerdown', e => {
     const t = e.target;
     if (!slim.awake || !t?.closest || dock.contains(t) || t.closest('.dock-chat, .dc-menu, .dc-zones, dialog, .autocomplete')) return;
-    if (t.closest('.workspace, .topbar') && !input.value.trim()) setAwake(false);
+    if (t.closest('.workspace, .topbar')) setAwake(false);
   }, true);
 
   // -- Tabs ---------------------------------------------------------------------
@@ -634,10 +675,15 @@ Date: 2026-12-22
 
   // Input: name (string), data (object)
   // Output: void
-  // Processing: Apply one server snapshot for an agent: new events, grants, model and whether it is still working.
+  // Processing: Apply one server snapshot for an agent: new events, grants, model and whether it is still working. When the turn it was working on ends in an error, what was typed goes back in the box.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
   function apply(name, data) {
     const c = convo(name);
     const fresh = (data.events || []).filter(e => e.id == null || e.id >= c.next);
+    const failed = c.typed && !data.running && fresh.filter(e => e.role && e.role !== 'user').pop();
+    if (failed && failed.role === 'error' && restore(c.typed, name)) failed.text = backInBox(failed.text);
+    if (!data.running) c.typed = '';
     if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) setAwake(true);  // a reply opens the panel (not the history loaded with the page)
     if (data.next < c.next) c.events = [];  // the chat was cleared elsewhere
     c.events.push(...fresh);
@@ -669,30 +715,67 @@ Date: 2026-12-22
 
   // Input: name (string), text (string), typed (string)
   // Output: Promise<void>
-  // Processing: Send what was typed to an agent; when it cannot answer now, say why and leave the text in the box.
+  // Processing: Send what was typed to an agent; when it cannot answer now, or the message does not arrive, say why and leave the text in the box.
   async function deliver(name, text, typed) {
     const c = convo(name);
     if (c.running || c.sending) { note(name, `${name} is still answering. Your message is still in the box; send it when it finishes.`); return; }
-    c.sending = true;
+    c.sending = following = true;
     try {
       if (needsKey(name)) await wb.loadProviders();  // it may have been added elsewhere
-      if (needsKey(name)) { note(name, `${name} can't answer yet: it has no ${PROVIDERS[agentMap()[name].provider] || 'AI'} key.`, { key: true }); return; }
+      if (needsKey(name)) { restore(typed, name); note(name, `${name} can't answer yet: it has no ${PROVIDERS[agentMap()[name].provider] || 'AI'} key.`, { key: true }); return; }
       if (input.value.trim() === typed) { input.value = ''; input.dispatchEvent(new Event('input')); }
-      await sendTo(name, text);
+      await sendTo(name, text, typed);
     } finally { c.sending = false; }
   }
 
-  // Input: name (string), text (string)
-  // Output: Promise<void>
-  // Processing: Send one agent a message and start polling for its reply.
-  async function sendTo(name, text) {
+  // Input: typed (string), name (string)
+  // Output: string
+  // Processing: What was typed to someone, as it has to be written now: with their name in front when another tab is open, since the open tab says who a plain message goes to.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function addressed(typed, name) {
+    const to = route(typed.trim());
+    return !to || to.to === name ? typed : `/${name === WHITEBOARD ? 'atlas' : name} ${typed}`;
+  }
+
+  // Input: typed (string), name (string: who it was for)
+  // Output: boolean
+  // Processing: Put text that was not answered back in the prompt box, still for the same agent, unless something newer was typed there; whether it is there now.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function restore(typed, name) {
+    const text = addressed(typed, name);
+    if (input.value.trim()) return input.value.trim() === text.trim();
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    $('#autocomplete').hidden = true;
+    return true;
+  }
+
+  // Input: text (string)
+  // Output: string
+  // Processing: A reason with the news that the message can be sent again from the box.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  function backInBox(text) { return `${text}${/[.!?]$/.test(text) ? '' : '.'} Your message is back in the box.`; }
+
+  // Input: name (string), text (string), typed (string: the whole line, with the agent's name)
+  // Output: Promise<boolean>
+  // Processing: Send one agent a message and start polling for its reply; false when it did not arrive, and then what was typed goes back in the box and the chat says so. A missing key is flagged, so the chat offers to add one.
+  // Changed by: Claude Code
+  // Date: 2026-12-24
+  async function sendTo(name, text, typed) {
     const c = convo(name);
     if (!c.loaded) await poll(name);
+    c.typed = typed;
     try {
       apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat`, { method: 'POST', body: JSON.stringify({ message: text }) }));
+      return true;
     } catch (error) {
       c.events.push({ role: 'user', text, at: new Date().toISOString() });
-      note(name, error.message);
+      c.typed = '';
+      note(name, restore(typed, name) ? backInBox(error.message) : error.message, { key: noKey(error) });
+      return false;
     }
   }
 
@@ -765,10 +848,12 @@ Date: 2026-12-22
       <div class="ap-task">${esc(job.task)}</div>${workers ? `<ul class="ap-workers">${workers}</ul>` : ''}${said}${ask}</div>`;
   }
 
-  // Input: text (string)
+  // Input: text (string), typed (string)
   // Output: Promise<void>
-  // Processing: A message while autopilot is on: the answer to Atlas's question, or a new job.
-  async function pilotSend(text) {
+  // Processing: A message while autopilot is on: the answer to Atlas's question, or a new job. One that does not arrive comes back to the box as it was typed.
+  // Changed by: Claude Code
+  // Date: 2026-12-23
+  async function pilotSend(text, typed = text) {
     try {
       const job = pilot.job;
       const data = job && job.state === 'needs_you'
@@ -776,7 +861,7 @@ Date: 2026-12-22
         : await wb.request('autopilot', { method: 'POST', body: JSON.stringify({ task: text }) });
       pilot.job = data;
       pilotPoll();
-    } catch (error) { note(WHITEBOARD, error.message); }
+    } catch (error) { restore(typed, WHITEBOARD); note(WHITEBOARD, error.message, { key: noKey(error) }); }
     redraw();
   }
 
@@ -821,7 +906,7 @@ Date: 2026-12-22
       input.value = '';
       input.dispatchEvent(new Event('input'));
       ui.open = true;
-      pilotSend(routed.text);
+      pilotSend(routed.text, text);
       render();
       return;
     }
@@ -912,7 +997,6 @@ Date: 2026-12-22
     else if (action === 'clear') clear(name);
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
 
   // -- Clicks inside the chat ---------------------------------------------------
 
@@ -952,7 +1036,7 @@ Date: 2026-12-22
     else if (action === 'add-tab') {
       const box = e.target.closest('[data-dc]').getBoundingClientRect();
       const names = agentNames().filter(n => !ui.tabs.includes(n));
-      if (!names.length) { wb.toast(agentNames().length ? 'Every agent already has a tab.' : 'No agents yet. /agent add NAME places one.'); return; }
+      if (!names.length) { if (agentNames().length || !studio().newAgent) wb.toast('Every agent already has a tab.'); else studio().newAgent(); return; }
       menu.innerHTML = '<div class="dc-menu-head"><b>Open a chat with</b></div>' +
         names.map(n => `<button type="button" role="menuitem" data-open="${esc(n)}">${avatar(n)}${esc(n)}<small>${esc(runsOn(n))}</small></button>`).join('');
       menu.hidden = false;
@@ -1001,4 +1085,5 @@ Date: 2026-12-22
   setInterval(() => { if (!document.hidden && (!wb.live || ++ticks % 5 === 0)) sync(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   document.addEventListener('plovane:bars', size);
+  window.PlovaneChat = { addressed: typed => addressed(typed, WHITEBOARD) };  // for whiteboard.js, which sends Atlas's messages
 })();

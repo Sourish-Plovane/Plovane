@@ -277,9 +277,9 @@
   /**
    * Input: kids (object[]), frame (object), inner (object), h (object: whiteboard helpers), edges (Array<[string, string]>)
    * Output: object
-   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; few cards are drawn bigger to fill the room, a section's cards come in balanced rows, and a row too narrow for its cards has its widest section give up columns; at most MAX_CARDS cards in all (quotas), each section grouped down to its quota (h.fit) or shown as its folder alone; returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
-   * Changed by: Claude
-   * Date: 2026-12-22
+   * Processing: The top of the project as sections: the architecture across the top, then the folder sections in as many columns (1-4) as makes the whole closest to the frame's shape (whiteboard.js shapes it like the window's free room), the diagram growing into the height left over, so cards stay readable; few cards are drawn bigger to fill the room, a section's cards come in balanced rows, and a row too narrow for its cards has its widest section give up columns; at most MAX_CARDS cards in all (quotas), each section grouped down to its quota (h.fit) or shown as its folder alone; an empty folder is shown among the loose files; returns the HTML, each card's rect, the section headers (arrows go around them) and the height used.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
    */
   function layout(kids, frame, inner, h, edges) {
     // Sizes in frame units at density 1; a top too tall for the room is drawn denser (scaleTo, below).
@@ -312,7 +312,9 @@
     const filesUnder = b => { const ks = kidsOf(b.id); return ks.length ? ks.flatMap(filesUnder) : b.kind === 'folder' ? [] : [b] }
     const tops = kids.filter(b => !ARCH.has(b.kind))
     const partFolders = base.bottom === 'parts' ? tops.filter(b => b.kind === 'folder' && filesUnder(b).length) : []
-    const loose = base.bottom === 'parts' ? tops.filter(b => b.kind !== 'folder') : rest
+    // A folder with nothing in it yet (just made here) has no part to show: it is drawn among the loose files, or making one looked like nothing happened.
+    const bare = b => b.kind === 'folder' && !h.childrenOf(b.id).length
+    const loose = base.bottom === 'parts' ? tops.filter(b => b.kind !== 'folder' || bare(b)) : rest
     const below = [...(base.bottom === 'parts' ? partFolders : folders).map(f => ({ key: f.id, size: files(f) })), ...(loose.length ? [{ key: '', size: loose.length }] : [])]
     const quota = new Map(quotas(below.map(u => u.size), MAX_CARDS - arch.length).map((q, i) => [below[i].key, q]))
     // The File explorer mirrors the folders: each section shows its folder's own entries, grouped only past MAX_CARDS
@@ -344,7 +346,7 @@
         const cards = spread(f)
         code.push({ id: `section-${f.id}`, title: f.name, sub: h.summaryOf(f) || 'What each part does', cards, more: Math.max(0, filesUnder(f).length - cards.length), parts: true, folder: f })
       }
-      if (loose.length) code.push({ id: 'section-more', title: code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose, quota.get('')), parts: true })
+      if (loose.length) code.push({ id: 'section-more', title: loose.some(bare) ? 'Other files and folders' : code.length ? 'Other files' : 'Files', sub: 'What each part does', cards: fit('', loose, quota.get('')), parts: true })
     }
     // Grouping cannot always come down to a quota (h.fit keeps at least two cards, and some groups stay apart): while the
     // top still holds too many cards, the smallest folder section showing more than one shows its folder alone. The File
@@ -680,6 +682,15 @@
   }
 
   /**
+   * Input: b (object)
+   * Output: string
+   * Processing: The pin on a block the person arranged, the same as on cards inside folders (whiteboard.js pinMark).
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
+  const pinOf = b => (typeof window !== 'undefined' && window.PlovaneWhiteboard?.pinMark?.(b)) || ''
+
+  /**
    * Input: b (object), r (object), h (object)
    * Output: string
    * Processing: A card for one part of the architecture: icon, name, kind and its one-line summary, in type big enough to read at the top level, with its widgets as small signs (widgets.js); a two-line name drops the summary line (sc-two).
@@ -689,7 +700,7 @@
   function archCard(b, r, h) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b), kind = { external: 'outside system', server: 'server', service: 'service', database: 'database', queue: 'queue' }[b.kind] || b.kind
     return `<article class="nest-card ${h.esc(b.kind)}-card arch-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.24, r.w * 0.09)}px">
-      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}</header>
       <small>${h.esc(kind)}${sub && sub !== b.kind ? ` · ${h.esc(sub)}` : ''}</small>${doesHTML(b, h)}</article>`
   }
 
@@ -713,17 +724,17 @@
   /**
    * Input: b (object), r (object), h (object), folder (object | undefined)
    * Output: string
-   * Processing: A card for one file in "what each part does": its name and folder, the sentence that says what it is for, and its language, with overlay marks and widgets.
+   * Processing: A card for one file (or an empty folder) in "what each part does": its name and folder, the sentence that says what it is for, and its language, with overlay marks and widgets.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-24
    */
   function partCard(b, r, h, folder) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b)
     const rel = folder && b.path && folder.path && b.path.startsWith(folder.path + '/') ? b.path.slice(folder.path.length + 1) : (b.path || b.name || '')
     const where = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
-    const does = sub && sub !== b.path && sub !== b.kind ? sub : 'Not described yet.'
+    const does = sub && sub !== b.path && sub !== b.kind ? sub : b.kind === 'folder' ? 'Nothing in it yet.' : 'Not described yet.'
     return `<article class="nest-card ${h.esc(b.kind)}-card part-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.13, r.w * 0.065)}px">
-      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${h.badgeOf(b)}${o.html}${w.html}</header>
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}</header>
       <p class="part-does">${h.esc(does)}</p><small>${h.esc(b.meta?.language || b.kind)}</small></article>`
   }
 
@@ -758,7 +769,7 @@
     const twoLines = kids.length > 0 && wrapsName(name, r.w, fs)
     const inside = kids.length ? `<div class="sc-kids">${kids.slice(0, 6).map(k => `<span>${h.iconOf(k)} ${h.esc(shortName(k))}</span>`).join('')}${kids.length > 6 ? `<span class="more">+${kids.length - 6}</span>` : ''}</div>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
-      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(slashBreaks(where))}</i>` : ''}${h.esc(own)}</span>${h.badgeOf(b)}${o.html}${w.html}${chain ? `<span class="nest-sum">in ${h.esc(slashBreaks(chain.prefix))}</span>` : ''}</header>
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(slashBreaks(where))}</i>` : ''}${h.esc(own)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}${chain ? `<span class="nest-sum">in ${h.esc(slashBreaks(chain.prefix))}</span>` : ''}</header>
       <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${chain ? ` · in ${h.esc(slashBreaks(chain.prefix))}` : sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
   }
 
@@ -867,7 +878,7 @@
     if (kids.length) queueFitLists() // cut long lines to their room once the card is on the page
     const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(line).join('')}</ul>` : ''
     return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
-      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
+      <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${pinOf(b)}${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
   }
 
   // ----------------------------------------------------------------------------- routing -----

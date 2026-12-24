@@ -20,7 +20,8 @@ Date: 2026-12-22
   const $ = (s, root = document) => root.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
-  const op = (name, args = {}) => wb.request('op', { method: 'POST', body: JSON.stringify({ op: name, args }) }).then(d => d.result || {})
+  // quiet: a read nobody asked for (what the panel fills itself in with), so no "Working…" for it.
+  const op = (name, args = {}, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) }).then(d => d.result || {})
 
   const KIND_ICON = { agent: '🤖', service: '⚙️', server: '🖥️', external: '🌐', database: '🗄️', queue: '📬', endpoint: '🔌', folder: '📁', group: '🗂️', file: '📄', function: '🔧', class: '🧩', step: '👣', code: '💻', note: '📝' }
   const LANG_ICON = { python: ['Py', '#9CC8FF'], javascript: ['JS', '#FFF07A'], typescript: ['TS', '#8EC5FF'], css: ['#', '#D3BCFF'], html: ['<>', '#FFB899'], markdown: ['¶', '#E4E4EA'], json: ['{}', '#B8F2C8'], cpp: ['C+', '#A9C7FF'], shell: ['$', '#C8F5A0'], java: ['Jv', '#FFC79A'], kotlin: ['Kt', '#D9C2FF'], swift: ['Sw', '#FFB3A3'], objc: ['M', '#B5D3FF'] }
@@ -75,18 +76,37 @@ Date: 2026-12-22
   /**
    * Input: none
    * Output: void
-   * Processing: Put the API diagram under the toolbar, and the open panel under the overlay bar too when the board shows it, so its chips stay in reach.
+   * Processing: Put the API diagram under the toolbar, and the open panel under the overlay bar too when the board shows it, so its chips stay in reach. The board's controls on the right move left of the open panel (--panel-room); in a board too narrow for that they are hidden until it closes (panel-over, panel-full), and the selection popup goes above it.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-24
    */
+  let trayWatched = null
   function place() {
+    // The tray opening or closing asks for this again, however it was opened.
+    if ($('#block-tray') !== trayWatched) { trayWatched = $('#block-tray'); if (trayWatched) new MutationObserver(place).observe(trayWatched, { attributes: true, attributeFilter: ['class'] }) }
     const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight), bar = $('.ex-bar')
     overlay.style.top = `${top}px`
     // The panel also starts below the view bar (explorer.js .ex-bar) and the docked Atlas invite, which are drawn above
     // it: its title and "Read code" were half under them. The full-width API panel covers them, so it stays at the top.
     const A = area.getBoundingClientRect()
     const below = st.apis ? [] : [...area.querySelectorAll(':scope > .ex-bar, :scope > .vs-invite.vs-docked')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom - A.top)
-    panel.style.top = `${Math.max(top, ...below) + 12}px`
+    const shown = panel.classList.contains('show'), room = A.width - panel.offsetWidth - 12, popup = $('#selection-popup.show'), over = popup && room < popup.offsetWidth + 16
+    // The bar saying where you are, with "Up", stays free of both: they start under it when they would reach it.
+    const where = $('#focus-bar'), W = !st.apis && where?.offsetHeight ? where.getBoundingClientRect() : null
+    if (W && (over || W.right - A.left > room)) below.push(W.bottom - A.top)
+    let from = Math.max(top, ...below) + 12
+    if (shown && over) { Object.assign(popup.style, { top: `${from - viewport.offsetTop}px`, left: '12px' }); from += popup.offsetHeight + 8 }
+    panel.style.top = `${from}px`
+    area.style.setProperty('--panel-room', shown && room >= 230 ? `${panel.offsetWidth + 12}px` : '0px')
+    area.classList.toggle('panel-tight', shown && room < 460)
+    area.classList.toggle('panel-over', shown && room < 230)
+    area.classList.toggle('panel-full', shown && room < 100)
+    // The tray starts at the left edge; it goes when what it shows would reach under the panel.
+    const tray = $('#block-tray'), items = tray?.classList.contains('open') ? tray.querySelector('.tray-items') : null
+    area.classList.remove('panel-tray')
+    if (shown && items && items.getBoundingClientRect().right - A.left > room) area.classList.add('panel-tray')
+    const map = $('#minimap'), T = items?.getBoundingClientRect(), M = map?.getBoundingClientRect()
+    area.classList.toggle('tray-map', !!(shown && T && M?.width && T.right > M.left && T.left < M.right && T.bottom > M.top && T.top < M.bottom))
   }
 
   // --------------------------------------------------------------- Trace ----
@@ -106,7 +126,7 @@ Date: 2026-12-22
 
   async function loadTrace(force) {
     if (st.trace && !force) return
-    try { st.trace = await op('trace.read') } catch (_) { st.trace = null }
+    try { st.trace = await op('trace.read', {}, true) } catch (_) { st.trace = null }
   }
 
   /**
@@ -172,17 +192,24 @@ Date: 2026-12-22
     return `<div class="op-trace-note">${plural(missed, 'line')} didn't run under ${esc(st.trace?.target || 'the last trace')}.</div>`
   }
 
+  /**
+   * Input: testFile (string)
+   * Output: Promise<string>
+   * Processing: Run a test file under coverage and mark the lines that did not run: nothing, or why it could not. One trace at a time.
+   * Changed by: Claude Code
+   * Date: 2026-12-23
+   */
   async function runTrace(testFile) {
-    if (!testFile || st.traceRunning) return
+    if (st.traceRunning) return 'A trace is already running. Wait for it to finish.'
     st.traceRunning = true; wb.toast(`Tracing ${testFile}…`)
     try {
       const r = await op('trace.run', { target: testFile, timeout: 180 })
       await loadTrace(true)
       st.lastTest = testFile; localStorage.setItem('plovane-last-test', testFile)
       wb.toast(`Trace done: ${r.counts?.ran || 0} lines ran, ${r.counts?.missed || 0} not reached.`)
-      if (st.open && !st.open.startsWith('ep:')) render(st.open)
-    } catch (e) { wb.toast(e.message, true) }
-    finally { st.traceRunning = false }
+      return ''
+    } catch (e) { return e.message }
+    finally { st.traceRunning = false; if (st.open && !st.open.startsWith('ep:')) render(st.open) }
   }
 
   // ----------------------------------------------------------- Risk scan -----
@@ -193,7 +220,7 @@ Date: 2026-12-22
   async function scan(target) {
     st.scanError = ''
     try {
-      const r = await op('security.scan', target ? { target } : {})
+      const r = await op('security.scan', target ? { target } : {}, true)
       if (target) {
         st.scanned.add(target)
         for (const p of Object.keys(st.risks)) if (p === target || p.startsWith(target + '/')) delete st.risks[p]
@@ -212,8 +239,11 @@ Date: 2026-12-22
 
   // ---------------------------------------------------------- Open panel -----
 
-  function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null; $('#selection-popup')?.classList.remove('show') }
-  function show() { place(); panel.classList.add('show'); overlay.classList.add('with-panel'); if (st.scanErrorAt !== scanTarget()) st.scanError = ''; if (!st.scan && !st.scanError) { const t = scanTarget(); if (!t) scan(); else if (!st.scanned.has(t)) scan(t) } loadTrace() }
+  // Say that the panel came, went or finished sliding: it, the board's controls and the agents (agent-studio.js) make room for each other.
+  const moved = () => document.dispatchEvent(new CustomEvent('plovane:bars'))
+  panel.addEventListener('transitionend', e => { if (e.target === panel && e.propertyName === 'transform') moved() })
+  function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null; $('#selection-popup')?.classList.remove('show'); moved() }
+  function show() { panel.classList.add('show'); overlay.classList.add('with-panel'); moved(); if (st.scanErrorAt !== scanTarget()) st.scanError = ''; if (!st.scan && !st.scanError) { const t = scanTarget(); if (!t) scan(); else if (!st.scanned.has(t)) scan(t) } loadTrace() }
 
   /**
    * Input: id (block id or null)
@@ -294,7 +324,7 @@ Date: 2026-12-22
         <div class="op-actions">${readPath ? `<button data-code-read="${esc(readPath)}"${readLine ? ` data-code-line="${readLine}"` : ''} title="Read the code, with imports folded and long functions in labelled blocks">&lt;/&gt; Read code</button>` : ''}<button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
         <p class="op-about${about ? '' : ' loading'}" id="op-about">${esc(about || (isFile ? 'Reading what this file does…' : `${kind[0].toUpperCase()}${kind.slice(1)} on your whiteboard.`))}</p>
-        ${isFile ? `<button class="op-fix-btn" data-op-explain="${esc(id)}" ${st.explaining === b.path ? 'disabled' : ''}>${st.explaining === b.path ? 'Asking the AI…' : '✦ Explain with AI'}</button>` : ''}
+        ${isFile ? `<button class="op-fix-btn" data-op-explain="${esc(id)}" ${st.explaining === b.path ? 'disabled' : ''}>${st.explaining === b.path ? 'Asking the AI…' : '✦ Explain with AI'}</button>${st.unexplained?.[b.path] ? `<div class="op-note" role="status">${esc(st.unexplained[b.path].why)}${st.unexplained[b.path].key ? ` <button class="op-fix-btn" data-action="connections">${esc(st.unexplained[b.path].key)}</button>` : ''}</div>` : ''}` : ''}
         ${b.meta?.pinned?.length ? `<div class="op-pin">📌 You set its ${esc(b.meta.pinned.map(f => PIN_NAME[f] || f).filter((f, i, a) => a.indexOf(f) === i).join(', '))}, so the whiteboard AI leaves that alone. <button class="op-fix-btn" data-op-unpin="${esc(id)}">Unpin</button></div>` : ''}
         <div class="op-sec"><h4>Connections</h4>
           <div class="op-label">Uses (${new Set(uses).size})</div>${chips(uses)}
@@ -340,7 +370,7 @@ Date: 2026-12-22
 
   async function loadAbout(b) {
     if (b.meta?.summary || st.explain[b.path] !== undefined) return
-    try { st.explain[b.path] = String((await op('code.explain', { target: b.path, ai: false })).explanation || '').split('\n')[0] }
+    try { st.explain[b.path] = String((await op('code.explain', { target: b.path, ai: false }, true)).explanation || '').split('\n')[0] }
     catch (_) { st.explain[b.path] = '' }
     const el = $('#op-about'); if (el && st.open === b.id) { el.textContent = st.explain[b.path] || 'No description yet.'; el.classList.remove('loading') }
   }
@@ -348,15 +378,28 @@ Date: 2026-12-22
   /**
    * Input: id (string)
    * Output: Promise<void>
-   * Processing: Ask the AI what a file does, only when the person presses the button.
+   * Processing: Ask the AI what a file does, only when the person presses the button. When the AI cannot be asked the server answers from the code's structure instead: the description then stays, and the panel says why in the server's words (r.reason, r.why), offering the key only when the key is the trouble. A server that gives no reason is judged by whether a key is saved.
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-24
    */
   async function explain(id) {
     const b = blocks()[id]; if (!b?.path || st.explaining) return
-    st.explaining = b.path; render(id)
-    try { (st.asked ||= {})[b.path] = String((await op('code.explain', { target: b.path })).explanation || '').trim() }
-    catch (e) { wb.toast(e.message, true) }
+    st.explaining = b.path; delete (st.unexplained ||= {})[b.path]; render(id)
+    try {
+      const r = await op('code.explain', { target: b.path }), text = String(r.explanation || '').trim()
+      if (r.source === 'structure') {
+        if (!r.reason && !wb.providers.length) await wb.loadProviders()
+        const keyed = r.reason ? r.reason !== 'no_key' : wb.providers.some(p => p.configured)
+        const kept = `The description above is ${st.asked?.[b.path] ? 'the AI’s earlier answer' : 'the free one'}.`
+        st.unexplained[b.path] = r.reason && keyed
+          ? { why: `${wb.sentenceCase(String(r.why || 'The AI did not answer')).replace(/[.\s]+$/, '')}. ${kept}`, key: ['refused', 'limit'].includes(r.reason) ? 'Check the key…' : '' }
+          : keyed
+          ? { why: `The AI did not answer: the saved key may be refused or used up, or the service busy. ${kept} Try again in a moment.`, key: 'Check the key…' }
+          : { why: `The AI could not be asked: there is no AI key yet. ${kept}`, key: 'Add a key…' }
+      }
+      else if (text) (st.asked ||= {})[b.path] = text
+      else st.unexplained[b.path] = { why: 'The AI sent back an empty answer. Try again.' }
+    } catch (e) { st.unexplained[b.path] = { why: e.message, key: e.code === 'LLM_UNAVAILABLE' ? 'Add a key…' : '' } }
     st.explaining = null
     if (st.open === id) render(id)
   }
@@ -364,20 +407,20 @@ Date: 2026-12-22
   async function loadLines(b, line) {
     let rows = st.lines[b.path]
     if (!rows) {
-      try { rows = st.lines[b.path] = (await op('code.translate', { file: b.path })).lines || [] }
+      try { rows = st.lines[b.path] = (await op('code.translate', { file: b.path }, true)).lines || [] }
       catch (e) { const el = $('#op-reader'); if (el && st.open === b.id) el.innerHTML = `<li><span class="en">${esc(e.message)}</span></li>`; return }
     }
     const el = $('#op-reader'); if (!el || st.open !== b.id) return
     const risky = {}
     for (const w of st.risks[b.path] || []) (risky[w.line] ||= []).push(w)
-    const shown = rows.slice(0, 1500), lang = b.meta?.language || ''
+    const shown = rows.slice(0, 1500), lang = window.PlovaneCodeBlocks?.colourOf(b.path) || 'text', state = { block: false, triple: null }
     const trace = traceFor(b.path)
     el.innerHTML = shown.map(r => {
       const w = risky[r.line], sev = w ? (w.some(x => x.severity === 'high') ? 'high' : w[0].severity) : ''
       const miss = trace && trace.missed.has(r.line) && !w
       const cls = w ? `risky ${sev}` : miss ? 'missed' : ''
       const en = ['continues', 'blank'].includes(r.source) || !r.english ? '' : r.english
-      return `<li data-line="${r.line}" class="${cls}">${en ? `<span class="en">${esc(en)}</span>` : ''}<span class="n">${r.line}</span><code>${paint(r.code, lang)}</code>${w ? `<span class="why">⚠ ${w.map(x => esc(x.why)).join(' · ')}</span>` : miss ? `<span class="miss">never ran under the last trace</span>` : ''}</li>`
+      return `<li data-line="${r.line}" class="${cls}">${en ? `<span class="en">${esc(en)}</span>` : ''}<span class="n">${r.line}</span><code>${paint(r.code, lang, state)}</code>${w ? `<span class="why">⚠ ${w.map(x => esc(x.why)).join(' · ')}</span>` : miss ? `<span class="miss">never ran under the last trace</span>` : ''}</li>`
     }).join('') + (rows.length > shown.length ? `<li><span class="en">…${rows.length - shown.length} more lines</span></li>` : '')
     if (line) jump(line)
   }
@@ -390,18 +433,22 @@ Date: 2026-12-22
     li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash')
   }
 
-  const KEYWORDS = 'def|class|return|if|elif|else|for|while|import|from|as|with|try|except|finally|raise|async|await|function|const|let|var|new|export|default|in|not|and|or|is|None|True|False|null|undefined|true|false|this|self|lambda|yield|pass|break|continue|switch|case|interface|type|extends'
-  function paint(code, lang) {
-    code = String(code || '')
-    const hash = ['python', 'shell', 'yaml', 'ruby', 'toml'].includes(lang)
-    const re = new RegExp(`("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|(${hash ? '#' : '\\/\\/'}.*$)|\\b(${KEYWORDS})\\b|\\b(\\d+(?:\\.\\d+)?)\\b`, 'g')
-    let out = '', last = 0
-    for (const m of code.matchAll(re)) {
-      out += esc(code.slice(last, m.index))
-      out += `<span class="${m[1] ? 'op-ts' : m[2] ? 'op-tc' : m[3] ? 'op-tk' : 'op-tn'}">${esc(m[0])}</span>`
-      last = m.index + m[0].length
-    }
-    return out + esc(code.slice(last))
+  const KEYWORDS = new Set('def class return if elif else for while import from as with try except finally raise async await function const let var new export default in not and or is None True False null undefined true false this self lambda yield pass break continue switch case interface type extends'.split(' '))
+  const INK = { cm: 'op-tc', str: 'op-ts', num: 'op-tn', kw: 'op-tk' }
+
+  /**
+   * Input: code (string: one line), lang (string: from code-blocks.js colourOf), state ({ block, triple }, carried to the next line)
+   * Output: string
+   * Processing: The line as coloured HTML, read by the same scanner as the code reader, so a docstring or comment over several lines is one colour.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function paint(code, lang, state) {
+    const scan = window.PlovaneCodeBlocks?.scanLine, line = String(code || '')
+    if (!scan) return esc(line)
+    let out = ''
+    scan(line, lang, state, (cls, text) => { const ink = INK[cls] || (cls && lang !== 'text' && KEYWORDS.has(text) ? INK.kw : ''); out += ink ? `<span class="${ink}">${esc(text)}</span>` : esc(text) })
+    return out
   }
 
   // -------------------------------------------------------- API diagram -----
@@ -505,6 +552,7 @@ Date: 2026-12-22
 
   function setApis(on) {
     st.apis = on
+    if (on && window.PlovaneWorkbench?.shown) window.PlovaneWorkbench.show(false) // the diagram and an open file each fill the board
     toggle.classList.toggle('on', on)
     place()
     overlay.hidden = !on
@@ -534,24 +582,18 @@ Date: 2026-12-22
     if (d.opOpen) return focusOn(d.opOpen, Number(d.opLine) || 0)
     if (d.opTrace !== undefined) {
       const guess = st.lastTest || guessTestFor(st.open) || 'tests/'
-      const ans = await wb.askText('Trace a test', { label: 'Test file to run under coverage.py', value: guess, ok: 'Run' })
-      if (ans) runTrace(ans)
+      await wb.askText('Trace a test', { label: 'Test file to run under coverage.py', value: guess, ok: 'Run', leavable: true, run: runTrace })
       return
     }
     if (d.opRescan !== undefined) { st.scanError = ''; if (st.open) render(st.open); return scan(scanTarget()) }
     if (d.opExplain) return explain(d.opExplain)
     if (d.opUnpin) { if (await wb.runCommand(`/unpin ${wb.quoteArg(d.opUnpin)}`) && st.open === d.opUnpin) render(d.opUnpin); return }
     if (d.opFix) { e.stopPropagation(); return loadFix(d.opFix, d.opFixKind) }
-    if (d.opFixInsert) { e.stopPropagation(); return insertFix(d.opFixEntry, d.opFixInto) }
-    if (d.ovCommand) { try { await wb.request('command', { method: 'POST', body: JSON.stringify({ command: d.ovCommand }) }); await wb.refresh(); renderApis(); wb.toast('Done.') } catch (err) { wb.toast(err.message, true) } }
+    if (d.opFixInsert) { e.stopPropagation(); return wb.once(`insert ${d.opFixEntry} ${d.opFixInto}`, () => insertFix(d.opFixEntry, d.opFixInto), () => [t]) }
+    if (d.ovCommand) { try { await wb.once(`command ${d.ovCommand}`, async () => { await wb.request('command', { method: 'POST', body: JSON.stringify({ command: d.ovCommand }) }); await wb.refresh(); renderApis(); wb.toast('Done.') }, () => [t]) } catch (err) { wb.toast(err.message, true) } }
   })
 
-  // Esc closes the panel first, then the API diagram; only then does it go up a zoom level.
-  window.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || wb.layerOpen()) return // whatever is on top closes first
-    if (panel.classList.contains('show')) { e.stopImmediatePropagation(); e.preventDefault(); hide() }
-    else if (st.apis) { e.stopImmediatePropagation(); e.preventDefault(); setApis(false) }
-  }, true)
+  // Esc and Back close this panel and the API diagram through whiteboard.js closeTop, the one opened last first.
 
   // The code reader and this panel (#3): "Read code" here opens the reader over the panel, and Esc (code-view.js) closes
   // only the reader; the panel is then shown again with focus on its "Read code" button, so the next Esc closes it.
@@ -579,6 +621,7 @@ Date: 2026-12-22
     if (st.open && !panel.matches(':hover')) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : blocks()[st.open] && render(st.open)
   }, 1500)
   window.addEventListener('resize', place)
+  new ResizeObserver(place).observe(area) // the side bar or the chat beside the board changes its width
   document.addEventListener('plovane:bars', place) // the overlay bar or the file tabs came, went or wrapped
 
   place()

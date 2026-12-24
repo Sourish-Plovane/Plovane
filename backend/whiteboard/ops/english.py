@@ -393,22 +393,24 @@ def record_compile(ctx: Context, target: str, proposed: dict[str, str], kind: st
             "the tests fail with this change; edit the steps and compile again"}
 
 
-# Input: ctx (Context), direction (str), target (str), preview (Any)
+# Input: ctx (Context), direction (str), target (str), preview (Any), discard (Any)
 # Output: dict[str, Any]
-# Processing: Compile changed steps to code (as a reviewable diff), or code to steps.
-# Changed by: Sourish
-# Date: 2026-10-22
+# Processing: Compile changed steps to code (as a reviewable diff), or code to steps; with discard, steps edited since are dropped for the code's own.
+# Changed by: Claude Code
+# Date: 2026-12-24
 @operation("compile", command="/compile",
            confirm=lambda args: not flag(args.get("preview", True)))
-def compile_(ctx: Context, direction: str, target: str, preview: Any = True) -> dict[str, Any]:
+def compile_(ctx: Context, direction: str, target: str, preview: Any = True, discard: Any = False) -> dict[str, Any]:
     """Compiles changed blocks to code (or code to blocks), shows a diff, and runs affected tests."""
     path = target.strip("/")
     if direction == "code-to-blocks":
         detail = next((b.meta.get("detail") for b in ctx.board.blocks.values()
                        if b.kind == "step" and b.meta.get("file") == path), 2)
-        return ctx.execute("file.blocks", {"file": path, "detail": detail})
+        return ctx.execute("file.blocks", {"file": path, "detail": detail, "discard": discard})
     if direction != "blocks-to-code":
         raise OpError("INVALID_ARGS", "direction is blocks-to-code or code-to-blocks")
+    if flag(discard):
+        raise OpError("INVALID_ARGS", "--discard drops the edited steps, so it goes with code-to-blocks only")
     ctx.require(path)
     changed = sorted((b for b in ctx.board.blocks.values()
                       if b.kind == "step" and b.meta.get("file") == path and b.meta.get("changed")),

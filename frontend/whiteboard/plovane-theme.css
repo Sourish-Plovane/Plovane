@@ -21,7 +21,8 @@ body[data-theme="plovane"] .ex-bar,
 body[data-theme="plovane"] .ex-menu,
 body[data-theme="plovane"] .dock-chat,
 body[data-theme="plovane"] .dc-menu,
-body[data-theme="plovane"] .block-tray {
+body[data-theme="plovane"] .block-tray .tray-items,
+body[data-theme="plovane"] .block-tray .tray-toggle {
     background:var(--pv-card);
     border-color:var(--pv-edge);
     color:#2b2620;
