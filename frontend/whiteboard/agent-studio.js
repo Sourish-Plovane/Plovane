@@ -103,7 +103,7 @@
   }
   const pathOf = b => b ? (b.path || b.meta?.file || '') : ''
   const grantsSummary = a => {
-    const g = a.grants || []
+    const g = [...(a.grants || []), ...(a.regions || []).map(r => ({ path: `area ${r.area.join(',')}`, mode: r.mode }))]
     if (!g.length) return 'No access yet'
     return g.map(x => `${x.path === '.' ? 'Whole project' : x.path} · ${x.mode === 'read-write' ? 'can edit' : x.mode === 'read' ? 'can read' : 'blocked'}`).join(', ')
   }
@@ -177,16 +177,31 @@
     followDrag(move, up)
   })
 
-  function drop(kind, x, y) {
+  // Enter, Space or a screen reader press a button with no pointer (detail 0): the same as a click with the mouse, in the middle of the board.
+  palette.addEventListener('click', e => {
+    const item = e.target.closest('.sp-item')
+    if (!item || e.detail !== 0) return
+    const v = viewport.getBoundingClientRect()
+    drop(item.dataset.kind, v.left + v.width / 2, v.top + v.height / 2, item)
+  })
+
+  /**
+   * Input: kind (string), x (number), y (number), back (HTMLElement | null: the button pressed from the keyboard)
+   * Output: void
+   * Processing: Open what adds this kind at that place: the new agent's sheet, or a name box, which gives the keyboard back to the button when it closes.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function drop(kind, x, y, back = null) {
     const v = viewport.getBoundingClientRect()
     const place = [Math.min(.92, Math.max(.02, (x - v.left) / v.width)), Math.min(.9, Math.max(.04, (y - v.top) / v.height))]
     if (kind === 'agent') return newAgent(place)
-    namePopover(kind, x - v.left, y - v.top)
+    namePopover(kind, x - v.left, y - v.top, back)
   }
 
   // A small name box where something was dropped; Enter creates it inside the block you are looking at. A name the server
-  // refuses stays in the box with the reason, and it is sent once however often Enter is pressed.
-  function namePopover(kind, x, y) {
+  // refuses stays in the box with the reason, and it is sent once however often Enter is pressed. An API key is not sent.
+  function namePopover(kind, x, y, back = null) {
     $('.sp-name')?.remove()
     const spec = ITEMS.find(i => i.kind === kind)
     const box = document.createElement('form')
@@ -200,14 +215,19 @@
     const input = $('input', box), why = $('.sp-name-why', box)
     let sending = false
     input.focus()
-    const close = () => { if (!sending) box.remove() }
+    const close = () => {
+      if (sending) return
+      const typing = box.contains(document.activeElement)
+      box.remove()
+      if (typing) back?.focus()
+    }
     input.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close() } })
     input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close() }, 150))
     box.addEventListener('submit', async e => {
       e.preventDefault()
       const name = input.value.trim()
       if (sending) return
-      if (!name) return close()
+      if (!name || window.PlovaneSecretBox?.takeFrom?.(input)) return close()
       const focus = blockById(wb.realBlock(wb.focus))
       const folder = focus && ['folder', 'service', 'server'].includes(focus.kind) && focus.path ? focus.path.replace(/\/$/, '') : ''
       const inside = focus && ['folder', 'group', 'service', 'server'].includes(focus.kind) ? ` --inside ${quote(focus.id)}` : ''
@@ -215,7 +235,7 @@
         : kind === 'file' ? `/file create ${quote(folder ? `${folder}/${name}` : name, !folder)}`
           : `/block add ${kind} ${quote(name)}${inside}`
       sending = input.readOnly = true
-      const refused = await wb.commandProblem(text)
+      const refused = await wb.commandProblem(text, ['folder', 'file'].includes(kind) ? null : { op: 'block.add', args: { kind, name, ...(inside ? { inside: focus.id } : {}) } })
       sending = input.readOnly = false
       if (!refused) return close()
       why.textContent = refused
@@ -248,13 +268,13 @@
 
   function renderBubbles() {
     const list = agents(), busy = workingNow()
-    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.instructions && 1, connectionOf(a), busy.has(a.name)])) + selected
+    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.regions, a.instructions && 1, connectionOf(a), busy.has(a.name)])) + selected
     if (key === lastKey) return fitBubbles()
     lastKey = key
     layer.innerHTML = list.map((a, i) => {
       const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
       const conn = connectionOf(a), via = conn.text
-      const reach = (a.grants || []).length
+      const reach = (a.grants || []).length + (a.regions || []).length
       return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}${busy.has(a.name) ? ' working' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
@@ -329,9 +349,23 @@
       s.b.classList.toggle('flip', right.meets && !left.meets && left.fits || !right.fits && !(left.meets && !right.meets && s.at.x + s.home.w + wide <= v.width))
     }
   }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Hide the tool palette while the board is so low (the CLI open in a small window, the "Not connected" line) that it would lie over a button of the bars at the top.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function fitPalette() {
+    const p = palette.getBoundingClientRect(), over = $$('.canvas-toolbar button, .ex-bar button, #focus-bar button').some(b => {
+      const r = b.getBoundingClientRect()
+      return r.width > 1 && r.height > 1 && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top
+    })
+    palette.classList.toggle('no-room', over)
+  }
   // Re-fit when the board resizes or a bar it avoids appears, hides or changes size.
   let fitQueued = false
-  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBubbles() }) } }
+  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitPalette(); fitBubbles() }) } }
   const fitWatch = new ResizeObserver(fitSoon), watched = new WeakSet()
   fitWatch.observe(viewport)
   fitWatch.observe(layer)  // it shows again after a file's code, where it is hidden
@@ -486,9 +520,48 @@
   document.body.append(sheet)
   sheet.setAttribute('role', 'dialog')
   sheet.setAttribute('aria-modal', 'true')
+  const LONG_WAIT = 15000 // as whiteboard.js askText
   let returnTo = null // what had focus before the sheet opened
-  const openSheet = () => { if (sheet.hidden) returnTo = document.activeElement; sheet.hidden = false }
-  const closeSheet = () => { sheet.hidden = true; sheet.innerHTML = ''; if (returnTo?.isConnected) returnTo.focus(); returnTo = null }
+  let opening = 0 // goes up with every sheet asked for or closed: work that ends later sees whether its own sheet is still there
+  let held = false // adding or saving: closing the sheet would look like it stopped that
+  let unsaved = null // the open sheet's own check for changes that closing it would lose; null when it has none
+  const openSheet = () => { if (sheet.hidden) returnTo = document.activeElement; held = working.on = false; unsaved = null; clearTimeout(working.long); sheet.hidden = false }
+  const closeSheet = () => { opening++; held = working.on = false; unsaved = null; clearTimeout(working.long); sheet.hidden = true; sheet.innerHTML = ''; if (returnTo?.isConnected) returnTo.focus(); returnTo = null }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Cancel, ×, Escape, Back and a click beside the sheet: close it, after a question when changes in it would be lost. It stays while it adds or saves; closed after a long wait the save carries on, so nothing is asked.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  async function leaveSheet() {
+    if (held) return
+    const turn = opening
+    if (!working.on && unsaved?.() && !await wb.askConfirm('Discard your unsaved changes?', 'The changes in this sheet are not saved.', { ok: 'Discard changes', cancel: 'Keep editing' })) return
+    if (turn === opening) closeSheet()
+  }
+
+  /**
+   * Input: on (boolean)
+   * Output: void
+   * Processing: While the open sheet adds or saves, nothing in it can be changed, it says it can't be stopped, and it stays open, as the app's other dialogs do. After LONG_WAIT ms it can be closed and the work carries on.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function working(on) {
+    clearTimeout(working.long)
+    held = working.on = on
+    const form = $('form', sheet)
+    if (!form) return
+    const footer = $('footer', form), cancel = $('.ss-ghost', footer), note = $('.ss-working', footer)
+    if (on) working.from = document.activeElement
+    for (const part of form.children) if (part !== footer) part.inert = on
+    $('.ss-primary', footer).disabled = cancel.disabled = on
+    cancel.textContent = 'Cancel'
+    note.textContent = on ? 'Working… this can’t be stopped.' : ''
+    if (on) working.long = setTimeout(() => { held = false; cancel.disabled = false; cancel.textContent = 'Close'; note.textContent = 'Still working. You can close this; it carries on.' }, LONG_WAIT)
+    else if (working.from?.isConnected && !form.contains(document.activeElement)) working.from.focus()
+  }
   // Tab stays inside the open sheet.
   document.addEventListener('keydown', e => {
     if (e.key !== 'Tab' || sheet.hidden || document.querySelector('dialog[open]')) return
@@ -497,7 +570,7 @@
     const first = stops[0], last = stops[stops.length - 1], at = document.activeElement
     if (!sheet.contains(at) || (e.shiftKey ? at === first : at === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus() }
   })
-  sheet.addEventListener('pointerdown', e => { if (e.target === sheet) closeSheet() })
+  sheet.addEventListener('pointerdown', e => { if (e.target === sheet) leaveSheet() })
 
   let providerCache = null
   async function providers() {
@@ -508,13 +581,14 @@
   /**
    * Input: from ([number, number] | {name (string), place ([number, number])} | null)
    * Output: Promise<void>
-   * Processing: The add-agent sheet: name, then the provider and key Plovane's AI runs it with. It opens with the name asked for, if any, and puts the agent where it was dropped, if it was.
+   * Processing: The add-agent sheet: name, then the provider and key Plovane's AI runs it with. It opens with the name asked for, if any, and puts the agent where it was dropped, if it was. Adding can't be cancelled half way; a sheet closed after a long wait doesn't come back. An API key typed as the name is not sent.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-25
    */
   async function newAgent(from = null) {
-    const { name: wanted = '', place = null } = Array.isArray(from) ? { place: from } : from || {}
+    const { name: wanted = '', place = null } = Array.isArray(from) ? { place: from } : from || {}, turn = ++opening
     const list = await providers()
+    if (turn !== opening) return
     const used = new Set(agents().map(a => a.name))
     let n = 1
     while (used.has(`agent-${n}`)) n++
@@ -532,7 +606,7 @@
           placeholder="${p.configured ? 'Saved on this Mac. Paste a new key to replace it.' : 'Paste your key'}">
           <small>Kept in ~/.plovane/keys.json on this computer, readable only by you. Never shown again.</small></label>
         ${state.added ? `<p class="ss-warn" role="alert">${esc(state.added)} was added, but its setup did not finish. Fix the problem and press Finish setup.</p>` : state.keyless ? `<p class="ss-warn" role="alert">There is no ${esc(providerLabel(state.provider))} key yet, so ${esc(state.name)} can't answer. Paste one above, or add the agent now and the key later.</p>` : ''}
-        <footer><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">${state.added ? 'Finish setup' : state.keyless ? 'Add without a key' : 'Add agent'}</button></footer>
+        <footer><p class="ss-working" role="status"></p><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">${state.added ? 'Finish setup' : state.keyless ? 'Add without a key' : 'Add agent'}</button></footer>
       </form>`
       $('input[name=name]', sheet).focus()
     }
@@ -540,7 +614,7 @@
     sheet.onclick = e => {
       const t = e.target.closest('button')
       if (!t) return
-      if (t.dataset.ss === 'close') return closeSheet()
+      if (t.dataset.ss === 'close') return leaveSheet()
       const nameInput = $('input[name=name]', sheet)
       if (nameInput) state.name = nameInput.value
       if (t.dataset.provider) { state.provider = t.dataset.provider; state.keyless = false; draw() }
@@ -548,58 +622,147 @@
     sheet.onsubmit = async e => {
       e.preventDefault()
       const form = e.target, name = form.name.value.trim().replace(/\s+/g, '-')
+      if (window.PlovaneSecretBox?.refuseKey?.(name)) return
       if (!/^[A-Za-z0-9][\w-]{0,39}$/.test(name)) { wb.toast('Use letters, numbers and dashes for the name.', true); return }
       if (/^(atlas|whiteboard|plovane|all|user)$/i.test(name)) { wb.toast(`${name} is a name Plovane uses itself (Atlas answers to it), so an agent can't have it. Choose another one.`, true); return }
       if (!state.added && used.has(name)) { wb.toast(`There is already an agent called ${name}.`, true); return }
-      const key = form.key?.value.trim(), submit = $('.ss-primary', form)
+      const key = form.key?.value.trim()
       if (!key && !state.keyless && !list.find(p => p.provider === state.provider)?.configured) { Object.assign(state, { name, keyless: true }); draw(); $('input[name=key]', sheet).focus(); return }
-      submit.disabled = true
+      working(true)
       try {
         if (!state.added) { await command(`/agent add ${quote(name)}`); Object.assign(state, { name, added: name }) }
         if (key) await wb.request(`providers/${state.provider}/key`, { method: 'POST', body: JSON.stringify({ key }) })
         await op('agent.configure', { agent: name, connection: 'api', provider: state.provider, ...(state.place ? { place: state.place } : {}) })
         if (key) wb.loadProviders()
         await wb.refresh()
-        selected = name
         lastKey = ''
-        permissions(name, { created: true })
+        if (turn !== opening) { renderBubbles(); wb.toast(`${name} was added.`); return }
+        selected = name
+        await permissions(name, { created: true })
       } catch (err) {
         wb.toast(err.message, true)
-        if (!state.added) { submit.disabled = false; return }
+        if (state.added) wb.refresh()
+        if (!state.added || turn !== opening) return
         draw() // the agent exists now: keep the sheet open to finish it
         $('input[name=key]', sheet).value = key || ''
-        wb.refresh()
-      }
+      } finally { if (turn === opening) working(false) }
     }
   }
 
   // -- Permissions: instructions, files and folders, who can approve access --------------------
   const EXAMPLES = ['Only change files I gave you edit access to.', 'Ask before deleting anything.', 'Write a test for every change.', 'Follow the style already in the file.']
-  let fileCache = null
+  let fileCache = [] // the last list read, for when a new one can't be
+  /**
+   * Input: none
+   * Output: Promise<{path (string), folder (boolean)}[]>
+   * Processing: The project's folders and files as they are now; when they can't be read, says why and gives the last ones read.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function folderOptions() {
-    if (!fileCache) {
-      try { fileCache = ((await op('file.list', {})).result || {}).files?.map(f => f.path) || [] } catch { fileCache = [] }
-    }
+    try { fileCache = ((await op('file.list', {})).result || {}).files?.map(f => f.path) || [] } catch (err) { wb.toast(err.message, true) }
     const folders = new Set()
     fileCache.forEach(p => { const parts = p.split('/'); for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join('/')) })
     return [...[...folders].sort().map(p => ({ path: p, folder: true })), ...fileCache.map(p => ({ path: p, folder: false }))]
   }
 
+  const bare = g => String(g.path).replace(/^\/+|\/+$/g, '')
+  /**
+   * Input: grants ({path (string), mode (string)}[] | undefined: an agent's, as the server has them)
+   * Output: Map<string, string> (path: mode)
+   * Processing: One row per folder or file, meaning what the server takes them to mean (Context.access in engine.py): slashes around a path don't count, "" is the whole project like "." but gives way to it, and the first of two for one path wins.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function accessRows(grants) {
+    const rows = new Map(), all = (grants || []).map(g => ({ path: bare(g), mode: g.mode }))
+    for (const g of [...all.filter(g => g.path), ...all.filter(g => !g.path)]) if (!rows.has(g.path || '.')) rows.set(g.path || '.', g.mode)
+    return rows
+  }
+  // The server lets the first of two paths of one length win, and "." is as long as a one-letter name: Save sends the whole
+  // project after such a row, and the sheet shows it before, so the order shown is the same after a Save.
+  const oneLetter = g => { const path = bare(g); return path !== '.' && [...path].length === 1 }
+  const wholeProject = (grants, first) => !grants.some(oneLetter) ? [...grants]
+    : [...grants].sort((a, b) => first ? (b.path === '.') - (a.path === '.') : (a.path === '.') - (b.path === '.'))
+  const listed = rows => wholeProject([...rows].map(([path, mode]) => ({ path, mode })), true)
+  const sameAccess = (a, b) => a.size === b.size && [...a].every(([path, mode]) => b.get(path) === mode)
+  /**
+   * Input: opened, wanted, now (Map<string, string>: the rows when the sheet opened, as the person left them, and on the server)
+   * Output: Map<string, string>
+   * Processing: The person's changes on top of what is on the server now; equal to wanted unless someone else changed a row the person didn't. Used for the access rows, and for the approvers (their name in small letters: their name).
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function mergeAccess(opened, wanted, now) {
+    const rows = new Map()
+    for (const path of new Set([...wanted.keys(), ...now.keys()])) {
+      const mode = (wanted.get(path) !== opened.get(path) ? wanted : now).get(path)
+      if (mode) rows.set(path, mode)
+    }
+    return rows
+  }
+
+  /**
+   * Input: opened, wanted, now (string: the instructions when the sheet opened, as the person left them, and on the server)
+   * Output: string
+   * Processing: The person's instructions with what someone else changed in them meanwhile. Where both changed the same lines, both versions stay, the person's first.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function mergeInstructions(opened, wanted, now) {
+    if (now === opened || now === wanted) return wanted
+    if (wanted === opened) return now
+    const both = window.PlovaneMemoryMerge.mergeTexts(opened, wanted, now)
+    return [both.text, ...both.clashes.filter(line => now.split('\n').includes(line))].join('\n').trim()
+  }
+  const people = names => new Map(names.map(p => [p.toLowerCase(), p]))
+  /**
+   * Input: agent (object: as the server has it)
+   * Output: {instructions (string), access (Map<string, string>), approvers (Map<string, string>)}
+   * Processing: What the permissions sheet changes, in the form it compares.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  const settingsOf = agent => ({ instructions: (agent.instructions || '').trim(), access: accessRows(agent.grants), approvers: people(agent.approvers || []) })
+  const sameSettings = (a, b) => a.instructions === b.instructions && sameAccess(a.access, b.access) && sameAccess(a.approvers, b.approvers)
+
+  /**
+   * Input: name (string), options ({created (boolean): the agent was just added})
+   * Output: Promise<void>
+   * Processing: The sheet for what an agent is told, may touch, and who can give it access. Save makes the server's access exactly the rows shown, in one step that one undo takes back. If the instructions, the access or the approvers were changed somewhere else meanwhile, it saves nothing and shows both changes first. Access by area on the board is shown, and stays as it is. With an API key in the text it saves nothing and says so. Closing it with unsaved changes asks first.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function permissions(name, { created = false } = {}) {
     const a = board().agents?.[name]
     if (!a) return
+    const turn = ++opening
+    let opened = settingsOf(a), sent = null, areas = a.regions || []
     const draft = {
       instructions: a.instructions || '',
-      grants: (a.grants || []).map(g => ({ path: g.path, mode: g.mode })),
+      grants: listed(opened.access),
       approvers: [...(a.approvers || [])],
       who: (a.approvers || []).length ? 'team' : 'me',
-      picking: false, query: '',
+      picking: false, query: '', person: '',
     }
     const options = await folderOptions()
+    if (turn !== opening) return
     openSheet()
+    // What Save would write, in the form settingsOf gives.
+    const wantedNow = () => ({ instructions: draft.instructions.trim(), access: new Map(draft.grants.map(g => [g.path, g.mode])), approvers: people(draft.who === 'team' ? draft.approvers : []) })
+    unsaved = () => { keep(); return !sameSettings(wantedNow(), opened) || draft.who === 'team' && !!draft.person.trim() }
     const via = connectionOf(a, true).text
+    // What the search finds, the best match first: that very path, then that very name, then the rest.
+    const found = () => {
+      const q = draft.query.trim().toLowerCase(), rank = o => { const path = o.path.toLowerCase(); return path === q ? 0 : path.endsWith(`/${q}`) ? 1 : 2 }
+      return q ? options.filter(o => o.path.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b)) : options
+    }
+    const pick = path => {
+      if (!draft.grants.some(g => g.path === path)) draft.grants = wholeProject([...draft.grants, { path, mode: 'read' }], true)
+      draft.picking = false; draft.query = ''; draw('[data-ss="pick"]')
+    }
     const draw = (focusSel) => {
-      const matches = options.filter(o => !draft.query || o.path.toLowerCase().includes(draft.query.toLowerCase())).slice(0, 40)
+      const matches = found().slice(0, 40)
       sheet.innerHTML = `<form class="ss-card ss-perm" aria-label="${esc(name)} permissions">
         <header><span class="ss-avatar" style="--hue:${hueOf(name)}">${esc(initials(name))}</span><div><h2>${esc(name)}</h2><p>${esc(via)}</p></div>
           <button type="button" class="ss-close" data-ss="close" aria-label="Close">×</button></header>
@@ -612,7 +775,8 @@
             <code>${esc(g.path === '.' ? 'Whole project' : g.path)}</code>
             <div class="ss-seg small">${[['read', 'Can read'], ['read-write', 'Can edit'], ['none', 'Blocked']].map(([m, l]) => `<button type="button" data-grant="${i}" data-mode="${m}" class="${g.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
             <button type="button" class="ss-x" data-remove="${i}" aria-label="Remove ${esc(g.path)}">×</button></li>`).join('')}</ul>`
-            : '<p class="ss-empty">Nothing yet. It can\'t read or change any file.</p>'}
+            : areas.length ? '' : '<p class="ss-empty">Nothing yet. It can\'t read or change any file.</p>'}
+          ${areas.length ? `<p class="ss-empty ss-areas">Access by area on the board: ${esc(areas.map(x => `area ${x.area.join(',')}: ${x.mode}`).join(' · '))}. Save doesn't change it.</p>` : ''}
           ${draft.picking ? `<div class="ss-picker"><input name="query" placeholder="Search folders and files" value="${esc(draft.query)}" autocomplete="off">
             <div class="ss-options"><button type="button" data-pick="."><span>◎</span>Whole project</button>${matches.map(o => `<button type="button" data-pick="${esc(o.path)}"><span>${o.folder ? '▰' : '▧'}</span>${esc(o.path)}</button>`).join('')}</div></div>`
             : '<button type="button" class="ss-add" data-ss="pick">+ Add a folder or file</button>'}
@@ -621,12 +785,22 @@
           <div class="ss-radio"><label><input type="radio" name="who" value="me" ${draft.who === 'me' ? 'checked' : ''}><span><b>Only me</b><small>Only you can change what it may touch.</small></span></label>
           <label><input type="radio" name="who" value="team" ${draft.who === 'team' ? 'checked' : ''}><span><b>Me and teammates I choose</b><small>Teammates can approve once this board is shared. Agents never can.</small></span></label></div>
           ${draft.who === 'team' ? `<div class="ss-people">${draft.approvers.map((p, i) => `<span class="ss-person">${esc(p)}<button type="button" data-unperson="${i}" aria-label="Remove ${esc(p)}">×</button></span>`).join('')}
-            <input name="person" placeholder="Name or email, then Enter" autocomplete="off"></div>` : ''}</section>
-        <footer><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">Save</button></footer>
+            <input name="person" placeholder="Name or email, then Enter" value="${esc(draft.person)}" maxlength="120" autocomplete="off"></div>` : ''}</section>
+        <footer><p class="ss-working" role="status"></p><button type="button" class="ss-ghost" data-ss="close">Cancel</button><button type="submit" class="ss-primary">Save</button></footer>
       </form>`
       if (focusSel) { const el = $(focusSel, sheet); if (el) { el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length) } }
     }
-    const keep = () => { const t = $('textarea[name=instructions]', sheet); if (t) draft.instructions = t.value }
+    const keep = () => {
+      const t = $('textarea[name=instructions]', sheet), who = $('input[name=person]', sheet)
+      if (t) draft.instructions = t.value
+      if (who) draft.person = who.value
+    }
+    // The name typed under "teammates" becomes one of them: on Enter, and on Save for one still in the field.
+    const addPerson = () => {
+      const v = draft.person.trim()
+      if (v && !draft.approvers.some(x => x.toLowerCase() === v.toLowerCase())) draft.approvers.push(v)
+      draft.person = ''
+    }
     draw()
     sheet.oninput = e => {
       if (e.target.name === 'query') { draft.query = e.target.value; keep(); draw('input[name=query]') }
@@ -635,9 +809,13 @@
     sheet.onkeydown = e => {
       if (e.target.name === 'person' && e.key === 'Enter') {
         e.preventDefault()
-        const v = e.target.value.trim()
-        if (v && !draft.approvers.some(x => x.toLowerCase() === v.toLowerCase())) draft.approvers.push(v)
-        keep(); draw('input[name=person]')
+        if (window.PlovaneSecretBox?.refuseKey?.(e.target.value)) return
+        keep(); addPerson(); draw('input[name=person]')
+      }
+      if (e.target.name === 'query' && e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        const best = draft.query.trim() && found()[0]
+        if (best) { keep(); pick(best.path) }
       }
       if (e.target.name === 'query' && e.key === 'Escape') { e.preventDefault(); draft.picking = false; draft.query = ''; keep(); draw() }
     }
@@ -646,10 +824,10 @@
       if (!t) return
       keep()
       const d = t.dataset
-      if (d.ss === 'close') return closeSheet()
+      if (d.ss === 'close') return leaveSheet()
       if (d.example) { draft.instructions = (draft.instructions.trim() ? draft.instructions.trim() + '\n' : '') + d.example; draw('textarea[name=instructions]') }
       if (d.ss === 'pick') { draft.picking = true; draw('input[name=query]') }
-      if (d.pick) { if (!draft.grants.some(g => g.path === d.pick)) draft.grants.push({ path: d.pick, mode: 'read' }); draft.picking = false; draft.query = ''; draw() }
+      if (d.pick) pick(d.pick)
       if (d.grant) { draft.grants[Number(d.grant)].mode = d.mode; draw() }
       if ((d.remove || d.unperson) && e.detail > 1) return  // named by its place, so the second press of a double click would remove the next one
       if (d.remove) { draft.grants.splice(Number(d.remove), 1); draw() }
@@ -658,23 +836,45 @@
     sheet.onsubmit = async e => {
       e.preventDefault()
       keep()
-      const submit = $('.ss-primary', sheet)
-      submit.disabled = true
-      const before = new Map((a.grants || []).map(g => [g.path, g.mode])), after = new Map(draft.grants.map(g => [g.path, g.mode]))
+      if (window.PlovaneSecretBox?.refuseKey?.(`${draft.instructions}\n${draft.person}`, opened.instructions)) return
+      if (draft.who === 'team' && draft.person.trim()) { addPerson(); draw('.ss-primary') }
+      working(true)
+      const headers = { 'X-Plovane-Board': wb.MAIN_BOARD } // agents belong to the main whiteboard, whichever is open
       try {
-        await op('agent.configure', { agent: name, instructions: draft.instructions, approvers: draft.who === 'team' ? draft.approvers : [] })
-        for (const [path] of before) if (!after.has(path)) await op('agent.revoke', { agent: name, path }, true)
-        for (const [path, mode] of after) if (before.get(path) !== mode) await op('agent.grant', { agent: name, path, mode }, true)
+        const main = (await wb.request('board', { headers })).board, agent = main.agents?.[name]
+        if (!agent) throw new Error(`${name} is not on the board any more, so nothing was saved.`)
+        const now = settingsOf(agent), wanted = wantedNow()
+        if (sent && sameSettings(now, sent)) opened = now // the last Save arrived, only its answer was lost
+        const text = mergeInstructions(opened.instructions, wanted.instructions, now.instructions), access = mergeAccess(opened.access, wanted.access, now.access), approvers = mergeAccess(opened.approvers, wanted.approvers, now.approvers)
+        const elsewhere = [now.instructions !== opened.instructions && now.instructions !== wanted.instructions && 'instructions', !sameAccess(access, wanted.access) && 'access', !sameAccess(approvers, wanted.approvers) && 'approvers'].filter(Boolean)
+        if (elsewhere.length) {
+          opened = now
+          areas = agent.regions || []
+          draft.instructions = text
+          draft.grants = listed(access)
+          if (elsewhere.includes('approvers')) { draft.approvers = [...approvers.values()]; draft.who = approvers.size ? 'team' : 'me' }
+          if (turn === opening) draw('.ss-primary')
+          const what = elsewhere.join(', ').replace(/, (?=[^,]*$)/, ' and ')
+          wb.toast(`${name}'s ${what} ${what === 'access' ? 'was' : 'were'} changed somewhere else meanwhile, so nothing was saved. Check the sheet, then save again.`, true)
+          return
+        }
+        const grants = wholeProject(draft.grants, false), whole = (agent.grants || []).findIndex(g => g.path === '.')
+        const overruled = whole >= 0 && agent.grants.slice(whole).some(oneLetter) // see wholeProject
+        const commands = [{ op: 'agent.configure', args: { agent: name, instructions: draft.instructions, approvers: [...wanted.approvers.values()] } }]
+        // The whole list at once: agent.revoke blocks a path that a wider row still covers, and one call per row could stop half way.
+        if (overruled || !sameAccess(now.access, wanted.access)) commands.push({ op: 'agent.put', args: { agent: name, block: main.blocks?.[agent.block] ? agent.block : '', grants, regions: agent.regions || [] } })
+        sent = wanted
+        await wb.request('op', { method: 'POST', headers, body: JSON.stringify({ op: 'batch', args: { commands }, confirm: true }) })
         await wb.refresh()
         lastKey = ''
-        closeSheet()
+        if (turn === opening) closeSheet()
         wb.toast(`${name}'s permissions saved`)
-      } catch (err) { submit.disabled = false; wb.toast(err.message, true) }
+      } catch (err) { wb.toast(err.message, true) } finally { if (turn === opening) working(false) }
     }
   }
 
   // ======================================================================== Wiring =====
   renderBubbles()
   presencePoll.start()
-  window.PlovaneStudio = { newAgent, permissions, close: closeSheet, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
+  window.PlovaneStudio = { newAgent, permissions, close: leaveSheet, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
 })()

@@ -120,8 +120,8 @@ class Context:
     # Input: target (Block | str | None)
     # Output: int
     # Processing: The access level the current agent has to a target.
-    # Changed by: Sourish
-    # Date: 2026-10-22
+    # Changed by: Claude Code
+    # Date: 2026-12-25
     def access(self, target: Block | str | None) -> int:
         """Path grants: the most specific grant wins, so ``none`` on a subfolder
         carves it out of a wider grant. Region grants add access to blocks
@@ -133,8 +133,8 @@ class Context:
         path = self.path_of(target)
         for grant in agent.grants:
             prefix = grant["path"].strip("/")
-            covers = prefix in ("", ".") if path is None else (
-                prefix in ("", ".") or path == prefix or path.startswith(prefix + "/"))
+            prefix = "" if prefix == "." else prefix  # the whole project is the widest grant, never as specific as a folder "a"
+            covers = not prefix or path is not None and (path == prefix or path.startswith(prefix + "/"))
             if covers and len(prefix) > best:
                 level, best = MODES[grant["mode"]], len(prefix)
         if isinstance(target, Block):
@@ -988,18 +988,39 @@ class Workspace:
             history["undo"].pop()
         return kept
 
+    # Input: history (dict[str, list]), actor (str)
+    # Output: tuple[int, list[str]]
+    # Processing: The place in the undo list of the step to undo, and the files that stay as they are. A step whose files were changed since is left in the list, and so is every older step it builds on; the newest step free of those is the one. The last step when there is none, or when an agent would reach a step of somebody else.
+    # Changed by: Claude Code
+    # Date: 2026-12-25
+    def next_to_undo(self, history: dict[str, list], actor: str = USER) -> tuple[int, list[str]]:
+        left: list[dict[str, Any]] = []
+        kept: list[str] = []
+        for at in range(len(history["undo"]) - 1, -1, -1):
+            entry = slim_entry(history["undo"][at])
+            if actor != USER and entry["actor"] != actor:
+                break
+            drifted = self._drifted(entry, "undo")
+            if not drifted and not any(builds_on(later, entry) for later in left):
+                return at, kept
+            left.append(entry)
+            kept.extend(rel for rel in drifted if rel not in kept and (self.root / rel).is_file())
+        return len(history["undo"]) - 1, []
+
     # Input: direction (str), actor (str)
     # Output: dict[str, Any]
-    # Processing: Undo or redo the newest entry, refusing if files changed since, and announce it. Only what the entry changed on the board is put back; whiteboards made earlier and drawn on since are passed over (kept names them).
+    # Processing: Undo or redo the newest entry that can be, and announce it. Only what the entry changed on the board is put back. Undo leaves a step whose files changed since where it is and takes an older one (next_to_undo; kept names those files); it refuses when there is none, and redo refuses at such a step.
     # Changed by: Claude Code
-    # Date: 2026-12-24
+    # Date: 2026-12-25
     def step_history(self, direction: str, actor: str = USER) -> dict[str, Any]:
         history = self.store.load_history()
         source, target = ("undo", "redo") if direction == "undo" else ("redo", "undo")
         kept = self.pass_over_whiteboards(history, direction, actor)
         if not history[source]:
             raise OpError("NOTHING_TO_" + direction.upper(), f"nothing to {direction}")
-        entry = history[source][-1]
+        at, stay = self.next_to_undo(history, actor) if direction == "undo" else (len(history[source]) - 1, [])
+        kept += [rel for rel in stay if rel not in kept]
+        entry = history[source][at]
         if actor != USER and entry["actor"] != actor:
             raise OpError("FORBIDDEN", f"agent {actor!r} may only {direction} its own changes")
         drifted = self._drifted(entry, direction)
@@ -1009,7 +1030,7 @@ class Workspace:
         apply_changes(self.root, entry["files"], direction=direction)
         entry = slim_entry(entry)
         self.board = Board.from_dict(self._stepped(entry["board"], direction))
-        history[source].pop()
+        history[source].pop(at)
         history[target].append(entry)
         self.store.save_history(history)
         self.refresh_agents()  # an old copy of the agents must not come back with the board
@@ -1019,6 +1040,51 @@ class Workspace:
                    "command": f"/{direction}", "changes": {"undone" if direction == "undo" else "redone": entry["op"]}})
         return {"action": direction, "op": entry["op"], "at": entry["at"],
                 "files": sorted(entry["files"]["files"]), **({"kept": kept} if kept else {})}
+
+
+# Input: delta (dict[str, Any] | None), at (tuple[str, ...])
+# Output: tuple[set[tuple[str, ...]], set[tuple[str, ...]]]
+# Processing: Where a history step changed the board, as key paths down to the field, and what that needs to stay as it is: a block's parent and the parent's path, an arrow's ends, an endpoint's service.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def _changed_places(delta: dict[str, Any] | None, at: tuple[str, ...] = ()) -> tuple[set, set]:
+    places: set[tuple[str, ...]] = set()
+    needs: set[tuple[str, ...]] = set()
+    if not delta:
+        return places, needs
+    for key, change in delta.get("keys", {}).items():
+        inner = _changed_places(change, (*at, str(key)))
+        places |= inner[0]
+        needs |= inner[1]
+    if "old" in delta or "new" in delta:
+        places.add(at)
+        for value in (delta.get("old"), delta.get("new")):
+            if len(at) == 2 and isinstance(value, dict):
+                needs |= {("blocks", value[k]) for k in ("parent", "source", "target", "service") if value.get(k)}
+                needs |= {("blocks", value["parent"], "path")} if value.get("parent") else set()
+            elif len(at) == 3 and at[2] in ("parent", "source", "target", "service") and value:
+                needs |= {("blocks", value)} | ({("blocks", value, "path")} if at[2] == "parent" else set())
+    return places, needs
+
+
+# Input: later (dict[str, Any]), earlier (dict[str, Any])
+# Output: bool
+# Processing: Whether undoing the earlier history step would pull something from under the later one, which stays: the same file or field, the folder its files are in, or a block that what it added or removed belongs to.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def builds_on(later: dict[str, Any], earlier: dict[str, Any]) -> bool:
+    files = set(later["files"]["files"])
+    if files & set(earlier["files"]["files"]):
+        return True
+    folders = [f.strip("/") + "/" for f in (*earlier["files"]["dirs_created"], *earlier["files"]["dirs_removed"])]
+    paths = [*files, *later["files"]["dirs_created"], *later["files"]["dirs_removed"]]
+    if any((path.strip("/") + "/").startswith(folder) for path in paths for folder in folders):
+        return True
+    late, late_needs = _changed_places(later["board"])
+    early, early_needs = _changed_places(earlier["board"])
+    if any(a[:len(b)] == b[:len(a)] for a in late for b in early):
+        return True
+    return bool(late_needs & early or early_needs & late)
 
 
 # Input: args (dict[str, Any])

@@ -1,5 +1,5 @@
 /* "Atlas asks": the questions that assemble a setup, one at a time, like a chat question with options. */
-.vs-ask { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:45; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
+.vs-ask { position:absolute; left:50%; bottom:calc(24px + var(--dock-over, 0px)); transform:translateX(-50%); z-index:45; width:min(520px, calc(100% - 40px)); padding:14px 16px 16px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(30, 20, 70, .18); font-size:14px; }
 .vs-ask:not(.vs-invite) { box-sizing:border-box; overflow-y:auto; } /* view-setup.js dock sets how tall it may be: it stays under the bars */
 .vs-ask[hidden] { display:none; }
 .vs-ask.vs-invite { display:flex; align-items:center; gap:10px; z-index:41; left:12px; right:12px; bottom:auto; transform:none; width:fit-content; max-width:calc(100% - 24px); box-sizing:border-box; margin:0 auto; padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
@@ -11,13 +11,13 @@
 .vs-ask.vs-invite.vs-docked button { padding:3px 10px; }
 .vs-ask.vs-invite button { padding:5px 12px; border-radius:999px; font:inherit; cursor:pointer; }
 .vs-ask header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-.vs-avatar { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; }
+.vs-avatar { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; background:var(--accent); color:var(--on-accent, #fff); font-size:13px; }
 .vs-close { margin-left:auto; border:0; background:none; font-size:20px; line-height:1; color:var(--muted); cursor:pointer; }
 .vs-dots { display:flex; gap:5px; margin:2px 0 6px; }
 .vs-dots i { width:22px; height:4px; border-radius:2px; background:var(--line); }
 .vs-dots i.done { background:var(--accent); }
 .vs-dots i.now { background:color-mix(in srgb, var(--accent) 45%, var(--line)); }
-.vs-q { margin:4px 0 10px; font-size:15px; font-weight:600; color:var(--ink); }
+.vs-q { margin:4px 0 10px; font-size:15px; font-weight:600; }
 .vs-note { margin:0 0 6px; font-size:12px; color:var(--muted); }
 .vs-options { display:grid; gap:6px; }
 .vs-option { display:flex; flex-direction:column; align-items:flex-start; gap:1px; padding:8px 12px; text-align:left; border:1px solid var(--line); border-radius:10px; background:#fff; font:inherit; color:var(--ink); cursor:pointer; }
@@ -28,9 +28,10 @@
 .vs-other input:focus { outline:none; border-color:var(--accent); }
 .vs-other button, .vs-ask footer button { padding:7px 14px; border-radius:10px; font:inherit; cursor:pointer; }
 .vs-ask footer { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
-.vs-sum { margin:0; padding-left:18px; color:var(--ink); line-height:1.6; }
+.vs-sum { margin:0; padding-left:18px; line-height:1.6; }
 body[data-theme="dark"] .vs-ask, body[data-theme="dark"] .vs-option { background:#252932; border-color:#3a3f4b; color:#e8eaf0; }
 body[data-theme="dark"] .vs-other input { background:#1d2027; border-color:#3a3f4b; color:#e8eaf0; }
+body[data-theme="dark"] .vs-other button, body[data-theme="dark"] .vs-ask footer button { background:#33364a; border:1px solid #4a4f5c; color:#e8eaf0; }
 
 /* View layer components: every base, setup, overlay and linked file. */
 .vc { max-width:760px; font-size:14px; }
@@ -40,8 +41,10 @@ body[data-theme="dark"] .vs-other input { background:#1d2027; border-color:#3a3f
 .vc td { padding:7px 6px; border-top:1px solid var(--line); vertical-align:top; }
 .vc td small { display:block; margin-top:2px; color:var(--muted); font-size:12px; }
 .vc td:last-child { width:72px; text-align:right; }
-.vc tr.current td { background:var(--accent-soft, #f6f3ff); }
-.vs-tag { font-size:12px; font-weight:600; color:var(--accent); }
+.vc tr.current td { background:var(--accent-soft, #f6f3ff); color:var(--ink); }
+.vc tr.current td small { color:color-mix(in srgb, currentColor 82%, transparent); }
+body[data-theme="dark"] .vc tr.current td { background:color-mix(in srgb, var(--accent) 24%, #22252d); color:#e8eaf0; }
+.vs-tag { font-size:12px; font-weight:600; }
 .vc-overlay { border-top:1px solid var(--line); padding:6px 4px; }
 .vc-overlay summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; }
 .vc-overlay summary::-webkit-details-marker { display:none; }
@@ -63,7 +66,7 @@ body[data-theme="dark"] .vc-overlay pre { background:#1d2027; }
 .vs-ask.vs-invite { gap:8px; padding:6px 6px 6px 8px; font-size:12.5px; color:var(--ink); background:color-mix(in srgb, #fff 92%, transparent); backdrop-filter:blur(8px); box-shadow:0 8px 28px rgba(30, 20, 70, .12); animation:vs-in .35s cubic-bezier(.2,.8,.2,1) both; }
 .vs-ask.vs-invite .vs-avatar { width:22px; height:22px; font-size:11px; }
 .vs-ask.vs-invite button { border:0; height:28px; padding:0 12px; font-weight:600; font-size:12.5px; transition:background .15s, color .15s, filter .15s; }
-.vs-ask.vs-invite button[data-vs-restart] { background:var(--accent); color:#fff; }
+.vs-ask.vs-invite button[data-vs-restart] { background:var(--accent); color:var(--on-accent, #fff); }
 .vs-ask.vs-invite button[data-vs-restart]:hover { filter:brightness(1.08); }
 .vs-ask.vs-invite button.secondary { background:transparent; color:var(--muted); font-weight:500; }
 .vs-ask.vs-invite button.secondary:hover { background:rgba(127,127,127,.1); color:var(--ink); }
@@ -74,6 +77,6 @@ body[data-theme="dark"] .vs-ask.vs-invite { background:color-mix(in srgb, #1b1e2
 /* In a narrow window the invite wraps, and the questions open above the buttons at the bottom of the board and scroll. */
 @media (max-width:900px) {
   .vs-ask.vs-invite:not(.vs-docked) { flex-wrap:wrap; justify-content:center; border-radius:16px; white-space:normal; }
-  .vs-ask:not(.vs-invite) { bottom:82px; max-height:calc(100% - 190px); overflow:auto; box-sizing:border-box; }
+  .vs-ask:not(.vs-invite) { bottom:max(82px, 24px + var(--dock-over, 0px)); } /* above the buttons at the bottom, and above the prompt panel when that lies over the board */
 }
 @media (max-width:900px) and (max-height:700px) { .canvas-area:has(> .vs-ask:not(.vs-invite):not([hidden])) .studio-palette { visibility:hidden; } }

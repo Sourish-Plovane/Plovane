@@ -5,7 +5,7 @@ Output: The "Atlas asks" card that assembles a setup from a few questions, the V
 Processing: Asks /setup ask one question at a time (options, or a typed answer of your own), and runs /base use,
   /setup use, /overlay on|off|focus and /plo link|unlink from the panel
 Changed by: Claude Code
-Date: 2026-12-15
+Date: 2026-12-25
 */
 
 (() => {
@@ -13,7 +13,7 @@ Date: 2026-12-15
   if (!wb) return
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const ASKED_KEY = 'plovane-view-setup-asked'
-  const ask = { answers: {}, step: null, busy: false, invite: false }
+  const ask = { answers: {}, step: null, busy: false, invite: false, asked: 0, typed: null }  // asked: counts what was asked of Atlas, so an answer to an earlier question or a closed card changes nothing; typed: {id, text}, the own answer last sent and its question
 
   /**
    * Input: text (string)
@@ -47,6 +47,7 @@ Date: 2026-12-15
    */
   async function start() {
     ask.answers = {}
+    ask.typed = null
     ask.invite = false
     localStorage.setItem(ASKED_KEY, '1')
     await next()
@@ -55,25 +56,28 @@ Date: 2026-12-15
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Send the answers so far; show the next question, or (all answered) say what Atlas put together.
+   * Processing: Send the answers so far; show the next question, or (all answered) say what Atlas put together. An answer that comes after the card was closed, or after something else was asked, is not shown.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-25
    */
   async function next() {
+    const mine = ++ask.asked
+    let step
     ask.busy = true; paint()
     try {
       const answers = JSON.stringify(ask.answers).replace(/'/g, "’")
-      ask.step = await command(`/setup ask --answers '${answers}'`)
-    } catch (e) { ask.step = { error: e.message } }
-    ask.busy = false; paint()
+      step = await command(`/setup ask --answers '${answers}'`)
+    } catch (e) { step = { error: e.message } }
+    if (mine !== ask.asked) return
+    ask.step = step; ask.busy = false; paint()
   }
 
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the card: the question with its options and a box for your own answer, or the result.
+   * Processing: Draw the card: the question with its options and a box for your own answer, or the result. An own answer stays in the box while its question is on screen, so one that Atlas could not match can be changed.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-25
    */
   function paint() {
     const step = ask.step
@@ -107,29 +111,33 @@ Date: 2026-12-15
       <div class="vs-options">${q.options.map((o, i) => `<button class="vs-option" data-vs-pick="${esc(o.id)}"><b>${i + 1}. ${esc(o.label)}</b><small>${esc(o.description)}</small></button>`).join('')}</div>
       <form class="vs-other" data-vs-other><input name="other" placeholder="Other: type your own answer" autocomplete="off" aria-label="Your own answer"><button>Send</button></form>
       ${asked ? '<footer><button class="secondary" data-vs-back>Back</button></footer>' : ''}`
-    card.querySelector('.vs-option')?.focus()
+    const own = card.querySelector('.vs-other input')
+    if (ask.typed?.id === q.id) { own.value = ask.typed.text; own.focus() } else card.querySelector('.vs-option')?.focus()
   }
 
   /**
    * Input: none
    * Output: void
    * Processing: Put the invite where it covers no control and no card: in the empty right end of the overlay bar when it
-   *   fits there, else on a line of its own under the board's name. The questions themselves open at the bottom, no taller than the room under the bars.
-   *   Placed again whenever the bar shows, hides or resizes, or the board's width changes. The board and the agents make room for it
+   *   fits there, else on a line of its own under the board's name. The questions themselves open at the bottom, above the prompt panel when that lies over the board, no taller than the room under the bars (in a very low window they may cover the bars, never the prompt).
+   *   Placed again whenever the bar or that panel shows, hides or resizes, or the board's width changes. The board and the agents make room for it
    *   (plovane:invite).
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   function dock() {
     const bar = document.querySelector('.ex-bar'), area = card.parentElement, invite = !card.hidden && card.classList.contains('vs-invite')
-    if (!dock.watched) { dock.watched = true; new ResizeObserver(() => dock()).observe(area); document.addEventListener('plovane:bars', () => dock()) }  // the bar can appear after the invite
+    if (!dock.watched) { dock.watched = true; new ResizeObserver(() => dock()).observe(area); for (const moved of ['plovane:bars', 'plovane:dock']) document.addEventListener(moved, () => dock()) }  // the bar can appear after the invite
     const told = () => { const now = invite ? `${card.style.top} ${card.offsetHeight} ${card.classList.contains('vs-docked')}` : ''; if (now !== (dock.was || '')) { dock.was = now; document.dispatchEvent(new CustomEvent('plovane:invite')) } }
-    card.style.maxHeight = ''
+    if (invite) card.style.maxHeight = ''  // the questions keep theirs, and with it how far they are scrolled
     if (!invite) {
       card.classList.remove('vs-docked'); card.style.top = ''
       if (!card.hidden) { // the questions open from the bottom up to the last bar, and scroll in a short window
         const A = area.getBoundingClientRect(), bars = [...area.querySelectorAll('.canvas-toolbar, .ex-bar, #focus-bar')].filter(n => n.offsetHeight).map(n => n.getBoundingClientRect().bottom)
-        card.style.maxHeight = `${Math.max(140, Math.round(A.bottom - Math.max(A.top, ...bars) - 32))}px`
+        const panel = document.querySelector('.prompt-dock'), over = panel?.offsetHeight ? Math.max(0, Math.round(A.bottom - panel.getBoundingClientRect().top)) : 0
+        card.style.setProperty('--dock-over', `${over}px`)
+        const room = A.height - (parseFloat(getComputedStyle(card).bottom) || 24) - 8 // up to the top of the board
+        card.style.maxHeight = `${Math.round(Math.max(Math.min(140, room), room - Math.max(0, ...bars.map(b => b - A.top))))}px`
       }
       return told()
     }
@@ -143,15 +151,16 @@ Date: 2026-12-15
   }
 
   /**
-   * Input: value (string)
+   * Input: value (string), typed (boolean): the person's own words, not one of the options
    * Output: Promise<void>
    * Processing: Record an answer to the question on screen and move on.
    * Changed by: Claude Code
-   * Date: 2026-12-15
+   * Date: 2026-12-25
    */
-  async function answer(value) {
+  async function answer(value, typed = false) {
     const q = ask.step?.question
     if (!q || !String(value).trim()) return
+    ask.typed = typed ? { id: q.id, text: value } : null
     ask.answers[q.id] = String(value).trim()
     await next()
   }
@@ -167,13 +176,15 @@ Date: 2026-12-15
     if (t.dataset.vsBack !== undefined) {
       const keys = Object.keys(ask.answers)
       delete ask.answers[keys[keys.length - 1]]
+      ask.typed = null
       return next()
     }
     close()
   })
   card.addEventListener('submit', e => {
     e.preventDefault()
-    answer(e.target.elements.other.value)
+    if (window.PlovaneSecretBox?.takeFrom?.(e.target.elements.other)) return
+    answer(e.target.elements.other.value, true)
   })
   card.addEventListener('keydown', e => {
     if (e.key === 'Escape') close()
@@ -251,15 +262,24 @@ Date: 2026-12-15
   }
 
   /**
+   * Input: none
+   * Output: void
+   * Processing: Draw the panel again with what changed, if it is still the dialog on screen.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function redrawPanel() { if (document.querySelector('#modal[open] .vc')) document.getElementById('modal-body').innerHTML = componentsHTML() }
+
+  /**
    * Input: text (string)
    * Output: Promise<void>
    * Processing: Run a command from the panel, once while it runs, then redraw the panel with what changed.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   async function fromPanel(text) {
     try { await wb.once('layer components', () => command(text), () => document.querySelectorAll('#modal .vc table button, #modal .vc-actions button, #modal [data-vc-unlink]')) } catch (e) { wb.toast(e.message, true) }
-    if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
+    redrawPanel()
   }
 
   /**
@@ -267,7 +287,7 @@ Date: 2026-12-15
    * Output: Promise<void>
    * Processing: Ask for a .plo file in the project and link it. A refusal stays in the dialog with what was typed.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   async function link() {
     await wb.askText('Link a .plo file', { label: 'Which .plo file in this project should this board link?', placeholder: 'e.g. security.plo', ok: 'Link it',
@@ -277,7 +297,7 @@ Date: 2026-12-15
         wb.toast(`Linked ${result.linked}${added.length ? `: ${added.join(', ')}` : ''}.`)
         return ''
       } })
-    if (document.getElementById('modal')?.open) document.getElementById('modal-body').innerHTML = componentsHTML()
+    redrawPanel()
   }
 
   document.addEventListener('click', e => {
@@ -315,11 +335,11 @@ Date: 2026-12-15
   /**
    * Input: none
    * Output: void
-   * Processing: Put the questions, or the offer to ask them, away.
+   * Processing: Put the questions, or the offer to ask them, away, also while Atlas is still thinking.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
-  function close() { ask.step = null; ask.invite = false; paint() }
+  function close() { ask.asked++; ask.step = null; ask.busy = false; ask.invite = false; paint() }
 
   window.PlovaneViewSetup = { ask: start, close, components, link, afterRender: maybeAskFirstTime }
 })()

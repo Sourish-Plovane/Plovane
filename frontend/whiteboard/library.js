@@ -4,13 +4,15 @@ Output: A searchable browser of every verified function, with its code and an in
 Processing: Filters the whole library as you type, by language and category; shows one function's code; inserts it;
   when the library cannot load, says why and offers to try again
 Changed by: Claude Code
-Date: 2026-12-20
+Date: 2026-12-25
 */
 
 // Library browser: "Verified library" in the sidebar (or ⌘K) opens a search menu over every
 // function in the library. Typing filters by name, description, repo and category at once; chips
-// narrow by language and category; ↑ ↓ move, Enter inserts. "Search by meaning" asks the ranking
-// model instead (slower the first time, while it loads).
+// narrow by language and category; ↑ ↓ move, Enter goes to "Insert into". "Search by meaning" asks the ranking
+// model instead (slower the first time, while it loads); an answer for words that were changed meanwhile is dropped.
+// st.into is the folder to insert into: suggested when the library opens, then what the person typed. st.detail is the
+// function shown on the right; it is loaded once, and again only when it failed and is chosen again.
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
@@ -27,7 +29,7 @@ Date: 2026-12-20
   const CATEGORY = { 'data-processing': 'Lists, objects & text', 'validation-parsing': 'Validation & parsing', 'api-http': 'HTTP & APIs', 'file-io': 'Files', 'math-numeric': 'Math & numbers',
     'styling-layout': 'Styling', 'auth-security': 'Security', 'build-tooling': 'Tooling', 'testing': 'Testing', 'concurrency-async': 'Async & timing', 'logging-observability': 'Logging', 'ui-components': 'UI components' }
   const PAGE = 120
-  const st = { all: null, rows: [], shown: PAGE, query: '', language: '', category: '', selected: 0, meaning: null, detail: null, timer: 0 }
+  const st = { all: null, rows: [], shown: PAGE, query: '', language: '', category: '', selected: 0, meaning: null, asking: null, detail: null, into: '', inserting: false, back: null, timer: 0 }
 
   const sheet = document.createElement('div')
   sheet.className = 'lib-sheet'
@@ -83,38 +85,59 @@ Date: 2026-12-20
       <p>${esc(r.description || r.signature || 'No description')}</p>
       <small>${esc(CATEGORY[r.category] || r.category)}${r.repo ? ` · ${esc(r.repo)}` : ''}${r.score != null ? ` · match ${Math.round(r.score * 100)}%` : ''}${r.needs?.length ? ' · <em class="lib-needs">needs project files</em>' : ''}</small></li>`
   }
-  function renderList() {
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The line above the list: how many functions it shows, or that the ranking model is being asked.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function renderCount() {
     const total = st.all.total, n = st.rows.length
-    count.innerHTML = st.meaning ? `<span>${n} closest by meaning</span><button data-lib="clear-meaning">Back to all ${total}</button>`
+    count.innerHTML = st.asking ? '<span>✦ Asking the ranking model… (the first search loads it, which can take a minute)</span>'
+      : st.meaning ? `<span>${n} closest by meaning</span><button data-lib="clear-meaning">Back to all ${total}</button>`
       : `<span>${n === total ? `All ${total} verified functions` : `${n} of ${total}`}</span>${st.query.trim() ? '<button data-lib="meaning" title="Ask the ranking model which functions do what you described">✦ Search by meaning</button>' : ''}`
+  }
+  function renderList() {
+    const n = st.rows.length
+    renderCount()
     list.innerHTML = n ? st.rows.slice(0, st.shown).map(row).join('') + (n > st.shown ? `<li class="lib-more"><button data-lib="more">Show ${Math.min(PAGE, n - st.shown)} more</button></li>` : '')
       : `<li class="lib-empty">Nothing matches “${esc(st.query)}”.${st.query.trim() ? '<br><button data-lib="meaning">✦ Search by meaning instead</button>' : ''}</li>`
     showDetail()
   }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Show the selected function on the right and load its code. The one already shown is left as it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function showDetail() {
     const r = st.rows[st.selected]
-    if (!r) { detail.innerHTML = '<div class="lib-empty">Pick a function to see its code.</div>'; return }
+    if (!r) { st.detail = null; detail.innerHTML = '<div class="lib-empty">Pick a function to see its code.</div>'; return }
     if (st.detail?.block_id === r.block_id) return
-    st.detail = { block_id: r.block_id }
+    const mine = st.detail = { block_id: r.block_id }
     const [label, color] = LANG[r.language] || [r.language, '#8a919d']
     detail.innerHTML = `<div class="lib-d-head"><h3>${esc(r.name)}</h3><span class="lib-lang" style="--c:${color}">${esc(label)}</span></div>
       <p class="lib-d-desc">${esc(r.description || 'No description in the source.')}</p>
       <dl><dt>Kind</dt><dd>${esc(CATEGORY[r.category] || r.category)}</dd><dt>Licence</dt><dd>${esc(r.license || 'unknown')}</dd>${r.repo ? `<dt>From</dt><dd>${esc(r.repo)}</dd>` : ''}</dl>
       ${r.needs?.length ? `<div class="lib-warn"><b>Needs code from ${esc(r.repo || 'its project')}</b> It imports other files of its original project, so a copy alone will not run until you bring those in or rewrite these lines:<code>${r.needs.map(esc).join('<br>')}</code></div>` : ''}
       <pre class="lib-code"><code>Loading…</code></pre>
-      <div class="lib-insert"><label>Insert into <input name="into" value="${esc(defaultInto())}" placeholder="folder, e.g. src/utils" spellcheck="false"></label>
-        <div class="lib-actions"><button data-lib="copy" class="secondary">Copy code</button><button data-lib="insert">Insert</button></div>
+      <div class="lib-insert"><label>Insert into <input name="into" value="${esc(st.into)}" placeholder="folder, e.g. src/utils" spellcheck="false"></label>
+        <div class="lib-actions"><button data-lib="copy" class="secondary">Copy code</button><button data-lib="insert"></button></div>
         <small>Copies the exact tested code into the project, with its licence and source.</small></div>`
+    paintInsert()
     try {
       const full = await op('library.show', { entry: r.block_id })
-      if (st.detail?.block_id !== r.block_id) return
+      if (st.detail !== mine) return
       st.detail = full
       $('.lib-code', detail).innerHTML = `<code>${highlight(full.code || '', r.language)}</code>`
       if (full.source_permalink) $('dl', detail).insertAdjacentHTML('beforeend', `<dt>Source</dt><dd><a href="${esc(full.source_permalink)}" target="_blank" rel="noopener">View on GitHub ↗</a></dd>`)
-    } catch (e) { $('.lib-code', detail).textContent = e.message }
+    } catch (e) { if (st.detail === mine) { mine.failed = e.message; $('.lib-code', detail).textContent = e.message } }
   }
   const select = i => {
     if (!st.rows.length) return
+    if (st.detail?.failed) st.detail = null // choosing it again tries again
     st.selected = Math.max(0, Math.min(st.rows.length - 1, i))
     if (st.selected >= st.shown) { st.shown = st.selected + PAGE; renderList() }
     list.querySelectorAll('.lib-row').forEach(el => { const on = +el.dataset.i === st.selected; el.classList.toggle('sel', on); el.setAttribute('aria-selected', on) })
@@ -129,51 +152,86 @@ Date: 2026-12-20
     if (focus?.kind === 'file' && focus.path) return focus.path.split('/').slice(0, -1).join('/') || ''
     return localStorage.getItem('plovane-lib-into') || 'lib'
   }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The Insert button of the function shown: switched off while one is being inserted, whichever it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function paintInsert() {
+    const button = $('[data-lib=insert]', detail)
+    if (button) { button.disabled = st.inserting; button.textContent = st.inserting ? 'Inserting…' : 'Insert' }
+  }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Copy the function shown into the project, one at a time. The library closes when done, unless the person has gone on to another function.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function insert() {
     const r = st.rows[st.selected]; if (!r || st.inserting) return
-    const button = $('[data-lib=insert]', detail)
-    st.inserting = true; if (button) { button.disabled = true; button.textContent = 'Inserting…' }
-    const into = ($('input[name=into]', detail)?.value || '').trim().replace(/^\/+/, '') || 'lib'
+    st.inserting = true; paintInsert()
+    const into = st.into.trim().replace(/^\/+/, '') || 'lib'
     localStorage.setItem('plovane-lib-into', into)
     try {
       const done = await op('library.insert', { entry: r.block_id, into })
       wb.toast(`Inserted ${r.name} into ${done.file}`)
-      close(); await wb.refresh?.()
+      if (st.detail?.block_id === r.block_id) close(false)
+      await wb.refresh?.()
     } catch (e) { wb.toast(e.message, true) }
-    finally { st.inserting = false; if (button) { button.disabled = false; button.textContent = 'Insert' } }
+    finally { st.inserting = false; paintInsert() }
   }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Copy the code shown, or say why there is none.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function copy() {
-    const code = st.detail?.code; if (!code) return
+    const code = st.detail?.code; if (!code) { wb.toast(st.detail?.failed || 'The code is still loading. Try again in a moment.', true); return }
     try { await navigator.clipboard.writeText(code); wb.toast(`Copied ${st.detail.name}`) } catch { wb.toast('Could not copy; select the code instead', true) }
   }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Ask the ranking model for the functions closest to what was typed. st.asking is the question under way: other words or another language clear it, and its answer is then dropped.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function meaning() {
     const q = st.query.trim(); if (!q || !st.all || st.asking) return
-    st.asking = true
-    count.innerHTML = '<span>✦ Asking the ranking model… (the first search loads it, which can take a minute)</span>'
+    const mine = st.asking = {}
+    renderCount()
     try {
       const found = await op('library.rank', { query: q, k: 25, language: st.language || undefined })
+      if (st.asking !== mine) return
       const byId = new Map(st.all.entries.map(r => [r.block_id, r]))
       st.meaning = (found.recommendations || []).map(c => ({ ...(byId.get(c.block_id) || { block_id: c.block_id, name: c.name, language: c.language, category: '', description: c.description || '' }), score: c.score }))
-      st.selected = 0; filter(); renderList()
-    } catch (e) { wb.toast(e.message, true); renderList() }
-    finally { st.asking = false }
+      st.asking = null; st.selected = 0; filter(); renderList()
+    } catch (e) { if (st.asking === mine) { st.asking = null; wb.toast(e.message, true); renderList() } }
   }
 
   // -- Events -----------------------------------------------------------------------------------
   // Until the library has loaded there is nothing to filter; open() applies whatever was typed once it has.
-  input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(() => { if (!st.all) return; st.query = input.value; st.meaning = null; st.selected = 0; filter(); renderList() }, 60) })
+  input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(() => { if (!st.all) return; st.query = input.value; st.meaning = st.asking = null; st.selected = 0; filter(); renderList() }, 60) })
+  detail.addEventListener('input', e => { if (e.target.name === 'into') st.into = e.target.value })
+  // ↑ ↓ on the right (the folder box, the buttons) are not for the list. ⌘K and ⌘P go on to the page, which switches between the library and quick open; its other shortcuts stay out.
   sheet.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && ['k', 'p'].includes(e.key.toLowerCase())) return
     if (e.key === 'Escape') { e.preventDefault(); close() }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); select(st.selected + 1) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); select(st.selected - 1) }
+    else if (e.key === 'ArrowDown' && !detail.contains(e.target)) { e.preventDefault(); select(st.selected + 1) }
+    else if (e.key === 'ArrowUp' && !detail.contains(e.target)) { e.preventDefault(); select(st.selected - 1) }
     else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (st.rows.length) { select(st.selected); $('input[name=into]', detail)?.focus() } else meaning() } // Enter only picks; Insert writes the file
     e.stopPropagation()
   })
   sheet.addEventListener('click', e => {
     if (e.target === sheet) return close()
     const lang = e.target.closest('[data-language]'), cat = e.target.closest('[data-category]')
-    if (lang || cat) { if (lang) st.language = lang.dataset.language; if (cat) st.category = cat.dataset.category; st.selected = 0; filter(); chips(); renderList(); input.focus(); return }
-    const r = e.target.closest('.lib-row'); if (r) { select(+r.dataset.i); return }
+    if (lang || cat) { if (lang && lang.dataset.language !== st.language) { st.language = lang.dataset.language; st.asking = null } if (cat) st.category = cat.dataset.category; st.selected = 0; filter(); chips(); renderList(); input.focus(); return }
+    const r = e.target.closest('.lib-row'); if (r) { select(+r.dataset.i); input.focus(); return } // ↑ ↓ go on from there
     const a = e.target.closest('[data-lib]')?.dataset.lib
     if (a === 'retry') open()
     else if (a === 'more') { st.shown += PAGE; renderList() }
@@ -182,16 +240,42 @@ Date: 2026-12-20
     else if (a === 'meaning') meaning()
     else if (a === 'clear-meaning') { st.meaning = null; filter(); renderList() }
   })
-  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.shiftKey) { e.preventDefault(); sheet.hidden ? open() : close() } })
+  // Capture phase, like ⌘P in code-view.js: some text boxes keep their keys from the page.
+  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.shiftKey) { e.preventDefault(); if (window.PlovaneCodeView?.covered()) return; if (!sheet.hidden) return close(); window.PlovaneCodeView?.closeQuick(); open() } }, true)
 
+  /**
+   * Input: query (string, optional: what to search for)
+   * Output: Promise<void>
+   * Processing: Show the library and go to its search box. Opened anew, it suggests the folder the board is at now, tries code that could not be loaded again, and remembers where the person was.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function open(query) {
+    const opened = sheet.hidden
     sheet.hidden = false
+    if (opened) {
+      st.into = defaultInto(); st.back = window.PlovaneCodeView?.makeRoom() || document.activeElement
+      const box = $('input[name=into]', detail); if (box) box.value = st.into
+      if (st.detail?.failed) st.detail = null
+    }
     if (query != null) input.value = query
     input.focus(); input.select()
     try { await load() } catch { return }
     st.query = input.value; filter(); chips(); renderList()
   }
-  function close() { sheet.hidden = true }
+  /**
+   * Input: back (boolean: false when something else takes the keyboard)
+   * Output: void
+   * Processing: Hide the library and put the keyboard back where it was before.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function close(back = true) {
+    if (sheet.hidden) return
+    sheet.hidden = true
+    if (back) st.back?.focus({ preventScroll: true })
+    st.back = null
+  }
 
   window.PlovaneLibrary = { open, close }
 })()

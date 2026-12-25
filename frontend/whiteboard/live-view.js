@@ -16,7 +16,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)]
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const q = v => wb.quoteArg(String(v))
-  const lines = {}      // path -> {rows: {line: {english, source}}, counts, needs}
+  const lines = {}      // path -> {rows: {line: {english, source, code}}, counts, needs, text: the code on the board they were read for}
   const degree = {}     // path -> 'summary' | 1 | 2 | 3 | 'lines'
   const KINDS = [['service', '⬡', 'Service'], ['database', '▤', 'Database'], ['queue', '⇢', 'Queue'], ['external', '↗', 'External API'],
     ['folder', '▰', 'Folder'], ['file', '▧', 'File'], ['page', '▭', 'Page'], ['note', '✎', 'Note']]
@@ -221,25 +221,74 @@
   /**
    * Input: path (string)
    * Output: void
-   * Processing: Put each line's English beside the code shown, when that file has been translated.
+   * Processing: Put each line's English beside the code shown, when that file has been translated. A line that no longer reads as it did gets none, and once the code shown has changed the file is read again.
    * Changed by: Claude Code
-   * Date: 2026-11-18
+   * Date: 2026-12-24
    */
   function englishBeside (path) {
     const t = lines[path]
     if (!t || degree[path] !== 'lines') return
+    const text = wb.codeText(path), now = text?.split(/\r?\n/)
+    if (!now) return  // still loading
+    t.text ??= text
+    if (t.text !== text) readAgain(path, text)
     $$('#blocks .nest-code').forEach(box => {
       box.classList.add('with-english')
       $$(':scope > div', box).forEach(row => {
         const n = Number(row.querySelector('i')?.textContent)
-        const entry = t.rows[n]
-        if (!entry || row.querySelector('.en')) return
+        if (!n || row.querySelector('.en')) return
+        const read = t.rows[n], entry = read?.code === now[n - 1] ? read : null
         const code = document.createElement('span'); code.className = 'code-text'  // keep the line's coloured pieces in one column
         ;[...row.childNodes].filter(n => !(n.nodeType === 1 && n.tagName === 'I')).forEach(n => code.append(n)); row.append(code)
-        row.insertAdjacentHTML('beforeend', entry.english ? `<em class="en src-${esc(entry.source)}" title="${esc({ rule: 'worded by a rule: free', cache: 'saved from an earlier AI answer: free', ai: 'worded by the AI', rough: 'rough rule wording; ✦ asks the AI', unknown: 'no rule; ✦ asks the AI', continues: '' }[entry.source] || '')}">${esc(entry.english)}</em>` : '<em class="en"></em>')
+        row.insertAdjacentHTML('beforeend', entry?.english ? `<em class="en src-${esc(entry.source)}" title="${esc({ rule: 'worded by a rule: free', cache: 'saved from an earlier AI answer: free', ai: 'worded by the AI', rough: 'rough rule wording; ✦ asks the AI', unknown: 'no rule; ✦ asks the AI', continues: '' }[entry.source] || '')}">${esc(entry.english)}</em>` : '<em class="en"></em>')
       })
     })
   }
+
+  /**
+   * Input: path (string), text (string: the code now shown), provider (string | undefined), quiet (boolean: background work)
+   * Output: Promise<object>
+   * Processing: Ask for every line's English and keep it: rules and saved answers for free, the AI only when a provider is named.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  async function readLines (path, text, provider, quiet = false) {
+    const data = await wb.request('command', { method: 'POST', quiet, body: JSON.stringify({ command: `/translate ${q(path)}${provider ? ` --provider ${provider}` : ''}` }) })
+    const r = data.result || {}, rows = {}
+    for (const row of r.lines || []) rows[row.line] = { english: row.english, source: row.source, code: row.code }
+    lines[path] = { rows, counts: r.counts || {}, needs: r.needs_ai || 0, text }
+    return r
+  }
+
+  /**
+   * Input: path (string), text (string: the code now shown)
+   * Output: Promise<void>
+   * Processing: The code changed after its lines were put into English: read them again, once for each new text.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  async function readAgain (path, text) {
+    lines[path].text = text
+    try { await readLines(path, text, undefined, true); wb.render() } catch (e) { wb.toast(e.message, true) }
+  }
+
+  /**
+   * Input: b (object | null)
+   * Output: boolean
+   * Processing: Whether a file (or a part of it) is shown line by line: whiteboard.js then draws its code, not its functions.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function lineByLine (b) { return degree[pathOf(b)] === 'lines' }
+
+  /**
+   * Input: path (string: a file or folder)
+   * Output: void
+   * Processing: Blocks were just made for this code, so show them again where it was read line by line.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function showBlocks (path) { for (const p of Object.keys(degree)) if (degree[p] === 'lines' && inside(p, path)) delete degree[p] }
 
   /**
    * Input: b (object)
@@ -272,9 +321,9 @@
   /**
    * Input: path (string), value (string), provider (string | undefined)
    * Output: Promise<void>
-   * Processing: The work of setDegree: ask for the English at that degree and show it.
+   * Processing: The work of setDegree: ask for the English at that degree and show it. When the file gave no blocks, rebuildSteps has said so.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-25
    */
   async function changeDegree (path, value, provider) {
     const before = degree[path]
@@ -286,16 +335,13 @@
         wb.openModal(path.split('/').pop(), `<p class="summary-line">${esc(line || 'No summary yet.')}</p>${data.result?.about ? `<p class="muted">Project: ${esc(data.result.about)}</p>` : ''}`, 'SUMMARY')
         await wb.refresh()
       } else if (value === 'lines') {
-        const data = await wb.request('command', { method: 'POST', body: JSON.stringify({ command: `/translate ${q(path)}${provider ? ` --provider ${provider}` : ''}` }) })
-        const r = data.result || {}
-        const rows = {}
-        for (const row of r.lines || []) rows[row.line] = { english: row.english, source: row.source }
-        lines[path] = { rows, counts: r.counts || {}, needs: r.needs_ai || 0 }
+        const r = await readLines(path, wb.codeText(path), provider)
         const free = Math.round((r.free_share ?? 1) * 100)
         wb.toast(`${free}% of lines worded free${r.needs_ai ? `; ${r.needs_ai} need the AI (✦)` : ''}${r.usage && Object.keys(r.usage).length ? ' · AI used' : ''}`)
         wb.render()
       } else {
-        if (await wb.rebuildSteps(path, value)) { await wb.refresh(); wb.toast(`Showing ${path.split('/').pop()} as ${{ 1: 'functions', 2: 'steps', 3: 'detailed steps' }[value] || 'blocks'}.`) }
+        const data = await wb.rebuildSteps(path, value)
+        if (data) { await wb.refresh(); if (data.result?.steps?.length) wb.toast(`Showing ${path.split('/').pop()} as ${{ 1: 'functions', 2: 'steps', 3: 'detailed steps' }[value] || 'blocks'}.`) }
         else { degree[path] = before; wb.render() }  // the person kept their step edits
       }
     } catch (e) { degree[path] = before; wb.toast(e.message, true); wb.render() }
@@ -367,19 +413,31 @@
   }
 
   let drag = null
+
+  /**
+   * Input: to ({x (number), y (number)}: a point on the board)
+   * Output: void
+   * Processing: Draw the line being dragged from where it started to there; again when a redraw of the board took it away.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function drawLine (to) {
+    if (!$('#drag-line')) $('#connections').insertAdjacentHTML('beforeend', `<line id="drag-line" class="drag-line" x1="${drag.start.x}" y1="${drag.start.y}"/>`)
+    const line = $('#drag-line')
+    line.setAttribute('x2', to.x); line.setAttribute('y2', to.y)
+  }
   document.addEventListener('pointerdown', e => {
     const dot = e.target.closest?.('.conn-dot')
-    if (!dot) return
+    if (!dot || wb.spacePan) return
     e.preventDefault(); e.stopPropagation()
     const card = dot.closest('.nest-card'); const start = worldPoint(e)
     drag = { from: card.dataset.block, start, at: [e.clientX, e.clientY] }
-    $('#connections').insertAdjacentHTML('beforeend', `<line id="drag-line" class="drag-line" x1="${start.x}" y1="${start.y}" x2="${start.x}" y2="${start.y}"/>`)
+    drawLine(start)
   }, true)
   document.addEventListener('pointermove', e => {
     if (!drag) return
     if (!(e.buttons & 1)) { endDrag(); return }
-    const p = worldPoint(e); const line = $('#drag-line')
-    if (line) { line.setAttribute('x2', p.x); line.setAttribute('y2', p.y) }
+    drawLine(worldPoint(e))
     $$('.connect-target').forEach(el => el.classList.remove('connect-target'))
     const id = blockAt(e.clientX, e.clientY)
     if (id && id !== drag.from) document.querySelector(`[data-block="${CSS.escape(id)}"],[data-tile="${CSS.escape(id)}"]`)?.classList.add('connect-target')
@@ -489,7 +547,7 @@
   let move = null
   let moveEnded = 0
   document.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || wb.spacePan) return  // with Space held the drag moves the board (whiteboard.js)
     const handle = e.target.closest?.('.nest-card > header, .nest-tile')
     if (!handle || e.target.closest('.conn-dot, button')) return
     const card = handle.closest('[data-block], [data-tile]')
@@ -504,6 +562,7 @@
     if (!move.active) {
       if (Math.hypot(e.clientX - move.x, e.clientY - move.y) < 5) return  // a click, not a drag
       move.active = true
+      getSelection().removeAllRanges()  // what the first pixels of the drag selected
       move.card.classList.add('moving')
       document.body.classList.add('block-moving')
       document.body.insertAdjacentHTML('beforeend',
@@ -589,32 +648,48 @@
   /**
    * Input: none
    * Output: void
-   * Processing: The block tray: kinds to drag onto the board. A block goes in the folder or service it is dropped on (a file means the folder around it), else in the one zoomed into; for a file or folder the dialog says the path it will have, cleaned the way the server does (ops/project.py path_inside). A name the server refuses stays in the dialog with the reason.
+   * Processing: The block tray: kinds to drag onto the board, or to press with the mouse, Enter or Space. A block goes in the folder or service it is dropped on (a file means the folder around it), else in the one zoomed into.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   function addTray () {
     const view = $('#canvas-viewport')
     if (!view || $('#block-tray')) return
-    view.insertAdjacentHTML('beforeend', `<div id="block-tray" class="block-tray"><button class="tray-toggle" data-live="tray" title="Drag new blocks onto the board">＋ Blocks</button><div class="tray-items">${KINDS.map(([kind, icon, label]) => `<div class="tray-item" draggable="true" data-kind="${kind}" title="Drag onto the board or into a block">${icon} ${label}</div>`).join('')}<button class="tray-views" data-live="views" title="Whiteboards built for one job">▦ Make a whiteboard…</button></div></div>`)
+    view.insertAdjacentHTML('beforeend', `<div id="block-tray" class="block-tray"><button class="tray-toggle" data-live="tray" title="Drag new blocks onto the board">＋ Blocks</button><div class="tray-items">${KINDS.map(([kind, icon, label]) => `<div class="tray-item" role="button" tabindex="0" draggable="true" data-live="tray-add" data-kind="${kind}" title="Click, or drag onto the board or into a block">${icon} ${label}</div>`).join('')}<button class="tray-views" data-live="views" title="Whiteboards built for one job">▦ Make a whiteboard…</button></div></div>`)
     view.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/plovane-kind')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } })
-    view.addEventListener('drop', async e => {
+    view.addEventListener('drop', e => {
       const kind = e.dataTransfer?.getData('text/plovane-kind')
       if (!kind) return
       e.preventDefault()
-      const into = dropTarget(placeAt(e.clientX, e.clientY)) || dropTarget(wb.realBlock(wb.focus))
-      const base = folderAround(into)
-      const landing = name => {
-        const parts = name.replace(/\\/g, '/').split('/').map(p => p.trim()).filter(p => p && p !== '.'), path = parts.join('/')
-        if (!path) return ''
-        if (parts.includes('..')) return 'Write the path from the folder it is in, without “..”.'
-        return `Creates ${!base || path.startsWith(`${base}/`) ? path : `${base}/${path}`} in the project.`
-      }
-      const label = KINDS.find(k => k[0] === kind)?.[2] || kind
-      await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add',
-        note: ['file', 'folder'].includes(kind) ? landing : '',
-        run: name => wb.commandProblem(`/block add ${kind} ${q(name)}${into ? ` --inside ${q(into)}` : ''}`) })
+      askBlock(kind, dropTarget(placeAt(e.clientX, e.clientY)))
     })
+    $('#block-tray').addEventListener('keydown', e => {
+      if (!['Enter', ' '].includes(e.key) || !e.target.matches('.tray-item')) return
+      e.preventDefault()
+      if (!e.repeat) e.target.click()
+    })
+  }
+
+  /**
+   * Input: kind (string), over (string | null): the block it was dropped in, if any
+   * Output: Promise<void>
+   * Processing: Ask for the name of a new block and add it to that block, else to the one zoomed into; for a file or folder the dialog says the path it will have, cleaned the way the server does (ops/project.py path_inside). A name the server refuses stays in the dialog with the reason.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  async function askBlock (kind, over = null) {
+    const into = over || dropTarget(wb.realBlock(wb.focus))
+    const base = folderAround(into)
+    const landing = name => {
+      const parts = name.replace(/\\/g, '/').split('/').map(p => p.trim()).filter(p => p && p !== '.'), path = parts.join('/')
+      if (!path) return ''
+      if (parts.includes('..')) return 'Write the path from the folder it is in, without “..”.'
+      return `Creates ${!base || path.startsWith(`${base}/`) ? path : `${base}/${path}`} in the project.`
+    }
+    const label = KINDS.find(k => k[0] === kind)?.[2] || kind
+    await wb.askText(`New ${label.toLowerCase()}`, { label: `Name${into ? ` (inside ${wb.blocks()[into]?.name || into})` : ''}`, value: kind === 'file' ? 'new_module.py' : `new-${kind}`, ok: 'Add',
+      note: ['file', 'folder'].includes(kind) ? landing : '',
+      run: name => wb.commandProblem(`/block add ${kind} ${q(name)}${into ? ` --inside ${q(into)}` : ''}`, { op: 'block.add', args: { kind, name, ...(into ? { inside: into } : {}) } }) })
   }
   document.addEventListener('dragstart', e => {
     const item = e.target.closest?.('.tray-item')
@@ -649,6 +724,7 @@
     else if (act === 'degree') setDegree(el.dataset.path, el.dataset.degree)
     else if (act === 'lines-ai') setDegree(el.dataset.path, 'lines', document.querySelector('#provider-select')?.value || localStorage.getItem('plovane-provider') || 'anthropic')
     else if (act === 'tray') $('#block-tray').classList.toggle('open')
+    else if (act === 'tray-add') askBlock(el.dataset.kind)
     else if (act === 'views') showViews()
     else if (act === 'make-view') {
       $('#modal')?.close()
@@ -712,6 +788,6 @@
     clearTimeout(pending); pending = setTimeout(() => wb.refresh(), 250)
   })
 
-  window.PlovaneLive = { afterRender, setDegree, explain, chooseConnection, askMove }
+  window.PlovaneLive = { afterRender, lineByLine, showBlocks, setDegree, explain, chooseConnection, askMove }
   if (wb.board) wb.render()
 })()

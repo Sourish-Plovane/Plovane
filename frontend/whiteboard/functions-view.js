@@ -15,9 +15,10 @@ Processing: buildLevel turns the reply into virtual blocks (meta.virtual, meta.f
   forms included: new X, [self setY:], typed declarations; one-line guards passed over), else none
   (never the name echoed back). Objective-C selectors of several parts show their first part. Calls become one arrow per
   caller and callee pair; arrows.js merges them ("3 calls") when they climb to the same class or group card.
-  Doc markup (``x``, :func:`x`, **x**) is taken out of summaries. Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s) and redraws.
-Changed by: Claude Opus 5.5
-Date: 2026-12-22
+  Doc markup (``x``, :func:`x`, **x**) is taken out of summaries. Pure functions are exported for node tests; the browser part fetches each file once (again after 30 s, and as soon as
+  its text changed: a change event, or a look every few seconds at the files on screen) and redraws.
+Changed by: Claude Code
+Date: 2026-12-24
 */
 (function (root) {
   'use strict';
@@ -465,10 +466,11 @@ Date: 2026-12-22
   };
 
   /**
-   * Input: options {fetch(path) -> Promise<reply data>, max (cards a level shows), colsFor(n, leaf), onReady(path)}
-   * Output: {pending(block), childrenOf(block), mergeInto(all), arrows(), codeTarget(block), levels}
+   * Input: options {fetch(path) -> Promise<reply data>, version(path) -> Promise<string> (a fingerprint of the file's text, optional), max (cards a level shows), colsFor(n, leaf), onReady(path)}
+   * Output: {pending(block), look(block), childrenOf(block), mergeInto(all), arrows(), codeTarget(block), levels}
    * Processing: The per-file cache. pending() starts a fetch for a file block the first time (or when 30 s old) and
-   *   says whether its cards are still coming; childrenOf answers a file's, class's or group's cards once loaded
+   *   says whether its cards are still coming; look() fetches again when the file's text is no longer what its cards
+   *   were made from, keeping the old cards until then; childrenOf answers a file's, class's or group's cards once loaded
    *   (null when this module has nothing to say); mergeInto adds every loaded card to a blocks map (memoised).
    */
   function createStore(options) {
@@ -484,14 +486,30 @@ Date: 2026-12-22
       const entry = levels.get(block.id) || { state: 'loading', at: 0, level: null };
       if (entry.busy || Date.now() - entry.at < STALE_MS) return entry.state === 'loading';
       levels.set(block.id, entry);
-      entry.busy = true;   // a refetch after 30 s keeps showing the cards it has
-      Promise.resolve().then(() => opts.fetch(path)).then(data => {
+      load(block, path, entry);
+      return entry.state === 'loading';
+    }
+
+    // Input: path (string)  Output: Promise<string|undefined>  Processing: The fingerprint of a file's text now; undefined when it cannot be read.
+    const versionOf = path => Promise.resolve().then(() => opts.version && opts.version(path)).catch(() => undefined);
+
+    // Input: block (object), path (string), entry (object)  Output: Promise<void>  Processing: Fetch a file's cards and say so. The file's version is read first, so a change made meanwhile is seen by the next look().
+    function load(block, path, entry) {
+      entry.busy = true;   // a refetch keeps showing the cards it has
+      return versionOf(path).then(seen => { entry.version = seen; return opts.fetch(path) }).then(data => {
         entry.level = buildLevel(data || {}, block, { max: opts.max, colsFor: opts.colsFor });
       }).catch(() => { /* keep what we had; with nothing, the file shows its code */ }).then(() => {
         entry.state = entry.level ? 'ready' : 'failed'; entry.at = Date.now(); entry.busy = false; version++;
         if (opts.onReady) opts.onReady(path, block);
       });
-      return entry.state === 'loading';
+    }
+
+    // Input: block (object)  Output: Promise<void>  Processing: Fetch a loaded file's cards again when its text changed since.
+    async function look(block) {
+      const path = block && (block.path || block.meta?.file), entry = path && levels.get(block.id);
+      if (!entry || entry.busy) return;
+      const now = await versionOf(path);
+      if (now !== undefined && now !== entry.version && !entry.busy) await load(block, path, entry);
     }
 
     // Input: block (object)  Output: object[]|null  Processing: The cards inside a file, class or group of this view, or null.
@@ -513,7 +531,7 @@ Date: 2026-12-22
       return out;
     }
     const arrows = () => [...levels.values()].flatMap(e => (e.level ? e.level.arrows : []));
-    return { pending, childrenOf, mergeInto, arrows, codeTarget, levels };
+    return { pending, look, childrenOf, mergeInto, arrows, codeTarget, levels };
   }
 
   // Input: focus (string|null: the zoomed-into block's id), block (the file whose cards just loaded)  Output: boolean
@@ -531,6 +549,7 @@ Date: 2026-12-22
       const data = await wb.request(`code/functions?path=${encodeURIComponent(path)}`);
       return data;
     },
+    version: async path => (await window.PlovaneWhiteboard.request(`code/text?path=${encodeURIComponent(path)}`)).result?.version,
     // The row length a level of n cards gets in this window on whiteboard.js's 1600-wide frame: plain function cards
     // through layout.js compactGrid; a level holding groups through its grid (cells closest to 16:10 in the level frame).
     colsFor: (n, leaf) => {
@@ -552,4 +571,23 @@ Date: 2026-12-22
     },
   });
   root.PlovaneFunctions = Object.assign(store, exported);
+
+  // Input: wanted (function(block) -> boolean)  Output: Promise<void[]>  Processing: Look at the loaded files that are wanted.
+  const lookAt = wanted => {
+    const blocks = window.PlovaneWhiteboard?.blocks?.() || {};
+    return Promise.all([...store.levels.keys()].map(id => blocks[id]).filter(b => b && wanted(b)).map(store.look));
+  };
+  // Input: block (object: a file)  Output: boolean  Processing: Whether its cards are on screen: the level zoomed into, or a card of it.
+  const onScreen = block => {
+    const wb = window.PlovaneWhiteboard, focus = wb.focus && wb.blocks()[wb.focus];
+    return focus?.id === block.id || focus?.meta?.fnfile === block.id || !!wb.items?.has(block.id);
+  };
+  // An undo or redo, and a change made outside, do not list their files, so every loaded file is looked at.
+  document.addEventListener('plovane:event', ({ detail }) => {
+    const files = detail.changes?.files || [];
+    if (detail.kind === 'external' || (detail.kind === 'change' && /^history\./.test(detail.op || ''))) lookAt(() => true);
+    else if (detail.kind === 'change' && files.length) lookAt(b => files.includes(b.path));
+  });
+  // Another program's edit raises no event when nothing on the board changes.
+  setInterval(() => { if (!document.hidden) window.PlovaneWhiteboard?.once?.('look at the functions on screen', () => lookAt(onScreen)) }, 4000);
 })(typeof window !== 'undefined' ? window : globalThis);

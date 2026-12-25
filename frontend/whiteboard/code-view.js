@@ -11,7 +11,7 @@ Processing: Colours code, finds files by name and opens the code reader: imports
   scroll sideways instead of wrapping), the jump list only the entries in view, and colours only what it draws, so
   a 61,000-line file opens in about 0.3 s; ⌘F finds in the whole file. File text comes from code/text (no board lock)
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-25
 */
 
 // Code colouring and quick open (⌘P), plus the code panel (issue #64), which opens files only when
@@ -217,8 +217,65 @@ Date: 2026-12-22
     }
     const colour = t => t.length <= clipAt || t.length - /^[ \t]*/.exec(t)[0].length <= clipAt
     const outline = info.items.filter(item => item.depth <= 2 && item.end > item.start) // one-line helpers ($, esc) are noise here
-    return reader.view = { path, text, lines, language, folds, items: info.items, outline, heads, gaps, cols, colour, expanded: new Set(),
+    const v = reader.view = { path, text, lines, language, folds, items: info.items, outline, heads, gaps, cols, colour, expanded: new Set(),
       states: CB.lineStates.create(lines.length), rows: null, from: -1, to: -1 }
+    if (old?.path === path && old.expanded.size) { // the file changed: the long lines shown whole stay whole
+      const moved = movedLines(old.lines, lines)
+      for (const n of old.expanded) { const by = moved(n, n); if (by != null) expand(v, n + by) }
+    }
+    return v
+  }
+
+  /**
+   * Input: was, now (string[]: a file's lines before and after a change)
+   * Output: function (from, to: 1-based line numbers before) => number | null
+   * Processing: How many lines down that part of the file is now; null when one of its lines changed or something was put between them. The same start and end of the file are matched first, then lines found exactly once on both sides, in order, and the equal lines around those; so one change above and one below leave the part between them known.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function movedLines(was, now) {
+    const least = Math.min(was.length, now.length), to = new Array(was.length).fill(-1)
+    let top = 0, end = 0
+    while (top < least && was[top] === now[top]) to[top] = top++
+    while (end < least - top && was[was.length - 1 - end] === now[now.length - 1 - end]) { to[was.length - 1 - end] = now.length - 1 - end; end++ }
+    const once = lines => {
+      const at = new Map()
+      for (let n = top; n < lines.length - end; n++) at.set(lines[n], at.has(lines[n]) ? -1 : n)
+      return at
+    }
+    const old = once(was), fresh = once(now), pairs = [...old].filter(([text, n]) => n >= 0 && fresh.get(text) >= 0).map(([text, n]) => [n, fresh.get(text)])
+    const piles = [] // the longest run of pairs in the same order on both sides (patience sorting)
+    for (const pair of pairs) {
+      let lo = 0, hi = piles.length
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (piles[mid].pair[1] < pair[1]) lo = mid + 1; else hi = mid }
+      piles[lo] = { pair, prev: piles[lo - 1] || null }
+    }
+    const anchors = []
+    for (let p = piles[piles.length - 1]; p; p = p.prev) anchors.unshift(p.pair)
+    let above = top // the first line after the change that is not matched yet
+    for (const [a, b] of anchors) {
+      if (to[a] < 0) for (let n = 0; a - n >= top && b - n >= above && to[a - n] < 0 && was[a - n] === now[b - n]; n++) to[a - n] = b - n
+      let n = 1
+      while (a + n < was.length - end && b + n < now.length - end && to[a + n] < 0 && was[a + n] === now[b + n]) { to[a + n] = b + n; n++ }
+      above = b + n
+    }
+    return (from, last) => {
+      const by = to[from - 1] - (from - 1)
+      for (let n = from - 1; n < last; n++) if (!(to[n] >= 0) || to[n] - n !== by) return null
+      return by
+    }
+  }
+
+  /**
+   * Input: v (object: reader.view), number (number: a line)
+   * Output: void
+   * Processing: Show a very long line whole from the next drawing on; the code gets as wide as it.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function expand(v, number) {
+    v.expanded.add(number)
+    v.cols = Math.max(v.cols, (v.lines[number - 1] || '').replace(/\t/g, '    ').length)
   }
 
   // The flat list of rows to draw, from the folds' open state (code-blocks.js readerRows).
@@ -257,7 +314,7 @@ Date: 2026-12-22
 
   function readerHTML(path) {
     const entry = textOf(path), CB = window.PlovaneCodeBlocks
-    if (entry.text == null || !CB?.readerRows) return `<div class="fd-loading">${entry.error ? esc(entry.error) : 'Loading code…'}</div>`
+    if (entry.text == null || !CB?.readerRows) return `<div class="fd-loading" tabindex="-1">${entry.error ? esc(entry.error) : 'Loading code…'}</div>`
     const v = prepare(path, entry.text)
     buildRows(v)
     reader.info = { path, lines: v.lines.length, items: v.items, folds: v.folds }
@@ -268,12 +325,89 @@ Date: 2026-12-22
     v.jFrom = v.jTo = -1
     // The code element is as tall and wide as the whole file; only the rows in view are drawn inside it (renderWindow).
     const find = reader.find?.path === path ? reader.find : null
+    if (find && find.lines !== v.lines) findAgain(find, v)
     const bar = `<div class="cv-find" role="search"${find ? '' : ' hidden'}><input class="cv-find-input" placeholder="Find in this file" spellcheck="false" aria-label="Find in this file" value="${esc(find?.query || '')}">
       <span class="cv-find-count" aria-live="polite">${find ? findCount(find) : ''}</span><button class="cv-find-btn" data-fd="find-prev" title="Previous (⇧↵)" aria-label="Previous match">↑</button>
       <button class="cv-find-btn" data-fd="find-next" title="Next (↵)" aria-label="Next match">↓</button><button class="cv-find-btn" data-fd="find-close" title="Close (esc)" aria-label="Close find">×</button></div>`
     return `<div class="cv-reader${nav ? '' : ' no-outline'}">${nav}${bar}<div class="cv-scroll" tabindex="0">
       <div class="cv-sticky" aria-live="off"></div><div class="cv-code" style="height:${codeHeight(v)}px;min-width:${codeWidth(v)}"><div class="cv-window"></div></div></div></div>`
   }
+
+  /**
+   * Input: root (Element: what is about to be drawn again)
+   * Output: function (call it after the drawing; void)
+   * Processing: Keep the keyboard where it was in root: in the same text box with its selection, or on the same button; when that is gone, on the file's text. Focus outside root is left alone.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function keepFocus(root) {
+    const at = document.activeElement
+    if (!root.contains(at)) return () => {}
+    const data = [...at.attributes].filter(a => a.name.startsWith('data-')).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('')
+    const same = data || (at.classList.length ? `.${CSS.escape(at.classList[0])}` : ''), from = at.selectionStart, to = at.selectionEnd
+    return () => {
+      const now = same && root.querySelector(same)
+      if (!now) return focusText()
+      now.focus({ preventScroll: true })
+      if (from != null) now.setSelectionRange(from, to)
+    }
+  }
+  /**
+   * Input: none
+   * Output: {path (string), texts (string[]), nodes (Element[])} | null
+   * Processing: The names and steps of the open file in "Plain English", in order; a step carries its function's name, so equal steps of two functions are told apart.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function stepTexts() {
+    const body = panel.el?.querySelector('.cp-body.steps'), nodes = body ? [...body.querySelectorAll('.fd-fn > header b, .fd-text')] : []
+    return nodes.length ? { path: body.dataset.path, nodes, texts: nodes.map(n => `${n.closest('.fd-fn').querySelector('header b').textContent}\n${n.textContent}`) } : null
+  }
+  /**
+   * Input: none
+   * Output: function (call it after the drawing; void)
+   * Processing: Keep the text selected in the file's lines, or in its steps in plain English, through a drawing. When the file changed, only if the selected lines or steps did not; and only when both ends are drawn again.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function keepSelection() {
+    const sel = window.getSelection(), was = reader.view, win = panel.el?.querySelector('.cv-window'), steps = stepTexts()
+    const place = (node, offset) => {
+      const el = node?.closest ? node : node?.parentElement
+      if (!el || !panel.el?.contains(el)) return null
+      const row = win?.contains(node) && el.closest('.cv-line'), part = !row && steps && (el.closest('.fd-step')?.querySelector('.fd-text') || el.closest('.fd-fn > header')?.querySelector('b'))
+      if (!row && !part) return null
+      const text = part || row.querySelector('code'), before = document.createRange()
+      before.selectNodeContents(text)
+      if (!part || text.contains(node)) before.setEnd(node, offset)
+      else before.collapse(!(text.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) // on its number, or right of it
+      return { line: part ? steps.nodes.indexOf(part) + 1 : +row.dataset.ln, at: before.toString().length, step: !!part }
+    }
+    const ends = sel.isCollapsed ? [] : [place(sel.anchorNode, sel.anchorOffset), place(sel.focusNode, sel.focusOffset)]
+    if (!ends[0] || !ends[1] || ends[0].step !== ends[1].step) return () => {}
+    return () => {
+      const step = ends[0].step, before = step ? steps : was && { path: was.path, texts: was.lines }
+      const after = step ? stepTexts() : reader.view && { path: panel.path, texts: reader.view.lines }, lines = ends.map(end => end.line)
+      const by = before && after && before.path === after.path ? movedLines(before.texts, after.texts)(Math.min(...lines), Math.max(...lines)) : null
+      if (by == null) return
+      const points = ends.map(({ line, at }) => {
+        const text = step ? after.nodes[line + by - 1] : panel.el.querySelector(`.cv-window .cv-line[data-ln="${line + by}"] > code`)
+        if (!text) return null
+        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(), left = at; n; left -= n.data.length, n = walker.nextNode()) if (left <= n.data.length) return [n, left]
+        return null
+      })
+      if (points[0] && points[1]) sel.setBaseAndExtent(...points[0], ...points[1])
+    }
+  }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put the keyboard on the file's text, so the arrow and page keys scroll it; while the file loads, on the line that says so.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function focusText() { panel.el?.querySelector('.cv-scroll, .fd-loading')?.focus({ preventScroll: true }) }
 
   // Draw the rows around the view. Cheap when the view is still inside what is drawn (most scroll frames).
   function renderWindow(force) {
@@ -298,9 +432,12 @@ Date: 2026-12-22
     reader.flash = 0
     const win = code.querySelector('.cv-window')
     win.style.transform = `translateY(${TOP_PAD + rows.top[from]}px)`
+    const refocus = keepFocus(win), reselect = keepSelection()
     win.innerHTML = html
     v.from = from; v.to = to
     markMatches(win)
+    refocus()
+    reselect()
   }
 
   // Draw the jump-list entries around the list's view, the current one marked.
@@ -311,11 +448,12 @@ Date: 2026-12-22
     const seenFrom = Math.max(0, Math.floor(top / JUMP_H)), seenTo = Math.min(v.outline.length, Math.ceil((top + h) / JUMP_H))
     if (!force && seenFrom >= v.jFrom && seenTo <= v.jTo) return
     const from = Math.max(0, seenFrom - 30), to = Math.min(v.outline.length, seenTo + 30)
-    const win = list.firstElementChild
+    const win = list.firstElementChild, refocus = keepFocus(win)
     win.style.transform = `translateY(${from * JUMP_H}px)`
     win.innerHTML = v.outline.slice(from, to).map(item => `<button class="cv-jump${item.start === reader.current ? ' current' : ''}" data-fd="jump" data-line="${item.start}" style="--d:${item.depth}" title="${KIND_WORD[item.kind] || 'function'} ${esc(item.parent ? `${item.parent}.${item.name}` : item.name)} · lines ${item.start}–${item.end}">
         ${kindIcon(item)}<span class="cv-name">${esc(item.name)}</span><small>${item.start}</small></button>`).join('')
     v.jFrom = from; v.jTo = to
+    refocus()
   }
 
   // The function or class around a line, outermost first.
@@ -425,9 +563,7 @@ Date: 2026-12-22
   function showWholeLine(number) {
     const v = reader.view
     if (!v) return
-    v.expanded.add(number)
-    const text = v.lines[number - 1] || ''
-    v.cols = Math.max(v.cols, text.replace(/\t/g, '    ').length)
+    expand(v, number)
     relayout()
   }
 
@@ -466,22 +602,50 @@ Date: 2026-12-22
   const findCount = f => !f.query ? '' : f.hits.length ? `${f.index + 1} of ${f.hits.length.toLocaleString()}${f.hits.length >= MAX_HITS ? '+' : ''}` : 'No match'
 
   /**
+   * Input: text (string)
+   * Output: string (as long as the text)
+   * Processing: Lower case for the find, letter by letter where the whole text would grow (İ becomes two), so a place found in it is the same place in the text.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function lowerCase(text) {
+    const low = text.toLowerCase()
+    return low.length === text.length ? low : Array.from(text, c => { const l = c.toLowerCase(); return l.length === c.length ? l : c }).join('')
+  }
+
+  /**
    * Input: lines (string[]), query (string)
    * Output: the line numbers (1-based) holding the text, case ignored, at most MAX_HITS
    */
   function findLines(lines, query) {
-    const q = query.toLowerCase(), hits = []
+    const q = lowerCase(query), hits = []
     if (!q) return hits
-    for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) if (lines[i].toLowerCase().includes(q)) hits.push(i + 1)
+    for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) if (lowerCase(lines[i]).includes(q)) hits.push(i + 1)
     return hits
+  }
+  /**
+   * Input: f (object: reader.find), v (object: reader.view, of the file's text now)
+   * Output: void
+   * Processing: The file changed while Find is open: look again, and stay on the match nearest to the one shown, without moving the view. A match in the hidden part of a very long line shows the whole line.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function findAgain(f, v) {
+    f.lines = v.lines
+    f.hits = findLines(v.lines, f.query)
+    f.index = f.hits.reduce((best, n, i) => Math.abs(n - f.line) < Math.abs(f.hits[best] - f.line) ? i : best, 0)
+    f.line = f.hits[f.index] || 0
+    if (!f.line) return
+    const clip = window.PlovaneCodeBlocks.clipLine(v.lines[f.line - 1].replace(/^[ \t]*/, ''))
+    if (clip.hidden && !lowerCase(clip.head).includes(lowerCase(f.query))) expand(v, f.line)
   }
   // Wrap each match of the find text in the drawn lines in <mark> (the current line's stronger); a match may span
   // several colour spans, so the text nodes are split where it starts and ends.
   function markMatches(win) {
-    const f = reader.find, q = f?.path === panel.path ? f.query.toLowerCase() : ''
+    const f = reader.find, q = f?.path === panel.path ? lowerCase(f.query) : ''
     if (!q || !f.hits.length) return
     for (const code of win.querySelectorAll('.cv-line > code')) {
-      const text = code.textContent.toLowerCase()
+      const text = lowerCase(code.textContent)
       if (!text.includes(q)) continue
       const spans = []
       for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) spans.push([i, i + q.length])
@@ -518,7 +682,7 @@ Date: 2026-12-22
   function openFind() {
     const bar = panel.el?.querySelector('.cv-find'), input = bar?.querySelector('input')
     if (!bar || !reader.view) return
-    if (reader.find?.path !== panel.path) reader.find = { path: panel.path, query: '', hits: [], index: 0, line: 0 }
+    if (reader.find?.path !== panel.path) reader.find = { path: panel.path, lines: reader.view.lines, query: '', hits: [], index: 0, line: 0 }
     bar.hidden = false
     input.focus(); input.select()
   }
@@ -529,7 +693,7 @@ Date: 2026-12-22
     panel.el?.querySelector('.cv-scroll')?.focus({ preventScroll: true })
     renderWindow(true)
   }
-  // Go to match i (wrapping); the line goes under the sticky header with its row marked.
+  // Go to match i (wrapping); the line goes under the sticky header with its row marked. A match in the hidden part of a very long line shows the whole line.
   function showHit(i) {
     const f = reader.find
     if (!f) return
@@ -537,6 +701,8 @@ Date: 2026-12-22
       f.index = (i + f.hits.length) % f.hits.length
       f.line = f.hits[f.index]
       jump(f.line, false)
+      const long = panel.el?.querySelector('.cv-hit.cv-long')
+      if (long && !long.querySelector('.cv-match')) showWholeLine(f.line)
       showMatch()
     } else f.line = 0
     const count = panel.el?.querySelector('.cv-find-count')
@@ -623,7 +789,7 @@ Date: 2026-12-22
     const path = panel.path, block = blocks().find(b => b.kind === 'file' && b.path === path), has = functionsOf(path).length
     if (block) panel.block = block.id
     const entry = texts.get(path), loaded = entry?.text != null
-    const scroller = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body'), scroll = scroller?.scrollTop || 0
+    const scroller = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body'), scroll = scroller?.scrollTop || 0, across = scroller?.scrollLeft || 0
     const status = panel.editing ? (dirty() ? '<span class="cp-dirty" title="Unsaved changes">●</span> Unsaved changes' : 'Editing') : LABELS[languageOf(path)]
     const tools = panel.editing
       ? `<button class="fd-btn" data-fd="revert">Revert</button><button class="fd-btn primary" data-fd="save" ${dirty() ? '' : 'disabled'}>Save <kbd>⌘S</kbd></button>`
@@ -633,6 +799,7 @@ Date: 2026-12-22
     panel.el.hidden = false
     panel.el.classList.toggle('editing', panel.editing)
     panel.el.classList.toggle('reading', !panel.editing && panel.tab === 'code')
+    const refocus = keepFocus(panel.el), reselect = keepSelection()
     panel.el.innerHTML = `<header class="cp-head">${badgeHTML(path)}<div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
         <span class="fd-muted">${esc(path)} · ${status}</span></div><button class="cp-close" data-fd="close" aria-label="Close code panel">×</button></header>
       <nav class="cp-tools">${panel.editing ? '<span class="cp-hint">Saving updates the file on disk. Undo reverts it.</span>' : `<div class="cp-tabs" role="tablist">
@@ -640,11 +807,13 @@ Date: 2026-12-22
         <button role="tab" class="${panel.tab === 'steps' ? 'active' : ''}" data-fd="tab" data-tab="steps">Plain English</button></div>`}
         <span class="cp-spacer"></span>${tools}</nav>
       ${panel.notice ? `<div class="cp-notice" role="alert"><span>${esc(panel.notice)}</span><button class="fd-btn" data-fd="reload">Reload from disk</button></div>` : ''}
-      <div class="cp-body ${panel.editing ? 'edit' : panel.tab}">${panel.editing ? editorHTML() : panel.tab === 'code' ? readerHTML(path) : stepsHTML(path)}</div>`
+      <div class="cp-body ${panel.editing ? 'edit' : panel.tab}" data-path="${esc(path)}">${panel.editing ? editorHTML() : panel.tab === 'code' ? readerHTML(path) : stepsHTML(path)}</div>`
     const again = panel.el.querySelector('.cv-scroll') || panel.el.querySelector('.cp-body')
-    if (again && !panel.jump) again.scrollTop = scroll
-    if (panel.editing) bindEditor()
-    else if (panel.tab === 'code') bindReader()
+    if (again && !panel.jump) { again.scrollTop = scroll; again.scrollLeft = across }
+    if (panel.editing) return bindEditor() // it takes the keyboard itself
+    if (panel.tab === 'code') bindReader()
+    refocus()
+    reselect()
   }
 
   // -- Editor: a transparent textarea over the coloured code, both sized to the text ----------
@@ -676,7 +845,7 @@ Date: 2026-12-22
     input.addEventListener('keydown', e => {
       if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault()
-        document.execCommand('insertText', false, languageOf(panel.path) === 'python' ? '    ' : '  ')
+        window.PlovaneEditing.tabKey(input, window.PlovaneEditing.indentUnit(panel.path, input.value), e.shiftKey)
       }
     })
   }
@@ -695,6 +864,7 @@ Date: 2026-12-22
   function startEdit() {
     const entry = texts.get(panel.path)
     if (entry?.text == null) return
+    if (!window.PlovaneEditing.isText(entry.text)) { wb.toast(window.PlovaneEditing.NOT_TEXT, true); return }
     Object.assign(panel, { editing: true, draft: entry.text, base: entry.version, notice: '', tab: 'code' })
     showPanel()
   }
@@ -793,15 +963,43 @@ Date: 2026-12-22
   }, true)
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && panel.editing) { e.preventDefault(); save() }
-    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p' && !e.shiftKey) { e.preventDefault(); quickOpen() }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && panel.path && panel.el && !panel.el.hidden && !panel.editing && panel.tab === 'code' && reader.view?.rows) { e.preventDefault(); openFind() }
   })
+  // Capture phase: the reader's find bar, the zoomed-in editor and the .plc box keep their keys from the page, and the browser would print.
+  document.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== 'p') return
+    e.preventDefault()
+    if (!covered() && !$('.studio-sheet')?.getClientRects().length) { window.PlovaneLibrary?.close(); quickOpen() }
+  }, true)
   // Esc closes the reader through whiteboard.js escapeKey, which knows what is on top. Esc in the find bar closes the find
   // bar (its own listener); typing elsewhere (the Atlas prompt) keeps its Esc.
   window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = '' } })
 
   // -- Quick open (#66) ------------------------------------------------------------------------
-  const quick = { el: null, files: [], index: 0, shown: [] }
+  // message says why there is no list yet: it is loading, or could not be loaded. back is where the keyboard was before (makeRoom).
+  const quick = { el: null, files: [], index: 0, shown: [], message: '', back: null }
+  /**
+   * Input: none
+   * Output: boolean
+   * Processing: Whether a dialog, Agent memory or All whiteboards is open, which would hide quick open and the library.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  const covered = () => [...document.querySelectorAll('dialog[open], #memory-board.shown, #mission-control')].some(n => n.getClientRects().length)
+  /**
+   * Input: none
+   * Output: object | null (its focus() gives the keyboard back)
+   * Processing: Make room for quick open or the library, which call it once they are shown: leave full screen, which would hide them, and close an open menu. Returns where the keyboard was, for when they close; for an item of a menu that is the menu's button, as the item is gone, and in the reader the same place, also when its file changed and it was drawn again.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function makeRoom() {
+    const at = document.activeElement, again = panel.el?.contains(at) && keepFocus(panel.el)
+    if (document.body.classList.contains('relax')) wb.closeTop()
+    wb.closeMenus()
+    if (again) return { focus: how => { if (at.isConnected) at.focus(how); else again() } }
+    return at?.closest('.menu-pop')?.closest('.menu-wrap').querySelector('.menu-trigger') || at
+  }
   // Score a path against typed text: every character must appear in order; tighter, later matches win.
   function score(path, text) {
     if (!text) return 1
@@ -810,9 +1008,17 @@ Date: 2026-12-22
     for (const ch of text.toLowerCase()) { const next = lower.indexOf(ch, at + 1); if (next < 0) return 0; gaps += next - at - 1; at = next }
     return 1000 - gaps + (name.includes(text.toLowerCase()) ? 500 : 0) - path.length / 10
   }
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Show the quick open box, empty, and load the list of files. What is typed meanwhile is looked up when the list comes. A press in the box leaves the keyboard in it.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function quickOpen() {
     if (!quick.el) {
       quick.el = document.createElement('div')
+      quick.el.hidden = true
       quick.el.className = 'quick-open'
       quick.el.innerHTML = `<div class="qo-box" role="dialog" aria-label="Open file"><input class="qo-input" placeholder="Open a file… type part of its name" spellcheck="false" aria-label="File name">
         <div class="qo-list" role="listbox"></div><div class="qo-foot"><span>↑↓ to choose</span><span>↵ to open</span><span>esc to close</span></div></div>`
@@ -823,24 +1029,35 @@ Date: 2026-12-22
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); quick.index = (quick.index + (e.key === 'ArrowDown' ? 1 : -1) + quick.shown.length) % Math.max(1, quick.shown.length); listQuick() }
         else if (e.key === 'Enter' && quick.shown[quick.index]) { e.preventDefault(); pick(quick.shown[quick.index].path) }
       })
-      quick.el.addEventListener('mousedown', e => { if (e.target === quick.el) closeQuick() })
+      quick.el.addEventListener('mousedown', e => { if (e.target !== input) e.preventDefault(); if (e.target === quick.el) closeQuick() }) // the press must not take the keyboard away
       quick.el.querySelector('.qo-list').addEventListener('click', e => { const row = e.target.closest('[data-path]'); if (row) pick(row.dataset.path) })
     }
+    const opened = quick.el.hidden
     quick.el.hidden = false
+    if (opened) quick.back = makeRoom()
     const input = quick.el.querySelector('.qo-input')
     input.value = ''
     input.focus()
     quick.index = 0
-    listQuick('Loading files…')
+    quick.message = 'Loading files…'
+    listQuick()
     try {
       const data = await wb.request('op', { method: 'POST', body: JSON.stringify({ op: 'file.list', args: {} }) })
       quick.files = (data.result || data).files || []
-    } catch (err) { quick.files = []; listQuick(err.message); return }
+      quick.message = ''
+    } catch (err) { quick.message = err.message }
     listQuick()
   }
-  function listQuick(message) {
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The files that match what is typed, best first, or why there is no list.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function listQuick() {
     const text = quick.el.querySelector('.qo-input').value.trim(), list = quick.el.querySelector('.qo-list')
-    if (message) { list.innerHTML = `<div class="qo-empty">${esc(message)}</div>`; return }
+    if (quick.message) { quick.shown = []; list.innerHTML = `<div class="qo-empty">${esc(quick.message)}</div>`; return }
     quick.shown = quick.files.map(f => ({ ...f, s: score(f.path, text) })).filter(f => f.s > 0).sort((a, b) => b.s - a.s).slice(0, 60)
     list.innerHTML = quick.shown.length ? quick.shown.map((f, i) => {
       const slash = f.path.lastIndexOf('/')
@@ -850,11 +1067,23 @@ Date: 2026-12-22
     }).join('') : '<div class="qo-empty">No file matches</div>'
     list.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
   }
-  function pick(path) { closeQuick(); open(path, 'code') }
-  function closeQuick() { if (quick.el) quick.el.hidden = true }
+  function pick(path) { closeQuick(false); open(path, 'code'); focusText() }
+  /**
+   * Input: back (boolean: false when a file was chosen, which takes over from what was in use before)
+   * Output: void
+   * Processing: Hide quick open and put the keyboard back where it was before.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function closeQuick(back = true) {
+    if (!quick.el || quick.el.hidden) return
+    quick.el.hidden = true
+    if (back) quick.back?.focus({ preventScroll: true })
+    quick.back = null
+  }
   document.addEventListener('click', e => { if (e.target.closest('[data-action="open-file"]')) { e.preventDefault(); e.stopPropagation(); document.querySelectorAll('.menu-pop').forEach(m => m.closest('.menu-wrap')?.classList.remove('open')); quickOpen() } }, true)
 
-  window.PlovaneCodeView = { open, read: open, close, closeQuick, show, highlight, quickOpen, jump,
+  window.PlovaneCodeView = { open, read: open, close, closeQuick, covered, makeRoom, show, highlight, quickOpen, jump,
     get reading() { return panel.el && !panel.el.hidden ? panel.path : null } }
   if (wb.board) wb.render()
 })()

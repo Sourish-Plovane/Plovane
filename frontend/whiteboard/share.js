@@ -5,8 +5,8 @@
  *   sent as a level, a card and a spot inside that card (each person lays the board out for their own window), so they
  *   are drawn on that card wherever it is here. On a shared board the layout keeps the cards where they are and places
  *   only new ones (keepPlaced), so a change from someone else never reshuffles the board.
- * Changed by: Claude Opus 5.5
- * Date: 2026-12-22
+ * Changed by: Claude Code
+ * Date: 2026-12-25
  */
 (() => {
   // ------------------------------------------------------------------ pure parts (node-tested)
@@ -172,7 +172,7 @@
   const AVATARS_SHOWN = 3;
   const VIEW_ONLY_HINT = 'View only — ask the owner for edit access';
   const S = { status: null, members: [], presence: [], invite: null, open: false, file: null, pointer: null,
-              busy: false, error: '', joinText: '', selected: null, returnFocus: null, blending: false, blendRun: false };
+              busy: false, error: '', joinText: '', inviteAs: { role: 'editor', days: '7' }, selected: null, returnFocus: null, blending: false, blendRun: false };
   const PINS = { file: null, list: [] };
   const $ = (q, el = document) => el.querySelector(q);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -185,15 +185,17 @@
   /**
    * Input: path (string), options ({method, body, keepalive})
    * Output: Promise<object> the envelope's data
-   * Processing: Call a collab route for the whiteboard open now; a refusal throws with the server's sentence. A server started again wants a new token: the board fetches it (whiteboard.js renewToken) and the call is made once more.
+   * Processing: Call a collab route for the whiteboard open now; a refusal throws with the server's sentence. A server started again wants a new token: the board fetches it (whiteboard.js renewToken) and the call is made once more. A server that does not answer is said in the board's words.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   async function api(path, { method = 'GET', body, keepalive = false, renewed = false } = {}) {
     const sent = token();
     const headers = { 'Content-Type': 'application/json', 'X-Plovane-Board': S.file || wb()?.plo || 'whiteboard.plo' };
     if (token()) headers.Authorization = `Bearer ${token()}`;
-    const reply = await nativeFetch(`${API}/${path}`, { method, headers, keepalive, body: body ? JSON.stringify(body) : undefined });
+    let reply;
+    try { reply = await nativeFetch(`${API}/${path}`, { method, headers, keepalive, body: body ? JSON.stringify(body) : undefined }) }
+    catch (_) { throw new Error("Can't reach the whiteboard server. Is it still running? Start it again with: plovane open") }
     let env = null; try { env = await reply.json() } catch (_) {}
     if (env?.error?.code === 'UNAUTHENTICATED' && !renewed && !keepalive) {
       if (token() === sent) await wb()?.renewToken?.();
@@ -440,9 +442,9 @@
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the panel for the current state: set-up message, sign-in, share, invite, members, join.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Processing: Draw the panel for the current state: set-up message, sign-in, share, invite (with the access and time picked so far), members, join.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function draw() {
     const panel = $('#collab-panel'); if (!panel || panel.hidden) return;
@@ -461,9 +463,10 @@
         const role = st.shared.role, owner = role === 'owner';
         parts.push(`<p class="collab-role">“${esc(st.shared.title || st.file)}” is shared. You: <b>${esc(ROLE_WORDS[role] || role)}</b></p>`);
         if (owner) {
+          const pick = (value, now, text) => `<option value="${value}" ${value === now ? 'selected' : ''}>${text}</option>`, { role: access, days } = S.inviteAs;
           parts.push(`<section class="collab-sec"><h3>Invite someone</h3>
-            <div class="collab-row"><label>Access <select id="collab-role"><option value="editor">Can edit</option><option value="viewer">Can view</option></select></label>
-            <label>Link works for <select id="collab-days"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label></div>
+            <div class="collab-row"><label>Access <select id="collab-role">${pick('editor', access, 'Can edit')}${pick('viewer', access, 'Can view')}</select></label>
+            <label>Link works for <select id="collab-days">${pick('1', days, '1 day')}${pick('7', days, '7 days')}${pick('30', days, '30 days')}</select></label></div>
             <button type="button" class="collab-primary" data-collab="invite" ${S.busy ? 'disabled' : ''}>Create invite link</button>
             ${S.invite ? `<div class="collab-link"><input id="collab-link" readonly value="${esc(S.invite.link)}" aria-label="Invite link"><button type="button" data-collab="copy">Copy</button></div>
             <p class="collab-small">One person, one use: ${esc(ROLE_WORDS[S.invite.role])}, until ${esc(new Date(S.invite.expires_at * 1000).toLocaleString())}.</p>` : ''}</section>`);
@@ -512,9 +515,9 @@
   /**
    * Input: e (MouseEvent)
    * Output: void
-   * Processing: Panel buttons: close, sign in, share, invite, copy, remove, leave, join.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Processing: Panel buttons: close, sign in, share, invite, copy, remove, leave, join. An invite asks for exactly what the pickers show when the button is pressed, read before the panel is drawn again. An API key pasted instead of an invite link is not sent; the code in a real link may look like one.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function onPanelClick(e) {
     const t = e.target.closest('[data-collab],[data-remove]'); if (!t) return;
@@ -522,14 +525,19 @@
     if (what === 'close') return toggle(false);
     if (what === 'signin') return window.PlovaneAuth.open();
     if (what === 'share') return act(async () => { await api('share', { method: 'POST', body: {} }); await loadStatus(); await loadMembers(); say('This whiteboard is shared. Create an invite link to bring people in.') });
-    if (what === 'invite') return act(async () => { S.invite = await api('invite', { method: 'POST', body: { role: $('#collab-role').value, days: Number($('#collab-days').value) } }) });
+    if (what === 'invite') {
+      const body = { role: $('#collab-role').value, days: Number($('#collab-days').value) };
+      return act(async () => { S.invite = await api('invite', { method: 'POST', body }) });
+    }
     if (what === 'copy') { const box = $('#collab-link'); box.select(); (navigator.clipboard?.writeText(box.value) || Promise.reject()).then(() => say('Invite link copied'), () => { document.execCommand('copy'); say('Invite link copied') }); return }
     if (t.dataset.remove) { const m = S.members.find(x => x.user_id === t.dataset.remove); if (!confirm(`Remove ${m?.email || 'this person'} from the shared whiteboard? Their copy stops updating.`)) return;
       return act(async () => { await api(`members/${encodeURIComponent(t.dataset.remove)}`, { method: 'DELETE' }); await loadMembers() }) }
     if (what === 'leave') { if (!confirm('Leave this shared whiteboard? Your copy stays, but stops updating.')) return;
       return act(async () => { await api('leave', { method: 'POST', body: {} }); await loadStatus(); S.members = []; S.presence = []; drawPresence(); say('You left the shared whiteboard. Your copy stays here.') }) }
+    const link = $('#collab-join-input');
+    if (what === 'join' && !/[#?&]join=/.test(link.value) && window.PlovaneSecretBox?.takeFrom?.(link)) return toggle(false, false);
     if (what === 'join') return act(async () => {
-      const d = await api('join', { method: 'POST', body: { link: $('#collab-join-input').value } });
+      const d = await api('join', { method: 'POST', body: { link: link.value } });
       S.joinText = ''; say(`Joined “${d.title}” (${ROLE_WORDS[d.role]}).`);
       S.file = d.file; await wb()?.switchBoard?.(d.file); await loadStatus(); await loadMembers();
     });
@@ -538,11 +546,13 @@
   /**
    * Input: e (Event)
    * Output: void
-   * Processing: A role picker changed: ask the server to change that member's role.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Processing: A picker changed: remember what the next invite gives and for how long, or ask the server to change that member's role.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function onPanelChange(e) {
+    if (e.target.id === 'collab-role') S.inviteAs.role = e.target.value;
+    if (e.target.id === 'collab-days') S.inviteAs.days = e.target.value;
     const id = e.target.dataset?.member; if (!id) return;
     act(async () => { await api(`members/${encodeURIComponent(id)}/role`, { method: 'POST', body: { role: e.target.value } }); await loadMembers(); say('Access changed') });
   }

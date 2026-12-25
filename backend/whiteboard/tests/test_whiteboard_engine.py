@@ -9,8 +9,9 @@ import shutil
 import pytest
 
 from backend.whiteboard.commands import COMMANDS, parse
-from backend.whiteboard.engine import Workspace
+from backend.whiteboard.engine import Context, Workspace
 from backend.whiteboard.registry import OPERATIONS, OpError
+from backend.whiteboard.store import FileJournal
 from whiteboard_helpers import fails, ok, project
 
 
@@ -440,7 +441,7 @@ def test_a_new_whiteboard_drawn_on_does_not_block_undo(tmp_path):
 
 # Input: tmp_path (Path)
 # Output: None
-# Processing: Check that undo still refuses when a code file changed since: only whiteboards are passed over.
+# Processing: Check that undo still refuses when a code file changed since and there is no other step to undo.
 # Changed by: Claude Code
 # Date: 2026-12-24
 def test_undo_still_refuses_to_discard_code_edits(tmp_path):
@@ -449,6 +450,103 @@ def test_undo_still_refuses_to_discard_code_edits(tmp_path):
     (tmp_path / "a.py").write_text("mine = 1\n")
     reply = ws.command("/undo")
     assert not reply["ok"] and reply["error"]["code"] == "CONFLICT" and (tmp_path / "a.py").read_text() == "mine = 1\n"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a file edited outside after the step that made it does not block the steps before it: the file stays, the older step is undone and can be redone, and the step that was left can be undone once its file is as it was.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def test_a_file_edited_outside_does_not_block_older_undo_steps(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "early"')
+    ok(ws, "/file create src/made.py")
+    first = (tmp_path / "src/made.py").read_bytes()
+    (tmp_path / "src/made.py").write_text("mine = 1\n")
+    done = ok(ws, "/undo")
+    assert done["op"] == "block.add" and done["kept"] == ["src/made.py"] and "early" not in ws.board.blocks
+    assert (tmp_path / "src/made.py").read_text() == "mine = 1\n"
+    assert any(b.path == "src/made.py" for b in ws.board.blocks.values())
+    ok(ws, "/redo")
+    assert "early" in ws.board.blocks and (tmp_path / "src/made.py").read_text() == "mine = 1\n"
+    ok(ws, "/undo")
+    reply = ws.command("/undo")
+    assert not reply["ok"] and reply["error"]["code"] == "CONFLICT" and "src/made.py" in reply["error"]["message"]
+    (tmp_path / "src/made.py").write_bytes(first)
+    assert ok(ws, "/undo")["op"] == "file.create" and not (tmp_path / "src/made.py").exists()
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that undo never reaches under a step it left alone for one that step builds on: the folder a file is in, the block an arrow starts at, an earlier edit of the same block.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def test_undo_leaves_the_steps_a_kept_file_builds_on(tmp_path):
+    ws = project(tmp_path)
+    ok(ws, '/block add service "early"')
+    ok(ws, "/folder create src")
+    ok(ws, "/file create src/a.py")
+    ok(ws, "/block move a.py --at 400,400")
+    ok(ws, "/block rename a.py b.py")
+    (tmp_path / "src/b.py").write_text("mine = 1\n")
+    before = {b.path for b in ws.board.blocks.values() if b.path}
+    done = ok(ws, "/undo")
+    assert done["op"] == "block.add" and "early" not in ws.board.blocks and done["kept"] == ["src/b.py"]
+    assert {b.path for b in ws.board.blocks.values() if b.path} == before == {"src", "src/b.py"}
+    assert (tmp_path / "src/b.py").read_text() == "mine = 1\n" and not (tmp_path / "src/a.py").exists()
+    assert ws.command("/undo")["error"]["code"] == "CONFLICT"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a block deleted from a folder does not come back at the folder's old path while a later rename of that folder has to stay.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def test_undo_brings_nothing_back_into_a_folder_renamed_since(tmp_path):
+    ws = project(tmp_path, {"src/a.py": "A = 1\n", "src/b.py": "B = 1\n"})
+    ok(ws, "/project import")
+    ok(ws, '/block add service "early"')
+    ok(ws, "/block delete a.py", confirm=True)
+    ok(ws, "/block rename src lib")
+    (tmp_path / "lib/b.py").write_text("mine = 1\n")
+    assert ok(ws, "/undo")["op"] == "block.add" and "early" not in ws.board.blocks
+    assert not any((b.path or "").startswith("src") for b in ws.board.blocks.values())
+    assert (tmp_path / "lib/b.py").read_text() == "mine = 1\n"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that an agent's undo still stops at a step of somebody else, also under a step of its own that it has to leave.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def test_an_agent_never_undoes_a_step_of_somebody_else_under_its_own(tmp_path):
+    ws = project(tmp_path, {"a.py": "A = 1\n"})
+    ok(ws, "/project import")
+    ok(ws, "/agent add helper")
+    ok(ws, "/agent grant helper --path . --mode read-write", confirm=True)
+    ok(ws, '/block add service "mine"')
+    ok(ws, '/file save a.py --content "A = 2"', actor="helper")
+    (tmp_path / "a.py").write_text("mine = 1\n")
+    reply = ws.command("/undo", actor="helper")
+    assert not reply["ok"] and "mine" in ws.board.blocks and (tmp_path / "a.py").read_text() == "mine = 1\n"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Check that a Blocked folder with a one-letter name is blocked in every order the access was given in, and that the whole project stays the widest grant.
+# Changed by: Claude Code
+# Date: 2026-12-25
+@pytest.mark.parametrize("whole", [".", "/"])
+@pytest.mark.parametrize("first", ["whole", "folder"])
+def test_a_blocked_folder_with_a_one_letter_name_is_blocked(tmp_path, first, whole):
+    ws = project(tmp_path, {"a/x.py": "X = 1\n", "b/y.py": "Y = 1\n"})
+    ok(ws, "/agent add helper")
+    grants = [f"/agent grant helper --path {whole} --mode read-write", "/agent grant helper --path a --mode none"]
+    for command in grants if first == "whole" else reversed(grants):
+        ok(ws, command, confirm=True)
+    ctx = Context(ws, FileJournal(ws.root), "helper", False, False)
+    assert ctx.access("a") == ctx.access("a/x.py") == 0
+    assert ctx.access("b/y.py") == ctx.access("ab/z.py") == ctx.access(None) == 2
 
 
 # Input: tmp_path (Path)

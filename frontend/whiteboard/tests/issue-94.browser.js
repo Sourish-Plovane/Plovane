@@ -99,7 +99,7 @@ function helpers(page, root) {
 }
 
 const TESTS = {}
-const test = (id, fn, size = BIG) => { TESTS[id] = { fn, size } }
+const test = (id, fn, size = BIG, more = () => ({})) => { TESTS[id] = { fn, size, more } } // more(root): extra settings for its server
 
 // ---------------------------------------------------------------------- High priority -----
 
@@ -1150,8 +1150,8 @@ test('odd-names', async (p, ok, h) => {
 async function run(browser, id) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'plovane-94-')), root = path.join(base, 'demo'), home = path.join(base, 'home'), lines = [], port = await freePort(), url = `http://127.0.0.1:${port}/whiteboard`
   fs.mkdirSync(home); for (const [f, text] of Object.entries(FILES)) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text) }
-  execFileSync('git', ['init', '-q', root]); const env = { ...process.env, HOME: home, PYTHONDONTWRITEBYTECODE: '1' }; for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'DEEPSEEK_API_KEY']) delete env[k]
-  let bad = 0, child = null
+  execFileSync('git', ['init', '-q', root]); const env = { ...process.env, HOME: home, PLOVANE_SECRET_BACKEND: 'file', PYTHONDONTWRITEBYTECODE: '1' }; for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'DEEPSEEK_API_KEY']) delete env[k]
+  Object.assign(env, TESTS[id].more(root)); let bad = 0, child = null
   const ok = (good, what, seen) => { if (!good) bad++; lines.push(`${good ? 'PASS' : 'FAIL'} ${id}: ${what}${good || seen === undefined ? '' : ` :: ${JSON.stringify(seen)?.slice(0, 700)}`}`) }
   const server = { kill: () => child.kill('SIGKILL'), stop: () => new Promise(done => { child.once('exit', done); child.kill('SIGKILL') }), start: async () => { child = spawn(PYTHON, ['-m', 'backend.whiteboard.server', '--project', root, '--port', String(port)], { cwd: REPO, env, stdio: ['ignore', 'ignore', fs.openSync(path.join(base, 'server.err'), 'a')] }); for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) return } catch (_) { /* not up yet */ } await sleep(120) } throw new Error('the server did not start') } }
   const { fn, size } = TESTS[id]; let ctx
@@ -1161,7 +1161,7 @@ async function run(browser, id) {
     page.on('pageerror', e => ok(false, 'no page errors', e.message)); page.on('dialog', d => { ok(false, 'no browser dialogs', d.message()); d.dismiss() })
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 }); await page.waitForFunction(() => window.PlovaneExplorer !== undefined && window.PlovaneWhiteboard?.board && window.PlovaneStudio, null, { timeout: 15000 }); await sleep(900)
     await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Not now')?.click())
-    try { await Promise.race([fn(page, ok, helpers(page, root), server), sleep(150000).then(() => { throw new Error('took too long') })]) } catch (e) { ok(false, 'ran to the end', `${e.message.split('\n').slice(0, 6).join(' ')} ${(e.stack.match(/issue-94\.browser\.js:\d+:\d+/g) || []).slice(0, 2)}`); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${id}.png`) }).catch(() => {}) }
+    try { await Promise.race([fn(page, ok, helpers(page, root), server), sleep(150000).then(() => { throw new Error('took too long') })]) } catch (e) { ok(false, 'ran to the end', `${e.message.split('\n').slice(0, 6).join(' ')} ${(e.stack.match(/[\w-]+\.browser\.js:\d+:\d+/g) || []).slice(0, 2)}`); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${id}.png`) }).catch(() => {}) }
   } catch (e) { ok(false, 'started', e.message) } finally { await ctx?.close().catch(() => {}); child?.kill('SIGKILL'); fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 }) }
   console.log(lines.join('\n')); return bad
 }
@@ -1175,4 +1175,5 @@ async function main() {
   await Promise.all(Array.from({ length: Math.min(+process.env.JOBS || 3, ids.length) }, async () => { while (queue.length) failed += await run(browser, queue.shift()) }))
   await browser.close(); console.log(failed ? `${failed} checks failed` : 'All checks passed'); return failed ? 1 : 0
 }
-main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })
+if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })
+module.exports = { TESTS, test, main, sleep, ASK, REPO, PYTHON }

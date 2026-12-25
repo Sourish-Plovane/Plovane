@@ -291,9 +291,9 @@
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Load the tasks already running, then follow new task events every few seconds, as background work (no "Working…").
+   * Processing: Load the tasks already running, then follow new task events every few seconds, as background work (no "Working…"). Tasks finished ten minutes ago leave the display.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   async function poll() {
     if (!wb()?.request) return
@@ -311,7 +311,9 @@
       }
     } catch (_) { /* the server may be restarting; the next poll tries again */ }
     // Finished tasks leave the display after a while; drop them here too.
-    for (const [id, task] of st.tasks) if (task.status !== 'running' && task.finished && Date.now() / 1000 - task.finished > 600) st.tasks.delete(id)
+    const old = [...st.tasks].filter(([, task]) => task.status !== 'running' && task.finished && Date.now() / 1000 - task.finished > 600)
+    for (const [id] of old) st.tasks.delete(id)
+    if (old.length) render()
   }
 
   /**

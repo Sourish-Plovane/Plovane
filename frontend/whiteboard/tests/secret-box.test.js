@@ -4,11 +4,11 @@ Output: exit code 0 and "secret-box.js ok" when every check passes (node:assert 
 Processing: The masked key field never echoes (type password, no autocomplete/spellcheck), a paste keeps the key
   without stray spaces, Enter submits the value only to onSubmit, Esc cancels and empties it, its keys never reach the
   board's shortcuts; setup requests ("set up my agents", "/atlas connect Claude", a pasted sk- key) are recognised and
-  ordinary prompts are not; the cards never contain the key; the setup card explains the agents in a scrolling body;
+  ordinary prompts, work on the project's own keys and messages to an agent are not; the cards never contain the key; the setup card explains the agents in a scrolling body;
   remove shows "Removed" at once; the AI providers button gets a key icon instead of "A".
 Run: node frontend/whiteboard/tests/secret-box.test.js
-Changed by: Claude Opus 5.5
-Date: 2026-12-22
+Changed by: Claude Code
+Date: 2026-12-25
 */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -22,6 +22,10 @@ const box = window.PlovaneSecretBox;
 assert.ok(box, 'PlovaneSecretBox is defined without a page');
 
 const KEY = 'sk-ant-api03-FAKEfakeFAKE1234567890abcdWXYZ';
+
+// In a dialog's field a name such as sk-learn-pipelines is not a key; every key in the text is found.
+assert.deepEqual([...box.typedKeys(`use ${KEY} or sk-proj-MADEUP8madeup0123456789 now`)], [KEY, 'sk-proj-MADEUP8madeup0123456789']);
+assert.equal(box.typedKeys('sk-learn-pipelines and src/sk-learn-pipelines.py').length, 0);
 
 // A field like an <input>: events, attributes and a value.
 class FakeInput extends EventTarget {
@@ -83,13 +87,41 @@ assert.equal(field.value(), '');
 
 // Setup requests are recognised; ordinary prompts and commands are not.
 for (const text of ['set up my agents', 'Setup my AI', 'connect Claude', '/atlas connect openai', 'please configure the providers',
-  'add my API key', 'replace the deepseek key', 'hook up DeepSeek']) {
+  'add my API key', 'replace the deepseek key', 'hook up DeepSeek', 'help me set up my agents', 'how do I connect my Claude account?',
+  'add an OpenAI API key for my agents', 'connect Claude to Plovane', 'set up my agents with DeepSeek', 'add a deepseek key',
+  'connect Claude and OpenAI', 'connect Claude, OpenAI and DeepSeek', 'set up Claude and Cursor', 'connect Claude, Cursor and Codex', 'connect claude and add a key', 'add my API key and set up my agents', 'set up my agents, please',
+  'please add my API key, I have it here', 'Hi! I want to connect Claude.', 'can you connect Claude, then draw the login flow?',
+  "my agents don't answer, connect Claude", 'I have a key now. Add my API key', 'connect claude so I can chat', 'remove my API key.',
+  'connect Claude and tell me how it works', 'Where do I add my API key?', 'I need to change the API key']) {
   assert.ok(box.wantsSetup(text), `setup: ${text}`);
 }
 for (const text of ['draw the payment flow', 'how does a request reach the database?', 'add a retry to payments',
-  '/agent add bob', 'update the user models', 'connect the frontend to the backend', '/deepseek-2 set up my agents']) {
+  '/agent add bob', 'update the user models', 'connect the frontend to the backend', '/deepseek-2 set up my agents',
+  'Add API key checks to the login route', 'connect the login page to the AI service', 'Update the README with the new API key',
+  'add an API key to the config', 'remove the API key from the README', 'set up the AI pipeline',
+  'Add an API key, a user table and a login page to the diagram', 'draw a job to remove the API keys.',
+  'connect claude, the billing service and the db with arrows', 'add a new API key and a rotate endpoint to the auth service',
+  'add API keys, users and sessions to the diagram', 'write a script to rotate the API keys', 'draw a page where people add an API key.',
+  'draw two services: one to add API keys, one to list them', 'Connect Claude and the billing service', 'the nightly job should rotate the API keys.',
+  'add a button to remove the API key, and a dialog that asks first']) {
   assert.equal(box.wantsSetup(text), null, `not setup: ${text}`);
 }
+// In an agent's own tab plain words go to that agent; /atlas and a pasted key are still for Atlas.
+assert.equal(box.wantsSetup('set up my agents', true), null);
+assert.ok(box.wantsSetup('/atlas set up my agents', true));
+assert.equal(box.wantsSetup(`use ${KEY} for the tests`, true).key, KEY);
+// A key is caught in a message to any agent and in any command, whichever tab is open; ordinary commands stay free.
+for (const before of ['/helper ', '@helper my key is ', '/nobody ', '@nobody ', '/ask ', '/atlas ', '/note add "', '']) {
+  for (const toAgent of [false, true]) assert.equal(box.wantsSetup(before + KEY, toAgent)?.key, KEY, `key after: ${before}`);
+}
+for (const text of ['/block add service desk-lamp-controller', '/agent add risk-checker-for-payments', '/open src/sk-1.py', '/helper use sk-learn',
+  '/file create src/sk-learn-pipelines.py', '/open sk-learn-pipelines.py', '@helper look at src/sk-learn-pipelines, please']) {
+  assert.equal(box.keyIn(text), '', `no key: ${text}`);
+  assert.equal(box.wantsSetup(text), null, `goes through: ${text}`);
+}
+assert.equal(box.keyIn(`src/${KEY}.py`), KEY, 'a real key in a path is still a key');
+assert.equal(box.keyIn(`/open src/sk-learn-pipelines.py ${KEY}`), KEY, 'and so is one after a file name');
+assert.equal(box.keyIn('/helper sk-test-not-a-real-key.'), 'sk-test-not-a-real-key', 'and one at the end of a sentence');
 assert.equal(box.wantsSetup('connect Claude').provider, 'anthropic');
 assert.equal(box.wantsSetup('set up my agents').provider, '');
 
@@ -117,6 +149,10 @@ assert.match(box.cardHtml(states[2]), /Key saved for Claude \(…WXYZ\)/);
 assert.match(box.cardHtml(states[2]), /data-sb="test"/);
 assert.doesNotMatch(box.cardHtml(states[2]), /data-sb="run-test"/);
 assert.match(box.cardHtml(states[3]), /real request/);
+// Without an answer from the server the providers can still be chosen, and nothing is said about their keys.
+const unknown = box.cardHtml({ phase: 'choose', error: 'No answer', providers: [{ provider: 'openai', label: 'OpenAI' }] });
+assert.match(unknown, /data-sb-provider="openai"/);
+assert.doesNotMatch(unknown, /No key yet|Key saved/);
 // Text from the server is escaped.
 assert.ok(!box.cardHtml({ phase: 'key', provider: 'openai', hint: '<img src=x onerror=1>' }).includes('<img'));
 

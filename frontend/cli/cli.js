@@ -1,9 +1,9 @@
 /*
 Input: Typed commands and terminal actions
 Output: Command results, suggestions, and connection status
-Processing: Sends commands to the whiteboard API and updates the terminal
-Changed by: Aarav
-Date: 2026-11-14
+Processing: Sends commands to the whiteboard API and updates the terminal. A line with an API key in it goes to the secure key box instead
+Changed by: Claude Code
+Date: 2026-12-25
 */
 
 (() => {
@@ -29,6 +29,7 @@ Date: 2026-11-14
 
   // The server puts the person's token in the page; every API call needs it.
   // The board's page renews its own when the server is started again (whiteboard.js renewToken), so that one is read first.
+  const own = parent === window;  // opened as a page of its own, with no board around it
   const token = () => parent.document.querySelector('meta[name="plovane-token"]')?.content || document.querySelector('meta[name="plovane-token"]')?.content || '';
 
   /**
@@ -36,7 +37,7 @@ Date: 2026-11-14
    * Output: Promise<object>
    * Processing: Call the whiteboard API with the person token and return the envelope's data. A server started again wants a new token: the board's page fetches it (whiteboard.js renewToken), and the call is made once more. With the server away it says so in the board's words.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   async function request(path, options) {
     const sent = token();
@@ -45,10 +46,11 @@ Date: 2026-11-14
       ...options,
       headers: { 'Content-Type': 'application/json', ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
         ...(options?.headers || {}) },
-    }); } catch (_) { throw new Error("Can't reach the whiteboard server. Is it still running? Start it again with: plovane open"); }
+    }); } catch (_) { if (own) setStatus(false); throw new Error("Can't reach the whiteboard server. Is it still running? Start it again with: plovane open"); }
+    if (own) setStatus(true);
     const envelope = await response.json();
     if (envelope.error?.code === 'UNAUTHENTICATED' && !options?.renewed) {
-      if (token() === sent) await parent.PlovaneWhiteboard?.renewToken?.();
+      if (token() === sent) await (own ? renewToken() : parent.PlovaneWhiteboard?.renewToken?.());
       if (token() !== sent) return request(path, { ...options, renewed: true });
     }
     if (!response.ok || !envelope.ok) {
@@ -57,11 +59,39 @@ Date: 2026-11-14
     return envelope.data;
   }
 
+  /**
+   * Input: there (boolean)
+   * Output: void
+   * Processing: Write in the head whether the server answers.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function setStatus(there) { status.textContent = there ? 'Backend connected' : 'Backend unavailable'; }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: On a page of its own, read the token of a server that was started again from this page's address, as reloading would.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  async function renewToken() {
+    const mine = document.querySelector('meta[name="plovane-token"]');
+    try {
+      const page = await fetch(location.pathname, { cache: 'no-store' });
+      const fresh = new DOMParser().parseFromString(await page.text(), 'text/html').querySelector('meta[name="plovane-token"]')?.content;
+      if (mine && fresh) mine.content = fresh;
+    } catch (_) { /* the call itself says it cannot be reached */ }
+  }
+
   function updateTheme() {
     try {
       document.body.dataset.theme = parent.document.body.dataset.theme || 'light';
-      const accent = getComputedStyle(parent.document.documentElement).getPropertyValue('--accent').trim();
-      if (accent) document.documentElement.style.setProperty('--terminal-accent', accent);
+      const colors = getComputedStyle(parent.document.documentElement);
+      for (const name of ['accent', 'on-accent']) {
+        const color = colors.getPropertyValue(`--${name}`).trim();
+        if (color) document.documentElement.style.setProperty(`--terminal-${name}`, color);
+      }
     } catch (_) {
       document.body.dataset.theme = 'light';
     }
@@ -188,12 +218,27 @@ Date: 2026-11-14
     }
   }
 
+  /**
+   * Input: command (string)
+   * Output: boolean: whether it held an API key, so it is not run, printed or kept in the history
+   * Processing: Move the key to the board's secure key box; without the board around this page, say where a key goes.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function keptKey(command) {
+    if (!PlovaneSecretBox.keyIn(command)) return false;
+    const moved = parent.PlovaneSecretBox?.takeKey?.(command);
+    line(`That looks like an API key, so the line was not run. ${moved ? 'The key is in the secure box now: check the provider there and click Save key.' : 'Add keys on the whiteboard, under AI providers and API keys.'}`, 'muted');
+    return true;
+  }
+
   document.querySelector('#terminal-form').addEventListener('submit', async event => {
     event.preventDefault();
     const command = input.value.trim();
     if (!command) return;
     input.value = '';
     completions.hidden = true;
+    if (keptKey(command)) return;
     if (!['clear', 'history', 'help', '/help'].includes(command)) {
       history.push(command);
       if (history.length > 100) history.shift();
@@ -251,21 +296,78 @@ Date: 2026-11-14
     closeCompletions();
     input.focus();
   });
-  new MutationObserver(updateTheme).observe(parent.document.body, { attributes: true, attributeFilter: ['data-theme'] });
-  new MutationObserver(() => { if (!parent.document.body.classList.contains('cli-open')) closeCompletions(); })
-    .observe(parent.document.body, { attributes: true, attributeFilter: ['class'] });
+  // On the board: follow its theme, its theme color (setAccent in whiteboard.js writes it on <html>) and its CLI button.
+  // Opened as a page of its own it would watch itself without end, as updateTheme writes what is watched.
+  if (parent !== window) {
+    const board = parent.document, themed = new MutationObserver(updateTheme);
+    themed.observe(board.body, { attributes: true, attributeFilter: ['data-theme'] });
+    themed.observe(board.documentElement, { attributes: true, attributeFilter: ['style'] });
+    new MutationObserver(() => { if (!board.body.classList.contains('cli-open')) closeCompletions(); })
+      .observe(board.body, { attributes: true, attributeFilter: ['class'] });
+    // The board's "Not connected" banner sets a style on <body> when it shows or hides.
+    new MutationObserver(showConnection).observe(board.body, { attributes: true, attributeFilter: ['style'] });
+  }
   updateTheme();
   if (parent.document.body.classList.contains('cli-open')) input.focus();
 
-  request('commands')
-    .then(data => {
-      commands = data.commands || [];
-      status.textContent = 'Backend connected';
+  /**
+   * Input: none (reads the board's "Not connected" banner)
+   * Output: void
+   * Processing: Say whether the server is there, as the board does. Commands that could not be loaded are loaded once it is back.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function showConnection() {
+    const banner = parent.document.querySelector('#offline-banner'), there = !banner || banner.hidden;
+    if (there && !commands.length) load();
+    else setStatus(there);
+  }
+
+  let loading = false, failed = false;
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Load the commands and greet. While that fails it says why once, and tries again every few seconds.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  async function load() {
+    if (loading || commands.length) return;
+    loading = true;
+    clearTimeout(load.again);
+    try {
+      commands = (await request('commands')).commands || [];
+      setStatus(true);
       line(`Plovane CLI connected. ${commands.length} commands available. Type /help for usage.`, 'muted');
-    })
-    .catch(error => {
-      status.textContent = 'Backend unavailable';
-      line(error.message, 'error');
-      line('Start the selected project whiteboard server, then reopen the CLI.', 'muted');
-    });
+    } catch (error) {
+      setStatus(false);
+      if (!failed) {
+        line(error.message, 'error');
+        line('Start the selected project whiteboard server. The CLI connects by itself when it is there.', 'muted');
+      }
+      failed = true;
+      load.again = setTimeout(load, 4000);
+    } finally { loading = false; }
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: On a page of its own nothing else watches the server: ask it every few seconds, while the page is looked at, whether it is there.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  async function watch() {
+    if (document.hidden) return;
+    if (!commands.length) return load();
+    let there = false;
+    try { there = (await fetch('/healthz', { cache: 'no-store' })).ok; } catch (_) { /* it is away */ }
+    setStatus(there);
+  }
+  if (own) {
+    setInterval(watch, 4000);
+    document.addEventListener('visibilitychange', watch);
+  }
+
+  load();
 })();

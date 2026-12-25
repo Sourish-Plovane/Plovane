@@ -3,9 +3,10 @@ Input: The widgets in each board reply (what each widget shows now, from backend
 Output: Widgets on block cards (progress bars, status lights, checklists, metrics, charts, timers, logs, notes, glows),
   animated blocks and arrows, and a strip at the top of the board for widgets not attached to a block on screen
 Processing: Draws each widget by kind with its colour; a highlight makes its block glow; an animation moves its block or
-  arrow until its seconds run out; clicking a widget in the strip flies to its block
+  arrow until its seconds run out; a timer counts on between replies, and from its old start after an undo; a click, Enter or Space on a widget in the strip
+  flies to its block
 Changed by: Claude Code
-Date: 2026-12-16
+Date: 2026-12-25
 */
 
 (() => {
@@ -17,8 +18,40 @@ Date: 2026-12-16
   const ITEM_MARK = { todo: '○', doing: '◐', done: '✓', failed: '✗' }
   const MAX_ON_CARD = 3
 
-  const widgets = () => (wb.board?.widgets || []).map(w => w.kind === 'animation' && w.ends_at && Date.now() / 1000 >= w.ends_at ? { ...w, running: false } : w)
-  let stopTimer = null
+  let reply = { board: null, at: 0 }  // the last board reply and when it came: a timer's time is from then
+  const widgets = () => { if (wb.board !== reply.board) { reply = { board: wb.board, at: Date.now() }; keepStarts() } return (wb.board?.widgets || []).map(withStart).map(w => w.kind === 'animation' && w.ends_at && Date.now() / 1000 >= w.ends_at ? { ...w, running: false } : w) }
+  let stopTimer = null, countTimer = null
+  const counts = w => w.kind === 'timer' && !('left' in w)  // on its own, not after a task
+  const starts = { key: '', at: {} }  // when each timer started (timer id: ms)
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Remember when the timers in the last reply started. The server forgets it when a timer is removed, so an undo brings the timer back without a time. Kept in the browser per project, so a reload keeps it.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function keepStarts() {
+    const key = `plovane-timers:${wb.board?.project || ''}`
+    if (key !== starts.key) { starts.key = key; try { starts.at = JSON.parse(localStorage.getItem(key)) || {} } catch (_) { starts.at = {} } }
+    let changed = false
+    for (const w of (wb.board?.widgets || []).filter(w => counts(w) && w.elapsed != null)) {
+      const start = reply.at - w.elapsed * 1000
+      if (Math.abs((starts.at[w.id] || 0) - start) < 2000) continue  // the same start: the server rounds to seconds
+      delete starts.at[w.id]  // so the newest are last
+      starts.at[w.id] = start
+      changed = true
+    }
+    if (changed) { starts.at = Object.fromEntries(Object.entries(starts.at).slice(-200)); try { localStorage.setItem(key, JSON.stringify(starts.at)) } catch (_) { /* then only until a reload */ } }
+  }
+  /**
+   * Input: w (object: a widget from the board reply)
+   * Output: object
+   * Processing: A timer that came back without its start counts from the start it had.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  const withStart = w => counts(w) && w.elapsed == null && starts.at[w.id] ? { ...w, elapsed: Math.max(0, (reply.at - starts.at[w.id]) / 1000) } : w
 
   /**
    * Input: none
@@ -31,6 +64,31 @@ Date: 2026-12-16
     clearTimeout(stopTimer)
     const ends = widgets().filter(w => w.kind === 'animation' && w.running && w.ends_at).map(w => w.ends_at)
     if (ends.length) stopTimer = setTimeout(() => wb.render(), Math.max(50, (Math.min(...ends) - Date.now() / 1000) * 1000 + 50))
+  }
+  /**
+   * Input: w (object: a timer widget)
+   * Output: {on (boolean), elapsed (number | null), left (number | null)} (seconds)
+   * Processing: A timer's time now. One that follows a task stands still once the task has ended.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function clock(w) {
+    const on = w.elapsed != null && (!('left' in w) || w.state === 'working' || w.state === 'waiting'), since = on ? (Date.now() - reply.at) / 1000 : 0
+    return { on, elapsed: w.elapsed == null ? null : w.elapsed + since, left: w.left == null ? null : Math.max(0, w.left - since) }
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Write the running timers' time on the cards and in the strip, every second while there is one.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function countOn() {
+    clearTimeout(countTimer)
+    const going = new Map(widgets().filter(w => w.kind === 'timer').map(w => [w.id, clock(w)]).filter(([, c]) => c.on))
+    document.querySelectorAll('[data-timer]').forEach(n => { const c = going.get(n.dataset.timer); if (c) n.textContent = 'left' in n.dataset ? `${duration(c.left)} left` : duration(c.elapsed) })
+    if (going.size) countTimer = setTimeout(countOn, 1000)
   }
   const colorOf = w => COLORS[w.color] || COLORS[STATE_COLOR[w.state]] || COLORS.blue
   const label = w => w.label || w.id
@@ -113,7 +171,7 @@ Date: 2026-12-16
    * Output: string
    * Processing: The inside of one widget, by kind.
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-25
    */
   function body(w) {
     const text = w.text ? `<div class="wg-text">${esc(w.text)}</div>` : ''
@@ -133,8 +191,10 @@ Date: 2026-12-16
       }
       case 'metric':
         return `${head}</div><div class="wg-value"><span class="wg-big">${esc(w.value ?? '–')}</span>${w.unit ? `<span class="wg-unit">${esc(w.unit)}</span>` : ''}${w.max != null ? `<span class="wg-unit">/ ${esc(w.max)}</span>` : ''}</div>${sparkline(w.history)}${text}`
-      case 'timer':
-        return `${head}<span class="wg-num">${duration(w.elapsed)}</span></div>${w.left != null ? `<div class="wg-text">${duration(w.left)} left</div>` : text}`
+      case 'timer': {
+        const { elapsed, left } = clock(w)
+        return `${head}<span class="wg-num" data-timer="${esc(w.id)}">${duration(elapsed)}</span></div>${left != null ? `<div class="wg-text" data-timer="${esc(w.id)}" data-left>${duration(left)} left</div>` : text}`
+      }
       case 'log': {
         const lines = (w.lines || []).slice(-4).map(l => `<li>${esc(l.text)}</li>`).join('')
         return `${head}</div><ul class="wg-log">${lines || '<li class="empty">no lines yet</li>'}</ul>`
@@ -157,14 +217,14 @@ Date: 2026-12-16
    * Output: string
    * Processing: One widget as HTML; where is "card" or "strip" (the strip also says which block it belongs to).
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-25
    */
   function widgetHTML(w, where) {
     const blocks = wb.blocks?.() || {}
     const on = where === 'strip' && w.on && blocks[w.on] ? `<div class="wg-on">on ${esc(blocks[w.on].name || w.on)}</div>` : ''
     const tip = [label(w), w.text, w.by ? `by ${w.by === 'plovane' ? 'Atlas' : w.by}` : ''].filter(Boolean).join(' · ')
     const cls = ['wg', `wg-${w.kind}`, w.pulse ? 'wg-pulse' : '', w.auto ? 'wg-auto' : '', w.state ? `wg-${w.state}` : ''].join(' ')
-    const attrs = where === 'strip' && w.on ? ` data-widget-on="${esc(w.on)}" role="button" tabindex="0"` : ''
+    const attrs = where === 'strip' && w.on ? ` data-widget="${esc(w.id)}" data-widget-on="${esc(w.on)}" role="button" tabindex="0"` : ''
     return `<div class="${cls}" style="--wg:${colorOf(w)}" title="${esc(tip)}"${attrs}>${body(w)}${on}</div>`
   }
 
@@ -228,9 +288,9 @@ Date: 2026-12-16
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the column of widgets on the left, under the overlay bar: every widget in full, each saying which block it is on (click to go there).
+   * Processing: Draw the column of widgets on the left, under the overlay bar: every widget in full, each saying which block it is on (click it, or press Enter or Space on it, to go there). The keyboard stays on the widget it was on.
    * Changed by: Claude Code
-   * Date: 2026-12-14
+   * Date: 2026-12-25
    */
   function renderStrip() {
     const viewport = document.getElementById('canvas-viewport')
@@ -246,12 +306,20 @@ Date: 2026-12-16
         const target = e.target.closest('[data-widget-on]')
         if (target) wb.flyTo?.(target.dataset.widgetOn)
       })
+      host.addEventListener('keydown', e => {
+        if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey || !e.target.matches('[data-widget-on]')) return
+        e.preventDefault()
+        if (!e.repeat) e.target.click()
+      })
     }
+    const at = host.contains(document.activeElement) ? document.activeElement.dataset.widget : null
     const all = widgets().filter(w => w.kind !== 'animation' || !w.arrow)
     host.innerHTML = all.map(w => widgetHTML(w, 'strip')).join('')
     host.hidden = !all.length
+    if (at) [...host.children].find(n => n.dataset.widget === at)?.focus({ preventScroll: true })
     animateArrows()
     scheduleStop()
+    countOn()
   }
 
   /**

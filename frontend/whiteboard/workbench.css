@@ -2,8 +2,8 @@
 
 /* Explorer */
 .wb-explorer { display:flex; flex-direction:column; min-height:100%; margin:-4px -2px 0; }
-.wb-ehead { display:flex; align-items:center; justify-content:space-between; padding:4px 6px 6px 8px; font-size:10.5px; font-weight:700; letter-spacing:.9px; color:#8a919d; }
-.wb-ehead button { width:24px; height:24px; border:0; border-radius:6px; background:none; color:#8a919d; font-size:13px; }
+.wb-ehead { display:flex; align-items:center; justify-content:space-between; padding:4px 6px 6px 8px; font-size:10.5px; font-weight:700; letter-spacing:.9px; color:var(--muted); }
+.wb-ehead button { width:24px; height:24px; border:0; border-radius:6px; background:none; color:var(--muted); font-size:13px; }
 .wb-ehead button:hover { background:#f0edff; color:var(--accent); }
 .wb-project { padding:3px 8px 6px; font-size:11px; font-weight:700; color:#5b6170; text-transform:uppercase; letter-spacing:.4px; }
 .wb-tree { flex:1; overflow:auto; padding-bottom:12px; }
@@ -24,14 +24,14 @@
 .wb-row[style*="--d:0"] { background-image:none; }
 .wb-row:hover { background-color:#f2f0fd; }
 .wb-row.active { background-color:#e9e4ff; color:#3d2fa0; font-weight:600; }
-.wb-chev { width:12px; flex:none; color:#a0a6b1; font-size:13px; transition:transform .12s; text-align:center; }
+.wb-chev { width:12px; flex:none; color:var(--muted); font-size:13px; transition:transform .12s; text-align:center; }
 .wb-chev.open { transform:rotate(90deg); }
 .wb-folder { color:#d4a72c; font-size:12px; }
 .wb-ficon { --c:#8a919d; flex:none; min-width:18px; height:15px; padding:0 3px; display:inline-grid; place-items:center; border-radius:4px; background:color-mix(in srgb, var(--c) 14%, transparent); color:var(--c); font-size:8.5px; font-weight:800; letter-spacing:-.2px; }
 .wb-fname { overflow:hidden; text-overflow:ellipsis; }
 .wb-dot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--accent); flex:none; }
 .wb-onboard { margin-left:auto; font-style:normal; font-size:8px; color:#c3bbf0; }
-.wb-empty { padding:14px 10px; color:#8a919d; font-size:12px; }
+.wb-empty { padding:14px 10px; color:var(--muted); font-size:12px; }
 
 /* Shell */
 .workbench {
@@ -59,6 +59,7 @@
     background:#f6f7f9;
     border-bottom:1px solid #e6e8ee;
     overflow-x:auto;
+    scroll-padding-left:120px; /* the whiteboard's tab, which stays in place */
     scrollbar-width:none;
 }
 .wb-tabs[hidden] { display:none; }
@@ -68,7 +69,7 @@ body.wb-has-tabs .workbench { top:40px; }
     display:flex;
     align-items:center;
     gap:7px;
-    min-width:0;
+    flex:none; /* with many files the strip scrolls; the names stay readable */
     max-width:210px;
     padding:0 6px 0 12px;
     border:0;
@@ -82,13 +83,13 @@ body.wb-has-tabs .workbench { top:40px; }
 .wb-tab > span:not(.wb-ficon) { overflow:hidden; text-overflow:ellipsis; }
 .wb-tab:hover { background:#eef0f4; }
 .wb-tab.active { background:#fff; color:#20242c; box-shadow:inset 0 2px 0 var(--accent); }
-.wb-board { padding-right:14px; color:var(--accent); font-weight:600; }
+.wb-board { position:sticky; left:0; z-index:1; background:inherit; padding-right:14px; color:var(--accent); font-weight:600; }
 .wb-board span { font-size:13px; }
-.wb-close { width:20px; height:20px; display:grid; place-items:center; border:0; border-radius:5px; background:none; color:#a0a6b1; font-size:14px; line-height:1; visibility:hidden; }
+.wb-close { width:20px; height:20px; display:grid; place-items:center; border:0; border-radius:5px; background:none; color:var(--muted); font-size:14px; line-height:1; visibility:hidden; }
 .wb-tab:hover .wb-close, .wb-tab.active .wb-close, .wb-close.dirty { visibility:visible; }
 .wb-close.dirty { color:var(--accent); font-size:10px; }
 .wb-close:hover { background:#e6e8ee; color:#20242c; font-size:14px; }
-.wb-crumbs { display:flex; align-items:center; gap:6px; height:28px; padding:0 16px; border-bottom:1px solid #f0f1f5; color:#8a919d; font-size:12px; }
+.wb-crumbs { display:flex; align-items:center; gap:6px; height:28px; padding:0 16px; border-bottom:1px solid #f0f1f5; color:var(--muted); font-size:12px; }
 .wb-crumbs i { font-style:normal; color:#c1c5cd; }
 .wb-crumbs b { color:#3b414d; font-weight:500; }
 .wb-notice { display:flex; align-items:center; gap:12px; padding:9px 16px; background:#fff6e5; border-bottom:1px solid #f3dfb4; color:#7a5410; font-size:12px; }

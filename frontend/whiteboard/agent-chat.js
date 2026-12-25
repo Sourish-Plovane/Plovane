@@ -2,8 +2,8 @@
 Input: Prompts typed in the bottom panel, the board's agents, and server chat updates
 Output: One tabbed chat in the bottom panel with every agent and the whiteboard AI
 Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current; shrinks the panel to a one-line bar while you work on the board
-Changed by: Claude
-Date: 2026-12-22
+Changed by: Claude Code
+Date: 2026-12-25
 */
 
 /* The bottom chat: every agent and the whiteboard AI in one place.
@@ -264,22 +264,64 @@ Date: 2026-12-22
     return '';
   }
 
+  // What each part of the chat shows now, so a redraw touches only what changed: replacing the rest would drop the
+  // reader's selected text, close an opened command list and lose the keyboard focus.
+  const drawn = new Map();
+
+  // Input: node (Element), html (string)
+  // Output: void
+  // Processing: Set a part's HTML, unless it shows that already.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function fill(node, html) {
+    if (drawn.get(node) === html) return;
+    drawn.set(node, html);
+    node.innerHTML = html;
+  }
+
+  // Input: pieces (string[]: the HTML of each line of the log, one element each)
+  // Output: void
+  // Processing: Bring the log up to date: lines it shows already stay as they are, also when the oldest have gone, and only the others are removed or added.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function fillLog(pieces) {
+    const old = drawn.get(log) || [], lines = [...log.children];
+    let at = 0;  // the first line of before that is not dealt with yet
+    drawn.set(log, pieces);
+    for (const html of pieces) {
+      const same = old.indexOf(html, at);
+      if (same < 0) {
+        const line = document.createElement('template');
+        line.innerHTML = html;
+        log.insertBefore(line.content.firstElementChild, lines[at] || null);
+      } else {
+        while (at < same) lines[at++].remove();
+        at++;
+      }
+    }
+    lines.slice(at).forEach(n => n.remove());
+  }
+
   // Input: none
   // Output: void
   // Processing: Draw the tab strip: All, Whiteboard, then each open agent tab.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function renderTabs() {
     const tab = (key, label, closable) => {
       const busy = key !== ALL && convo(key).running ? '<i class="dc-busy" title="Working"></i>' : '';
       return `<span class="dc-tabwrap"><button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
         ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}</button>${closable ? `<button type="button" class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</button>` : ''}</span>`;
     };
-    $('.dc-tabs', root).innerHTML = tab(ALL, 'All', false) + tab(WHITEBOARD, 'Atlas', false) +
-      ui.tabs.map(name => tab(name, name, true)).join('');
+    fill($('.dc-tabs', root), tab(ALL, 'All', false) + tab(WHITEBOARD, 'Atlas', false) +
+      ui.tabs.map(name => tab(name, name, true)).join(''));
   }
 
   // Input: none
   // Output: void
   // Processing: Draw the roster: the whiteboard AI and every agent, with what it runs on and whether it is busy.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function renderRoster() {
     const row = name => {
       const c = convo(name);
@@ -289,29 +331,31 @@ Date: 2026-12-22
         ${avatar(name)}<span class="dc-member-text"><b>${esc(name === WHITEBOARD ? 'Atlas' : name)}</b><small>${esc(state)}</small></span></button>`;
     };
     const names = agentNames();
-    $('.dc-roster', root).innerHTML = `<div class="dc-roster-head">In this chat <small>${names.length + 1}</small></div>` +
+    fill($('.dc-roster', root), `<div class="dc-roster-head">In this chat <small>${names.length + 1}</small></div>` +
       row(WHITEBOARD) + names.map(row).join('') +
-      (names.length ? '' : '<p class="dc-roster-empty">No agents yet. <button type="button" data-dc="new-agent">Add one</button></p>');
+      (names.length ? '' : '<p class="dc-roster-empty">No agents yet. <button type="button" data-dc="new-agent">Add one</button></p>'));
   }
 
   // Input: none
   // Output: void
   // Processing: The line above the log: how to address agents, or the open agent's access.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function renderHead() {
     const head = $('.dc-head', root);
     if (ui.active === ALL) {
-      head.innerHTML = '<span>Every conversation. Type <code>/name</code> to talk to one agent, <code>/atlas</code> to change the drawing, <code>/agent clone name</code> to copy one.</span>';
+      fill(head, '<span>Every conversation. Type <code>/name</code> to talk to one agent, <code>/atlas</code> to change the drawing, <code>/agent clone name</code> to copy one.</span>');
       return;
     }
     if (ui.active === WHITEBOARD) {
-      head.innerHTML = `${avatar(WHITEBOARD)}<b>Whiteboard AI</b><span>${esc(runsOn(WHITEBOARD))} · changes the drawing only (agents write code) · ⌘Z undoes</span>`;
+      fill(head, `${avatar(WHITEBOARD)}<b>Whiteboard AI</b><span>${esc(runsOn(WHITEBOARD))} · changes the drawing only (agents write code) · ⌘Z undoes</span>`);
       return;
     }
     const c = convo(ui.active);
     const live = (c.grants || []).filter(g => g.mode !== 'none');
     const access = live.length ? esc(live.map(g => `${g.path || '.'} · ${g.mode}`).join(', '))
       : 'No access yet <button type="button" data-dc="grant">Grant access…</button>';
-    head.innerHTML = `${avatar(ui.active)}<b>${esc(ui.active)}</b><span>${esc(runsOn(ui.active))} · ${access}</span>`;
+    fill(head, `${avatar(ui.active)}<b>${esc(ui.active)}</b><span>${esc(runsOn(ui.active))} · ${access}</span>`);
   }
 
   // Input: none
@@ -334,33 +378,43 @@ Date: 2026-12-22
 
   // Input: none
   // Output: void
-  // Processing: Redraw the log for the open tab, keeping the reader at the bottom when they were there (following).
+  // Processing: Bring the log up to date for the open tab, keeping the reader at the bottom when they were there (following) and what did not change as it is.
   // Changed by: Claude Code
-  // Date: 2026-12-24
+  // Date: 2026-12-25
   function renderLog() {
-    const shown = visibleEvents();
-    const labelled = ui.active === ALL;
-    let html = shown.map(([name, e]) => eventHtml(name, e, labelled)).join('');
-    if (pilot.job && (ui.active === ALL || ui.active === WHITEBOARD)) html += pilotHtml(pilot.job);
-    const busy = ui.active === ALL ? [...convos.values()].filter(c => c.running).map(c => c.name) : convo(ui.active).running ? [ui.active] : [];
-    html += busy.map(name => `<div class="chat-working">${esc(name === WHITEBOARD ? 'Atlas' : name)} is working<span>…</span></div>`).join('');
-    if (!html && pilot.on && (ui.active === ALL || ui.active === WHITEBOARD)) {
-      html = '<div class="chat-empty"><b>Autopilot is on.</b> Describe what you want built. Atlas plans it, splits big tasks across agents, keeps them in step, and asks you only when something needs you.</div>';
+    const atlas = ui.active === ALL || ui.active === WHITEBOARD;
+    const pieces = visibleEvents().map(([name, e]) => eventHtml(name, e, ui.active === ALL)).filter(Boolean);
+    if (pilot.job && atlas) pieces.push(pilotHtml(pilot.job));
+    const busy = (ui.active === ALL ? [...convos.values()] : [convo(ui.active)]).filter(c => c.running && (c.name === WHITEBOARD || agentMap()[c.name]));
+    pieces.push(...busy.map(({ name }) => `<div class="chat-working">${esc(name === WHITEBOARD ? 'Atlas' : name)} is working<span>…</span></div>`));
+    if (!pieces.length && pilot.on && atlas) {
+      pieces.push('<div class="chat-empty"><b>Autopilot is on.</b> Describe what you want built. Atlas plans it, splits big tasks across agents, keeps them in step, and asks you only when something needs you.</div>');
     }
-    if (!html) {
-      html = ui.active === ALL || ui.active === WHITEBOARD
+    if (!pieces.length) {
+      pieces.push(atlas
         ? '<div class="chat-empty">Describe what you want to see on the board and Atlas redraws it. To write code, type /name to ask one of your agents.</div>'
-        : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`;
+        : `<div class="chat-empty">Ask ${esc(ui.active)} to write or change code. It can only touch what it has been granted, and the whiteboard redraws from its code.</div>`);
     }
-    log.innerHTML = html;
+    fillLog(pieces);
+    const seconds = $('[data-ap-seconds]', log);  // on its own, so the card with its Stop button is not replaced every second
+    if (seconds) seconds.textContent = pilot.job.seconds;
     if (log.dataset.tab !== ui.active) following = true;
     if (following) log.scrollTop = log.scrollHeight;
     log.dataset.tab = ui.active;
   }
 
+  // Input: routed (object: route's answer)
+  // Output: boolean
+  // Processing: Whether a prompt goes to Autopilot: with /atlas in front it changes the drawing, unless Autopilot itself gave it back that way because another tab was open (pilot.back).
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function forPilot(routed) { return pilot.on && routed.to === WHITEBOARD && (!routed.prefixed || Boolean(pilot.back)); }
+
   // Input: none
   // Output: void
   // Processing: Show who the prompt in the box goes to, and the AI picker only when the whiteboard AI gets it.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function renderTarget() {
     const text = input.value.trim();
     const routed = text ? route(text) : { to: tabTarget() };
@@ -370,7 +424,7 @@ Date: 2026-12-22
       to.className = 'dc-to dc-to-unknown';
       to.textContent = `No agent ${routed.unknown}`;
     } else if (routed) {
-      const piloting = pilot.on && target === WHITEBOARD && !routed.prefixed;
+      const piloting = forPilot(routed);
       to.className = piloting ? 'dc-to dc-to-pilot' : 'dc-to';
       to.title = piloting ? 'Autopilot is on: Atlas plans what you describe and your agents build it' : '';
       to.innerHTML = `${avatar(target)}<span>${piloting ? 'Autopilot' : esc(target === WHITEBOARD ? 'Atlas' : target)}</span>`;
@@ -424,13 +478,15 @@ Date: 2026-12-22
   // Output: void
   // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
   const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
+  const MIN_CLI = 150; // px the open CLI keeps, as in --cli-height (whiteboard.css)
   function size() {
     const style = document.documentElement.style;
     const closed = dock.classList.contains('closed');
     // The prompt box must always stay on screen: the chat history gives up height first in a short window.
     const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
     const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
-    let room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - MIN_BOARD;
+    const cli = dock.classList.contains('cli-open') ? MIN_CLI : 0;
+    let room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
     if (room < 110) room = BAR;  // too short to read: show only the tab bar
     const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
@@ -679,19 +735,30 @@ Date: 2026-12-22
     refreshTimer = setTimeout(() => wb.refresh().then(redraw), 150);
   }
 
+  // Input: c (object: a conversation), data (object: a server snapshot)
+  // Output: boolean
+  // Processing: Whether the chat was cleared in another window since the last look, and perhaps started again: it is shorter now, or has another event where the last one shown here was.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function startedOver(c, data) {
+    const last = c.events.filter(e => e.id != null).pop();
+    const now = last && (data.events || []).find(e => e.id === last.id);
+    return data.next < c.next || Boolean(now && now.at !== last.at);
+  }
+
   // Input: name (string), data (object)
   // Output: void
-  // Processing: Apply one server snapshot for an agent: new events, grants, model and whether it is still working. When the turn it was working on ends in an error, what was typed goes back in the box.
+  // Processing: Apply one server snapshot for an agent: new events, grants, model and whether it is still working. A chat that was started again elsewhere is fetched from its beginning. When the turn it was working on ends in an error, what was typed goes back in the box.
   // Changed by: Claude Code
-  // Date: 2026-12-24
+  // Date: 2026-12-25
   function apply(name, data) {
     const c = convo(name);
+    if (startedOver(c, data)) { c.events = []; c.next = 0; poll(name); return; }
     const fresh = (data.events || []).filter(e => e.id == null || e.id >= c.next);
     const failed = c.typed && !data.running && fresh.filter(e => e.role && e.role !== 'user').pop();
     if (failed && failed.role === 'error' && restore(c.typed, name)) failed.text = backInBox(failed.text);
     if (!data.running && (failed || !c.posting)) c.typed = '';  // a look at the chat while it is being sent says nothing about it yet
     if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) setAwake(true);  // a reply opens the panel (not the history loaded with the page)
-    if (data.next < c.next) c.events = [];  // the chat was cleared elsewhere
     c.events.push(...fresh);
     c.next = data.next;
     c.running = data.running;
@@ -699,6 +766,7 @@ Date: 2026-12-22
     c.provider = data.provider || '';
     c.model = data.model || '';
     c.loaded = true;
+    c.left = false;
     clearTimeout(c.timer);
     if (c.running) c.timer = setTimeout(() => poll(name), 700);
     if (fresh.some(e => e.role === 'tool' && e.changed)) refreshSoon();
@@ -707,11 +775,17 @@ Date: 2026-12-22
 
   // Input: name (string)
   // Output: Promise<void>
-  // Processing: Fetch an agent's events since the last one seen.
+  // Processing: Fetch an agent's events from the last one seen, which shows whether it is still the same chat. An agent taken off the board while it works is no longer followed; sync looks at it again if it comes back.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function poll(name) {
-    if (name === WHITEBOARD || !agentMap()[name]) return;
+    if (name === WHITEBOARD) return;
     const c = convo(name);
-    const since = c.events.length && c.next ? c.next : 0;
+    if (!agentMap()[name]) {
+      if (c.running) { c.running = false; c.left = true; redraw(); }
+      return;
+    }
+    const since = c.events.length && c.next ? c.next - 1 : 0;
     try {
       apply(name, await wb.request(`agents/${encodeURIComponent(name)}/chat?since=${since}`));
     } catch (error) {
@@ -765,14 +839,21 @@ Date: 2026-12-22
   // Date: 2026-12-24
   function backInBox(text) { return `${text}${/[.!?]$/.test(text) ? '' : '.'} Your message is back in the box.`; }
 
+  // Input: typed (string), name (string: who it was for), reason (string)
+  // Output: string
+  // Processing: Put text that was not answered back in the box; the reason to show, which says so only when it is there.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function giveBack(typed, name, reason) { return restore(typed, name) ? backInBox(reason) : reason; }
+
   // Input: name (string), text (string), typed (string: the whole line, with the agent's name)
   // Output: Promise<boolean>
   // Processing: Send one agent a message and start polling for its reply; false when it did not arrive, and then what was typed goes back in the box and the chat says so. A missing key is flagged, so the chat offers to add one.
   // Changed by: Claude Code
-  // Date: 2026-12-24
+  // Date: 2026-12-25
   async function sendTo(name, text, typed) {
     const c = convo(name);
-    if (!c.loaded) await poll(name);
+    await poll(name);  // what was said in another window comes before this message
     c.typed = typed;
     c.posting = true;
     try {
@@ -784,7 +865,7 @@ Date: 2026-12-22
       c.posting = false;
       c.events.push({ role: 'user', text, at: new Date().toISOString() });
       c.typed = '';
-      note(name, restore(typed, name) ? backInBox(error.message) : error.message, { key: noKey(error) });
+      note(name, giveBack(typed, name, error.message), { key: noKey(error) });
       return false;
     }
   }
@@ -846,23 +927,37 @@ Date: 2026-12-22
 
   // Input: job (object)
   // Output: string
-  // Processing: The autopilot card: the task, each agent with what it owns and its state, Atlas's messages, and the question waiting for the person.
+  // Processing: The autopilot card: the task, each agent with what it owns and its state, Atlas's messages, and the question waiting for the person, with where to answer it. renderLog fills in the seconds.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function pilotHtml(job) {
     const live = job.state === 'planning' || job.state === 'running';
     const workers = (job.workers || []).map(w => `<li class="ap-${esc(w.state)}"><b>${esc(w.name)}</b><span>${esc(WORKER_STATES[w.state] || w.state)}</span>
       <small>${esc(w.goal)} · ${esc((w.paths || []).map(p => p || 'whole project').join(', '))}${w.after && w.after.length ? ` · after ${esc(w.after.map(a => job.workers[a] && job.workers[a].name).join(', '))}` : ''}</small></li>`).join('');
     const said = (job.messages || []).slice(-6).map(m => `<p>${format(m.text)}</p>`).join('');
-    const ask = job.state === 'needs_you' && job.question ? `<div class="ap-ask">Atlas asks: ${format(job.question.text)}<small>Type your answer below.</small></div>` : '';
-    return `<div class="ap-card ap-${esc(job.state)}"><header>${avatar(WHITEBOARD)}<b>Atlas · Autopilot</b><span>${esc(PILOT_STATES[job.state] || job.state)} · ${esc(job.seconds)} s</span>
+    const ask = job.state === 'needs_you' && job.question ? `<div class="ap-ask">Atlas asks: ${format(job.question.text)}<small>${pilot.on ? 'Type your answer below.' : 'Turn ✦ Autopilot on to answer.'}</small></div>` : '';
+    return `<div class="ap-card ap-${esc(job.state)}"><header>${avatar(WHITEBOARD)}<b>Atlas · Autopilot</b><span>${esc(PILOT_STATES[job.state] || job.state)} · <span data-ap-seconds></span> s</span>
       ${live || job.state === 'needs_you' ? '<button type="button" data-ap-stop>Stop</button>' : ''}</header>
       <div class="ap-task">${esc(job.task)}</div>${workers ? `<ul class="ap-workers">${workers}</ul>` : ''}${said}${ask}</div>`;
   }
 
+  // Input: error (Error)
+  // Output: string
+  // Processing: Why Autopilot refused something. When the job shown here is no longer the server's (Plovane was started again, or another window answered or started one), it is dropped and the server's latest is fetched.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function pilotRefused(error) {
+    if (error.code !== 'NOT_FOUND' && error.code !== 'CONFLICT') return error.message;
+    pilot.job = null;
+    pilotPoll();
+    return error.code === 'CONFLICT' ? error.message : 'Autopilot no longer has that job, because Plovane was started again since. Describe the task again to start a new one.';
+  }
+
   // Input: text (string), typed (string)
   // Output: Promise<void>
-  // Processing: A message while autopilot is on: the answer to Atlas's question, or a new job. One that does not arrive comes back to the box as it was typed.
+  // Processing: A message while autopilot is on: the answer to Atlas's question, or a new job. One that does not arrive stays in the chat with the reason, and comes back to the box as it was typed.
   // Changed by: Claude Code
-  // Date: 2026-12-23
+  // Date: 2026-12-25
   async function pilotSend(text, typed = text) {
     try {
       const job = pilot.job;
@@ -871,29 +966,42 @@ Date: 2026-12-22
         : await wb.request('autopilot', { method: 'POST', body: JSON.stringify({ task: text }) });
       pilot.job = data;
       pilotPoll();
-    } catch (error) { restore(typed, WHITEBOARD); note(WHITEBOARD, error.message, { key: noKey(error) }); }
+    } catch (error) {
+      whiteboard.events.push({ role: 'user', text, at: new Date().toISOString() });
+      note(WHITEBOARD, giveBack(typed, WHITEBOARD, pilotRefused(error)), { key: noKey(error) });
+      pilot.back = input.value.trim() === addressed(typed, WHITEBOARD).trim();
+    }
     redraw();
   }
 
   // Input: action (string)
   // Output: Promise<void>
   // Processing: Stop the running job.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function pilotAct(action) {
     if (!pilot.job) return;
     try { pilot.job = await wb.request(`autopilot/${pilot.job.id}/${action}`, { method: 'POST', body: '{}' }); }
-    catch (error) { note(WHITEBOARD, error.message); }
+    catch (error) { note(WHITEBOARD, pilotRefused(error)); }
     redraw();
   }
 
   // Input: none
   // Output: Promise<void>
-  // Processing: Fetch the latest job and keep polling while it is planning or running.
+  // Processing: Fetch the latest job and keep polling while it is planning or running. A job the server no longer has is dropped with a word about it, unless it had ended.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function pilotPoll() {
     clearTimeout(pilot.timer);
+    const job = pilot.job;
     try {
-      const data = await wb.request(pilot.job ? `autopilot/${pilot.job.id}` : 'autopilot');
+      const data = await wb.request(job ? `autopilot/${job.id}` : 'autopilot');
+      if (pilot.job !== job) return;  // answered, stopped or replaced meanwhile
       if (data) pilot.job = data;
-    } catch (_) { /* the next poll tries again */ }
+    } catch (error) {
+      const open = job && pilot.job === job && ['planning', 'running', 'needs_you'].includes(job.state);
+      if (open && error.code === 'NOT_FOUND') note(WHITEBOARD, pilotRefused(error));  // after other errors the next poll tries again
+    }
     redraw();
     if (pilot.job && (pilot.job.state === 'planning' || pilot.job.state === 'running')) pilot.timer = setTimeout(pilotPoll, 1200);
   }
@@ -909,7 +1017,7 @@ Date: 2026-12-22
     if (!text) return;
     if (event.type === 'keydown' && $('#autocomplete .active') && !$('#autocomplete').hidden) return;  // Enter picks the highlighted suggestion
     const routed = route(text);
-    if (pilot.on && routed && routed.to === WHITEBOARD && !routed.prefixed && routed.text) {
+    if (routed && routed.text && forPilot(routed)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       $('#autocomplete').hidden = true;
@@ -942,6 +1050,7 @@ Date: 2026-12-22
 
   // Agents in the "/" suggestions, above the commands.
   input.addEventListener('input', () => {
+    if (pilot.back && !(route(input.value.trim()) || {}).prefixed) pilot.back = false;  // written anew: /atlas means the drawing again
     renderTarget();
     const match = input.value.match(/^([/@])([^\s/]*)$/);
     const box = $('#autocomplete');
@@ -1073,15 +1182,25 @@ Date: 2026-12-22
 
   // Input: none
   // Output: void
-  // Processing: Drop removed tabs and poll only the active conversation (or every conversation in All).
+  // Processing: Drop removed tabs and poll only the active conversation (or every conversation in All), and an agent that was working when it left the board and is back. What was being typed to an agent that is gone keeps its name in front, so it does not go to Atlas instead.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function sync() {
     if (!wb.board) return;
     const names = agentNames();
     const before = ui.tabs.length;
     ui.tabs = ui.tabs.filter(n => names.includes(n));
-    if (ui.active !== ALL && ui.active !== WHITEBOARD && !names.includes(ui.active)) ui.active = ALL;
+    if (ui.active !== ALL && ui.active !== WHITEBOARD && !names.includes(ui.active)) {
+      const lead = `@${ui.active} `, written = route(input.value.trim());
+      ui.active = ALL;
+      if (written && written.text && !written.prefixed) {
+        const at = [input.selectionStart, input.selectionEnd].map(n => n + lead.length);
+        input.value = lead + input.value;
+        input.setSelectionRange(...at);
+      }
+    }
     if (ui.tabs.length !== before) save('plovane-chat-tabs', ui.tabs);
-    names.forEach(n => { if (!convo(n).running && (ui.active === ALL || ui.active === n)) poll(n); });
+    names.forEach(n => { const c = convo(n); if (!c.running && (c.left || ui.active === ALL || ui.active === n)) poll(n); });
     redraw();
   }
 
@@ -1091,9 +1210,13 @@ Date: 2026-12-22
   // Live events say when an agent did something; the slow check covers what they miss. Hidden tabs stay quiet.
   let soon = null;
   document.addEventListener('plovane:event', ({ detail }) => { if (detail.kind !== 'agent') return; clearTimeout(soon); soon = setTimeout(sync, 400); });
+  // An agent placed or gone with an undo, or deleted on the board, raises no event of its own.
+  let shown = '';
+  document.addEventListener('plovane:board', () => { const now = agentNames().join('\n'); if (now !== shown) { shown = now; sync(); } });
   let ticks = 0;
   setInterval(() => { if (!document.hidden && (!wb.live || ++ticks % 5 === 0)) sync(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   document.addEventListener('plovane:bars', size);
-  window.PlovaneChat = { addressed: typed => addressed(typed, WHITEBOARD) };  // for whiteboard.js, which sends Atlas's messages
+  // For whiteboard.js, which sends Atlas's messages, and secret-box.js, which answers requests to set up the AI.
+  window.PlovaneChat = { addressed: typed => addressed(typed, WHITEBOARD), giveBack: (typed, reason) => giveBack(typed, WHITEBOARD, reason), get toAgent() { return tabTarget() !== WHITEBOARD; } };
 })();

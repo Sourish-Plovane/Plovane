@@ -3,9 +3,10 @@ Input: The whiteboard API (window.PlovaneWhiteboard), the board reply, and code.
 Output: The open panel (click a block or an API) and the API diagram overlay
 Processing: Shows what a clicked block does, its connections, risky lines, tests and code with plain English;
   the API overlay hides the folder and file tree and draws only your code, your endpoints and the outside APIs.
-  The risk scan covers only the clicked file or folder (the whole project only for the API overlay)
+  The risk scan covers only the clicked file or folder (the whole project only for the API overlay). What the panel
+  says about a file is read again when the file's text changed (freshen)
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-24
 */
 
 // One diagram explains everything. Clicking a block opens a panel beside the board: what it does,
@@ -36,7 +37,7 @@ Date: 2026-12-22
 
   const st = { open: null, apis: false, scan: null, risks: {}, explain: {}, lines: {}, seq: null,
     trace: null, traceRunning: false, lastTest: localStorage.getItem('plovane-last-test') || '',
-    fixes: {}, fixing: {}, scanned: new Set() }
+    fixes: {}, fixing: {}, scanned: new Map(), scanning: new Set(), versions: {}, changedAt: 0 }
 
   const icon = b => {
     const lang = b?.kind === 'file' && LANG_ICON[b.meta?.language]
@@ -219,24 +220,88 @@ Date: 2026-12-22
   // lock for 1.6 s on a big project, so "Read code" clicked meanwhile waited that long for the file. The API overlay still
   // scans everything.
   async function scan(target) {
-    st.scanError = ''
+    const key = target || ''
+    if (st.scanning.has(key)) return
+    st.scanning.add(key); st.scanError = ''
+    const at = Date.now(), version = st.versions[key]
     try {
       const r = await op('security.scan', target ? { target } : {}, true)
       if (target) {
-        st.scanned.add(target)
-        for (const p of Object.keys(st.risks)) if (p === target || p.startsWith(target + '/')) delete st.risks[p]
-      } else { st.scan = r; st.risks = {} }
+        st.scanned.set(target, { at, version })
+        forgetRisks(target)
+      } else { st.scan = { ...r, at }; st.risks = {} }
       for (const w of r.weak_spots || []) (st.risks[w.file] ||= []).push(w)
       if (st.apis) renderApis()
-      if (st.open) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : render(st.open)
+      if (st.open) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : renderAgain()
     } catch (e) {
-      st.scanError = e.message; st.scanErrorAt = target || ''
-      if (st.open && !st.open.startsWith('ep:')) render(st.open)
-    }
+      st.scanError = e.message; st.scanErrorAt = key
+      if (target) forgetRisks(target)
+      if (st.open && !st.open.startsWith('ep:')) renderAgain()
+    } finally { st.scanning.delete(key) }
   }
+  const forgetRisks = target => { for (const p of Object.keys(st.risks)) if (p === target || p.startsWith(target + '/')) delete st.risks[p] }
   // The open block's file or folder path, when it has one (endpoints and outside APIs have none).
   const scanTarget = () => { const b = st.open && !st.open.startsWith('ep:') ? blocks()[st.open] : null; return b?.path && b.kind !== 'external' ? b.path : '' }
-  const scannedFor = path => !!st.scan || (!!path && st.scanned.has(path))
+  const scannedFor = path => !(st.scanError && st.scanErrorAt === (path || '')) && (!!st.scan || (!!path && st.scanned.has(path)))
+
+  const SCAN_LASTS = 30000 // ms a folder's scan is good for, when no change was heard of
+  /**
+   * Input: path (string: the open block's file or folder, or '' for the whole project)
+   * Output: boolean
+   * Processing: Whether its risk scan still holds: a file's while its text is the text scanned; a folder's for a while, unless a file changed since; the whole project's until a file changed.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function scanHolds(path) {
+    if (!path) return st.scan?.at > st.changedAt
+    const done = st.scanned.get(path), version = st.versions[path]
+    if (version) return done?.version === version
+    const at = Math.max(done?.at || 0, st.scan?.at || 0)
+    return at > st.changedAt && Date.now() - at < SCAN_LASTS
+  }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Bring the open panel in step with the disk: when its file's text changed since the lines, the description and the risks were read, read them again (what is there stays until then). An AI answer stays, since asking again costs money.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  async function freshen() {
+    const id = st.open, path = scanTarget(), b = blocks()[id]
+    if (path && b.kind === 'file') {
+      let version
+      try { version = (await wb.request(`code/text?path=${encodeURIComponent(path)}`)).result?.version } catch (_) { /* gone, or no server: the scan says so */ }
+      if (version && version !== st.versions[path]) {
+        const known = path in st.versions
+        st.versions[path] = version
+        if (known) {
+          st.scanError = ''
+          let lines
+          try { lines = (await op('code.translate', { file: path }, true)).lines || [] } catch (_) { /* loadLines asks again and says why */ }
+          if (lines) st.lines[path] = lines
+          else delete st.lines[path]
+          delete st.explain[path]
+          if (st.open === id) renderAgain()
+        }
+      }
+    }
+    if (st.open === id && !st.scanError && !scanHolds(path)) scan(path)
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Fill the open block's panel again, keeping where it was scrolled to.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function renderAgain() {
+    const top = $('.op-body', panel)?.scrollTop || 0
+    render(st.open)
+    const body = $('.op-body', panel)
+    if (body) body.scrollTop = top
+  }
 
   // ---------------------------------------------------------- Open panel -----
 
@@ -244,7 +309,7 @@ Date: 2026-12-22
   const moved = () => document.dispatchEvent(new CustomEvent('plovane:bars'))
   panel.addEventListener('transitionend', e => { if (e.target === panel && e.propertyName === 'transform') moved() })
   function hide() { panel.classList.remove('show'); overlay.classList.remove('with-panel'); st.open = null; $('#selection-popup')?.classList.remove('show'); moved() }
-  function show() { panel.classList.add('show'); overlay.classList.add('with-panel'); moved(); if (st.scanErrorAt !== scanTarget()) st.scanError = ''; if (!st.scan && !st.scanError) { const t = scanTarget(); if (!t) scan(); else if (!st.scanned.has(t)) scan(t) } loadTrace() }
+  function show() { panel.classList.add('show'); overlay.classList.add('with-panel'); moved(); if (st.scanErrorAt !== scanTarget()) st.scanError = ''; freshen(); loadTrace() }
 
   /**
    * Input: id (block id or null)
@@ -314,7 +379,7 @@ Date: 2026-12-22
     const kids = Object.values(all).filter(x => x.parent === id)
     const untested = isFolder ? Object.entries(tests()).filter(([k, r]) => r.own && r.status === 'untested' && inside(k, id)).length : 0
     const folders = kids.filter(k => k.kind === 'folder').length, files = kids.length - folders
-    const about = (isFile && st.asked?.[b.path]) || b.meta?.summary || (isFile ? st.explain[b.path] : null)
+    const about = (isFile && st.asked?.[b.path]) || summaryNow(b) || (isFile ? st.explain[b.path] : null)
       || (isFolder ? `A folder with ${[folders && plural(folders, 'folder'), files && plural(files, 'file')].filter(Boolean).join(' and ') || 'nothing in it yet'}.` : null)
       || (b.kind === 'external' ? `An outside API${usedBy.length ? `, called from ${plural(new Set(usedBy).size, 'place')} in your code` : ' that no code is connected to yet'}.` : null)
     const kind = isFile ? (b.meta?.language || 'file') : (KIND_NAME[b.kind] || b.kind)
@@ -369,10 +434,26 @@ Date: 2026-12-22
   }
   function openEndpoint(eid) { if (!endpoints()[eid]) return; st.open = `ep:${eid}`; renderEndpoint(eid); show() }
 
+  /**
+   * Input: b (object: a block)
+   * Output: string
+   * Processing: The one-line summary saved with a block, but not the free one of a file whose text has changed since it was made (its summary_hash is the start of the text's version).
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function summaryNow(b) {
+    const { summary = '', summary_by: by, summary_hash: hash } = b.meta || {}, version = st.versions[b.path]
+    return by === 'parser' && hash && version && !version.startsWith(hash) ? '' : summary
+  }
+  // Whether a file's text was found to have changed since `version` was noted: an answer asked for then is old, and freshen asks again.
+  const changedSince = (path, version) => version !== undefined && version !== st.versions[path]
   async function loadAbout(b) {
-    if (b.meta?.summary || st.explain[b.path] !== undefined) return
-    try { st.explain[b.path] = String((await op('code.explain', { target: b.path, ai: false }, true)).explanation || '').split('\n')[0] }
-    catch (_) { st.explain[b.path] = '' }
+    if (summaryNow(b) || st.explain[b.path] !== undefined) return
+    const version = st.versions[b.path]
+    let text = ''
+    try { text = String((await op('code.explain', { target: b.path, ai: false }, true)).explanation || '').split('\n')[0] } catch (_) { /* no description */ }
+    if (changedSince(b.path, version)) return
+    st.explain[b.path] = text
     const el = $('#op-about'); if (el && st.open === b.id) { el.textContent = st.explain[b.path] || 'No description yet.'; el.classList.remove('loading') }
   }
 
@@ -408,7 +489,12 @@ Date: 2026-12-22
   async function loadLines(b, line) {
     let rows = st.lines[b.path]
     if (!rows) {
-      try { rows = st.lines[b.path] = (await op('code.translate', { file: b.path }, true)).lines || [] }
+      const version = st.versions[b.path]
+      try {
+        rows = (await op('code.translate', { file: b.path }, true)).lines || []
+        if (changedSince(b.path, version)) return
+        st.lines[b.path] = rows
+      }
       catch (e) { const el = $('#op-reader'); if (el && st.open === b.id) el.innerHTML = `<li><span class="en">${esc(e.message)}</span></li>`; return }
     }
     const el = $('#op-reader'); if (!el || st.open !== b.id) return
@@ -493,12 +579,27 @@ Date: 2026-12-22
    * Input: none
    * Output: none
    * Processing: Draw the API diagram over the board in three columns (your code, your endpoints and services, outside APIs)
-   *   with an arrow for every call; risky files carry a ⚠ count.
+   *   with an arrow for every call; risky files carry a ⚠ count. What had the keyboard in it has it again.
    * Changed by: Claude Code
-   * Date: 2026-11-23
+   * Date: 2026-12-25
    */
   function renderApis() {
-    const host = $('.ov-inner', overlay), { nodes, edges } = apiGraph()
+    const host = $('.ov-inner', overlay), at = host.contains(document.activeElement) ? document.activeElement : null
+    drawApis(host)
+    if (!at) return
+    const key = [...at.attributes].filter(a => a.name.startsWith('data-')).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('')
+    ;((key && $(key, host)) || $('[data-ov-apis]', host))?.focus({ preventScroll: true })
+  }
+
+  /**
+   * Input: host (Element)
+   * Output: void
+   * Processing: Write the API diagram into its page, or what to do when there is nothing to show.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function drawApis(host) {
+    const { nodes, edges } = apiGraph()
     const columns = [[], [], []]
     for (const n of nodes) columns[n.column].push(n)
     const name = n => n.endpoint ? n.endpoint.id : n.block.name
@@ -557,7 +658,7 @@ Date: 2026-12-22
     toggle.classList.toggle('on', on)
     place()
     overlay.hidden = !on
-    if (on) { $('#selection-popup')?.classList.remove('show'); renderApis(); if (!st.scan) scan() }
+    if (on) { $('#selection-popup')?.classList.remove('show'); renderApis(); if (!scanHolds('')) scan() }
   }
 
   // ------------------------------------------------------------- Events -----
@@ -613,14 +714,33 @@ Date: 2026-12-22
     readFromPanel = false
   }, 120)
 
-  // Keep the diagram and an open panel in step with the board as it changes.
+  // Keep the diagram and an open panel in step with the board as it changes. A panel under the mouse is not redrawn
+  // until the mouse leaves it; the panel of a block that is gone closes at once, since none of its buttons work.
+  let late = false
   setInterval(() => {
     const seq = wb.board?.seq
-    if (seq === st.seq) return
+    if (seq === st.seq && !late) return
+    if (seq !== st.seq && st.apis) renderApis()
     st.seq = seq
-    if (st.apis) renderApis()
-    if (st.open && !panel.matches(':hover')) st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3)) : blocks()[st.open] && render(st.open)
+    late = false
+    if (!st.open) return
+    const endpoint = st.open.startsWith('ep:'), b = blocks()[st.open]
+    if (!endpoint && (!b || (b.status === 'missing' && ['file', 'folder'].includes(b.kind)))) return hide()
+    if (panel.matches(':hover')) { late = true; return }
+    endpoint ? renderEndpoint(st.open.slice(3)) : render(st.open)
   }, 1500)
+  // An undo or redo, and a change made outside, do not list their files. Another program's edit raises no event at all when
+  // nothing on the board changes, so the open file is looked at too. A folder is scanned again when it is next opened: on
+  // a big project that holds the server, too much for every change. A panel under the mouse waits until the mouse has left.
+  const canFreshen = () => { const b = blocks()[st.open]; return b?.kind === 'file' && !!b.path && !panel.matches(':hover') }
+  let freshening = 0
+  document.addEventListener('plovane:event', ({ detail }) => {
+    if (detail.kind !== 'external' && !(detail.kind === 'change' && (detail.changes?.files?.length || /^history\./.test(detail.op || '')))) return
+    st.changedAt = Date.now()
+    clearTimeout(freshening)
+    freshening = setTimeout(() => { if (canFreshen()) freshen() }, 500)
+  })
+  setInterval(() => { if (!document.hidden && canFreshen()) wb.once('look at the file in the panel', freshen) }, 4000)
   window.addEventListener('resize', place)
   new ResizeObserver(place).observe(area) // the side bar or the chat beside the board changes its width
   document.addEventListener('plovane:bars', place) // the overlay bar or the file tabs came, went or wrapped

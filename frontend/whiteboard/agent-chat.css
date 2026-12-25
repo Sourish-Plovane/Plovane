@@ -3,7 +3,7 @@ Input: The bottom chat's elements and whiteboard theme tokens
 Output: A tabbed chat with a roster, docked at the bottom or beside the whiteboard, light and dark
 Processing: Lays out the chat, its tabs, roster, messages, drag zones and right-click menu
 Changed by: Claude Code
-Date: 2026-12-12
+Date: 2026-12-25
 */
 
 /* The chat with the whiteboard AI and every agent (agent-chat.js).
@@ -93,7 +93,7 @@ body.dc-resizing, body.dc-resizing * { cursor:inherit; user-select:none; }
 .dc-grip {
     border:0;
     background:none;
-    color:#b3b7c2;
+    color:var(--muted);
     font-size:14px;
     line-height:1;
     padding:4px 2px;
@@ -139,7 +139,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
     margin:0 2px 0 -5px;
     padding:0 3px;
     border-radius:4px;
-    color:#a2a7b2;
+    color:var(--muted);
     opacity:0;
 }
 .dc-tabwrap:hover .dc-close, .dc-tab.active + .dc-close, .dc-close:focus-visible { opacity:1; }
@@ -158,7 +158,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
     border:0;
     border-radius:6px;
     background:none;
-    color:#9aa0ab;
+    color:var(--muted);
     font-size:13px;
 }
 .dc-add:hover { background:#f0f1f5; color:var(--accent); }
@@ -169,7 +169,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
     border-radius:6px;
     background:none;
     padding:0 7px;
-    color:#7a808c;
+    color:var(--muted);
     font-size:10.5px;
     white-space:nowrap;
 }
@@ -197,7 +197,7 @@ body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:n
     font-weight:600;
     letter-spacing:.4px;
     text-transform:uppercase;
-    color:#9aa0ab;
+    color:var(--muted);
 }
 .dc-roster-head small { font-weight:500; }
 .dc-member {
@@ -347,7 +347,7 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
 .chat-user {
     align-self:flex-end;
     background:var(--accent);
-    color:#fff;
+    color:var(--on-accent, #fff);
     border-bottom-right-radius:4px;
 }
 .chat-agent {
@@ -363,6 +363,7 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
 }
 .chat-msg code { padding:0 3px; border-radius:3px; background:#20242c12; }
 .chat-user code { background:#ffffff2e; }
+.chat-user .dc-who { opacity:1; } /* dimmed, it is hard to read on the theme colour */
 .dc-commands { margin-top:6px; font-size:10.5px; color:var(--muted); }
 .dc-commands summary { cursor:pointer; }
 .dc-commands pre {
@@ -529,6 +530,17 @@ body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 .chat-agent .dc-md > :first-child { margin-top:0; }
 .chat-agent .dc-md > :last-child { margin-bottom:0; }
 .chat-agent .dc-md pre { overflow:auto; max-width:100%; }
+body[data-theme="dark"] .chat-agent .dc-md a { color:#c9bfff; } /* the browser's own link blue cannot be read on dark */
+/* A block of code in a reply: its language and Copy above it, and long lines scroll inside it (markdown.js codeBlock). */
+.dc-row .chat-msg { min-width:0; }
+.chat-agent .md-code { --mc-bg:#fff; --mc-line:#dfe2ea; --mc-head:#5d6370; margin:7px 0; border:1px solid var(--mc-line); border-radius:8px; background:var(--mc-bg); overflow:hidden; }
+body[data-theme="dark"] .chat-agent .md-code { --mc-bg:#1b1d23; --mc-line:#3a3e49; --mc-head:#b3b8c4; }
+body[data-theme="plovane"] .chat-agent .md-code { --mc-bg:var(--pv-card); --mc-line:var(--pv-edge); --mc-head:#6b6353; }
+.md-code-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 4px 3px 10px; border-bottom:1px solid var(--mc-line); color:var(--mc-head); font-size:10.5px; }
+.md-code .md-copy { padding:2px 8px; border:1px solid transparent; border-radius:6px; background:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; }
+.md-code .md-copy:hover, .md-code .md-copy:focus-visible { border-color:currentColor; }
+.chat-agent .dc-md .md-code pre { margin:0; padding:8px 10px; tab-size:4; }
+.chat-msg .md-code pre code { padding:0; border-radius:0; background:none; line-height:1.55; }
 .chat-agent .dc-md table { border-collapse:collapse; font-size:12px; }
 .chat-agent .dc-md th, .chat-agent .dc-md td { border:1px solid var(--border, #ddd); padding:2px 6px; }
 
@@ -581,7 +593,7 @@ body.dock-slim .prompt-box textarea { height:20px !important; line-height:20px; 
 body.dock-slim .prompt-box .attach-btn,
 body.dock-slim .prompt-box .send-btn { margin-top:0; }
 body.dock-slim .prompt-box .send-btn { height:27px; width:27px; font-size:15px; }
-.dock-wake { display:none; border:0; background:transparent; color:#9399a4; font-size:13px; padding:2px 6px; cursor:pointer; }
+.dock-wake { display:none; border:0; background:transparent; color:var(--muted); font-size:13px; padding:2px 6px; cursor:pointer; }
 .dock-wake:hover { color:var(--ink); }
 body.dock-slim .dock-wake { display:inline-block; }
 .prompt-meta .dock-pin { border:0; background:transparent; color:var(--muted, #8a909b); font:inherit; font-size:10px; padding:0 4px; white-space:nowrap; cursor:pointer; }

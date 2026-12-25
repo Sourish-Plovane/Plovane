@@ -1,22 +1,33 @@
 /*
-Input: Prompts to Atlas such as "set up my agents" or "connect Claude", a pasted API key, clicks in the key card
+Input: Prompts to Atlas such as "set up my agents" or "connect Claude", an API key in any prompt, command, dialog or field, clicks in the key card
 Output: Atlas's short line in the chat, then an app-drawn card: choose a provider (with how the agents work, which
   scrolls), the secure (masked) key box, the saved confirmation (…last 4) with replace, remove (shown "Removed" at once)
   and an opt-in connection test; a key icon for the AI providers button (iconFor, decorateProvidersButton)
 Processing: Catches setup requests before the chat sends them (capture phase, loaded before agent-chat.js), asks the
   server for Atlas's answer (POST atlas/setup, no model call), and sends a typed key only to PUT secrets/<provider>
   on this local server. The key never enters the chat, the prompt history, the page's HTML, or any other request.
-Changed by: Claude Opus 5.5
-Date: 2026-12-22
+Changed by: Claude Code
+Date: 2026-12-25
 */
 (() => {
   const root = typeof window !== 'undefined' ? window : globalThis;
   const LABELS = { anthropic: 'Claude', openai: 'OpenAI', deepseek: 'DeepSeek' };
   const ORDER = ['anthropic', 'openai', 'deepseek'];
-  // Same rules as backend/whiteboard/secret_store.py: a setup request, or something that looks like a key.
-  const SETUP_A = /\b(set ?up|configure|connect|hook up)\b.{0,30}\b(agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|providers?|api[ -]?keys?|keys?)\b/i;
-  const SETUP_B = /\b(add|enter|change|replace|update|remove|delete|paste|save|rotate)\b.{0,20}\b(api[ -]?keys?|(claude|anthropic|openai|deepseek|gpt) (api )?keys?|keys? for (claude|anthropic|openai|deepseek))\b/i;
-  const KEYISH = /\bsk-[A-Za-z0-9_-]{12,}/;
+  // The rules of backend/whiteboard/secret_store.py (a setup request, or something that looks like a key), held to
+  // requests about the AI itself: only words like "my" or "a new" may stand before what is set up, and nothing that
+  // makes it part of the project may follow ("add API key checks to the login route" is work, not setup).
+  const FILL = '(?:(?:my|the|this|a|an|your|our|some|new|another|other|all|of|up|to|with|plovane|coding|ai|api|claude|anthropic|openai|chatgpt|gpt|deepseek)(?:\'s)?\\s+)*';
+  const ENDS = '(?=\\s*(?:$|[.,;:!?)]|(?:please|now|here|again|first|so|and|then|account)\\b|(?:for|with|using|to|from)\\s+(?:(?:my|the|this|your)\\s+)?(?:agents?|ai|atlas|plovane|me|it|project|whiteboard|board|claude|anthropic|openai|chatgpt|gpt|deepseek)\\b))';
+  const SETUP_A = new RegExp(`\\b(?:set ?up|configure|connect|hook up)\\s+${FILL}(?:agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|(?:ai )?providers?|api[ -]?keys?|keys?)\\b${ENDS}`, 'i');
+  const SETUP_B = new RegExp(`\\b(?:add|enter|change|replace|update|remove|delete|paste|save|rotate)\\s+${FILL}(?:api[ -]?keys?|(?:claude|anthropic|openai|deepseek|gpt) keys?|keys? for (?:claude|anthropic|openai|deepseek))\\b${ENDS}`, 'i');
+  // What may stand around the request in its sentence: a greeting, a question or a wish before it, and after a comma or
+  // "and" another request about the AI, or words about the person. "Draw a job to remove the API keys" and "add an API
+  // key, a user table and a login page" name keys as part of the work, and go to Atlas.
+  const LEAD = /^(?:(?:hi|hey|hello|ok|okay|yes|no|so|then|and|but|also|now|first|next|please|just|atlas|plovane|can|could|would|will|should|do|does|must|have|has|had|need|needs|want|wants|like|love|trying|try|going|gonna|wanna|let|let's|lets|me|us|you|i|i'd|i'm|i'll|we|we'd|we'll|it's|is|are|am|it|to|how|where|when|what|which|why|way|time|the|a|best|easiest|there|here|help|show|tell|explain|before|after|because|if|not|never|don't|didn't|can't|how's|again|still|really|and)[\s,]*)*$/i;
+  const NEXT = /^(?:$|please\b|thanks?\b|then\b|so\b|now\b|first\b|again\b|here\b|after\b|before\b|because\b|since\b|if\b|when\b|but\b|i\b|i['’]\w+|it\b|we\b|they\b|you\b|how\b|what\b|where\b|why\b|which\b|can\b|could\b|is\b|do\b|don['’]t\b|let\b|help\b|tell\b|show me\b|use\b|ask\b|test\b|check\b|(?:add|enter|paste|save|change|use)\s+(?:(?:my|the|a|an|your)\s+)?keys?\b)/i;
+  const WORK = /^(?:please\s+)?(?:add|draw|make|create|build|write|design|sketch|show|put|implement|model|plan|include|give|connect|link|move|rename|delete|remove|generate|refactor|fix|update|change)\b/i;
+  const PROVIDER = new RegExp(`^${FILL}(?:agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|cursor|codex|copilot|gemini|mistral|ollama|providers?|api[ -]?keys?|keys?)\\b\\s*(?=$|[.,;:!?)]|and\\b|please\\b|to\\b|for\\b|with\\b)`, 'i');
+  const KEYISH = /\bsk-[A-Za-z0-9_-]{12,}/g;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /**
@@ -33,18 +44,77 @@ Date: 2026-12-22
   }
 
   /**
-   * Input: text (string): what the person typed in the prompt box
-   * Output: object | null: {message, key, provider} for a setup request (key: a pasted key, kept out of the chat), else null
-   * Processing: Strip a /atlas or /whiteboard prefix; other /commands are never setup requests.
+   * Input: text (string)
+   * Output: string: the first thing in it that looks like an API key, or ''
+   * Processing: Look for a key anywhere in the text, whoever it is for and whatever stands before it. A file or folder in a path, such as src/sk-learn-pipelines.py, is not one: real keys have digits or capitals.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
-  function wantsSetup(text) {
+  function keyIn(text) {
+    const all = String(text || '');
+    for (const { 0: found, index } of all.matchAll(KEYISH)) {
+      const inPath = /[\w.]\/$/.test(all.slice(0, index)) || /^(?:\.\w|\/)/.test(all.slice(index + found.length));
+      if (!inPath || /[A-Z0-9]/.test(found)) return found;
+    }
+    return '';
+  }
+
+  /**
+   * Input: text (string): what was typed in a dialog or field
+   * Output: string[]: the API keys in it
+   * Processing: As keyIn, but a name goes in many of these fields, and a word like sk-learn-pipelines is one: real keys have digits or capitals.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function typedKeys(text) {
+    return [...String(text || '').matchAll(KEYISH)].map(m => m[0]).filter(found => /[A-Z0-9]/.test(found));
+  }
+
+  /**
+   * Input: text (string), keys (string[])
+   * Output: string
+   * Processing: The text with those keys taken out.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function without(text, keys) {
+    return keys.reduce((rest, key) => rest.replaceAll(key, ''), text).trim();
+  }
+
+  /**
+   * Input: text (string)
+   * Output: boolean
+   * Processing: Whether the text asks to set up the AI itself: a setup request that is a sentence's own point, not a part of work to draw or build. Each list item after it (", …" or "and …") must be about the AI or the person too.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function asksSetup(text) {
+    return text.split(/(?<=[.!?;\n])\s+/).some(sentence => {
+      const at = [SETUP_A.exec(sentence), SETUP_B.exec(sentence)].filter(Boolean).sort((a, b) => a.index - b.index)[0]
+      if (!at) return false
+      const before = sentence.slice(0, at.index), clause = before.slice(before.search(/[^,:]*$/)).trim()
+      if (!LEAD.test(clause) || (WORK.test(before) && !asksSetup(before.replace(/[\s,]+(?:and|then)?\s*$/, '')))) return false
+      const after = sentence.slice(at.index + at[0].length).replace(/^\s*(?:account|please|now|here|again|first)\b/i, '')
+      return after.split(/\s*,\s*(?:and\b\s*)?|\s+and\s+|^\s*and\s+/i).slice(1)
+        .every(item => NEXT.test(item) || PROVIDER.test(item) || new RegExp(`^(?:${SETUP_A.source}|${SETUP_B.source})`, 'i').test(item))
+    })
+  }
+
+  /**
+   * Input: text (string): what the person typed in the prompt box; toAgent (boolean): plain text goes to an agent, as in its own tab
+   * Output: object | null: {message, key, provider} for a setup request (key: a pasted key, kept out of the chat), else null
+   * Processing: A pasted key is caught first, whoever the message is for and also in a /command. Then strip a /atlas or /whiteboard prefix; other /commands are never setup requests, and neither is a message to an agent.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function wantsSetup(text, toAgent = false) {
     let rest = String(text || '').trim();
+    const key = keyIn(rest);
+    if (key) return { message: '', key, provider: providerIn(key) || providerIn(rest) };
     const prefixed = rest.match(/^[/@](atlas|whiteboard)\b\s*([\s\S]*)$/i);
     if (prefixed) rest = prefixed[2].trim();
     else if (rest.startsWith('/') || rest.startsWith('@')) return null;
-    const key = (rest.match(KEYISH) || [''])[0];
-    if (key) return { message: '', key, provider: providerIn(key) || providerIn(rest) };
-    if (SETUP_A.test(rest) || SETUP_B.test(rest)) return { message: rest, key: '', provider: providerIn(rest) };
+    if ((prefixed || !toAgent) && asksSetup(rest)) return { message: rest, key: '', provider: providerIn(rest) };
     return null;
   }
 
@@ -130,7 +200,7 @@ Date: 2026-12-22
     const busy = state.busy ? ' disabled' : '';
     if (state.phase === 'choose') {
       const rows = (state.providers || []).map(p => `<button type="button" class="sb-provider" data-sb-provider="${esc(p.provider)}"${busy}>
-        <b>${esc(p.label)}</b><small>${p.configured ? `Key saved ${esc(p.masked)}` : 'No key yet'}</small></button>`).join('');
+        <b>${esc(p.label)}</b><small>${p.configured ? `Key saved ${esc(p.masked)}` : p.configured === false ? 'No key yet' : ''}</small></button>`).join('');
       const about = (state.about || []).length ? `<details class="sb-about" open><summary>How your agents work</summary><ul>${state.about.map(row => `<li><b>${esc(row.title)}</b> ${esc(row.text)}</li>`).join('')}</ul>
         <p class="sb-note">All of them think with an AI provider, using your API key. It goes straight to ${where}, never into the chat.</p></details>` : '';
       // The explanation scrolls; the provider choice stays in view below it, however short the window.
@@ -177,7 +247,7 @@ Date: 2026-12-22
     return { ...state, phase: 'key', configured: false, removed: state.masked || 'saved key', masked: '', busy: false, error: '', result: null };
   }
 
-  root.PlovaneSecretBox = { wantsSetup, providerIn, attachMaskedInput, cardHtml, removedState, iconFor, decorateProvidersButton, PROVIDERS_BUTTON_CLASS, LABELS };
+  root.PlovaneSecretBox = { wantsSetup, keyIn, typedKeys, providerIn, attachMaskedInput, cardHtml, removedState, iconFor, decorateProvidersButton, PROVIDERS_BUTTON_CLASS, LABELS };
 
   // ------------------------------------------------------------------ in the page ----
   const wb = root.PlovaneWhiteboard;
@@ -204,6 +274,7 @@ Date: 2026-12-22
   field.placeholder = 'Paste your API key';
   const box = attachMaskedInput(field, { onSubmit: () => save(), onCancel: () => close(), onInput: () => { if (state.error) { state.error = ''; render(); } } });
   let state = { phase: '', provider: '' };
+  let asked = 0;  // counts what was asked of the box, so a late answer never opens a box that was closed or changed since
 
   /**
    * Input: text (string)
@@ -235,8 +306,11 @@ Date: 2026-12-22
    * Input: card (object): Atlas's card from the server
    * Output: void
    * Processing: Show a card from Atlas: the provider choice or the key box.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function show(card) {
+    asked++;
     if (card.kind === 'choose_provider') state = { phase: 'choose', providers: card.providers, about: card.about, where: card.where };
     else state = { phase: 'key', provider: card.provider, configured: card.configured, masked: card.masked, hint: card.hint, where: card.where };
     render();
@@ -265,31 +339,46 @@ Date: 2026-12-22
   /**
    * Input: provider (string)
    * Output: Promise<void>
-   * Processing: Open the key box for a provider (from the provider list or another script).
+   * Processing: Open the key box for a provider (from the provider list or another script). When the server does not
+   *   answer, a closed box still opens, with the reason, and a key that was pasted waits in it to be saved.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   async function open(provider) {
+    const mine = ++asked;
     try {
       const data = await ask(provider ? { provider } : { message: 'set up my agents' });
-      if (data && data.card) show(data.card);
-    } catch (error) { state.error = error.message; render(); }
+      if (mine === asked && data && data.card) show(data.card);
+    } catch (error) {
+      if (mine !== asked) return;
+      if (!state.phase || box.value()) show(provider ? { kind: 'key', provider } : { kind: 'choose_provider', providers: ORDER.map(name => ({ provider: name, label: LABELS[name] })) });
+      state.error = error.message;
+      render();
+    }
   }
 
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Send the key to this server's secret route (the only request that ever carries it), then confirm with …last 4.
+   * Processing: Send the key to this server's secret route (the only request that ever carries it), then confirm with
+   *   …last 4. A box closed meanwhile stays closed; the chat says how it ended.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   async function save() {
     const key = box.value();
     if (!key || state.busy || state.phase !== 'key') { if (!key) { state.error = 'Paste the key first.'; render(); } return; }
+    const saving = state;
     state.busy = true; state.error = ''; render();
     try {
-      const data = await wb.request(`secrets/${encodeURIComponent(state.provider)}`, { method: 'PUT', body: JSON.stringify({ key }) });
-      box.clear();
+      const data = await wb.request(`secrets/${encodeURIComponent(saving.provider)}`, { method: 'PUT', body: JSON.stringify({ key }) });
       markPicker(data.provider, true);
-      state = { phase: 'saved', provider: data.provider, masked: data.masked, where: data.where === 'keychain' ? "your Mac's keychain" : 'a private file only you can read' };
       say(`Key saved for ${LABELS[data.provider]} (${data.masked}). Your agents can use it now. Testing the connection is optional and off unless you click it.`);
+      if (state !== saving) return;
+      box.clear();
+      state = { phase: 'saved', provider: data.provider, masked: data.masked, where: data.where === 'keychain' ? "your Mac's keychain" : 'a private file only you can read' };
     } catch (error) {
+      if (state !== saving) { say(`Could not save the ${LABELS[saving.provider]} key: ${error.message}`); return; }
       state.busy = false; state.error = error.message;
     }
     render();
@@ -299,7 +388,9 @@ Date: 2026-12-22
    * Input: none
    * Output: Promise<void>
    * Processing: Remove the provider's key: show "Removed" in the card at once (optimistic), then ask the server; on
-   *   an error put the card back as it was, with the message.
+   *   an error put the card back as it was, with the message; the chat says it when the box shows something else by then.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   async function remove() {
     if (state.busy || state.removing) return;
@@ -315,21 +406,30 @@ Date: 2026-12-22
     } catch (error) {
       markPicker(provider, true);
       if (state.provider === provider) { state = { ...before, busy: false, error: `Could not remove the key: ${error.message}` }; render(); }
+      else say(`Could not remove the ${LABELS[provider]} key: ${error.message}`);
     }
   }
 
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: The connection test, only after the person confirmed it.
+   * Processing: The connection test, only after the person confirmed it. A box closed meanwhile stays closed; the chat
+   *   says how the test ended.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   async function runTest() {
+    const testing = state;
     state.busy = true; render();
     try {
-      const data = await wb.request(`secrets/${encodeURIComponent(state.provider)}/test`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
-      state = { ...state, phase: 'saved', busy: false, result: data, error: '' };
+      const data = await wb.request(`secrets/${encodeURIComponent(testing.provider)}/test`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
       say(data.message);
-    } catch (error) { state = { ...state, phase: 'saved', busy: false, error: error.message }; }
+      if (state !== testing) return;
+      state = { ...state, phase: 'saved', busy: false, result: data, error: '' };
+    } catch (error) {
+      if (state !== testing) { say(`Could not test the ${LABELS[testing.provider]} key: ${error.message}`); return; }
+      state = { ...state, phase: 'saved', busy: false, error: error.message };
+    }
     render();
   }
 
@@ -337,8 +437,11 @@ Date: 2026-12-22
    * Input: none
    * Output: void
    * Processing: Close the card and forget anything typed.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function close() {
+    asked++;
     box.clear();
     state = { phase: '', provider: '' };
     render();
@@ -360,39 +463,137 @@ Date: 2026-12-22
   host.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
 
   /**
+   * Input: text (string): what was typed in the prompt box, the CLI or a task for an agent
+   * Output: boolean: whether it held a key, so the caller sends and shows nothing of it
+   * Processing: Move a key into the masked field, say so in the chat without the key, and open the box for its provider.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function takeKey(text) {
+    const wanted = wantsSetup(text);
+    if (!wanted?.key) return false;
+    keepKey(wanted.key, wanted.provider);
+    return true;
+  }
+
+  /**
+   * Input: key (string), provider (string)
+   * Output: void
+   * Processing: Put a key into the masked field, say so in the chat without the key, and open the box for its provider.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function keepKey(key, provider) {
+    field.value = key;  // only into the masked field, never the chat
+    say('That looks like an API key, so I kept it out of the chat and moved it into the secure box. Check the provider and click Save key.');
+    open(provider);
+  }
+
+  /**
+   * Input: typed (HTMLElement): a field of a dialog, or a name edited in place, before its text is sent or saved
+   * Output: boolean: whether it held a key, so the caller sends and saves nothing
+   * Processing: Take every key out of the field, and out of the prompt box it may have come from, and the first one into the secure box, as takeKey does. Open dialogs close, since the box cannot be used behind them.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function takeFrom(typed) {
+    const at = 'value' in typed ? 'value' : 'textContent', text = typed[at], keys = typedKeys(text), key = keys[0];
+    if (!key) return false;
+    typed[at] = without(text, keys);
+    typed.dispatchEvent(new Event('input', { bubbles: true }));
+    if (keys.some(k => prompt.value.includes(k))) {
+      prompt.value = without(prompt.value, keys);
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    doc.querySelectorAll('dialog[open]').forEach(d => d.close());
+    keepKey(key, providerIn(key) || providerIn(text));
+    return true;
+  }
+
+  /**
+   * Input: text (string), was (string: what is saved there already)
+   * Output: boolean: whether a key was typed, so the caller saves nothing
+   * Processing: For Agent memory and the agent sheets, which cover the secure box and hold unsaved text: say what is wrong and leave the text where it is.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function refuseKey(text, was = '') {
+    if (!typedKeys(text).some(key => !was.includes(key))) return false;
+    wb.toast('That looks like an API key, so nothing was sent or saved. Take it out of the text; keys go in “AI providers and API keys”.', true);
+    return true;
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Take a key out of the workspace name this browser kept, from when such a name was saved as typed, and say so.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function dropStoredKey() {
+    const stored = root.localStorage.getItem('plovane-workspace-name') || '', keys = typedKeys(stored);
+    if (!keys.length) return;
+    const rest = without(stored, keys);
+    if (rest) root.localStorage.setItem('plovane-workspace-name', rest);
+    else root.localStorage.removeItem('plovane-workspace-name');
+    $('#workspace-name').textContent = rest || $('.project-name').textContent;
+    wb.toast('There was an API key in the workspace name, so I took it out. Keys go in “AI providers and API keys”.', true);
+  }
+
+  /**
+   * Input: event (Event): Enter in a field of the library, or a click on a button that sends its text
+   * Output: void
+   * Processing: Keep a key typed in the library's search or folder field from being sent: the library closes and the secure box opens with it.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function interceptLibrary(event) {
+    if (![...doc.querySelectorAll('.lib-sheet input')].some(takeFrom)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    root.PlovaneLibrary.close(false);
+  }
+
+  /**
    * Input: event (Event): Enter in the prompt box or a click on its send button
    * Output: void
    * Processing: Take a setup request (or a pasted key) before the chat or the planner sees it: the prompt box is
-   *   emptied at once, a pasted key moves into the masked field, and Atlas answers with its card.
+   *   emptied at once, a pasted key moves into the masked field, and Atlas answers with its card. A request the server
+   *   does not answer goes back in the prompt box.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   async function intercept(event) {
-    const asked = wantsSetup(prompt.value);
-    if (!asked) return;
+    const typed = prompt.value.trim(), wanted = wantsSetup(typed, root.PlovaneChat?.toAgent);
+    if (!wanted) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     prompt.value = '';
     prompt.dispatchEvent(new Event('input'));
     const menu = $('#autocomplete');
     if (menu) menu.hidden = true;
-    if (asked.key) {
-      field.value = asked.key;  // only into the masked field, never the chat
-      say('That looks like an API key, so I kept it out of the chat and moved it into the secure box. Check the provider and click Save key.');
-      if (asked.provider) await open(asked.provider);
-      else { await open(''); }
-      return;
-    }
+    if (takeKey(typed)) return;
     try {
-      const data = await ask({ message: asked.message });
-      if (!data || !data.intent) { wb.plan(asked.message); return; }
-      say(data.say, asked.message);
+      const data = await ask({ message: wanted.message });
+      if (!data || !data.intent) { wb.plan(wanted.message); return; }
+      say(data.say, wanted.message);
       show(data.card);
-    } catch (error) { say(error.message, asked.message); }
+    } catch (error) {
+      doc.dispatchEvent(new CustomEvent('plovane:prompt', { detail: { status: 'sent', prompt: wanted.message } }));
+      doc.dispatchEvent(new CustomEvent('plovane:prompt', { detail: { status: 'error', text: root.PlovaneChat?.giveBack(typed, error.message) ?? error.message } }));
+    }
   }
   // Capture phase and loaded before agent-chat.js, so this runs before the chat routes the prompt.
   doc.addEventListener('keydown', e => {
     if (e.target === prompt && e.key === 'Enter' && !e.shiftKey && !e.isComposing) intercept(e);
   }, true);
   doc.addEventListener('click', e => { if (e.target.closest && e.target.closest('#send-prompt')) intercept(e); }, true);
+  doc.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches?.('.lib-sheet input')) interceptLibrary(e); }, true);
+  doc.addEventListener('click', e => { if (e.target.closest?.('.lib-sheet [data-lib="meaning"], .lib-sheet [data-lib="insert"]')) interceptLibrary(e); }, true);
+  dropStoredKey();
+  root.PlovaneSecretBox.takeKey = takeKey;  // for the CLI and the task of an AI run
+  root.PlovaneSecretBox.takeFrom = takeFrom;
+  root.PlovaneSecretBox.refuseKey = refuseKey;
   root.PlovaneSecretBox.open = open;
   root.PlovaneSecretBox.close = close;
   decorateProvidersButton($('.top-right button[data-action="account"]'));

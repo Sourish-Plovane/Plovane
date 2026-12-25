@@ -15,6 +15,7 @@ Date: 2026-11-14
   --terminal-muted: #9298a4;
   --terminal-line: #e7e9ef;
   --terminal-accent: #7357e8;
+  --terminal-on-accent: #fff;
   --terminal-error: #c94646;
   background: var(--terminal-bg);
   color: var(--terminal-ink);
@@ -142,7 +143,7 @@ input {
   border: 0;
   border-radius: 5px;
   background: var(--terminal-accent);
-  color: white;
+  color: var(--terminal-on-accent);
   cursor: pointer;
 }
 

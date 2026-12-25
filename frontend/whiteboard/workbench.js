@@ -4,12 +4,15 @@
 // saving through /file save (undoable, refuses to overwrite newer changes on disk). The tab strip is
 // pinned at the top of the canvas area, so open files stay visible over the whiteboard too; the first
 // tab returns to the whiteboard; the prompt stays at the bottom the whole time.
+// One text box serves every tab: `held` is the tab whose text is in it, keep() puts the box back into that tab, and each
+// tab has its own undo history. A file that could not be read, or is not plain UTF-8 text, is never edited or saved.
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
   const $ = (s, root = document) => root.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const op = (name, args, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) })
+  const { isText, NOT_TEXT, indentUnit, tabKey } = window.PlovaneEditing
   const highlight = (...a) => window.PlovaneCodeView?.highlight(...a) ?? esc(a[0])
 
   const LANG = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp', java: 'java', kt: 'kotlin', kts: 'kotlin', swift: 'swift', m: 'objc', mm: 'objc' }
@@ -19,8 +22,9 @@
   const ICONS = { py: ['Py', '#3572a5'], js: ['JS', '#c9a400'], jsx: ['JS', '#c9a400'], mjs: ['JS', '#c9a400'], ts: ['TS', '#3178c6'], tsx: ['TS', '#3178c6'],
     c: ['C', '#5c6bc0'], cpp: ['C+', '#00599c'], h: ['H', '#7b61c9'], hpp: ['H', '#7b61c9'], ino: ['∞', '#00979d'], md: ['M', '#6b7280'], json: ['{}', '#b58900'],
     html: ['<>', '#e34c26'], css: ['#', '#563d7c'], yml: ['Y', '#cb171e'], yaml: ['Y', '#cb171e'], toml: ['T', '#9c4221'], sh: ['$', '#4eaa25'], java: ['Jv', '#b07219'], kt: ['Kt', '#a97bff'], kts: ['Kt', '#a97bff'], swift: ['Sw', '#f05138'], m: ['M', '#438eff'], mm: ['M', '#438eff'], txt: ['≡', '#8a919d'] }
+  // A typed path as the server keeps it (path_inside in ops/project.py), so that a file has one name and one tab.
+  const cleanPath = p => p.replace(/\\/g, '/').split('/').map(part => part.trim()).filter(part => part && part !== '.').join('/')
   const icon = p => { const [t, c] = ICONS[ext(p)] || ['▧', '#8a919d']; return `<span class="wb-ficon" style="--c:${c}">${t}</span>` }
-  const indentUnit = p => languageOf(p) === 'python' ? '    ' : '  '
 
   /**
    * Input: none
@@ -34,14 +38,21 @@
   // -- State ------------------------------------------------------------------------------------
   const st = { files: null, loading: false, open: new Set(savedFolders()), tabs: [], active: null, shown: false, explorer: '' }
   const tabOf = path => st.tabs.find(t => t.path === path)
-  const dirty = t => t && t.draft != null && t.draft !== t.text
+  const dirty = t => !!t && t.text != null && t.draft != null && t.draft !== t.text // a file not read yet has no unsaved text
   const saveOpenState = () => localStorage.setItem('plovane-wb-open', JSON.stringify([...st.open]))
 
   // -- Explorer (the Files tab) -------------------------------------------------------------------
+  /**
+   * Input: force (boolean: also when there is a list already)
+   * Output: Promise<void>
+   * Processing: Read the project's files and draw the list. A failure keeps its message and the board shown at the time (failedOn), so that the page tries again once the board has been read anew.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function loadFiles(force = false) {
     if (st.loading || (st.files && !force)) return
     st.loading = true
-    try { st.files = ((await op('file.list', {}, true)).result || {}).files || []; st.error = '' } catch (err) { st.files = st.files || []; st.error = err.message }
+    try { st.files = ((await op('file.list', {}, true)).result || {}).files || []; st.error = '' } catch (err) { st.files = st.files || []; st.error = err.message; st.failedOn = wb.board }
     st.loading = false
     paintExplorer()
   }
@@ -79,6 +90,17 @@
     if (!st.files.length) return explorerFrame(`<div class="wb-empty">${esc(st.error || 'No files in this project yet.')}</div>`)
     return explorerFrame(rows(tree(), 0))
   }
+  /**
+   * Input: none
+   * Output: string
+   * Processing: The Explorer for the page, which asks for it whenever it draws the side bar. A list that could not be loaded is loaded again when the board has been read since: the server is back.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function explorerForPage() {
+    if (st.error && wb.board !== st.failedOn) loadFiles(true)
+    return explorerHTML()
+  }
   function explorerFrame(body) {
     const project = ((wb.board || {}).project || '').split('/').filter(Boolean).pop() || 'Project'
     st.explorer = `<div class="wb-explorer"><div class="wb-ehead"><span>EXPLORER</span><div>
@@ -89,15 +111,22 @@
       <div class="wb-project">${esc(project)}</div><div class="wb-tree" role="tree">${body}</div></div>`
     return st.explorer
   }
-  // Repaint the Explorer in place when the Files tab is showing (the page also asks for it on every render).
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Repaint the Explorer in place when the Files tab is showing (the page also asks for it on every render). The row or button with the keyboard keeps it, and the list stays where it was scrolled.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   function paintExplorer() {
     const host = $('#sidebar-content')
     if (host && $('.side-tab.active')?.dataset.tab === 'files') {
       const scroll = $('.wb-tree', host)?.scrollTop || 0
-      const held = host.contains(document.activeElement) ? document.activeElement.dataset.path : null
+      const at = host.contains(document.activeElement) ? document.activeElement.dataset : {}
+      const held = at.path ? `.wb-row[data-path="${CSS.escape(at.path)}"]` : at.wb ? `[data-wb="${CSS.escape(at.wb)}"]` : ''
       host.innerHTML = explorerHTML()
       const t = $('.wb-tree', host); if (t) t.scrollTop = scroll
-      if (held) $(`.wb-row[data-path="${CSS.escape(held)}"]`, host)?.focus({ preventScroll: true })
+      if (held) $(held, host)?.focus({ preventScroll: true })
     }
   }
 
@@ -118,6 +147,8 @@
     <pre class="wb-hl" aria-hidden="true"></pre><textarea class="wb-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div></div>
     <footer class="wb-status"></footer>`
   $('.canvas-area').append(shell)
+  // A mouse wheel turns up and down only: over the tabs it moves them sideways.
+  tabStrip.addEventListener('wheel', e => { if (!e.deltaX) tabStrip.scrollLeft += e.deltaY }, { passive: true })
   const input = $('.wb-input', shell), hl = $('.wb-hl', shell), gutter = $('.wb-gutter', shell), scroller = $('.wb-scroll', shell)
   const LINE = 21 // px, matches --wb-line in the CSS
   const MAX_HIGHLIGHT_CHARS = 120000
@@ -140,18 +171,28 @@
     const parts = t.path.split('/')
     $('.wb-crumbs', shell).innerHTML = parts.map((p, i) => i === parts.length - 1 ? `${icon(t.path)}<b>${esc(p)}</b>` : `<span>${esc(p)}</span><i>›</i>`).join('')
   }
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The line under the code: whether the text is saved (or why it cannot be edited), where the caret is, the file's indentation and language. After Escape it says that Tab now leaves the box.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
   function paintStatus() {
-    const t = tabOf(st.active)
+    const t = held
     if (!t) return
     const before = input.value.slice(0, input.selectionStart), line = before.split('\n').length, col = before.length - before.lastIndexOf('\n')
-    const selected = Math.abs(input.selectionEnd - input.selectionStart)
-    $('.wb-status', shell).innerHTML = `<span>${dirty(t) ? '<b class="wb-unsaved">● Unsaved</b>' : t.saved ? '✓ Saved' : 'No changes'}</span>
-      <span class="wb-spacer"></span><span>Ln ${line}, Col ${col}${selected ? ` (${selected} selected)` : ''}</span><span>Spaces: ${indentUnit(t.path).length}</span><span>UTF-8</span><span>${LABEL[languageOf(t.path)]}</span>`
+    const selected = Math.abs(input.selectionEnd - input.selectionStart), unit = indentUnit(t.path, input.value)
+    const state = t.loading ? 'Loading…' : t.text == null ? 'Not loaded' : t.locked ? 'Read only' : dirty(t) ? '<b class="wb-unsaved">● Unsaved</b>' : t.saved ? '✓ Saved' : 'No changes'
+    $('.wb-status', shell).innerHTML = `<span>${state}</span>${leaving ? '<span>Press Tab to leave the editor</span>' : ''}
+      <span class="wb-spacer"></span><span>Ln ${line}, Col ${col}${selected ? ` (${selected} selected)` : ''}</span><span>${unit === '\t' ? 'Tabs' : `Spaces: ${unit.length}`}</span>${t.text == null || t.locked ? '' : '<span>UTF-8</span>'}<span>${LABEL[languageOf(t.path)]}</span>`
     $('.wb-current', shell).style.transform = `translateY(${(line - 1) * LINE}px)`
   }
+  let leaving = false // Escape was pressed in the box, so Tab moves on from it instead of indenting
+  let held = null // the tab whose text is in the text box; none while the whiteboard shows
   let painting = 0
   function paintCode() {
-    const t = tabOf(st.active)
+    const t = held
     if (!t) return
     const text = input.value, lines = text.split('\n')
     if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) hl.textContent = text
@@ -178,45 +219,100 @@
     line.innerHTML = t.notice ? `<span>${esc(t.notice)}</span>${t.gone ? '' : '<button data-wb="reload">Reload from disk</button>'}` : ''
   }
 
-  function showTab(path) {
-    const prev = tabOf(st.active)
-    if (prev && prev.path !== path) { prev.draft = input.value; prev.scroll = scroller.scrollTop; prev.sel = [input.selectionStart, input.selectionEnd] }
-    const t = tabOf(path)
-    if (!t) return
-    st.active = path
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Put what is in the text box (text, caret, scroll) back into the tab it belongs to. A file that has not been read has nothing to keep.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function keep() {
+    if (held?.text == null) return
+    Object.assign(held, { draft: held.locked ? null : input.value, sel: [input.selectionStart, input.selectionEnd], scroll: scroller.scrollTop })
+  }
+
+  /**
+   * Input: t (object: a tab), result (object: code.open's answer)
+   * Output: void
+   * Processing: Take a file's text as it is on disk: the unsaved text and the undo history of the tab end here. Text that would not be written back as the same bytes is shown read-only, with the reason.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function fill(t, { content, version }) {
+    if (typeof content !== 'string') throw new Error(`${t.path} could not be read as a file.`)
+    const locked = !isText(content)
+    Object.assign(t, { text: content, version, draft: null, locked, notice: locked ? NOT_TEXT : '', past: [], next: [], run: null })
+  }
+
+  /**
+   * Input: t (object: a tab)
+   * Output: void
+   * Processing: Put a tab's text in the text box, with its caret and scroll position. The box takes typing only when the file was read and can be written back.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function putInBox(t) {
+    held = t
+    leaving = false
     input.value = t.draft ?? t.text ?? ''
-    input.readOnly = t.text == null
+    input.readOnly = t.text == null || t.locked
     paintNotice(t)
     gutter.innerHTML = ''
-    paintTabs(); paintCrumbs(t); paintCode()
-    requestAnimationFrame(() => {
-      scroller.scrollTop = t.scroll || (t.line ? Math.max(0, (t.line - 4) * LINE) : 0)
+    paintCrumbs(t); paintCode()
+    if (t.text != null) {
       // A file not read here before starts at its top (or the line asked for): a text box puts the caret after new text.
       if (!t.sel) { const line = t.line || 1, at = input.value.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0); t.sel = [at, at] }
-      input.focus({ preventScroll: true })
       input.setSelectionRange(...t.sel)
-      paintStatus()
-    })
+      scroller.scrollTop = t.scroll ?? (t.line ? Math.max(0, (t.line - 4) * LINE) : 0)
+    }
+    gutter.scrollTop = scroller.scrollTop
+    paintStatus()
+  }
+
+  /**
+   * Input: path (string: of an open tab)
+   * Output: void
+   * Processing: Show a tab in the editor and go to its text box; the tab shown before keeps its text, caret and scroll position.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function showTab(path) {
+    const t = tabOf(path)
+    if (!t) return
+    keep()
+    st.active = path
+    putInBox(t)
+    paintTabs()
+    input.focus({ preventScroll: true })
     paintExplorer()
   }
 
+  /**
+   * Input: path (string), line (number, optional: the line to start at)
+   * Output: Promise<void>
+   * Processing: Open a file in a tab, or go to its tab. The tab shows at once and cannot be typed in until the file is there; when it arrives nobody is brought back from another tab or the whiteboard. A file that could not be read stays closed to typing, says why, and is tried again (checkOpen).
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
   async function open(path, line) {
-    let t = tabOf(path)
-    if (!t) {
-      t = { path, text: null, draft: null, version: null, line: Number(line) || 0 }
-      st.tabs.push(t)
-      try {
-        const r = (await op('code.open', { target: path })).result || {}
-        t.text = r.content ?? ''
-        t.version = r.version
-        t.block = blockOf(path)
-        loadFiles()  // so a file that appears later can be told from the ones there now (movedTo)
-      } catch (err) { t.text = ''; t.notice = err.message }
-    } else if (line) { t.line = Number(line); t.sel = null; t.scroll = 0 }
+    keep()
+    const known = tabOf(path), t = known || { path, text: null, draft: null, version: null, line: Number(line) || 0, block: blockOf(path), past: [], next: [], run: null }
+    if (!known) st.tabs.push(t)
+    else if (line) { held = null; Object.assign(t, { line: Number(line), sel: null, scroll: null }) }
+    const unread = t.text == null && !t.loading
+    if (unread) Object.assign(t, { loading: true, notice: '' })
     path.split('/').slice(0, -1).forEach((_, i, a) => st.open.add(a.slice(0, i + 1).join('/')))
     saveOpenState()
     show(true)
     showTab(path)
+    if (!unread) return
+    try {
+      fill(t, (await op('code.open', { target: path })).result || {})
+      t.block = blockOf(path) || t.block
+      loadFiles()  // so a file that appears later can be told from the ones there now (movedTo)
+    } catch (err) { t.notice = err.message }
+    t.loading = false
+    if (held === t) putInBox(t)
   }
   // Read a file in the reader, over the whiteboard or the editor; the Explorer marks it.
   function read(path) {
@@ -225,54 +321,98 @@
     window.PlovaneCodeView.open(path, 'code')
     paintExplorer()
   }
+  /**
+   * Input: on (boolean)
+   * Output: void
+   * Processing: Show the editor (showTab then fills it) or go back to the whiteboard, keeping the tab's text, caret and scroll position first: a hidden box has none.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
   function show(on) {
     if (on) window.PlovaneOpen?.apis?.(false) // the API diagram was drawn over the file
+    else { keep(); held = null }
     st.shown = on
     shell.hidden = !on
     document.body.classList.toggle('wb-editing', on)
-    if (!on) { const t = tabOf(st.active); if (t) { t.draft = input.value; t.scroll = scroller.scrollTop } }
     paintTabs()
     paintExplorer()
   }
+
+  /**
+   * Input: path (string)
+   * Output: void
+   * Processing: Close a tab, asking first when it has unsaved text. The tab beside it takes its place.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
   function close(path) {
     const t = tabOf(path)
     if (!t) return
-    if (path === st.active) t.draft = input.value
+    keep()
     if (dirty(t) && !window.confirm(`${path} has unsaved changes. Close it and lose them?`)) return
     const i = st.tabs.indexOf(t)
     st.tabs.splice(i, 1)
     if (path === st.active) {
       const next = st.tabs[i] || st.tabs[i - 1]
-      if (next) showTab(next.path)
-      else { st.active = null; show(false) }
+      held = null
+      st.active = next?.path || null
+      if (next && st.shown) showTab(next.path)
+      else show(false)
     }
     paintTabs()
     paintExplorer()
   }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Save the tab on screen. What was sent is what counts as saved, so text typed meanwhile stays unsaved; asked again while a save runs, it saves once more after it. The result shows only on its own tab.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
   async function save() {
-    const t = tabOf(st.active)
-    if (!t) return
-    t.draft = input.value
-    if (!dirty(t)) return
-    try {
-      const r = (await op('file.save', { path: t.path, content: t.draft, base: t.version })).result || {}
-      Object.assign(t, { text: t.draft, version: r.version, saved: true, notice: '' })
-      paintNotice(t)
-      wb.toast(r.blocks_refreshed ? `Saved ${t.path} and updated its blocks` : `Saved ${t.path}`)
-      wb.refresh()
-    } catch (err) {
-      t.notice = /changed on disk/.test(err.message) ? 'This file changed on disk since you opened it, so it was not saved. Copy your edits, then reload.' : err.message
-      paintNotice(t)
-    }
+    const t = held
+    if (!t || t.text == null || t.locked) return
+    keep()
+    if (t.saving) { t.again = true; return }
+    t.saving = true
+    do {
+      t.again = false
+      if (!dirty(t)) break
+      const path = t.path, sent = t.draft
+      try {
+        const r = (await op('file.save', { path, content: sent, base: t.version })).result || {}
+        Object.assign(t, { text: sent, version: r.version, saved: true, notice: '' })
+        wb.toast(r.blocks_refreshed ? `Saved ${path} and updated its blocks` : `Saved ${path}`)
+        wb.refresh()
+      } catch (err) {
+        t.notice = /changed on disk/.test(err.message) ? 'This file changed on disk since you opened it, so it was not saved. Copy your edits, then reload.' : err.message
+        t.again = false
+      }
+      if (held === t) paintNotice(t)
+    } while (t.again)
+    t.saving = false
     paintTabs(); paintStatus(); paintExplorer()
   }
+
+  /**
+   * Input: none
+   * Output: Promise<void>
+   * Processing: Read the file of the tab on screen again, asking first when it has unsaved text, which goes. Text typed after that, while the file is on its way, is kept.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   async function reload() {
-    const t = tabOf(st.active)
+    const t = held
+    keep()
     if (!t || (dirty(t) && !window.confirm('Reload from disk? Your unsaved edits will be lost.'))) return
+    const was = t.draft
     try {
-      const r = (await op('code.open', { target: t.path })).result || {}
-      Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
-      showTab(t.path)
+      const now = (await op('code.open', { target: t.path })).result || {}
+      keep()
+      if (t.draft !== was) { wb.toast(`You typed in ${t.path} while it was loading, so your text was kept. Reload again to replace it.`); return }
+      fill(t, now)
+      if (held === t) { held = null; showTab(t.path) } else { paintTabs(); paintExplorer() }
     } catch (err) { wb.toast(`Could not reload ${t.path}: ${err.message}`, true) }
   }
 
@@ -290,11 +430,12 @@
    * Output: Promise<string>
    * Processing: Where the file went: the path its block has now, else the one new file with the same text (a move made outside this board); nothing when it was deleted.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-24
    */
   async function movedTo(t, before) {
     const now = wb.blocks()[t.block]?.path
     if (now && now !== t.path) return now
+    if (t.text == null) return ''  // never read, so there is no text to know it by
     const same = []
     for (const path of (st.files || []).map(f => f.path).filter(p => !before.has(p) && ext(p) === ext(t.path)).slice(0, 40)) {
       try { if (((await op('code.open', { target: path }, true)).result || {}).content === t.text) same.push(path) } catch (_) { /* gone again */ }
@@ -307,19 +448,22 @@
    * Output: Promise<void>
    * Processing: A tab whose file was renamed or moved follows it, unsaved text and all. One whose file was deleted closes, or stays with a notice while it has unsaved text.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-24
    */
   async function settleGone(t, before) {
     const path = await movedTo(t, before), old = t.path
     if (!st.tabs.includes(t)) return
-    if (st.active === old && st.shown) { t.draft = input.value; t.sel = [input.selectionStart, input.selectionEnd]; t.scroll = scroller.scrollTop }
+    let r = null
     if (path && !tabOf(path)) {
-      let r
       try { r = (await op('code.open', { target: path }, true)).result || {} } catch (_) { return }
-      const edited = dirty(t)
-      Object.assign(t, { path, saved: false, gone: false, block: blockOf(path) || t.block, notice: '' })
-      if (!edited) Object.assign(t, { text: r.content ?? '', draft: null, version: r.version })
-      else if (r.content === t.text) t.version = r.version
+      if (!st.tabs.includes(t) || typeof r.content !== 'string') return
+    }
+    keep()
+    if (r) {
+      const same = r.content === t.text, edited = dirty(t)
+      Object.assign(t, { path, saved: false, gone: false, block: blockOf(path) || t.block, notice: t.locked ? NOT_TEXT : '' })
+      if (same) t.version = r.version
+      else if (!edited) fill(t, r)
       else t.notice = 'This file was renamed, and other lines in it changed with it. Copy your edits, then reload.'
       if (st.active === old) st.active = path
     } else if (dirty(t)) Object.assign(t, { gone: true, notice: 'This file no longer exists. Your unsaved text is kept here: copy it before you close the tab.' })
@@ -328,20 +472,19 @@
       st.tabs.splice(i, 1)
       wb.toast(`${old} no longer exists, so its tab was closed.`)
       if (st.active === old) st.active = (st.tabs[i] || st.tabs[i - 1])?.path || null
+      if (held === t) held = null
       if (!st.active && st.shown) show(false)
     }
-    // Set the box to the tab now active without saving the old one's text over it.
-    const active = tabOf(st.active)
-    if (active && st.shown) { const at = st.active; st.active = null; showTab(at) } else if (active) input.value = active.draft ?? active.text ?? ''
+    if (st.shown && (!held || held === t)) putInBox(tabOf(st.active))
     paintTabs(); paintExplorer()
   }
 
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits, warn on the ones that have some, and settle the ones whose file is gone (settleGone). One check at a time.
+   * Processing: After files change outside the editor (an agent, undo, another program), reload tabs with no unsaved edits (and ones that could not be read before), warn on the ones that have some, and settle the ones whose file is gone (settleGone). A tab being read or saved is left alone. One check at a time.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-24
    */
   const CHANGED = /^This file changed on disk/
   let checking = Promise.resolve()
@@ -350,27 +493,29 @@
     const before = new Set((st.files || []).map(f => f.path)), gone = []
     if (st.files) await loadFiles(true)
     for (const t of [...st.tabs]) {
-      if (t.text == null) continue
+      if (t.loading || t.saving) continue
+      const had = t.version
       let r
       try { r = (await op('code.open', { target: t.path }, true)).result || {} } catch (err) { if (err.code === 'NOT_FOUND') gone.push(t); continue }
-      if (!st.tabs.includes(t)) continue
+      if (!st.tabs.includes(t) || t.loading || t.saving || t.version !== had) continue  // closed, saved or read again meanwhile: this answer is old
+      if (typeof r.content !== 'string') { gone.push(t); continue }  // a folder has its name now
+      if (held === t) keep()
       t.block = blockOf(t.path) || t.block
-      const active = st.shown && st.active === t.path, returned = t.gone
+      const returned = t.gone
       if (returned) Object.assign(t, { gone: false, notice: '' })
       const settled = r.version === t.version && CHANGED.test(t.notice || '') // it is again as it was when opened
       if (settled) t.notice = ''
-      if (r.version === t.version) { if ((returned || settled) && active) paintNotice(t); continue }
-      if (active) t.draft = input.value
+      if (r.version === t.version) { if ((returned || settled) && held === t) paintNotice(t); continue }
       t.saved = false  // what is on disk is no longer what was saved here
-      if (dirty(t) && r.content !== t.draft) t.notice = 'This file changed on disk while you were editing it. Copy your edits, then reload.'
-      else Object.assign(t, { text: r.content ?? '', draft: null, version: r.version, notice: '' })
-      if (!active) {
-        if (st.active === t.path && !t.notice) input.value = t.text  // hidden behind the board, but still in the editor
+      if (dirty(t) && r.content !== t.draft) {
+        t.notice = 'This file changed on disk while you were editing it. Copy your edits, then reload.'
+        if (held === t) paintNotice(t)
         continue
       }
-      const at = [input.selectionStart, input.selectionEnd], top = scroller.scrollTop
-      paintNotice(t)
-      if (!t.notice) { input.value = t.text; paintCode(); input.setSelectionRange(...at); scroller.scrollTop = top; paintStatus() }
+      if (dirty(t)) Object.assign(t, { text: r.content, version: r.version, notice: '' })  // the same text was written there
+      else fill(t, r)
+      if (held === t) putInBox(t)
+      paintTabs()
     }
     if (!gone.length) return
     await wb.refresh()  // the board may still show the files where they were
@@ -383,12 +528,12 @@
   /**
    * Input: none
    * Output: Promise<void>
-   * Processing: Compare the tabs' files with what is on disk (catchUp) when one of them changed or is gone; just looking changes nothing on screen.
+   * Processing: Compare the tabs' files with what is on disk (catchUp) when one of them changed, is gone, or can be read after all; just looking changes nothing on screen.
    * Changed by: Claude Code
    * Date: 2026-12-24
    */
   async function checkOpen() {
-    for (const t of st.tabs.filter(t => t.text != null && !t.gone)) {
+    for (const t of st.tabs.filter(t => !t.loading && !t.saving && !t.gone)) {
       try { if (((await op('code.open', { target: t.path }, true)).result || {}).version !== t.version || CHANGED.test(t.notice || '')) return catchUp() } catch (err) { if (err.code === 'NOT_FOUND') return catchUp() }
     }
   }
@@ -401,32 +546,110 @@
     catching = setTimeout(catchUp, 500)
   })
 
+  // -- Undo: a history for each tab ------------------------------------------------------------------
+  // The browser's own undo belongs to the text box and is lost whenever another file is put in it, so each tab keeps its
+  // steps: { at, out, in: the text replaced and its replacement, sel: the selection before, to: the caret after }.
+  const MAX_STEPS = 500
+  const PAUSE = 1000 // ms without typing that end a step
+  const TYPED = ['insertText', 'deleteContentBackward', 'deleteContentForward', 'insertCompositionText']
+  let spot = [0, 0] // the selection just before the edit being made
+
+  /**
+   * Input: was (string), now (string)
+   * Output: { at, out, in }
+   * Processing: The one replacement that turns a text into another.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function difference(was, now) {
+    const most = Math.min(was.length, now.length)
+    let at = 0, tail = 0
+    while (at < most && was[at] === now[at]) at++
+    while (tail < most - at && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++
+    return { at, out: was.slice(at, was.length - tail), in: now.slice(at, now.length - tail) }
+  }
+
+  /**
+   * Input: t (object: a tab, its draft still the text before the edit), now (string), type (string: the input event's inputType)
+   * Output: void
+   * Processing: Add an edit to the tab's undo history. Typing (or deleting) on from the same caret without a pause is one step, and so is a word being composed.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function record(t, now, type) {
+    const was = t.draft ?? t.text, run = t.run, time = Date.now(), to = input.selectionStart
+    if (was === now) return
+    const goesOn = run && run.type === type && TYPED.includes(type) && (type === 'insertCompositionText' || (spot[0] === spot[1] && spot[0] === run.to && time - run.time < PAUSE))
+    if (goesOn) t.past.pop()
+    const from = goesOn ? run : { was, sel: spot }
+    t.past.push({ ...difference(from.was, now), sel: from.sel, to })
+    if (t.past.length > MAX_STEPS) t.past.shift()
+    t.next = []
+    t.run = { type, was: from.was, sel: from.sel, to, time }
+  }
+
+  /**
+   * Input: back (boolean: undo, else redo)
+   * Output: void
+   * Processing: Take back, or do again, one step of the tab on screen, and go to where it was. The box is given its whole text: typing the change in would take the browser seconds for a thousand lines.
+   * Changed by: Claude Code
+   * Date: 2026-12-24
+   */
+  function stepHistory(back) {
+    const t = held, step = t && (back ? t.past : t.next).pop()
+    if (!step) return
+    ;(back ? t.next : t.past).push(step)
+    const [gone, put] = back ? [step.in, step.out] : [step.out, step.in], was = dirty(t), text = input.value
+    t.run = null
+    t.draft = input.value = text.slice(0, step.at) + put + text.slice(step.at + gone.length)
+    paintCode()
+    input.setSelectionRange(...(back ? step.sel : [step.to, step.to]))
+    input.blur(); input.focus() // the browser scrolls to the caret when the box gets the focus
+    paintStatus()
+    if (was !== dirty(t)) { paintTabs(); paintExplorer() }
+  }
+
   // -- Editing: indentation like VS Code ----------------------------------------------------------
-  input.addEventListener('input', () => {
-    const t = tabOf(st.active); if (!t) return
+  input.addEventListener('beforeinput', e => {
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); stepHistory(e.inputType === 'historyUndo') } // the browser's or the app's Edit menu
+    else spot = [input.selectionStart, input.selectionEnd]
+  })
+  input.addEventListener('compositionend', () => { if (held) held.run = null })
+  input.addEventListener('input', e => {
+    const t = held; if (!t) return
     const was = dirty(t)
+    record(t, input.value, e.inputType)
     t.draft = input.value
     schedulePaint()
     if (was !== dirty(t)) { paintTabs(); paintExplorer() }
   })
   for (const ev of ['keyup', 'click', 'select']) input.addEventListener(ev, () => paintStatus())
+  input.addEventListener('blur', () => { if (leaving) { leaving = false; paintStatus() } })
   input.addEventListener('keydown', e => {
-    const t = tabOf(st.active); if (!t) return
-    const unit = indentUnit(t.path), { selectionStart: a, selectionEnd: b, value } = input
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return }
-    if (e.key === 'Tab') {
+    const t = held; if (!t || e.isComposing) return
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+    const left = leaving
+    leaving = e.key === 'Escape'
+    if (left !== leaving) paintStatus()
+    if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+      const key = e.key.toLowerCase()
+      if (key === 's') { e.preventDefault(); save(); return }
+      if (key === 'z' || key === 'y') { e.preventDefault(); stepHistory(key === 'z' && !e.shiftKey); return }
+    }
+    if (input.readOnly || (e.key === 'Tab' && left)) return // Tab goes to the next control
+    const { selectionStart: a, selectionEnd: b, value } = input
+    spot = [a, b]
+    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
-      const lineStart = value.lastIndexOf('\n', a - 1) + 1
-      if (e.shiftKey) { // outdent the current line
-        const line = value.slice(lineStart), drop = line.startsWith(unit) ? unit.length : (line.match(/^ +/)?.[0].length || 0)
-        if (drop) { input.setSelectionRange(lineStart, lineStart + drop); document.execCommand('delete'); input.setSelectionRange(Math.max(lineStart, a - drop), Math.max(lineStart, b - drop)) }
-      } else document.execCommand('insertText', false, unit)
+      t.run = null
+      tabKey(input, indentUnit(t.path, value), e.shiftKey)
       return
     }
     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && a === b) { // keep the indentation, and go one deeper after : { [ (
       e.preventDefault()
+      t.run = null
       const line = value.slice(value.lastIndexOf('\n', a - 1) + 1, a), lead = line.match(/^[ \t]*/)[0]
-      const deeper = /[:{[(]\s*$/.test(line) ? unit : ''
+      const deeper = /[:{[(]\s*$/.test(line) ? indentUnit(t.path, value) : ''
       document.execCommand('insertText', false, '\n' + lead + deeper)
     }
   })
@@ -450,7 +673,7 @@
       wb.askText('New file', { label: 'Path from the project root', value: 'src/new_file.py', ok: 'Create', run: name => wb.commandProblem(`/file create ${wb.pathArg(name)}`) }).then(async name => {
         if (!name) return
         await loadFiles(true)
-        open(name.replace(/^\//, ''))
+        open(cleanPath(name))
       })
     }
     else if (action === 'board') show(false)
@@ -463,8 +686,8 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.wb-row, .wb-tab[tabindex]')) { e.preventDefault(); e.target.click() }
   })
   tabStrip.addEventListener('auxclick', e => { const t = e.target.closest('[data-wb=tab]'); if (t && e.button === 1) close(t.dataset.path) })
-  window.addEventListener('beforeunload', e => { if (st.tabs.some(t => dirty(t) || (t.path === st.active && input.value !== t.text && t.text != null))) { e.preventDefault(); e.returnValue = '' } })
+  window.addEventListener('beforeunload', e => { if (st.tabs.some(dirty)) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)
 
-  window.PlovaneWorkbench = { open, read, show, explorerHTML, refreshFiles: catchUp, get shown() { return st.shown } }
+  window.PlovaneWorkbench = { open, read, show, explorerHTML: explorerForPage, refreshFiles: catchUp, get shown() { return st.shown } }
 })()

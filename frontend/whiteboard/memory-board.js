@@ -2,9 +2,10 @@
 Input: window.PlovaneWhiteboard (request, toast), the context.* operations (backend/whiteboard/ops/contexts.py)
 Output: The config whiteboard: the agents' memory as contexts (squares) on planes, in 2D, 3D and as the .plc file
 Processing: Draws .plovane/context.plc and lets the person shape it: drag squares (overlapping squares share memory),
-  drag a corner to trim, drag memory boxes between contexts, drag agents between contexts; zoom shows more detail
+  drag a corner to trim, drag memory boxes between contexts, drag agents between contexts; zoom shows more detail.
+  The file is saved together with what others saved meanwhile; a memory is acted on by what it says, not by its place
 Changed by: Claude Code
-Date: 2026-12-16
+Date: 2026-12-25
 */
 
 /* The config whiteboard: how the agents' memory is set up.
@@ -21,6 +22,189 @@ Date: 2026-12-16
  * Zoom changes the detail: far shows planes and named squares, nearer the memory boxes, close the memory's words.
  */
 (() => {
+  /**
+   * Input: a, b (string[]: lines)
+   * Output: number[][] ([from in a, to in a, from in b, to in b]: each run of lines that differs, in order)
+   * Processing: The changes that turn a into b, by their longest common lines. Texts too big for that count as one change.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function changedLines(a, b) {
+    let start = 0, endA = a.length, endB = b.length;
+    while (start < endA && start < endB && a[start] === b[start]) start++;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+    const n = endA - start, m = endB - start, wide = m + 1;
+    if (!n && !m) return [];
+    if (!n || !m || n * m > 4e6) return [[start, endA, start, endB]];
+    const same = new Uint32Array((n + 1) * wide);  // how many lines the rest of a and the rest of b have in common
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) same[i * wide + j] = a[start + i] === b[start + j] ? same[(i + 1) * wide + j + 1] + 1 : Math.max(same[(i + 1) * wide + j], same[i * wide + j + 1]);
+    const found = [];
+    for (let i = 0, j = 0; i < n || j < m;) {
+      if (i < n && j < m && a[start + i] === b[start + j]) { i++; j++; continue; }
+      const i0 = i, j0 = j;
+      while ((i < n || j < m) && !(i < n && j < m && a[start + i] === b[start + j])) if (j >= m || (i < n && same[(i + 1) * wide + j] >= same[i * wide + j + 1])) i++; else j++;
+      found.push([start + i0, start + i, start + j0, start + j]);
+    }
+    return found;
+  }
+  /**
+   * Input: line (string: a line of a .plc file)
+   * Output: {words (string[]), note (string: the comment that ends it, or "")}
+   * Processing: The words and quoted texts of a line, split as the server does it (tokens in plc.py).
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function readLine(line) {
+    const words = [];
+    for (const m of line.matchAll(/"((?:[^"\\]|\\.)*)"|->|,|[^\s,"]+/g)) {
+      if (m[1] === undefined && m[0].startsWith('#')) return { words, note: line.slice(m.index).trim() };
+      words.push(m[1] ?? m[0]);
+    }
+    return { words, note: '' };
+  }
+  /**
+   * Input: lines (string[]: a .plc text), names (object: the new name of a renamed plane or context: its old name)
+   * Output: {own (string | null), opens (string | null)}[] (per line: the plane, context or shared block it belongs to, and the one it starts)
+   * Processing: Read which block each line sits in from its first word and its indentation, as the server does it (parse in plc.py).
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function owners(lines, names = {}) {
+    let plane = null, block = null;
+    const named = id => names[id] || id;
+    return lines.map(line => {
+      const [head, ...rest] = readLine(line).words;
+      if (!head) return { own: null, opens: null };
+      if (!/^[ \t]/.test(line)) {
+        plane = head === 'plane' && rest[0] ? named(`plane ${rest[0]}`) : null;
+        block = head === 'shared' ? `shared ${rest.filter(w => w !== 'and').slice(0, 2).map(c => named(`context ${c}`)).sort().join(' ')}` : null;
+        return { own: null, opens: plane || block };
+      }
+      if (plane && head === 'context' && rest[0]) return { own: plane, opens: block = named(`context ${rest[0]}`) };
+      return { own: plane && head === 'people' ? plane : block, opens: null };
+    });
+  }
+  /**
+   * Input: was, now (string[]: a .plc text, and one made from it)
+   * Output: object (the new name of a renamed plane or context: its old name)
+   * Processing: A name that is gone and a new one count as a rename when the new one holds lines of the old one, and of no other that is gone.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function renames(was, now) {
+    const read = lines => {
+      const blocks = {}, at = owners(lines);
+      for (const { opens } of at) if (/^(plane|context) /.test(opens)) blocks[opens] = new Set();
+      at.forEach(({ own }, i) => { if (blocks[own] && !/^\s*(partition|budget)\b/.test(lines[i])) blocks[own].add(lines[i]); });
+      return blocks;
+    };
+    const before = read(was), after = read(now), names = {};
+    for (const id of Object.keys(after).filter(id => !before[id])) {
+      const from = Object.keys(before).filter(old => !after[old] && [...after[id]].some(line => before[old].has(line)));
+      if (from.length === 1 && !Object.values(names).includes(from[0])) names[id] = from[0];
+    }
+    return names;
+  }
+  /**
+   * Input: out ({text (string), head (boolean: whether it starts a context), wants (string[]: the blocks it may sit in, best first), who (0 | 1 | undefined: only mine, only theirs, or in both), source (object[]: the lines of the text it is from), at (number: its place there)}[]: the merged lines; changed in place), names (object: as in owners)
+   * Output: string[] (the lines whose block is gone)
+   * Processing: Put every line that landed in another plane, context or shared block back in its own, after the line it followed there. A line of theirs whose block is gone is taken out; any other stays where it is, and one of mine is not named.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function putInPlace(out, names) {
+    const gone = [];
+    let at = owners(out.map(l => l.text), names);
+    const wanted = out.filter(l => l.wants.length);
+    for (const line of [...wanted.filter(l => l.head), ...wanted.filter(l => !l.head)]) {  // a context goes first, with what is in it
+      const from = out.indexOf(line), home = line.wants.find(id => at.some(o => o.opens === id));
+      if (home ? at[from].own === home : line.who === 0) continue;
+      if (!home) gone.push(line.text);
+      if (!home && line.who === undefined) continue;
+      let size = 1;
+      if (home && at[from].opens) while (at[from + size]?.own === at[from].opens) size++;
+      const moved = out.splice(from, size);
+      at.splice(from, size);
+      if (!home) continue;
+      let to = at.findIndex(o => o.opens === home);
+      if (line.head) for (let i = to + 1; i < out.length && !/^[^\s#]/.test(out[i].text); i++) { if (at[i].own) to = i; }
+      else for (let i = line.at - 1; i >= 0; i--) { const k = out.indexOf(line.source[i]); if (k >= 0 && at[k].own === home) { to = k; break; } }
+      out.splice(to + 1, 0, ...moved);
+      if (line.head) at = owners(out.map(l => l.text), names); else at.splice(to + 1, 0, { own: home, opens: null });
+    }
+    return gone;
+  }
+  /**
+   * Input: base, mine, theirs (string: a text, and two texts made from it)
+   * Output: {text (string), clashes (string[]: the lines of theirs that lost, or that they were removed)}
+   * Processing: Both sets of changes in one text. Lines both added at one place are all kept, mine first; where both changed the same lines differently, mine win and theirs are listed. In a .plc text every line stays in the plane, context or shared block it was written in; one of theirs whose block I removed is listed too.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function mergeTexts(base, mine, theirs) {
+    const was = base.split('\n'), texts = [mine.split('\n'), theirs.split('\n')], names = texts.map(lines => renames(was, lines));
+    const places = [owners(was), ...texts.map((lines, who) => owners(lines, names[who]))], own = places.map(all => all.map(o => o.own)), clashes = [], out = [];
+    const changes = texts.map((lines, who) => changedLines(was, lines).map(([from, to, a, b]) => ({ who, from, to, a, lines: lines.slice(a, b) })));
+    const left = changes.flat().sort((x, y) => x.from - y.from || x.to - y.to || x.who - y.who);
+    // Where a line that a side kept is in its text, and the merged line that stands for each line of it.
+    const kept = changes.map(all => { const at = []; let by = 0, i = 0; for (const c of [...all, { from: was.length, to: 0, lines: [] }]) { for (; i < c.from; i++) at[i] = i + by; i = c.to; by += c.lines.length - (c.to - c.from); } return at; }), stands = [[], []];
+    const old = i => ({ text: was[i], was: i }), lineOf = (c, k) => ({ text: c.lines[k], who: c.who, at: c.a + k });
+    const key = (l, who) => `${own[who + 1][l.was === undefined ? l.at : kept[who][l.was]]}\n${l.text}`;
+    const add = l => { out.push(l); for (const who of [0, 1]) { const at = l.was === undefined ? (l.who === who ? l.at : undefined) : kept[who][l.was]; if (at !== undefined) stands[who][at] = l; } };
+    let at = 0;
+    while (left.length) {
+      const group = [left.shift()], first = group[0], from = first.from;
+      let to = first.to;
+      while (left.length && left[0].from < to) { group.push(left.shift()); to = Math.max(to, group[group.length - 1].to); }
+      const keys = c => c.lines.map((_, k) => key(lineOf(c, k), c.who)).join('\n');
+      const twin = left.findIndex(c => c.who !== first.who && c.from === from && c.to === to && keys(c) === keys(first));
+      if (group.length === 1 && twin >= 0) left.splice(twin, 1);  // both made the same change
+      const side = who => { const now = []; let i = from; for (const c of group.filter(c => c.who === who)) { for (; i < c.from; i++) now.push(old(i)); now.push(...c.lines.map((_, k) => lineOf(c, k))); i = c.to; } for (; i < to; i++) now.push(old(i)); return now; };
+      const one = side(group.every(c => c.who === first.who) ? first.who : 0), mineKeys = new Set(one.map(l => key(l, l.who ?? 0)));
+      if (group.some(c => c.who !== first.who) && one.map(l => key(l, 0)).join('\n') !== side(1).map(l => key(l, 1)).join('\n')) {
+        const lost = [], extra = [];
+        for (const c of group.filter(c => c.who === 1)) {
+          // Their lines most like the ones they changed are the changed ones; what is left over they added, so it stays.
+          const added = c.lines.map((_, k) => lineOf(c, k)), alike = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+          for (let i = c.from; i < c.to && added.length; i++) lost.push(added.splice(added.reduce((best, l, k) => (alike(l.text, was[i]) > alike(added[best].text, was[i]) ? k : best), 0), 1)[0]);
+          extra.push(...added.filter(l => !mineKeys.has(key(l, 1))));
+        }
+        const replaced = lost.filter(l => !mineKeys.has(key(l, 1))).map(l => l.text);
+        if (replaced.length) clashes.push(...replaced);
+        else if (one.length && group.some(c => c.who === 1 && c.to - c.from > c.lines.length)) clashes.push('(removed there)');
+        one.push(...extra);
+      }
+      for (; at < from; at++) add(old(at));
+      one.forEach(add);
+      at = to;
+    }
+    for (; at < was.length; at++) add(old(at));
+    for (const l of out) {
+      const mineAt = l.was === undefined ? undefined : kept[0][l.was], theirsAt = l.was === undefined ? undefined : kept[1][l.was];
+      const [before, here, there] = [own[0][l.was], own[1][mineAt], own[2][theirsAt]];
+      if (l.was === undefined) l.wants = [own[l.who + 1][l.at]];
+      else l.wants = here === undefined || (here === before && there !== undefined) ? [there, here] : [here, there];
+      if (here && there && here !== before && there !== before && here !== there) clashes.push(l.text);  // moved to two places
+      const who = l.was === undefined ? l.who : l.wants[0] === here && here !== undefined ? 0 : 1;
+      const start = l.was === undefined ? places[l.who + 1][l.at] : places[0][l.was];
+      Object.assign(l, { head: !!(start.own && start.opens), wants: l.wants.filter(Boolean), source: stands[who], at: l.was === undefined ? l.at : [mineAt, theirsAt][who] });
+    }
+    clashes.push(...putInPlace(out, { ...names[1], ...names[0] }));
+    return { text: out.map(l => l.text).join('\n'), clashes };
+  }
+  /**
+   * Input: text, known (string: a .plc text, and the one the server has)
+   * Output: string[]
+   * Processing: The comments the person wrote in it. The server keeps none: it writes its own, which are in known.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function ownComments(text, known) {
+    const notes = t => t.split('\n').map(line => readLine(line).note).filter(Boolean), theirs = new Set(notes(known));
+    return notes(text).filter(note => !theirs.has(note));
+  }
+  window.PlovaneMemoryMerge = { changedLines, mergeTexts, ownComments };
+
   const wb = window.PlovaneWhiteboard;
   if (!wb) return;
   const HERE = document.currentScript?.src || `${location.origin}/whiteboard/memory-board.js`;
@@ -68,6 +252,7 @@ Date: 2026-12-16
     open: false, mode: 'board', graph: null, text: '', exists: false,
     view: { x: 80, y: 90, s: 0.9 }, goal: { x: 80, y: 90, s: 0.9 }, frames: {},
     selected: null, drag: null, polling: null, animating: false, lastSeen: '', plane: null,
+    base: '', started: false,  // the server's text the file box was last filled from; whether this opening has shown its first view
     three: { yaw: -0.65, pitch: 0.62, dist: 1500, spin: true, drag: null, t: 0, raf: 0 },
   };
 
@@ -104,8 +289,9 @@ Date: 2026-12-16
       <canvas id="mb-3d" class="mb-3d" hidden></canvas>
       <div id="mb-gl" class="mb-gl" hidden></div>
       <nav id="mb-rail" class="mb-rail" hidden aria-label="Fly to a plane"></nav>
+      <p class="mb-wait" id="mb-wait" role="status" hidden></p>
       <div class="mb-file" id="mb-file" hidden>
-        <div class="mb-file-head"><code>.plovane/context.plc</code><span id="mb-file-state"></span><button class="mb-btn" data-mb="save-file">Save</button></div>
+        <div class="mb-file-head"><code>.plovane/context.plc</code><span id="mb-file-state"></span><button class="mb-btn ghost" data-mb="drop-draft" hidden>Discard changes</button><button class="mb-btn" data-mb="save-file">Save</button></div>
         <textarea id="mb-text" spellcheck="false" aria-label="The .plc file"></textarea>
         <p class="mb-file-error" id="mb-file-error" hidden></p>
       </div>
@@ -398,9 +584,14 @@ Date: 2026-12-16
   // Output: void
   // Input: force3d (boolean)
   // Processing: Show every plane, stacked in 3D. On opening, a single plane goes straight to its 2D map; the
-  //             "3D view" button (force3d) always shows the 3D one, even for one plane.
+  //             "3D view" button (force3d) always shows the 3D one, even for one plane. Before the memory could be
+  //             read there is nothing to show: load() comes back here once it is.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function showPlanes(force3d = false) {
     const planes = state.graph?.planes || [];
+    state.started = !!state.graph;
+    if (!state.graph) return setMode('board');
     if (planes.length === 1 && !force3d) return showPlane(planes[0].id);
     state.plane = null;
     setMode('3d');
@@ -571,7 +762,7 @@ Date: 2026-12-16
     } else if (agent) {
       state.drag = { kind: 'agent', agent: agent.dataset.agent, from: agent.dataset.from, x0: e.clientX, y0: e.clientY, moved: false };
     } else if (mem && state.view.s >= 0.5) {
-      state.drag = { kind: 'memory', owner: mem.dataset.owner, index: +mem.dataset.index, x0: e.clientX, y0: e.clientY, moved: false };
+      state.drag = { kind: 'memory', owner: mem.dataset.owner, index: +mem.dataset.index, item: memoryAt(mem.dataset.owner, +mem.dataset.index), x0: e.clientX, y0: e.clientY, moved: false };
     } else if (ctxNode || (sharedNode && !mem)) {
       const id = ctxNode ? ctxNode.dataset.ctx : null;
       if (!id) { state.drag = { kind: 'click', target: { kind: 'shared', id: sharedNode.dataset.shared }, x0: e.clientX, y0: e.clientY }; return; }
@@ -694,7 +885,7 @@ Date: 2026-12-16
     } else if (d.kind === 'memory') {
       const to = d.target?.id;
       if (!to || to === d.owner) return render();
-      act(op('context.move', { source: d.owner, index: d.index, target: to }), r => `Moved to ${to.replace('+', ' ∩ ')}: “${String(r.moved).slice(0, 60)}”.`);
+      changeMemory(d.owner, d.index, d.item, at => op('context.move', { source: d.owner, index: at, target: to }), r => `Moved to ${to.replace('+', ' ∩ ')}: “${String(r.moved).slice(0, 60)}”.`);
     } else if (d.kind === 'agent') {
       const to = d.target?.id;
       if (!to || to === d.from) return render();
@@ -787,6 +978,29 @@ Date: 2026-12-16
   };
   const nodeOf = owner => state.graph.contexts.find(c => c.id === owner) || state.graph.shared.find(s => s.key === owner);
   const memoryAt = (owner, index) => (state.graph.contexts.find(c => c.id === owner) || state.graph.shared.find(s => s.key === owner))?.memory[index];
+  // Input: graph (object), owner (string), item (object | undefined), index (number: where it was)
+  // Output: number (-1 when it is not there)
+  // Processing: Where a memory is in its context or overlap now: the list moves up when one before it is forgotten or cleared.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function placeOf(graph, owner, item, index) {
+    const memory = (graph.contexts.find(c => c.id === owner) || graph.shared.find(s => s.key === owner))?.memory || [];
+    const same = m => !!m && !!item && ['text', 'at', 'by', 'from'].every(k => (m[k] || '') === (item[k] || ''));
+    return same(memory[index]) ? index : memory.findIndex(same);
+  }
+  // Input: owner (string), index (number), item (object | undefined), change ((index (number)) => Promise<object>), message (string | function)
+  // Output: Promise<object | null>
+  // Processing: Forget or move the memory the person sees. The server takes only its place in the list, so that is looked up again just before.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function changeMemory(owner, index, item, change, message) {
+    return act(op('context.show').then(now => {
+      const at = placeOf(now.graph, owner, item, index);
+      if (at < 0) throw new Error('That memory is not there any more, so nothing was changed.');
+      return change(at);
+    }), message);
+  }
+  const forget = (owner, index, item) => changeMemory(owner, index, item, at => op('context.forget', { source: owner, index: at }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).');
 
   // Input: e (PointerEvent)
   // Output: void
@@ -838,8 +1052,10 @@ Date: 2026-12-16
   // Input: target (object | null)
   // Output: void
   // Processing: Select a plane, context, overlap, memory item or agent and show it on the right.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function select(target) {
-    state.selected = target;
+    state.selected = target?.kind === 'memory' ? { ...target, item: memoryAt(target.owner, target.index) } : target;
     render();
   }
   // Input: none
@@ -934,11 +1150,11 @@ Date: 2026-12-16
 
   // Input: field (Element)
   // Output: void
-  // Processing: Save a name or description that was changed. One that could not be saved stays in its box, and leaving the box again tries once more.
+  // Processing: Save a name or description that was changed. One that could not be saved, or holds an API key, stays in its box, and leaving the box again tries once more.
   // Changed by: Claude Code
-  // Date: 2026-12-24
+  // Date: 2026-12-25
   function saveField(field) {
-    if (field.value === field.defaultValue) return;
+    if (field.value === field.defaultValue || window.PlovaneSecretBox?.refuseKey?.(field.value, field.defaultValue)) return;
     const { edit, key } = field.dataset, value = field.value;
     wb.once(`edit ${edit} ${key} ${value}`, () => act(op('context.edit', { target: edit, [key]: value }).then(result => { const now = $$(FIELDS, inspector).find(x => fieldKey(x) === `${edit} ${key}`); if (now?.value === value) now.defaultValue = value; return result; }), 'Saved.'));
   }
@@ -950,7 +1166,8 @@ Date: 2026-12-16
     else if (t.dataset.join && t.value) {
       act(op('context.join', { context: t.dataset.join, agent: t.value }), `${t.value} now works in ${t.dataset.join}.`);
     } else if (t.dataset.move && t.value) {
-      act(op('context.move', { source: t.dataset.move, index: +t.dataset.index, target: t.value }), 'Moved.').then(() => select(null));
+      const source = t.dataset.move, index = +t.dataset.index, target = t.value;
+      changeMemory(source, index, memoryAt(source, index), at => op('context.move', { source, index: at, target }), 'Moved.').then(() => select(null));
     } else if (t.dataset.trimRange) {
       const budget = tokensFor(+t.value), c = state.graph.contexts.find(x => x.id === t.dataset.trimRange);
       confirmTrim(c, budget).then(ok => ok ? act(op('context.trim', { context: c.id, budget: Math.max(1, budget) }), r => r.trimmed ? `Trimmed ${r.trimmed} item${r.trimmed === 1 ? '' : 's'}.` : `${c.label} can hold up to ${fmt(budget)} tokens.`) : render());
@@ -969,7 +1186,7 @@ Date: 2026-12-16
   inspector.addEventListener('submit', e => {
     e.preventDefault();
     const form = e.target, input = $('input', form), text = input.value.trim();
-    if (!text) return;
+    if (!text || window.PlovaneSecretBox?.refuseKey?.(text)) return;
     const args = JSON.parse(form.dataset.add);
     input.value = '';  // one that could not be saved comes back
     wb.once(`remember ${form.dataset.add}`, async () => {
@@ -985,8 +1202,8 @@ Date: 2026-12-16
     if (forgets && (e.detail > 1 || forgetting)) return;
     if (forgets) { forgetting = true; setTimeout(() => { forgetting = false; }, 8000); }
     const done = result => { forgetting = false; return result; };
-    if (e.target.closest('[data-forget]') && li) return act(op('context.forget', { source: li.dataset.owner, index: +li.dataset.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(done);
-    if (e.target.closest('[data-forget-sel]')) { const s = state.selected; return act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(done).then(() => select(null)); }
+    if (e.target.closest('[data-forget]') && li) return forget(li.dataset.owner, +li.dataset.index, memoryAt(li.dataset.owner, +li.dataset.index)).then(done);
+    if (e.target.closest('[data-forget-sel]')) { const s = state.selected; return forget(s.owner, s.index, s.item).then(done).then(() => select(null)); }
     if (li) return select({ kind: 'memory', owner: li.dataset.owner, index: +li.dataset.index });
     const sh = e.target.closest('[data-select-shared]'); if (sh) return select({ kind: 'shared', id: sh.dataset.selectShared });
     const cx = e.target.closest('[data-select-ctx]'); if (cx) return select({ kind: 'context', id: cx.dataset.selectCtx });
@@ -996,9 +1213,13 @@ Date: 2026-12-16
 
   // Input: graph (object)
   // Output: void
-  // Processing: Take a new graph from the server and redraw.
+  // Processing: Take a new graph from the server and redraw. A selected memory stays selected where it is now, or not at all when it is gone.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function accept(graph) {
     if (!graph) return;
+    const s = state.selected;
+    if (s?.kind === 'memory') { const index = placeOf(graph, s.owner, s.item, s.index); state.selected = index < 0 ? null : { ...s, index }; }
     state.graph = graph;
     render();
     if (state.mode === '3d') { if (state.three.gl) { state.three.gl.update(sceneOf(graph)); renderRail(); } else draw3d(); }
@@ -1018,20 +1239,27 @@ Date: 2026-12-16
   }
   // Input: quiet (boolean)
   // Output: Promise<void>
-  // Processing: Read the memory from the server; redraw only when it changed (agents remember while you watch).
+  // Processing: Read the memory from the server; redraw only when it changed (agents remember while you watch). The first one read while the page is open shows its first view.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function load(quiet = false) {
+    const wait = $('#mb-wait', root);
     try {
       const result = await op('context.show', {}, quiet);
-      if (quiet && result.text === state.lastSeen) return;
+      wait.hidden = true;
+      if (state.drag || (quiet && result.text === state.lastSeen)) return;
       const first = !state.graph;
       state.lastSeen = result.text;
       state.text = result.text;
       state.exists = result.exists;
-      if (state.drag) return;
       accept(result.graph);
       if (first) fit(false);
-      if (state.mode === 'file' && !$('#mb-text', root).matches(':focus')) showFile();
-    } catch (err) { if (!quiet) wb.toast(err.message, true); }
+      if (state.open && !state.started) showPlanes();
+      if (state.mode === 'file') showFile();
+    } catch (err) {
+      if (!state.graph) { wait.hidden = false; wait.textContent = 'The agent memory can’t be read right now. It shows here as soon as it can.'; }
+      if (!quiet) wb.toast(err.message, true);
+    }
   }
   // Input: key (string)
   // Output: Promise<void>
@@ -1058,21 +1286,92 @@ Date: 2026-12-16
 
   // -- File view --------------------------------------------------------------------------------------------------
 
-  const showFile = () => { $('#mb-text', root).value = state.text; $('#mb-file-state', root).textContent = state.exists ? 'saved' : 'not saved yet: a starting point'; $('#mb-file-error', root).hidden = true; };
+  const fileBox = $('#mb-text', root), edited = () => fileBox.value !== state.base;
+  // Input: text (string)
+  // Output: void
+  // Processing: Fill the file box, keeping the caret on its line and what is scrolled into view.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function putText(text) {
+    const old = fileBox.value;
+    if (old === text) return;
+    const { selectionStart, selectionEnd, scrollTop } = fileBox, changes = changedLines(old.split('\n'), text.split('\n')), lines = text.split('\n');
+    const moved = at => {
+      const before = old.slice(0, at).split('\n'), line = before.length - 1;
+      const now = line + changes.filter(c => c[1] <= line).reduce((n, c) => n + (c[3] - c[2]) - (c[1] - c[0]), 0);
+      return Math.min(text.length, lines.slice(0, now).reduce((n, l) => n + l.length + 1, 0) + Math.min(before[line].length, (lines[now] || '').length));
+    };
+    fileBox.value = text;
+    fileBox.setSelectionRange(moved(selectionStart), moved(selectionEnd));
+    fileBox.scrollTop = scrollTop;
+  }
+  // Input: none
+  // Output: void
+  // Processing: Say whether the file box holds changes that are not saved, and offer to drop them.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function fileState() {
+    const draft = edited();
+    $('#mb-file-state', root).textContent = draft ? `your changes are not saved${state.text !== state.base ? '; the file changed meanwhile, and Save keeps both' : ''}` : state.exists ? 'saved' : 'not saved yet: a starting point';
+    $('[data-mb="drop-draft"]', root).hidden = !draft;
+  }
+  // Input: none
+  // Output: void
+  // Processing: Show the file as the server has it, unless the box holds changes that are not saved.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function showFile() {
+    if (!edited()) { putText(state.text); state.base = fileBox.value; $('#mb-file-error', root).hidden = true; }
+    fileState();
+  }
+  // Input: none
+  // Output: void
+  // Processing: Drop the changes in the file box.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function dropDraft() { state.base = fileBox.value; showFile(); fileBox.focus(); }
+  const saveFile = () => wb.once('save the memory file', saveText);
   // Input: none
   // Output: Promise<void>
-  // Processing: Save the edited .plc text; a mistake is shown under it with its line.
-  const saveFile = () => wb.once('save the memory file', saveText);
+  // Processing: Save the edited .plc text, unless an API key was typed in it, together with what was saved somewhere else since it was shown, asking first when both changed the same lines and when it holds comments, which the server drops. The file is read again after every answer. A mistake is shown under it with its line. What is typed while it saves stays.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function saveText() {
+    if (window.PlovaneSecretBox?.refuseKey?.(fileBox.value, state.base)) return;
+    const problem = $('#mb-file-error', root), agreed = new Set();
+    const listed = lines => { const all = lines.map(l => l.trim()).join(' · '); return all.length > 300 ? `${all.slice(0, 300)}…` : all; };
     try {
-      const result = await op('context.save', { text: $('#mb-text', root).value });
+      let now, both, ask;
+      do {
+        now = await op('context.show');
+        both = mergeTexts(state.base, fileBox.value, now.text);
+        state.text = now.text;
+        const notes = ownComments(both.text, now.text);
+        ask = [
+          { about: notes, title: 'Comments are not kept', text: 'The .plc file keeps no comments. Saving removes: ', ok: 'Save without them' },
+          { about: both.clashes, title: 'The same lines were changed somewhere else', text: 'Saving puts yours in place of: ', ok: 'Save mine' },
+        ].find(q => q.about.length && !agreed.has(q.title + q.about.join('\n')));
+        if (ask && !(await wb.askConfirm(ask.title, ask.text + listed(ask.about), { ok: ask.ok, cancel: 'Keep editing' }))) return fileState();
+        if (ask) agreed.add(ask.title + ask.about.join('\n'));
+      } while (ask);
+      const other = now.text !== state.base;
+      putText(both.text);  // before saving, so a line named in a mistake is that line of the box
+      state.base = now.text;
+      const sent = fileBox.value, result = await op('context.save', { text: sent });
+      const later = fileBox.value === sent ? result.text : mergeTexts(sent, fileBox.value, result.text).text;
       state.text = state.lastSeen = result.text;
       state.exists = true;
       accept(result.graph);
-      showFile();
-      wb.toast('Saved .plovane/context.plc');
-    } catch (err) { const box = $('#mb-file-error', root); box.hidden = false; box.textContent = err.message; }
+      putText(result.text);
+      state.base = fileBox.value;
+      putText(later);
+      problem.hidden = true;
+      wb.toast(`Saved .plovane/context.plc${other ? ', with what was changed somewhere else meanwhile' : ''}`);
+    } catch (err) { problem.hidden = false; problem.textContent = err.message; }
+    fileState();
   }
+  fileBox.addEventListener('input', fileState);
+  window.addEventListener('beforeunload', e => { if (edited()) { e.preventDefault(); e.returnValue = ''; } });
   $('#mb-text', root).addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); saveFile(); } e.stopPropagation(); });
 
   // -- 3D view ----------------------------------------------------------------------------------------------------
@@ -1199,10 +1498,14 @@ Date: 2026-12-16
 
   // -- Modes, opening and closing ---------------------------------------------------------------------------------
 
+  const tellDraft = () => { if (edited()) wb.toast('Your changes to the .plc file are not saved yet. Find them again under ⋯, Edit the .plc file.'); };
   // Input: mode (string)
   // Output: void
-  // Processing: Switch between the board, 3D and the .plc file.
+  // Processing: Switch between the board, 3D and the .plc file. Changes to the file that are not saved stay in its box.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function setMode(mode) {
+    if (state.mode === 'file' && mode !== 'file') tellDraft();
     state.mode = mode;
     $('.mb-back', root).hidden = mode === '3d';
     $('.mb-back', root).textContent = (state.graph?.planes.length || 0) > 1 ? '‹ All planes' : '‹ 3D view';
@@ -1242,28 +1545,42 @@ Date: 2026-12-16
   });
   // Input: none
   // Output: Promise<void>
-  // Processing: Open the config whiteboard and keep it up to date while it is open.
+  // Processing: Open the config whiteboard and keep it up to date while it is open. It takes the keyboard, and close gives it back to where it was (the menu's button when it was opened from a menu). When it can't be read, the last one read is shown, or the page says so until it can.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   async function open() {
     if (state.open) return;
+    const at = document.activeElement;
+    state.from = at?.closest('.menu-pop') ? $('.menu-trigger', at.closest('.menu-wrap')) : at;
     state.open = true;
+    state.started = false;
     root.hidden = false;
+    root.tabIndex = -1;
+    root.focus({ preventScroll: true });
     document.body.classList.add('memory-open');
     requestAnimationFrame(() => root.classList.add('shown'));
     svg.classList.add('fresh');  // memory ripples in each time the board opens
     setTimeout(() => svg.classList.remove('fresh'), 1400);
     await load();
-    showPlanes();
+    if (!state.open) return;
+    if (!state.started) showPlanes();
     clearInterval(state.polling);
     state.polling = setInterval(() => { if (!document.hidden && !state.drag) load(true); }, 3000);
   }
   // Input: none
   // Output: void
-  // Processing: Close it and stop the updates.
+  // Processing: Close it, stop the updates and give the keyboard back, unless it is somewhere else by now.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function close() {
+    if (state.mode === 'file') tellDraft();
     state.open = false;
     clearInterval(state.polling);
     root.classList.remove('shown');
     document.body.classList.remove('memory-open');
+    const at = document.activeElement;
+    if ((!at || at === document.body || root.contains(at)) && state.from?.isConnected && state.from !== document.body) state.from.focus({ preventScroll: true });
+    state.from = null;
     setTimeout(() => { if (!state.open) root.hidden = true; }, reduced() ? 0 : 180);
   }
 
@@ -1282,7 +1599,7 @@ Date: 2026-12-16
 
   root.addEventListener('click', async e => {
     const mode = e.target.closest('[data-mode]')?.dataset.mode;
-    if (mode) { $('#mb-more-menu', root).hidden = true; if (mode === 'file') $('.mb-back', root).hidden = false; return setMode(mode); }
+    if (mode) { $('#mb-more-menu', root).hidden = true; state.started = true; if (mode === 'file') $('.mb-back', root).hidden = false; return setMode(mode); }
     const action = e.target.closest('[data-mb]')?.dataset.mb;
     const box = stage.getBoundingClientRect();
     if (action !== 'more') $('#mb-more-menu', root).hidden = true;
@@ -1294,7 +1611,10 @@ Date: 2026-12-16
     else if (action === 'fit') fit();
     else if (action === 'deselect') select(null);
     else if (action === 'save-file') saveFile();
+    else if (action === 'drop-draft') dropDraft();
     else if (action === 'add-context') wb.once('add a context', async () => {
+      if (!state.graph) await load();
+      if (!state.graph) return;
       const g = state.graph, names = new Set(g.contexts.map(c => c.id));
       let n = g.contexts.length + 1; while (names.has(`context-${n}`)) n++;
       const plane = state.selected?.kind === 'plane' ? state.selected.id : g.contexts.find(c => c.id === state.selected?.id)?.plane || g.planes[0]?.id;
@@ -1302,6 +1622,8 @@ Date: 2026-12-16
       if (result) { select({ kind: 'context', id: `context-${n}` }); setTimeout(() => $('.mb-field input', inspector)?.select(), 50); }
     });
     else if (action === 'add-plane') wb.once('add a plane', async () => {
+      if (!state.graph) await load();
+      if (!state.graph) return;
       const names = new Set(state.graph.planes.map(p => p.id));
       let n = state.graph.planes.length + 1; while (names.has(`plane-${n}`)) n++;
       const result = await act(op('context.plane', { name: `plane-${n}`, label: `Plane ${n}` }), 'New plane: a separate memory space. Drag contexts onto it.');
@@ -1314,7 +1636,7 @@ Date: 2026-12-16
   $('#mb-ask', root).addEventListener('submit', e => {
     e.preventDefault();
     const input = $('input', e.target), text = input.value.trim();
-    if (!text) return;
+    if (!text || window.PlovaneSecretBox?.refuseKey?.(text)) return;
     if (!wb.planning) wb.toast('Atlas is on it: the memory updates here as it works.');
     wb.plan(`About the agents' memory (.plovane/context.plc): ${text}`, '').then(done => { if (done && input.value.trim() === text) input.value = ''; });
   });
@@ -1335,7 +1657,7 @@ Date: 2026-12-16
     else if (e.key === '-') zoomAt(0.8, box.width / 2, box.height / 2);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected?.kind === 'memory') {
       const s = state.selected;
-      if (!forgetting && !e.repeat) { forgetting = true; act(op('context.forget', { source: s.owner, index: s.index }), 'Forgotten (kept in .plovane/context-trimmed.jsonl).').then(() => { forgetting = false; select(null); }); }
+      if (!forgetting && !e.repeat) { forgetting = true; forget(s.owner, s.index, s.item).then(() => { forgetting = false; select(null); }); }
     } else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1344,7 +1666,7 @@ Date: 2026-12-16
 
   // Opened from the toolbar button, the Window menu, or /memory typed in the prompt.
   document.addEventListener('click', e => {
-    if (e.target.closest('[data-action="memory-board"]')) { e.preventDefault(); e.stopPropagation(); $$('.menu-wrap').forEach(x => x.classList.remove('open')); open(); }
+    if (e.target.closest('[data-action="memory-board"]')) { e.preventDefault(); e.stopPropagation(); open(); $$('.menu-wrap').forEach(x => x.classList.remove('open')); }
   }, true);
   window.PlovaneMemory = { open, close, back, load, get graph() { return state.graph; } };
 })();

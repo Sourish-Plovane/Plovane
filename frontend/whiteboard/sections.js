@@ -695,11 +695,11 @@
    * Output: string
    * Processing: A card for one part of the architecture: icon, name, kind and its one-line summary, in type big enough to read at the top level, with its widgets as small signs (widgets.js); a two-line name drops the summary line (sc-two).
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-24
    */
   function archCard(b, r, h) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, sub = h.summaryOf(b), kind = { external: 'outside system', server: 'server', service: 'service', database: 'database', queue: 'queue' }[b.kind] || b.kind
-    return `<article class="nest-card ${h.esc(b.kind)}-card arch-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.24, r.w * 0.09)}px">
+    return `<article class="nest-card ${h.esc(b.kind)}-card arch-card${h.selected === b.id ? ' selected' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub)}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.24, r.w * 0.09)}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}</header>
       <small>${h.esc(kind)}${sub && sub !== b.kind ? ` · ${h.esc(sub)}` : ''}</small>${doesHTML(b, h)}</article>`
   }
@@ -733,7 +733,7 @@
     const rel = folder && b.path && folder.path && b.path.startsWith(folder.path + '/') ? b.path.slice(folder.path.length + 1) : (b.path || b.name || '')
     const where = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
     const does = sub && sub !== b.path && sub !== b.kind ? sub : b.kind === 'folder' ? 'Nothing in it yet.' : 'Not described yet.'
-    return `<article class="nest-card ${h.esc(b.kind)}-card part-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.13, r.w * 0.065)}px">
+    return `<article class="nest-card ${h.esc(b.kind)}-card part-card${h.selected === b.id ? ' selected' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${Math.min(r.h * 0.13, r.w * 0.065)}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(where)}</i>` : ''}${h.esc(b.name || b.id)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}</header>
       <p class="part-does">${h.esc(does)}</p><small>${h.esc(b.meta?.language || b.kind)}</small></article>`
   }
@@ -754,7 +754,7 @@
    * Output: string
    * Processing: A card for a folder or file in a section: a big name (with the folder it sits in when it was opened out), its one-line summary, and for a folder the first few things inside it, with its widgets as small signs (widgets.js); a two-line name drops the summary line (sc-two).
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-24
    */
   function sectionCard(b, r, h, folder) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
@@ -768,7 +768,7 @@
     // second title line is never drawn over it.
     const twoLines = kids.length > 0 && wrapsName(name, r.w, fs)
     const inside = kids.length ? `<div class="sc-kids">${kids.slice(0, 6).map(k => `<span>${h.iconOf(k)} ${h.esc(shortName(k))}</span>`).join('')}${kids.length > 6 ? `<span class="more">+${kids.length - 6}</span>` : ''}</div>` : ''
-    return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
+    return `<article class="nest-card ${h.esc(b.kind)}-card section-card${twoLines ? ' sc-two' : ''}${h.selected === b.id ? ' selected' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${where ? `<i>${h.esc(slashBreaks(where))}</i>` : ''}${h.esc(own)}</span>${pinOf(b)}${h.badgeOf(b)}${o.html}${w.html}${chain ? `<span class="nest-sum">in ${h.esc(slashBreaks(chain.prefix))}</span>` : ''}</header>
       <small>${kids.length ? `${kids.length} inside` : h.esc(b.meta?.language || b.kind)}${chain ? ` · in ${h.esc(slashBreaks(chain.prefix))}` : sub && sub !== b.path ? ` · ${h.esc(sub)}` : ''}</small>${inside}</article>`
   }
@@ -866,8 +866,8 @@
    * Processing: A folder drawn in place of a section that would hold only it: its name as a section title with how many
    *   entries it holds, and under it those entries, one a line (as many as fit), never drawn under 11.5px on screen, still
    *   shown when the card is title-only (lod.js) so the folder's content reads without zooming in.
-   * Changed by: Claude
-   * Date: 2026-12-22
+   * Changed by: Claude Code
+   * Date: 2026-12-24
    */
   function wholeCard(b, r, h, fs) {
     const o = h.overlayOf(b), w = window.PlovaneWidgets?.forBlock(b.id, 0, true) || { cls: '', style: '', html: '' }, kids = h.childrenOf(b.id), sub = h.summaryOf(b)
@@ -877,7 +877,7 @@
     const line = k => { const [head, tail] = keepEnds(`${shortName(k)}${k.kind === 'folder' ? '/' : ''}`); return `<li title="${h.esc(shortName(k))}"><span class="wc-h">${h.esc(head)}</span>${tail ? `<span class="wc-t">${h.esc(tail)}</span>` : ''}</li>` }
     if (kids.length) queueFitLists() // cut long lines to their room once the card is on the page
     const list = kids.length ? `<ul class="wc-kids">${kids.slice(0, 40).map(line).join('')}</ul>` : ''
-    return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
+    return `<article class="nest-card ${h.esc(b.kind)}-card section-card whole-card${h.selected === b.id ? ' selected' : ''}${o.cls}${w.cls}" data-block="${h.esc(b.id)}" title="${h.esc(o.tip || sub || b.path || '')}" style="${o.style}${w.style}--w:${r.w};left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;font-size:${fs}px">
       <header><span class="nest-icon">${h.iconOf(b)}</span><span class="nest-name">${h.esc(b.name || b.id)}</span>${pinOf(b)}${kids.length ? `<small class="wc-count">${kids.length}</small>` : ''}${h.badgeOf(b)}${o.html}${w.html}</header>${list}</article>`
   }
 

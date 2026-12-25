@@ -3,7 +3,7 @@ Input: Markdown text from an AI reply
 Output: Safe HTML: headings, lists, tables, quotes, links and highlighted code blocks with a copy button
 Processing: Escapes everything first, then builds the few block and inline shapes AI replies use
 Changed by: Claude Code
-Date: 2026-12-02
+Date: 2026-12-25
 */
 
 /* Markdown for chat replies, so an answer reads like a document instead of a lump of text.
@@ -88,28 +88,45 @@ Date: 2026-12-02
   // -- Lists, nested by indentation ---------------------------------------------------------------
   const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
   const indentOf = line => line.match(/^\s*/)[0].replace(/\t/g, '    ').length
-  function dedent(lines) {
-    const width = Math.min(...lines.filter(l => l.trim()).map(indentOf))
-    return lines.map(l => l.replace(/\t/g, '    ').slice(Number.isFinite(width) ? width : 0))
+  /**
+   * Input: lines (string[]), most (number)
+   * Output: string[]
+   * Processing: The lines without the indentation they all share, at most `most` columns of it. What is left keeps its
+   *   tabs (a Makefile needs them), and a tab that reaches past those columns stays whole.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function dedent(lines, most = Infinity) {
+    const width = Math.min(most, ...lines.filter(l => l.trim()).map(indentOf))
+    return lines.map(l => {
+      let i = 0
+      for (let left = width; i < l.length && /\s/.test(l[i]); i++) { left -= l[i] === '\t' ? 4 : 1; if (left < 0) break }
+      return l.slice(i)
+    })
   }
   function list(lines) {
     const first = lines[0].match(ITEM)
     const base = indentOf(lines[0])
     const ordered = /\d/.test(first[2])
     const items = []
+    let fence = ''
     for (const line of lines) {
-      const m = line.match(ITEM)
-      if (m && indentOf(line) <= base + 1) items.push({ text: m[3], rest: [] })
-      else if (items.length) items[items.length - 1].rest.push(line)
+      const m = !fence && line.match(ITEM)
+      if (m && indentOf(line) <= base + 1) {
+        // Code that starts on the item's own line ("- ```js") is a block in the item, not its text.
+        const code = FENCE.test(m[3])
+        items.push(code ? { text: '', rest: [' '.repeat(indentOf(line) + line.trimStart().length - m[3].length) + m[3]] } : { text: m[3], rest: [] })
+      } else if (items.length && (fence || line.trim())) items[items.length - 1].rest.push(line)
+      fence = fenceAfter(line, fence)
     }
     const html = items.map(item => {
       let text = item.text, box = ''
       const task = text.match(/^\[( |x|X)\]\s+(.*)$/)
       if (task) { box = `<input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> `; text = task[2] }
-      const rest = item.rest.filter(l => l.trim())
+      const rest = item.rest
       // Lines that continue the item without starting a nested block join its first line.
       const lead = []
-      while (rest.length && !ITEM.test(rest[0]) && !/^\s*(```|~~~|>)/.test(rest[0])) lead.push(rest.shift().trim())
+      while (rest.length && !startsBlock(rest.slice(0, 2).map(l => l.trim()), 0)) lead.push(rest.shift().trim())
       const body = inline([text, ...lead].join(' '))
       return `<li${task ? ' class="md-task"' : ''}>${box}${body}${rest.length ? blocks(dedent(rest)) : ''}</li>`
     }).join('')
@@ -118,12 +135,35 @@ Date: 2026-12-02
   }
 
   // -- Blocks ---------------------------------------------------------------------------------------
-  const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/
+  const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/ // not ```code``` on one line, which is inline code
   const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
   const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/
   const QUOTE = /^\s{0,3}>\s?/
   const isTableStart = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && SEPARATOR.test(lines[i + 1])
   const startsBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || isTableStart(lines, i)
+
+  /**
+   * Input: line (string), mark (string: the fence that opened the code)
+   * Output: boolean
+   * Processing: Whether the line ends a code block: only a fence, of the same kind and at least as long.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  const closesFence = (line, mark) => line.trim().startsWith(mark) && /^\s*(`{3,}|~{3,})\s*$/.test(line)
+
+  /**
+   * Input: line (string), open (string: the fence open before the line, '' for none)
+   * Output: string
+   * Processing: The fence open after a line of a list, so what is inside code is never read as list items or the list's
+   *   end. The code may start on an item's own line ("- ```js").
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function fenceAfter(line, open) {
+    if (open) return closesFence(line, open) ? '' : open
+    const item = line.match(ITEM), start = (item ? item[3] : line).match(FENCE)
+    return start ? start[1] : ''
+  }
 
   function blocks(lines) {
     const out = []
@@ -133,13 +173,14 @@ Date: 2026-12-02
       if (!line.trim()) { i++; continue }
       let m
       if ((m = line.match(FENCE))) {
-        const mark = m[1], lang = m[2], body = []
+        const mark = m[1], lang = m[2], body = [], margin = indentOf(line)
         i++
         // An unclosed fence runs to the end, so a reply cut off mid-code still shows as code.
-        while (i < lines.length && !(lines[i].trim().startsWith(mark[0].repeat(mark.length)) && /^\s*(`{3,}|~{3,})\s*$/.test(lines[i]))) body.push(lines[i++])
+        while (i < lines.length && !closesFence(lines[i], mark)) body.push(lines[i++])
         i++
         while (body.length && !body[body.length - 1].trim()) body.pop()
-        out.push(codeBlock(dedent(body.length ? body : ['']).join('\n'), lang))
+        // Only the fence's own indentation goes: what the lines of the code share belongs to it.
+        out.push(codeBlock(dedent(body, margin).join('\n'), lang))
         continue
       }
       if ((m = line.match(HEADING))) { const level = Math.min(6, m[1].length + 1); out.push(`<h${level}>${inline(m[2])}</h${level}>`); i++; continue }
@@ -162,8 +203,11 @@ Date: 2026-12-02
         const ordered = /\d/.test(line.match(ITEM)[2])
         // A bullet after a numbered list (or the reverse) at the same depth starts a new list.
         const otherKind = l => { const m = l.match(ITEM); return m && indentOf(l) <= base + 1 && /\d/.test(m[2]) !== ordered }
+        let fence = ''
         while (i < lines.length) {
-          const l = lines[i]
+          const l = lines[i], inside = fence
+          fence = fenceAfter(l, fence)
+          if (inside) { body.push(l); i++; continue } // code stays whole, whatever its lines look like
           if (!l.trim()) {
             // A blank line ends the list unless the next line carries on with it.
             const next = lines[i + 1]

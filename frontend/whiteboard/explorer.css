@@ -323,4 +323,3 @@ body[data-theme="dark"] .ex-menu em, body[data-theme="dark"] .ex-menu button sma
 .ex-menu .ex-dots.on { background:var(--accent-soft); color:var(--accent); }
 .ex-menu button b { display:block; font-weight:600; }
 .ex-menu button small { display:block; color:var(--muted); font-size:11.5px; }
-.ex-menu .ex-preset-memory b { color:var(--ink); }

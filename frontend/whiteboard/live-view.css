@@ -72,7 +72,7 @@ body.relax .nest-card .conn-dot { display:none; }  /* the relaxing view is for l
 
 /* Moving: drag a block by its title bar (a tile anywhere) onto a folder or service. */
 .nest-card > header, .nest-tile { cursor:grab; }
-body.block-moving, body.block-moving * { cursor:grabbing !important; }
+body.block-moving, body.block-moving * { cursor:grabbing !important; user-select:none; }
 .nest-card.moving, .nest-tile.moving { opacity:.45; }
 .move-ghost { position:fixed; z-index:2100; pointer-events:none; padding:4px 9px; border-radius:7px; background:#1f2330; color:#fff; font:600 12px var(--font-ui); box-shadow:0 6px 18px #0003; }
 .move-target { outline:3px solid var(--accent,#6c5ce7) !important; outline-offset:2px; }
