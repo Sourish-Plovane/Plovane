@@ -5,7 +5,7 @@ Processing: Violet leads and yellow accents it, about three parts to one, over n
   Violet marks every action, light and layer; yellow is kept for money, the whiteboard layer and one team (gold is its dark shade, for words on white); the benefit pictures keep their own colours. The landing page opens at night and
   is white from the product down; every other page is daylight throughout
 Changed by: Claude Code
-Date: 2026-12-23
+Date: 2026-12-24
 */
 
 /* Tokens and base: colours, type and the few rules every page shares */
@@ -283,6 +283,11 @@ figure { margin: 0; }
 .film { position: relative; padding-bottom: clamp(100px, 13vw, 200px); }
 .film h2 { padding: 0 var(--pad); text-align: center; }
 .film-frame { position: relative; width: min(100% - 2 * clamp(12px, 1.6vw, 28px), 92vh * 16 / 9); margin: clamp(36px, 5vw, 72px) auto 0; transform: scale(var(--g, 1)); transform-origin: 50% 0; }
+.film-cover { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: clamp(14px, 1.8vw, 28px); }
+.film-cover[hidden] { display: none; }
+.film-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.film-cover .btn { position: relative; box-shadow: 0 14px 34px -10px rgba(11, 7, 34, 0.55); }
+.film-cover:hover .btn { background: var(--deep); }
 .film-frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: clamp(14px, 1.8vw, 28px); background: var(--lilac); box-shadow: 0 0 0 1px rgba(58, 47, 176, 0.14), 0 80px 120px -80px rgba(58, 47, 176, 0.6); }
 
 /* Beta application and booking: the hills in daylight, then a clean form with the section names on the left */
@@ -339,6 +344,18 @@ input::placeholder, textarea::placeholder { color: #767381; }
 .scheduler-frame { display: block; width: 100%; height: 700px; border: 0; border-radius: 16px; background: #fff; }
 .form-status:not(:empty) { margin-top: 18px; font-size: 16px; color: var(--ink-2); text-align: center; }
 .booking-aside { margin-top: 28px; color: var(--ink-2); }
+
+/* Cookie notice: a small card in the bottom right corner, under the nav's menu and the teaser window */
+.cookies { position: fixed; z-index: 40; right: clamp(12px, 1.6vw, 24px); bottom: clamp(12px, 1.6vw, 24px); width: min(372px, 100% - 24px); padding: 22px; border-radius: 18px; color: var(--ink-2); background: #fff; box-shadow: 0 0 0 1px rgba(23, 21, 31, 0.08), 0 24px 60px -20px rgba(11, 7, 34, 0.45); animation: cookies-in 0.45s var(--ease); }
+.cookies[hidden] { display: none; }
+.cookies h2 { font-size: 20px; line-height: 1.2; letter-spacing: -0.025em; color: var(--ink); }
+.cookies p { margin-top: 8px; font-size: 15px; line-height: 1.5; }
+.cookies p a { color: var(--violet); text-decoration: underline; text-underline-offset: 3px; }
+.cookies-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.cookies .btn { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+.cookies-no { color: var(--indigo); background: var(--lilac); }
+.cookies-no:hover { background: var(--lavender); }
+@keyframes cookies-in { from { opacity: 0; transform: translateY(16px); } }
 
 /* Footer, teaser window and the legal pages */
 .footer { border-top: 1px solid var(--rule); }
@@ -435,4 +452,5 @@ input::placeholder, textarea::placeholder { color: #767381; }
   .js .hero .line > span, .js .lede, .js .cta-row, .js .benefit-pic, .js .benefit-copy, .btn, .nav, .nav-inner { transition: none; }
   .cmd::after { animation: none; }
   .film-frame { transform: none; }
+  .cookies { animation: none; }
 }

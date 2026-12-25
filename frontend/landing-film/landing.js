@@ -1,14 +1,14 @@
 /*
-Input: Scrolling, resizing, the pointer, menu, layer and play clicks, and the beta application form
+Input: Scrolling, resizing, the pointer, menu, layer, play and cookie clicks, and the beta application form
 Output: The hero and map scene, the whiteboard assembling itself, the story of a costly AI fix, the moving sections,
-  and a sent application
+  the cookie notice and a sent application
 Processing: Draws one simple swell of dotted hills with WebGL and flattens it into a map with the scroll, builds the hero whiteboard
   from pieces of a real screenshot, plays the story and the whiteboard clips, lifts the layers apart, then checks the form and
   inserts it as a row in the Supabase table beta_applications using the public key in supabase-config.js
   (the same table as frontend/landing). With no key set, it says applications cannot be
-  sent and points to email; nothing is kept in the browser.
+  sent and points to email. The browser keeps only the cookie answer (localStorage, plovane-cookies).
 Changed by: Claude Code
-Date: 2026-12-23
+Date: 2026-12-24
 */
 
 const root = document.documentElement;
@@ -369,6 +369,30 @@ const sizeScene = () => { hills.size(); placeQuiet(); queueAll(); };
 window.addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (hills.w !== canvas.clientWidth || hills.h !== canvas.clientHeight) sizeScene(); else queueAll(); }, 120); });
 sizeScene();
 
+// Cookies: the notice shows until it is answered; YouTube loads on its own only after "Accept", otherwise when play is pressed
+const filmVideo = document.getElementById('film-video');
+const filmCover = document.getElementById('film-cover');
+const loadFilm = (extra = '') => {
+  filmCover.hidden = true;
+  if (!filmVideo.src) filmVideo.src = filmVideo.dataset.src + extra;
+};
+filmCover.addEventListener('click', (e) => { e.preventDefault(); loadFilm('&autoplay=1'); filmVideo.focus({ preventScroll: true }); });
+(() => {
+  const KEY = 'plovane-cookies';
+  const notice = document.getElementById('cookies');
+  let answer = null;
+  try { answer = localStorage.getItem(KEY); } catch { /* storage is blocked: ask on every visit */ }
+  if (answer === 'accepted') loadFilm();
+  notice.hidden = answer === 'accepted' || answer === 'declined';
+  notice.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-cookies]');
+    if (!button) return;
+    try { localStorage.setItem(KEY, button.dataset.cookies); } catch { /* not kept: the answer lasts for this visit */ }
+    notice.hidden = true;
+    if (button.dataset.cookies === 'accepted') loadFilm();
+  });
+})();
+
 // Teaser window: a second copy of the YouTube player, there only while the window is open, so closing it stops the sound
 const modal = document.getElementById('modal');
 const modalFilm = document.getElementById('modal-film');
@@ -378,8 +402,8 @@ const openFilm = () => {
   modal.hidden = false;
   document.body.style.overflow = 'hidden';
   modal.querySelector('.modal-close').focus();
-  const player = document.getElementById('film-video').cloneNode();
-  player.removeAttribute('id'); player.loading = 'eager'; player.src += '&autoplay=1';
+  const player = filmVideo.cloneNode();
+  player.removeAttribute('id'); player.loading = 'eager'; player.src = `${filmVideo.dataset.src}&autoplay=1`;
   modalFilm.replaceChildren(player);
 };
 const closeFilm = () => {

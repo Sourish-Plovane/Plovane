@@ -4,7 +4,7 @@ Input: None (static page; the beta form posts through landing.js)
 Output: The Plovane landing page
 Processing: Opens at night over a landscape of lights and turns white from the product down (landing.css, landing.js)
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-24
 -->
 <html lang="en">
 <head>
@@ -23,6 +23,16 @@ Date: 2026-12-22
 </head>
 <body class="home">
   <a class="skip" href="#main">Skip to content</a>
+
+  <!-- Cookie notice: in the bottom corner until the visitor picks; landing.js shows it and remembers the answer -->
+  <section class="cookies" id="cookies" aria-labelledby="cookies-h" hidden>
+    <h2 id="cookies-h">Cookies from YouTube</h2>
+    <p>Our teaser video plays from YouTube, which may store cookies and similar data in your browser. If you decline, the video stays off until you press play. <a href="cookies.html">More about cookies</a></p>
+    <div class="cookies-row">
+      <button class="btn cookies-no" type="button" data-cookies="declined">Decline</button>
+      <button class="btn btn-primary" type="button" data-cookies="accepted">Accept</button>
+    </div>
+  </section>
 
   <!-- Nav: clear over the scene, then a slim glass strip whose bottom edge fills with the scroll -->
   <header class="nav night" id="nav">
@@ -222,11 +232,12 @@ Date: 2026-12-22
       <figure class="teams-room"><img src="img/room.jpg" alt="A meeting room screen showing the engineering view of a project" width="1920" height="1080" loading="lazy" decoding="async"></figure>
     </section>
 
-    <!-- Film: the teaser, embedded from YouTube, grows to nearly full screen as it scrolls in -->
+    <!-- Film: the teaser grows to nearly full screen as it scrolls in; the video's own thumbnail stands in for the player until cookies are accepted or play is pressed -->
     <section class="film" id="film" aria-labelledby="film-h">
       <h2 id="film-h">See it in two minutes.</h2>
       <div class="film-frame" id="film-frame">
-        <iframe id="film-video" src="https://www.youtube-nocookie.com/embed/Zhfpa0qG1E8?rel=0" title="Plovane: Product Teaser" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <iframe id="film-video" data-src="https://www.youtube-nocookie.com/embed/Zhfpa0qG1E8?rel=0" title="Plovane: Product Teaser" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <a class="film-cover" id="film-cover" href="https://www.youtube.com/watch?v=Zhfpa0qG1E8"><img src="https://i.ytimg.com/vi/Zhfpa0qG1E8/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="btn btn-primary"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.8v8.4L10 6z"/></svg>Play the teaser</span></a>
       </div>
     </section>
 
