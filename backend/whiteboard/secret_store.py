@@ -46,6 +46,8 @@ log = logging.getLogger("plovane.secrets")
 
 SERVICE = "Plovane"
 LABELS = {"anthropic": "Claude", "openai": "OpenAI", "deepseek": "DeepSeek"}
+TOOL_LABELS = {"github": "GitHub"}
+"""Tokens for tools (not AI providers): kept in the same stores, never listed with the AI keys."""
 ENV_NAMES = {"anthropic": "ANTHROPIC_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openai": "OPENAI_API_KEY"}
 KEY_HINTS = {"anthropic": "Starts with sk-ant-. Make one at console.anthropic.com → API keys.",
              "openai": "Starts with sk-. Make one at platform.openai.com → API keys.",
@@ -204,7 +206,8 @@ def _keychain_get(provider: str) -> str | None:
 # Date: 2026-12-22
 def _keychain_set(provider: str, key: str) -> bool:
     chain = os.environ.get("PLOVANE_KEYCHAIN")
-    line = f'add-generic-password -U -s "{SERVICE}" -a "{provider}" -l "{SERVICE} {LABELS[provider]} API key" -w "{key}"'
+    label = f"{LABELS[provider]} API key" if provider in LABELS else f"{TOOL_LABELS[provider]} token"
+    line = f'add-generic-password -U -s "{SERVICE}" -a "{provider}" -l "{SERVICE} {label}" -w "{key}"'
     if chain:
         line += f' "{chain}"'
     done = _security(["-i"], stdin=line + "\n")
@@ -332,6 +335,77 @@ def remove(provider: str) -> dict[str, Any]:
         _chosen.discard(provider)
     log.info("API key removed for %s", LABELS[provider])
     return status_of(provider)
+
+
+# Input: name (str)
+# Output: str
+# Processing: A tool's name ("github"), or SecretError for one this store does not keep.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-23
+def tool_name(name: str) -> str:
+    name = (name or "").strip().lower()
+    if name not in TOOL_LABELS:
+        raise SecretError("tool must be one of " + ", ".join(TOOL_LABELS))
+    return name
+
+
+# Input: name (str)
+# Output: str | None
+# Processing: A tool's stored token (keychain, else the private file), cached like the AI keys; never the environment.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-23
+def tool_token(name: str) -> str | None:
+    name = tool_name(name)
+    with _lock:
+        if name not in _cache:
+            found = None
+            if backend() == "keychain":
+                key = _keychain_get(name)
+                found = (key, "keychain") if key else None
+            if not found:
+                key = _read_file(file_path()).get(name)
+                found = (key, "file") if key else None
+            _cache[name] = found
+        found = _cache[name]
+    return found[0] if found else None
+
+
+# Input: name (str), key (str)
+# Output: dict[str, Any]
+# Processing: Save a tool's token (keychain first on macOS, else the private file); returns where, never the token.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-23
+def save_tool_token(name: str, key: str) -> dict[str, Any]:
+    name = tool_name(name)
+    key = (key or "").strip()
+    if not KEY_CHARS.match(key):
+        raise SecretError("that does not look like a token: paste the whole token, with no spaces")
+    with _lock:
+        where = "keychain" if backend() == "keychain" and _keychain_set(name, key) else "file"
+        if where == "file":
+            keys = _read_file(file_path())
+            keys[name] = key
+            _write_file(file_path(), keys)
+        else:
+            _drop_from_file(file_path(), name)
+        _cache[name] = (key, where)
+    log.info("%s token saved (%s) in the %s store", TOOL_LABELS[name], masked(key), where)
+    return {"tool": name, "masked": masked(key), "where": where}
+
+
+# Input: name (str)
+# Output: None
+# Processing: Remove a tool's token from every store.
+# Changed by: Claude Opus 5.5
+# Date: 2026-12-23
+def remove_tool_token(name: str) -> None:
+    name = tool_name(name)
+    with _lock:
+        if backend() == "keychain":
+            _keychain_delete(name)
+        _drop_from_file(file_path(), name)
+        _cache[name] = None
+    log.info("%s token removed", TOOL_LABELS[name])
 
 
 # Input: none

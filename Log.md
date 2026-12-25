@@ -117,3 +117,4 @@
 [2026-12-25 11:11] Claude Code — fixed the 12 partly fixed whiteboard bugs and put them with the night's fixes in the project — issue #100 — failing test first for each; full Chrome run 1,803 checks, 0 failed; backend: only backend/whiteboard/engine.py and its tests
 [2026-12-25 11:13] Claude Code — fixed resizing the prompt and chat panel: its edge now follows the mouse and leaves no empty space — no issue — frontend/whiteboard only (agent-chat, whiteboard); 2 new Chrome tests; not committed
 [2026-12-25 11:18] Claude Code — committed and pushed the resize fix and the saved board to aarav, then merging dev into aarav — no issue — asked by the user
+[2026-12-25 11:23] Claude Code — merged dev into aarav (projects page, GitHub, editor find and replace) — no issue — conflicts in workbench.js, workbench.css and index.html: both sides kept; dev's ⌘] erased a single line, fixed here; not pushed

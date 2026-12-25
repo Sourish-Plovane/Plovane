@@ -6,14 +6,19 @@
 // tab returns to the whiteboard; the prompt stays at the bottom the whole time.
 // One text box serves every tab: `held` is the tab whose text is in it, keep() puts the box back into that tab, and each
 // tab has its own undo history. A file that could not be read, or is not plain UTF-8 text, is never edited or saved.
+// Editing (editor-core.js, every change one step of the tab's undo): Tab / Shift+Tab indent and outdent the selected lines,
+// ⌘/ comments them, Alt+↑↓ moves them, Shift+Alt+↓ duplicates them, brackets and quotes close themselves, Enter
+// between brackets opens a block, Home goes to the first character. ⌘F finds (match case, whole word, regular
+// expression; every match marked), ⌥⌘F replaces, ⌃G goes to a line; "?" in the status bar lists the keys.
 (() => {
   const wb = window.PlovaneWhiteboard
   if (!wb) return
   const $ = (s, root = document) => root.querySelector(s)
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const op = (name, args, quiet = false) => wb.request('op', { method: 'POST', quiet, body: JSON.stringify({ op: name, args }) })
-  const { isText, NOT_TEXT, indentUnit, tabKey } = window.PlovaneEditing
+  const { isText, NOT_TEXT, indentUnit, shiftLines, tabKey } = window.PlovaneEditing
   const highlight = (...a) => window.PlovaneCodeView?.highlight(...a) ?? esc(a[0])
+  const E = window.PlovaneEditorCore
 
   const LANG = { py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', c: 'cpp', cc: 'cpp', cpp: 'cpp', h: 'cpp', hpp: 'cpp', ino: 'cpp', java: 'java', kt: 'kotlin', kts: 'kotlin', swift: 'swift', m: 'objc', mm: 'objc' }
   const LABEL = { python: 'Python', javascript: 'JavaScript', typescript: 'TypeScript', cpp: 'C / C++', java: 'Java', kotlin: 'Kotlin', swift: 'Swift', objc: 'Objective-C', text: 'Plain text' }
@@ -143,8 +148,19 @@
   shell.hidden = true
   shell.setAttribute('aria-label', 'Code editor')
   shell.innerHTML = `<div class="wb-crumbs"></div><div class="wb-notice" hidden></div>
-    <div class="wb-editor"><div class="wb-gutter" aria-hidden="true"></div><div class="wb-scroll"><div class="wb-lines"><div class="wb-current" aria-hidden="true"></div>
-    <pre class="wb-hl" aria-hidden="true"></pre><textarea class="wb-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div></div>
+    <div class="wb-find" hidden role="search" aria-label="Find in file">
+      <div class="wb-find-row"><button class="wb-find-toggle" data-find="toggle-replace" aria-label="Show replace" aria-expanded="false" title="Replace (⌥⌘F)">›</button>
+        <input class="wb-find-q" placeholder="Find" aria-label="Find" spellcheck="false" autocomplete="off">
+        <button class="wb-opt" data-find="case" aria-pressed="false" title="Match case">Aa</button><button class="wb-opt" data-find="word" aria-pressed="false" title="Whole word">ab</button><button class="wb-opt" data-find="regex" aria-pressed="false" title="Regular expression">.*</button>
+        <span class="wb-find-count" aria-live="polite"></span>
+        <button data-find="prev" title="Previous match (⇧Enter)" aria-label="Previous match">↑</button><button data-find="next" title="Next match (Enter)" aria-label="Next match">↓</button>
+        <button data-find="close" title="Close (Esc)" aria-label="Close find">×</button></div>
+      <div class="wb-find-row wb-replace-row" hidden><span class="wb-find-pad"></span><input class="wb-find-r" placeholder="Replace" aria-label="Replace with" spellcheck="false" autocomplete="off">
+        <button data-find="replace" title="Replace this match (Enter)">Replace</button><button data-find="replace-all" title="Replace every match (⌘Enter)">All</button></div>
+      <div class="wb-find-row wb-goto-row" hidden><input class="wb-goto" placeholder="Go to line (e.g. 42 or 42:7)" aria-label="Go to line" inputmode="numeric" autocomplete="off"><button data-find="close" aria-label="Close">×</button></div>
+    </div>
+    <div class="wb-editor"><div class="wb-gutter" aria-hidden="true"></div><div class="wb-scroll"><div class="wb-lines"><div class="wb-current" aria-hidden="true"></div><div class="wb-marks" aria-hidden="true"></div>
+    <pre class="wb-hl" aria-hidden="true"></pre><textarea class="wb-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code editor"></textarea></div></div></div>
     <footer class="wb-status"></footer>`
   $('.canvas-area').append(shell)
   // A mouse wheel turns up and down only: over the tabs it moves them sideways.
@@ -183,9 +199,10 @@
     if (!t) return
     const before = input.value.slice(0, input.selectionStart), line = before.split('\n').length, col = before.length - before.lastIndexOf('\n')
     const selected = Math.abs(input.selectionEnd - input.selectionStart), unit = indentUnit(t.path, input.value)
-    const state = t.loading ? 'Loading…' : t.text == null ? 'Not loaded' : t.locked ? 'Read only' : dirty(t) ? '<b class="wb-unsaved">● Unsaved</b>' : t.saved ? '✓ Saved' : 'No changes'
+    const state = t.loading ? 'Loading…' : t.text == null ? 'Not loaded' : t.locked ? 'Read only' : dirty(t) ? '<b class="wb-unsaved">● Unsaved</b> <button class="wb-sbtn" data-wb="save">Save ⌘S</button>' : t.saved ? '✓ Saved' : 'No changes'
     $('.wb-status', shell).innerHTML = `<span>${state}</span>${leaving ? '<span>Press Tab to leave the editor</span>' : ''}
-      <span class="wb-spacer"></span><span>Ln ${line}, Col ${col}${selected ? ` (${selected} selected)` : ''}</span><span>${unit === '\t' ? 'Tabs' : `Spaces: ${unit.length}`}</span>${t.text == null || t.locked ? '' : '<span>UTF-8</span>'}<span>${LABEL[languageOf(t.path)]}</span>`
+      <span class="wb-spacer"></span><button class="wb-sbtn" data-wb="goto" title="Go to line (⌃G)">Ln ${line}, Col ${col}${selected ? ` (${selected} selected)` : ''}</button><span>${unit === '\t' ? 'Tabs' : `Spaces: ${unit.length}`}</span>${t.text == null || t.locked ? '' : '<span>UTF-8</span>'}<span>${LABEL[languageOf(t.path)]}</span>
+      <button class="wb-sbtn" data-wb="keys" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button>`
     $('.wb-current', shell).style.transform = `translateY(${(line - 1) * LINE}px)`
   }
   let leaving = false // Escape was pressed in the box, so Tab moves on from it instead of indenting
@@ -198,6 +215,7 @@
     if (text.length > MAX_HIGHLIGHT_CHARS || lines.length > MAX_HIGHLIGHT_LINES) hl.textContent = text
     else { const state = { block: false }, language = window.PlovaneCodeBlocks?.colourOf(t.path) || languageOf(t.path); hl.innerHTML = lines.map(l => highlight(l, language, state)).join('\n') + '\n' }
     if (gutter.childElementCount !== lines.length) gutter.innerHTML = lines.map((_, i) => `<span>${i + 1}</span>`).join('')
+    if (find.open) { runFind(false); paintMarks() }
     input.style.height = '0px'
     input.style.width = '0px'
     input.style.height = `${Math.max(input.scrollHeight, scroller.clientHeight)}px`
@@ -385,6 +403,7 @@
         Object.assign(t, { text: sent, version: r.version, saved: true, notice: '' })
         wb.toast(r.blocks_refreshed ? `Saved ${path} and updated its blocks` : `Saved ${path}`)
         wb.refresh()
+        window.dispatchEvent(new CustomEvent('plovane-file-saved', { detail: { path } }))
       } catch (err) {
         t.notice = /changed on disk/.test(err.message) ? 'This file changed on disk since you opened it, so it was not saved. Copy your edits, then reload.' : err.message
         t.again = false
@@ -625,34 +644,269 @@
   })
   for (const ev of ['keyup', 'click', 'select']) input.addEventListener(ev, () => paintStatus())
   input.addEventListener('blur', () => { if (leaving) { leaving = false; paintStatus() } })
+
+  /**
+   * Input: edit ({ from, to, insert, sel } from editor-core.js, or null), goesOn (boolean: what is typed right after belongs to the same step, as after Enter)
+   * Output: boolean (whether there was an edit)
+   * Processing: Make one edit in the box as one step of the tab's undo, and select what it says. Typing many lines takes the browser seconds, so those are put in at once.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  const TYPED_LINES = 200
+  function apply(edit, goesOn = false) {
+    const t = held
+    if (!edit || !t || input.readOnly) return false
+    const { from, to, insert, sel } = edit, { value } = input, steps = t.past.length
+    input.focus({ preventScroll: true })
+    spot = [input.selectionStart, input.selectionEnd]
+    t.run = null
+    if (insert !== value.slice(from, to)) {
+      if (insert.split('\n').length > TYPED_LINES) {
+        input.value = value.slice(0, from) + insert + value.slice(to)
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' }))
+      } else {
+        input.setSelectionRange(from, to)
+        if (insert) document.execCommand('insertText', false, insert)
+        else document.execCommand('delete')
+      }
+      if (!goesOn) t.run = null
+      if (t.past.length > steps) t.past.at(-1).to = sel[1] // where Redo puts the caret
+    }
+    input.setSelectionRange(sel[0], sel[1])
+    keepCaretInView()
+    paintStatus()
+    return true
+  }
+
+  /**
+   * Input: back (boolean: one level less)
+   * Output: void
+   * Processing: ⌘] and ⌘[: move every selected line one level, the caret's line when nothing is selected. The selection stays on the same text.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function shiftSelected(back) {
+    const { value, selectionStart: a, selectionEnd: b } = input, [from, to] = E.lineRange(value, a, b)
+    if (from === to) { if (!back) apply(E.indent(value, a, b, indentUnit(held.path, value))); return }
+    const change = shiftLines(value, from, to, indentUnit(held.path, value), back)
+    if (!change) return
+    const first = change.text.split('\n')[0].length - value.slice(from, to).split('\n')[0].length, all = change.text.length - (to - from)
+    apply({ from, to, insert: change.text, sel: [Math.max(from, a + first), Math.max(from, b + all)] })
+  }
+
+  // Keep the caret on screen after an edit or a jump made by code.
+  function keepCaretInView() {
+    const { line, col } = E.positionOf(input.value, input.selectionEnd)
+    const top = 10 + (line - 1) * LINE, left = 6 + col * charWidth()
+    if (top < scroller.scrollTop + LINE) scroller.scrollTop = Math.max(0, top - LINE * 3)
+    else if (top > scroller.scrollTop + scroller.clientHeight - LINE * 3) scroller.scrollTop = top - scroller.clientHeight + LINE * 4
+    if (left < scroller.scrollLeft + 40) scroller.scrollLeft = Math.max(0, left - 80)
+    else if (left > scroller.scrollLeft + scroller.clientWidth - 40) scroller.scrollLeft = left - scroller.clientWidth + 80
+  }
+  const mod = e => e.metaKey || e.ctrlKey
   input.addEventListener('keydown', e => {
     const t = held; if (!t || e.isComposing) return
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+    if (e.key === 'Escape' && !fbar.hidden) { e.preventDefault(); closeFind(); return }
     const left = leaving
     leaving = e.key === 'Escape'
     if (left !== leaving) paintStatus()
-    if ((e.metaKey || e.ctrlKey) && !e.altKey) {
-      const key = e.key.toLowerCase()
+    const key = e.key.toLowerCase()
+    if (mod(e) && e.altKey && e.code === 'KeyF') { e.preventDefault(); openFind(true); return } // ⌥F types ƒ on a Mac
+    if (mod(e) && !e.altKey) {
       if (key === 's') { e.preventDefault(); save(); return }
       if (key === 'z' || key === 'y') { e.preventDefault(); stepHistory(key === 'z' && !e.shiftKey); return }
+      if (key === 'f') { e.preventDefault(); openFind(false); return }
+      if (key === 'h') { e.preventDefault(); openFind(true); return }
+      if (key === 'g') { e.preventDefault(); if (e.ctrlKey) openGoto(); else step(e.shiftKey ? -1 : 1); return }
     }
     if (input.readOnly || (e.key === 'Tab' && left)) return // Tab goes to the next control
-    const { selectionStart: a, selectionEnd: b, value } = input
+    const { selectionStart: a, selectionEnd: b, value } = input, unit = indentUnit(t.path, value)
     spot = [a, b]
-    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault()
-      t.run = null
-      tabKey(input, indentUnit(t.path, value), e.shiftKey)
+    if (mod(e)) {
+      if (e.altKey) return
+      if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); apply(E.toggleComment(value, a, b, languageOf(t.path))) }
+      else if (e.key === ']' || e.key === '[') { e.preventDefault(); shiftSelected(e.key === '[') }
       return
     }
-    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && a === b) { // keep the indentation, and go one deeper after : { [ (
+    if (e.altKey) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+      e.preventDefault()
+      if (!e.shiftKey) apply(E.moveLines(value, a, b, e.key === 'ArrowUp' ? -1 : 1))
+      else if (e.key === 'ArrowDown') apply(E.duplicateLines(value, a, b))
+      return
+    }
+    if (e.key === 'Tab') {
       e.preventDefault()
       t.run = null
-      const line = value.slice(value.lastIndexOf('\n', a - 1) + 1, a), lead = line.match(/^[ \t]*/)[0]
-      const deeper = /[:{[(]\s*$/.test(line) ? indentUnit(t.path, value) : ''
-      document.execCommand('insertText', false, '\n' + lead + deeper)
+      if (a === b && !e.shiftKey) apply(E.indent(value, a, b, unit), true) // to the next tab stop
+      else tabKey(input, unit, e.shiftKey)
+      return
     }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); apply(E.newline(value, a, b, unit), true); return }
+    if (e.key === 'Backspace') { if (apply(E.backspace(value, a, b, unit))) e.preventDefault(); return }
+    if (e.key === 'Home') {
+      e.preventDefault()
+      const to = E.home(value, b)
+      input.setSelectionRange(e.shiftKey ? Math.min(a, to) : to, e.shiftKey ? Math.max(b, to) : to)
+      paintStatus(); return
+    }
+    if (e.key.length === 1 && apply(E.typeChar(value, a, b, e.key))) e.preventDefault()
   })
+
+  // -- Find, replace, go to line ----------------------------------------------------------------
+  const find = { open: false, matches: [], index: -1, error: '', opts: { caseSensitive: false, wholeWord: false, regex: false } }
+  const fbar = $('.wb-find', shell), fq = $('.wb-find-q', shell), fr = $('.wb-find-r', shell), marks = $('.wb-marks', shell)
+  let cw = 0
+  function charWidth() {
+    if (cw) return cw
+    const probe = document.createElement('span'); probe.textContent = 'M'.repeat(50); probe.style.visibility = 'hidden'
+    hl.append(probe); cw = probe.getBoundingClientRect().width / 50 || 7.8; probe.remove()
+    return cw
+  }
+  // Visual column (tabs count to the next stop of 4), so marks sit on the text.
+  function visualCol(lineText, upto) { let col = 0; for (let i = 0; i < upto; i++) col = lineText[i] === '\t' ? col + 4 - (col % 4) : col + 1; return col }
+  function openFind(replace) {
+    if (!st.shown) return
+    find.open = true; fbar.hidden = false
+    $('.wb-goto-row', shell).hidden = true
+    $('.wb-find-row', shell).hidden = false
+    setReplace(replace || !$('.wb-replace-row', shell).hidden)
+    const picked = input.value.slice(input.selectionStart, input.selectionEnd)
+    if (picked && !picked.includes('\n') && picked.length < 200) fq.value = picked
+    fq.focus(); fq.select()
+    runFind(true); paintMarks()
+  }
+  function setReplace(on) {
+    $('.wb-replace-row', shell).hidden = !on
+    const tog = $('[data-find="toggle-replace"]', shell); tog.setAttribute('aria-expanded', String(on)); tog.textContent = on ? '⌄' : '›'
+    if (on && find.open && document.activeElement !== fq) fr.focus()
+  }
+  function closeFind() {
+    find.open = false; fbar.hidden = true; marks.innerHTML = ''; find.matches = []
+    input.focus({ preventScroll: true })
+  }
+  function openGoto() {
+    if (!st.shown) return
+    find.open = false; marks.innerHTML = ''
+    fbar.hidden = false
+    fbar.querySelectorAll('.wb-find-row').forEach(r => { r.hidden = !r.classList.contains('wb-goto-row') })
+    const g = $('.wb-goto', shell); g.value = ''; g.focus()
+  }
+  // Recount the matches; jump to the first one at or after the caret when asked.
+  function runFind(jump) {
+    const { matches, error } = E.findAll(input.value, fq.value, find.opts)
+    find.matches = matches; find.error = error
+    if (!matches.length) find.index = -1
+    else if (jump || find.index < 0 || find.index >= matches.length) {
+      const from = input.selectionStart
+      find.index = Math.max(0, matches.findIndex(m => m[0] >= from))
+      if (matches.findIndex(m => m[0] >= from) < 0) find.index = 0
+      if (jump) select(find.index, false)
+    }
+    paintCount()
+  }
+  function paintCount() {
+    const box = $('.wb-find-count', shell)
+    box.classList.toggle('none', !!fq.value && !find.matches.length)
+    box.textContent = find.error ? 'Bad pattern' : !fq.value ? '' : find.matches.length ? `${find.index + 1} of ${find.matches.length >= 10000 ? '10000+' : find.matches.length}` : 'No results'
+    box.title = find.error || ''
+  }
+  function select(i, focus = true) {
+    const m = find.matches[i]; if (!m) return
+    find.index = i
+    input.setSelectionRange(m[0], m[1])
+    if (focus) input.focus({ preventScroll: true })
+    keepCaretInView(); paintStatus(); paintCount(); paintMarks()
+  }
+  function step(dir) {
+    if (!find.open) { openFind(false); return }
+    if (!find.matches.length) return
+    select((find.index + dir + find.matches.length) % find.matches.length, false)
+  }
+  // Marks for the matches in view (at most 400 drawn), the current one stronger.
+  function paintMarks() {
+    if (!find.open || !find.matches.length) { marks.innerHTML = ''; return }
+    const first = Math.floor(scroller.scrollTop / LINE) - 2, last = first + Math.ceil(scroller.clientHeight / LINE) + 4
+    const w = charWidth(), value = input.value, html = []
+    for (let i = 0; i < find.matches.length && html.length < 400; i++) {
+      const [s0, s1] = find.matches[i], pos = E.positionOf(value, s0)
+      if (pos.line - 1 < first) continue
+      if (pos.line - 1 > last) break
+      const lineStart = s0 - (pos.col - 1), lineEnd = value.indexOf('\n', lineStart), text = value.slice(lineStart, lineEnd < 0 ? value.length : lineEnd)
+      const x0 = visualCol(text, pos.col - 1), x1 = visualCol(text, Math.min(text.length, pos.col - 1 + (s1 - s0)))
+      html.push(`<i class="${i === find.index ? 'cur' : ''}" style="top:${10 + (pos.line - 1) * LINE}px;left:${6 + x0 * w}px;width:${Math.max(2, (x1 - x0) * w)}px"></i>`)
+    }
+    marks.innerHTML = html.join('')
+  }
+  scroller.addEventListener('scroll', () => { if (find.open) paintMarks() })
+  fq.addEventListener('input', () => { runFind(true); paintMarks() })
+  fq.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
+    else if (e.key === 'Escape') { e.preventDefault(); closeFind() }
+    else if (mod(e) && e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setReplace(true); fr.focus() }
+    else if (mod(e) && e.key.toLowerCase() === 'g') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
+  })
+  fr.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && mod(e)) { e.preventDefault(); replaceEvery() }
+    else if (e.key === 'Enter') { e.preventDefault(); replaceOne() }
+    else if (e.key === 'Escape') { e.preventDefault(); closeFind() }
+  })
+  $('.wb-goto', shell).addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); fbar.hidden = true; input.focus(); return }
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const m = e.target.value.trim().match(/^(\d+)(?::(\d+))?$/)
+    if (!m) { e.target.classList.add('bad'); return }
+    const at = E.offsetOf(input.value, Number(m[1]), Number(m[2] || 1))
+    fbar.hidden = true
+    input.focus({ preventScroll: true }); input.setSelectionRange(at, at)
+    const top = 10 + (Number(m[1]) - 1) * LINE
+    scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3)
+    paintStatus()
+  })
+  $('.wb-goto', shell).addEventListener('input', e => e.target.classList.remove('bad'))
+  function replaceOne() {
+    if (input.readOnly || !find.matches.length) return
+    const m = find.matches[find.index]
+    const cur = input.selectionStart === m[0] && input.selectionEnd === m[1]
+    if (!cur) { select(find.index, false); return }  // first press shows which match; the next replaces it
+    const insert = E.replacementFor(input.value, fq.value, fr.value, find.opts, m)
+    apply({ from: m[0], to: m[1], insert, sel: [m[0] + insert.length, m[0] + insert.length] })
+    runFind(false)
+    if (find.matches.length) { find.index = Math.max(0, find.matches.findIndex(x => x[0] >= m[0] + insert.length)); select(find.index, false) }
+    fr.focus()
+  }
+  function replaceEvery() {
+    if (input.readOnly) return
+    const { text, count } = E.replaceAll(input.value, fq.value, fr.value, find.opts)
+    if (!count) { wb.toast('Nothing to replace'); return }
+    const keep = input.selectionStart
+    apply({ from: 0, to: input.value.length, insert: text, sel: [Math.min(keep, text.length), Math.min(keep, text.length)] })
+    runFind(false); paintMarks()
+    wb.toast(`Replaced ${count} match${count === 1 ? '' : 'es'} (⌘Z undoes it)`)
+    fr.focus()
+  }
+  fbar.addEventListener('click', e => {
+    const el = e.target.closest('[data-find]'); if (!el) return
+    const what = el.dataset.find
+    if (what === 'close') { closeFind(); return }
+    if (what === 'next') return step(1)
+    if (what === 'prev') return step(-1)
+    if (what === 'toggle-replace') return setReplace($('.wb-replace-row', shell).hidden)
+    if (what === 'replace') return replaceOne()
+    if (what === 'replace-all') return replaceEvery()
+    const opt = { case: 'caseSensitive', word: 'wholeWord', regex: 'regex' }[what]
+    if (opt) { find.opts[opt] = !find.opts[opt]; el.setAttribute('aria-pressed', String(find.opts[opt])); runFind(true); paintMarks(); fq.focus() }
+  })
+  function showKeys() {
+    const k = (keys, what) => `<div class="row"><kbd>${keys}</kbd> ${what}</div>`
+    wb.openModal('Editor shortcuts', [
+      k('⌘ S', 'Save'), k('⌘ F', 'Find'), k('⌥ ⌘ F', 'Find and replace'), k('Enter / ⇧ Enter', 'Next / previous match'), k('⌃ G', 'Go to line'),
+      k('⌘ /', 'Comment or uncomment the lines'), k('Tab / ⇧ Tab', 'Indent / outdent the lines'), k('⌥ ↑ / ⌥ ↓', 'Move the lines up / down'),
+      k('⇧ ⌥ ↓', 'Duplicate the lines'), k('Home', 'First character, then start of line'), k('⌘ Z / ⇧ ⌘ Z', 'Undo / redo'),
+      k('( [ { " \u0027 `', 'Close themselves; type the closer to step over it')].join(''), 'EDITOR')
+  }
 
   // -- Clicks: Explorer, tabs, notices ------------------------------------------------------------
   document.addEventListener('click', e => {
@@ -680,6 +934,9 @@
     else if (action === 'tab') { if (!e.target.closest('[data-wb=close]')) { if (!st.shown) show(true); showTab(path) } }
     else if (action === 'close') { e.stopPropagation(); close(path) }
     else if (action === 'reload') reload()
+    else if (action === 'save') save()
+    else if (action === 'goto') openGoto()
+    else if (action === 'keys') showKeys()
   })
   // Rows and tabs are reached with Tab; Enter or Space opens them.
   document.addEventListener('keydown', e => {

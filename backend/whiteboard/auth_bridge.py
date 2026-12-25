@@ -51,7 +51,7 @@ DEFAULT_APP_ID = "HstO3jPPl0KyVB5hx0GEBW16ksVo_KTW"
 """The desktop app's client id (APP_ID in frontend/desktop/desktop.js); a public id, not a secret."""
 AUTH_PREFIX = "/api/v1/whiteboard/auth/"
 ME_PATH = "/api/v1/whiteboard/me"
-GATED_PAGES = ("/whiteboard", "/whiteboard/", "/whiteboard/next", "/cli/")
+GATED_PAGES = ("/whiteboard", "/whiteboard/", "/whiteboard/next", "/whiteboard/projects", "/cli/")
 EVENTS_COOKIE = "plovane_events"
 EVENTS_PATH = "/api/v1/whiteboard/events"
 """httpOnly cookie, scoped to the event stream, that server.page_with_token sets so EventSource needs no ?token=; cleared on sign-out."""

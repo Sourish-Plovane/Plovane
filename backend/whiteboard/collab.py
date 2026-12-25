@@ -24,6 +24,8 @@ Routes (person only, registered by ``register``):
     POST   /api/v1/whiteboard/collab/leave             stop being a member; the local copy stays as a plain whiteboard
     POST   /api/v1/whiteboard/collab/sync              {"cursor", "selected"} push, pull, presence; the page calls it each second
     POST   /api/v1/whiteboard/collab/bye               I left (sign-out, tab closed): my presence goes at once
+    GET    /api/v1/whiteboard/collab/boards            every shared board I belong to, and its whiteboard here if any
+    POST   /api/v1/whiteboard/collab/open              {"board_id"} open a board I belong to in this project
 
 A viewer's local server also refuses every change to the shared whiteboard
 (op, command, undo, redo, prompts) with FORBIDDEN.
@@ -52,6 +54,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -363,6 +366,14 @@ class CollabStore:
     def bye(self, user: dict, board_id: str) -> None:
         raise NotImplementedError
 
+    # Input: user (dict)
+    # Output: list[dict[str, Any]]
+    # Processing: Every board the caller belongs to, newest change first: id, title, project_name, role, people, updated_at.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def my_boards(self, user: dict) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
 
 class FakeStore(CollabStore):
     """The store's rules in memory: the reference the tests check, and what Supabase's RLS mirrors."""
@@ -422,7 +433,7 @@ class FakeStore(CollabStore):
             board_id = str(uuid.uuid4())
             data["boards"][board_id] = {"id": board_id, "owner_id": me, "project_name": project[:200],
                                         "title": title[:200], "snapshot": copy.deepcopy(snapshot),
-                                        "snapshot_seq": 0, "head_seq": 0}
+                                        "snapshot_seq": 0, "head_seq": 0, "updated_at": self.clock()}
             data["members"][board_id] = {me: {"user_id": me, "email": user.get("email", ""), "role": "owner",
                                               "added_at": self.clock()}}
             data["events"][board_id] = []
@@ -552,6 +563,7 @@ class FakeStore(CollabStore):
             self._role(data, board_id, user, WRITERS)
             board = data["boards"][board_id]
             board["head_seq"] += 1
+            board["updated_at"] = self.clock()
             data["events"][board_id].append({"seq": board["head_seq"], "user_id": self._me(user),
                                              "email": user.get("email", ""), "ops": copy.deepcopy(ops)})
             return board["head_seq"]
@@ -603,6 +615,26 @@ class FakeStore(CollabStore):
         with self._txn() as data:
             self._role(data, board_id, user)
             data["presence"].get(board_id, {}).pop(me, None)
+
+    # Input: user (dict)
+    # Output: list[dict[str, Any]]
+    # Processing: The boards whose member list holds the caller, as RLS would show them, newest change first.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def my_boards(self, user: dict) -> list[dict[str, Any]]:
+        me = self._me(user)
+        with self._txn() as data:
+            rows = []
+            for board_id, people in data["members"].items():
+                board = data["boards"].get(board_id)
+                if board is None or me not in people:
+                    continue
+                when = float(board.get("updated_at") or 0)
+                rows.append({"board_id": board_id, "title": board["title"], "project_name": board["project_name"],
+                             "role": people[me]["role"], "people": len(people), "when": when,
+                             "updated_at": datetime.fromtimestamp(when, timezone.utc).isoformat()})
+            rows.sort(key=lambda r: -r.pop("when"))
+            return rows
 
 
 class FileStore(FakeStore):
@@ -874,6 +906,26 @@ class SupabaseStore(CollabStore):
         self._call(user, "DELETE", f"board_presence?board_id=eq.{self._q(board_id)}"
                                    f"&user_id=eq.{self._q(str(user.get('id')))}", prefer="return=minimal")
 
+    # Input: user (dict)
+    # Output: list[dict[str, Any]]
+    # Processing: The caller's memberships with their boards (one call), then everyone's member rows for the head counts.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def my_boards(self, user: dict) -> list[dict[str, Any]]:
+        mine = self._call(user, "GET", "board_members?select=role,boards(id,title,project_name,updated_at)"
+                                       f"&user_id=eq.{self._q(str(user.get('id')))}") or []
+        mine = [m for m in mine if isinstance(m.get("boards"), dict)]
+        people: dict[str, int] = {}
+        if mine:
+            ids = ",".join(self._q(m["boards"]["id"]) for m in mine)
+            for row in self._call(user, "GET", f"board_members?select=board_id&board_id=in.({ids})") or []:
+                people[row["board_id"]] = people.get(row["board_id"], 0) + 1
+        rows = [{"board_id": m["boards"]["id"], "title": m["boards"].get("title") or "",
+                 "project_name": m["boards"].get("project_name") or "", "role": m["role"],
+                 "people": people.get(m["boards"]["id"], 1), "updated_at": m["boards"].get("updated_at") or ""}
+                for m in mine]
+        return sorted(rows, key=lambda r: r["updated_at"], reverse=True)
+
 
 # ---------------------------------------------------------------------------
 # Configuration: which store, which person
@@ -1092,11 +1144,43 @@ class Collab:
         store, user = self.ready()
         accepted = store.accept_invite(user, token_from(text))
         board = store.get_board(user, accepted["board_id"])
+        return self._bring_down(workspace, store, user, board, accepted["role"], open_board)
+
+    # Input: workspace (Any) the main Workspace, board_id (str), open_board (Callable[[str], Any])
+    # Output: dict[str, Any]
+    # Processing: Open a shared board the person already belongs to in this project (members only, as RLS checks).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def open_shared(self, workspace: Any, board_id: str, open_board: Callable[[str], Any]) -> dict[str, Any]:
+        store, user = self.ready()
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", board_id or ""):
+            raise CollabError("INVALID_ARGS", "board_id is the id of a shared board")
+        board = store.get_board(user, board_id)
+        return self._bring_down(workspace, store, user, board, board["role"], open_board)
+
+    # Input: none
+    # Output: dict[str, Any]
+    # Processing: The person's shared boards, each with the whiteboard file it is linked to in this project (or None).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def my_boards(self) -> dict[str, Any]:
+        store, user = self.ready()
+        here = {link["board_id"]: file for file, link in self.links.data.items()}
+        boards = [{**b, "file": here.get(b["board_id"])} for b in store.my_boards(user)]
+        return {"boards": boards, "user": {"id": user["id"], "email": user["email"]}}
+
+    # Input: workspace (Any), store (CollabStore), user (dict), board (dict), role (str), open_board (Callable)
+    # Output: dict[str, Any]
+    # Processing: Reuse this board's linked whiteboard, else make shared/<title>.plo filled with the board and link it.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    def _bring_down(self, workspace: Any, store: CollabStore, user: dict, board: dict, role: str,
+                    open_board: Callable[[str], Any]) -> dict[str, Any]:
         for file, link in self.links.data.items():
             if link["board_id"] == board["id"]:
-                link["role"] = accepted["role"]
+                link["role"] = role
                 self.links.put(file, link)
-                return {"file": file, "role": accepted["role"], "board_id": board["id"], "title": board["title"]}
+                return {"file": file, "role": role, "board_id": board["id"], "title": board["title"]}
         events = store.pull(user, board["id"], int(board.get("snapshot_seq") or 0))
         state, _ = fold({**extract(board["snapshot"]), "_v": dict(board["snapshot"].get("_v", {}))}, events)
         name = re.sub(r"[^a-z0-9]+", "-", (board.get("title") or "board").lower()).strip("-")[:40] or "board"
@@ -1109,9 +1193,9 @@ class Collab:
             target = open_board(file)
             write_board(target, state)
         seq = max([int(board.get("snapshot_seq") or 0), *(e["seq"] for e in events)])
-        self.links.put(file, {"board_id": board["id"], "role": accepted["role"], "seq": seq, "base": state,
+        self.links.put(file, {"board_id": board["id"], "role": role, "seq": seq, "base": state,
                               "title": board["title"]})
-        return {"file": file, "role": accepted["role"], "board_id": board["id"], "title": board["title"]}
+        return {"file": file, "role": role, "board_id": board["id"], "title": board["title"]}
 
     # Input: ws (Any) the linked Workspace, info (dict) cursor and selected
     # Output: dict[str, Any]
@@ -1409,6 +1493,25 @@ def register(app: Any, *, workspace: Any, lock: Any, open_board: Callable, curre
     def collab_join():
         raw = body()
         return answer(lambda: collab.join(workspace, str(raw.get("link") or raw.get("token") or ""), open_board))
+
+    # Input: none
+    # Output: tuple
+    # Processing: Every shared board the person belongs to, for the projects library.
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    @app.get(f"{base}/boards")
+    def collab_boards():
+        return answer(collab.my_boards)
+
+    # Input: none
+    # Output: tuple
+    # Processing: Open one of the person's shared boards in this project (reuses its whiteboard if it is here already).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    @app.post(f"{base}/open")
+    def collab_open():
+        raw = body()
+        return answer(lambda: collab.open_shared(workspace, str(raw.get("board_id") or ""), open_board))
 
     # Input: none
     # Output: tuple

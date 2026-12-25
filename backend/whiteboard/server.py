@@ -429,6 +429,15 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     # Input: none
     # Output: HTML response
+    # Processing: Serve the projects library page (each person's projects, shared boards and GitHub).
+    # Changed by: Claude Opus 5.5
+    # Date: 2026-12-23
+    @app.get("/whiteboard/projects")
+    def projects_page():
+        return page_with_token(frontend / "projects.html")
+
+    # Input: none
+    # Output: HTML response
     # Processing: Serve the prototype click-to-open whiteboard (spaces, overlays, checks) next to the current one.
     # Changed by: Claude Code
     # Date: 2026-11-23
@@ -1582,6 +1591,11 @@ def create_app(workspace: Workspace, chat: AgentChat | None = None, *, person_to
 
     register_collab(app, workspace=workspace, lock=lock, open_board=open_board, current=current, send=send,
                     person_only=person_only)
+
+    from backend.whiteboard.projects import register as register_projects  # the projects library: /api/v1/whiteboard/projects
+
+    register_projects(app, workspace=workspace, send=send, person_only=person_only,
+                      user_fn=lambda: app.config["plovane_collab"].user_fn())
     return app
 
 

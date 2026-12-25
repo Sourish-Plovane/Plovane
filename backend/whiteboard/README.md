@@ -806,6 +806,58 @@ field, so edits to different blocks (or different fields) never get lost.
 For development without Supabase, two local servers can share a file store:
 `PLOVANE_COLLAB_STORE=file:/tmp/collab.json PLOVANE_COLLAB_USER=usr_a:a@example.com`.
 
+## Your projects (the library page) and GitHub
+
+**▤** in the top bar (or **File → Your projects…**) opens `/whiteboard/projects`: every project the
+signed-in person opened on this computer, and every shared board they belong to. Each project card shows
+its branch and where it stands with GitHub (unsaved changes, commits to push, new commits on GitHub, or
+saved), its repository and last commit. Search covers names, folders, branches and repositories; filters
+show projects on GitHub, not on GitHub, or with unsaved changes.
+
+- Each person has their own list, recorded when they open a project, in `$PLOVANE_HOME/projects.json`
+  (default `~/.plovane`, mode 600). Someone else signing in on the same computer sees only their own.
+- Click a card for its details: **Save to GitHub** (commit everything on the branch and push), **Get
+  updates** (fast-forward only), switch or make branches, autosave, and the list of changed files.
+- **Connect GitHub** asks for a fine-grained token (Contents read/write to save, Administration read/write
+  to create repositories). The server checks it with GitHub, then keeps it in the macOS keychain (or the
+  private secrets file elsewhere), never in a reply, a log, a remote URL or a command line: git gets it for
+  one push or pull through `GIT_ASKPASS`. Pushing to a repository you already reach with SSH or your own git
+  credentials works without a token.
+- **Put on GitHub** makes a private (or public) repository on your account and pushes the project, or
+  connects to a repository you already have.
+- A save refuses files that look like secrets (`.env`, private keys, certificates, `credentials.json`...)
+  and added lines that look like keys (GitHub, Anthropic, OpenAI, AWS, Slack, private keys), and leaves
+  them unstaged. Nothing is ever force-pushed; when GitHub has newer commits the save says so and keeps
+  your commit. Switching branches needs every change saved first.
+- **Autosave** (off by default, per person and project): every 5 to 60 minutes while the project is open in
+  Plovane, when something changed.
+- The branch chip in the whiteboard's top bar shows the branch and how many changes are waiting, with
+  Save to GitHub and Get updates in its popover.
+- **Open here** on a shared board brings it into the project open now as `shared/<name>.plo`.
+
+Routes (person only, and only for the open project or one on the person's own list):
+`GET /api/v1/whiteboard/projects`, `POST .../projects/forget`, `GET .../collab/boards`,
+`POST .../collab/open`, `GET|PUT|DELETE .../github/account`, `GET .../github/status?path=`,
+`POST .../github/save`, `.../github/pull`, `.../github/branch`, `.../github/connect`, `.../github/autosave`.
+
+## The code editor
+
+Double-click a file (or press Edit in the reader) to edit it in a tab. Every change below is one undo step:
+
+| Keys | What it does |
+| --- | --- |
+| ⌘S | Save (refused if the file changed on disk meanwhile) |
+| ⌘F, ⌥⌘F | Find; find and replace (match case, whole word, regular expression; every match marked) |
+| Enter / ⇧Enter, ⌘G | Next / previous match |
+| ⌃G | Go to line (`42` or `42:7`) |
+| ⌘/ | Comment or uncomment the selected lines |
+| Tab / ⇧Tab, ⌘] / ⌘[ | Indent / outdent the selected lines |
+| ⌥↑ / ⌥↓, ⇧⌥↓ | Move the lines up / down; duplicate them |
+| Home | First character of the line, then its start |
+| ( [ { " ' ` | Close themselves (or wrap the selection); typing the closer steps over it |
+
+"?" in the status bar lists them; the Ln/Col there opens Go to line.
+
 ## Limits
 
 - `/block edit`, `/compile blocks-to-code`, `/blocks generate --provider` and `/explain` with AI need an LLM

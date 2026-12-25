@@ -1,0 +1,63 @@
+/*
+Input: the elements projects.js adds to the whiteboard
+Output: the Projects button, the branch chip and its GitHub popover, light, warm and dark
+Processing: Plain styles on the whiteboard's own colours; fits a 1280x720 window
+Changed by: Claude Opus 5.5
+Date: 2026-12-23
+*/
+.projects-btn { text-decoration:none; color:inherit; }
+.projects-btn span { font-size:15px; line-height:1; }
+
+.git-chip {
+    display:inline-flex; align-items:center; gap:6px; height:28px; max-width:220px; padding:0 8px; border:1px solid #e4e4e7;
+    border-radius:6px; background:#fff; color:#18181b; font:500 12.5px/1 inherit; cursor:pointer; white-space:nowrap;
+}
+.git-chip:hover { border-color:#d4d4d8; background:#f4f4f5; }
+.git-chip[hidden] { display:none; }
+.git-chip .git-ico { color:#5f6673; font-size:13px; }
+.git-chip .git-name { overflow:hidden; text-overflow:ellipsis; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+.git-chip b { min-width:18px; height:18px; padding:0 5px; border-radius:4px; background:#f4f4f5; color:#52525b; font-weight:600; display:inline-grid; place-items:center; font-size:11px; }
+.git-chip .git-ok { color:#15803d; }
+.git-chip.is-off { color:#5f6673; font-weight:500; }
+.git-chip:focus-visible, .git-pop :focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+
+.git-pop {
+    position:fixed; z-index:1250; width:340px; max-width:calc(100vw - 16px); padding:12px 14px; border:1px solid #e4e4e7; border-radius:8px;
+    background:#fff; color:#16181d; box-shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.1); font-size:13px;
+}
+.git-pop[hidden] { display:none; }
+.git-pop header { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.git-pop header b { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.git-x { border:0; background:none; font-size:20px; line-height:1; cursor:pointer; color:#5f6673; padding:2px 6px; border-radius:6px; }
+.git-state { margin:4px 0; font-weight:500; }
+.git-state.good { color:#15803d; } .git-state.pending { color:#1d4ed8; }
+.git-repo { display:block; margin:0 0 10px; color:#5f6673; font-size:12px; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.git-repo:hover { color:#16181d; text-decoration:underline; }
+.git-save label { display:block; margin:6px 0 4px; font-size:12px; font-weight:600; }
+.git-save label span { color:#5f6673; font-weight:400; }
+.git-save input { width:100%; box-sizing:border-box; height:32px; padding:0 10px; border:1px solid #e4e4e7; border-radius:6px; background:#fff; color:inherit; font:inherit; }
+.git-row { display:flex; gap:8px; margin-top:10px; }
+.git-btn {
+    display:inline-flex; align-items:center; justify-content:center; height:30px; padding:0 12px; border:1px solid #e4e4e7; border-radius:6px;
+    background:#fff; color:#16181d; font:500 12.5px/1 inherit; cursor:pointer; text-decoration:none;
+}
+.git-btn:disabled { opacity:.55; cursor:progress; }
+.git-primary { flex:1; background:#18181b; border-color:#18181b; color:#fafafa; }
+.git-primary:hover { background:#27272a; }
+.git-btn:not(.git-primary):hover { background:#f4f4f5; }
+.git-note { margin:4px 0 10px; color:#5f6673; line-height:1.45; }
+.git-small { margin:10px 0 0; color:#5f6673; font-size:12px; }
+.git-more { display:block; margin-top:12px; padding-top:10px; border-top:1px solid #f4f4f5; color:#2563eb; font-weight:500; font-size:12.5px; text-decoration:none; }
+
+body[data-theme="plovane"] .git-chip, body[data-theme="plovane"] .git-pop { background:#fffdf8; border-color:#e9e0cd; color:#2b2620; }
+body[data-theme="plovane"] .git-primary { background:#2b2620; border-color:#2b2620; }
+body[data-theme="dark"] .git-chip, body[data-theme="dark"] .git-pop { background:#18181b; border-color:#27272a; color:#fafafa; }
+body[data-theme="dark"] .git-chip:hover { background:#27272a; }
+body[data-theme="dark"] .git-chip b { background:#27272a; color:#d4d4d8; }
+body[data-theme="dark"] .git-chip .git-ok, body[data-theme="dark"] .git-state.good { color:#86e0a8; }
+body[data-theme="dark"] .git-state.pending, body[data-theme="dark"] .git-more { color:#60a5fa; }
+body[data-theme="dark"] .git-save input, body[data-theme="dark"] .git-btn { background:#09090b; border-color:#3f3f46; color:#fafafa; }
+body[data-theme="dark"] .git-primary { background:#fafafa; border-color:#fafafa; color:#09090b; }
+body[data-theme="dark"] .git-note, body[data-theme="dark"] .git-small, body[data-theme="dark"] .git-repo,
+body[data-theme="dark"] .git-x, body[data-theme="dark"] .git-chip .git-ico { color:#a2a8b6; }
+body[data-theme="dark"] .git-more { border-color:#27272a; }
