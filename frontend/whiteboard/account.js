@@ -1,14 +1,21 @@
 /*
 Input: The whiteboard page (index.html) and GET /api/v1/whiteboard/me
-Output: In accounts mode, a chip in the top bar with the signed-in email and a "Sign out" menu; nothing in local mode
+Output: Signed in: a chip in the top bar with the email and a "Sign out" menu. Otherwise: the "Sign in" button
 Processing: Asks the local server who is signed in; adds auth.css and the chip next to the top-right buttons; Sign out
   posts /api/v1/whiteboard/auth/logout (the server ends the session and clears its cookie) and reloads into the sign-in page.
-Changed by: Claude Opus 5.5
-Date: 2026-12-22
+Changed by: Claude Opus 5.6
+Date: 2026-12-25
 */
 (function () {
   'use strict';
-  if (location.protocol === 'file:') return;
+
+  // Input: none  Output: none  Processing: Show the top bar's "Sign in" button; it starts hidden so it never flashes for a signed-in person.
+  function offerSignIn() {
+    const button = document.querySelector('.sign-in-btn');
+    if (button) button.hidden = false;
+  }
+
+  if (location.protocol === 'file:') { offerSignIn(); return; }
 
   // Input: route (string), options (object)  Output: Promise<object | null>  Processing: Fetch a JSON envelope from the local server.
   async function call(route, options) {
@@ -63,11 +70,12 @@ Date: 2026-12-22
     holder.insertBefore(wrap, avatar || null);
   }
 
-  // Input: none  Output: Promise<void>  Processing: Show the chip when this browser is signed in to an account.
+  // Input: none  Output: Promise<void>  Processing: Show the chip when this browser is signed in to an account, else the "Sign in" button.
   async function start() {
     const reply = await call('/api/v1/whiteboard/me', {});
     const data = reply && reply.ok ? reply.data : null;
     if (data && data.mode === 'accounts' && data.user) mount(data.user);
+    else offerSignIn();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

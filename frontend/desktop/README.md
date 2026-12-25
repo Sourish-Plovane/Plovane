@@ -21,6 +21,13 @@ The app starts `python -m backend.whiteboard.server --project <folder>` on
 `127.0.0.1:8700`. It reuses a server already serving the selected folder and
 reports an error if that port serves a different project.
 
+## Sign-in
+
+The start page signs in through the account service (login-signup-infrastructure)
+at `PLOVANE_AUTH_ORIGIN`, by default `http://127.0.0.1:8000`: email and
+password, then the emailed 6-digit code. The session is kept in
+`~/.plovane/session.json` (mode 600).
+
 ## Opened from the CLI
 
 `plovane open`, `plovane wb`, `plovane mcp` and `plovane agent` launch this

@@ -2,8 +2,8 @@
 Input: Electron app lifecycle and project choice
 Output: Desktop window and project whiteboard server
 Processing: Starts the server process and handles desktop IPC requests
-Changed by: Aarav
-Date: 2026-11-14
+Changed by: Claude Opus 5.6
+Date: 2026-12-25
 */
 
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require('electron');
@@ -16,7 +16,9 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const PORT = 8700;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const HEALTH_URL = `${BASE_URL}/healthz`;
-const AUTH_BASE_URL = 'https://login-signup-infrastructure-try2.vercel.app/api/v1';
+// The account service, with the same settings and defaults as backend/whiteboard/auth_bridge.py.
+const AUTH_BASE_URL = `${(process.env.PLOVANE_AUTH_ORIGIN || 'http://127.0.0.1:8000').replace(/\/+$/, '')}/api/v1`;
+const AUTH_APP_ID = process.env.PLOVANE_AUTH_APP_ID || 'HstO3jPPl0KyVB5hx0GEBW16ksVo_KTW';
 const SESSION_PATH = path.join(os.homedir(), '.plovane', 'session.json');
 let windowRef;
 let serverProcess;
@@ -296,26 +298,27 @@ ipcMain.handle('clear-session', async () => {
   return { ok: true };
 });
 
-// Proxy auth API calls to the Vercel auth server.
+/**
+ * Input: request ({method: string, path: string, body: object | undefined, token: string | undefined})
+ * Output: Promise<{status: number, data: object}>
+ * Processing: Send one call from the start page to the account service; status 0 when it cannot be reached.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
 ipcMain.handle('auth-request', async (_event, { method, path: route, body, token }) => {
-  const url = AUTH_BASE_URL + route;
-  const headers = { 'Content-Type': 'application/json' };
+  if (!/^\/(auth\/[a-z-]+|users\/me)$/.test(route)) return { status: 400, data: { message: 'Unknown sign-in request.' } };
+  const headers = { 'Content-Type': 'application/json', 'X-App-Id': AUTH_APP_ID };
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    const response = await fetch(url, {
+    const response = await fetch(AUTH_BASE_URL + route, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20000),
     });
-    let data;
-    try {
-      data = await response.json();
-    } catch {
-      data = {};
-    }
-    return { status: response.status, data };
-  } catch (error) {
-    return { status: 0, data: { error: error.message || 'network error' } };
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, data: {} };
   }
 });
 

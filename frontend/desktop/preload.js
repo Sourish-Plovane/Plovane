@@ -2,8 +2,8 @@
 Input: Desktop IPC requests from the page
 Output: Safe project, whiteboard, and auth methods in the page
 Processing: Exposes limited Electron actions through the context bridge
-Changed by: Aarav
-Date: 2026-11-14
+Changed by: Claude Opus 5.6
+Date: 2026-12-25
 */
 
 const { contextBridge, ipcRenderer } = require('electron');
@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('plovaneDesktop', {
 });
 
 contextBridge.exposeInMainWorld('plovaneAuth', {
+  request: call => ipcRenderer.invoke('auth-request', call),
   saveSession: session => ipcRenderer.invoke('save-session', session),
   loadSession: () => ipcRenderer.invoke('load-session'),
   clearSession: () => ipcRenderer.invoke('clear-session'),

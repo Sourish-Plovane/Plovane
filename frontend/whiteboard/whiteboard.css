@@ -211,6 +211,7 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
     font-weight:600;
     text-decoration:none;
 }
+.top-right .sign-in-btn[hidden] { display:none; } /* account.js shows it when nobody is signed in */
 .sign-in-btn:hover { background:var(--accent-soft); }
 .sign-in-btn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 .workspace {

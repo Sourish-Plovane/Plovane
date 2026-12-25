@@ -12,16 +12,16 @@
     <img src="../plovane-mark.svg" alt="Plovane logo" class="logo">
     <p class="eyebrow">PLOVANE DESKTOP</p>
     <h1 id="auth-title">Sign in to Plovane</h1>
-    <p id="auth-description" class="description">Enter your email to sign in or create an account.</p>
+    <p id="auth-description" class="description">Use your Plovane account.</p>
 
     <div id="auth-form">
-      <label class="field-label">Email address</label>
+      <label class="field-label" for="auth-email">Email address</label>
       <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email">
-      <label class="field-label" id="auth-password-label" hidden>Password</label>
-      <input type="password" id="auth-password" placeholder="••••••••" autocomplete="new-password" hidden>
-      <p class="field-hint" id="auth-hint">We’ll send a verification email to confirm your address.</p>
-      <button id="auth-continue" class="choose-button">Continue</button>
-      <p id="auth-error" class="error-text"></p>
+      <label class="field-label" for="auth-password">Password</label>
+      <input type="password" id="auth-password" placeholder="••••••••" autocomplete="current-password">
+      <p class="field-hint" id="auth-hint"></p>
+      <button id="auth-continue" class="choose-button">Sign in</button>
+      <p id="auth-error" class="error-text" role="alert"></p>
     </div>
 
     <div id="auth-divider">
@@ -39,18 +39,19 @@
   <main class="connect-card" id="verify-card" hidden>
     <img src="../plovane-mark.svg" alt="Plovane logo" class="logo">
     <p class="eyebrow">PLOVANE DESKTOP</p>
-    <h1>Verify your email</h1>
-    <p class="description">A verification code was sent to <strong id="verify-email"></strong>.</p>
+    <h1 id="verify-title">Confirm your email</h1>
+    <p class="description">We sent a 6-digit code to <strong id="verify-email"></strong>.</p>
 
     <div id="verify-form">
-      <label class="field-label">Verification code</label>
-      <input type="text" id="verify-code" placeholder="123456" autocomplete="one-time-code" maxlength="6">
-      <p class="field-hint">Enter the code from your email.</p>
+      <label class="field-label" for="verify-code">6-digit code</label>
+      <input type="text" id="verify-code" placeholder="123456" autocomplete="one-time-code" inputmode="numeric">
+      <p class="field-hint" id="verify-hint" role="status">Enter the code from your email.</p>
       <button id="verify-continue" class="choose-button">Verify code</button>
-      <p id="verify-error" class="error-text"></p>
+      <p id="verify-error" class="error-text" role="alert"></p>
     </div>
 
-    <button id="verify-resend" class="open-button" style="margin-top: 8px;">Resend verification email</button>
+    <button id="verify-resend" class="open-button" style="margin-top: 8px;">Send a new code</button>
+    <button id="verify-back" class="open-button" style="margin-top: 8px;">Back to sign in</button>
     <div id="verify-loading" style="margin-top: 16px; display: none;">
       <div class="spinner"></div>
       <span style="margin-left: 8px; font-size: 12px; color: #787f8c;">Verifying…</span>
@@ -70,6 +71,7 @@
     <button id="auth-logout" class="open-button" style="margin-top: 12px; background: #bd4747;">Sign out</button>
   </main>
 
+  <script src="../whiteboard/auth-form.js"></script>
   <script src="./desktop.js"></script>
 </body>
 </html>

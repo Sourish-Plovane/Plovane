@@ -1,13 +1,13 @@
 /*
 Input: Authentication and project connection actions
 Output: Auth screens, session state, and whiteboard connection status
-Processing: Handles email signup/login, verification, session persistence,
-and project selection for the Plovane desktop app using the Vercel auth API
-Changed by: Aarav
-Date: 2026-11-14
+Processing: Handles email signup/login, 6-digit codes, session persistence,
+and project selection for the Plovane desktop app using the account service
+Changed by: Claude Opus 5.6
+Date: 2026-12-25
 */
 
-const AUTH_BASE_URL = 'https://login-signup-infrastructure-try2.vercel.app/api/v1';
+const { validate, digits, singleFlight } = window.PlovaneAuthForm; // ../whiteboard/auth-form.js
 
 // ---- DOM elements ----
 const authCard = document.querySelector('#auth-card');
@@ -25,6 +25,9 @@ const authError = document.querySelector('#auth-error');
 const authLoading = document.querySelector('#auth-loading');
 
 const verifyEmail = document.querySelector('#verify-email');
+const verifyTitle = document.querySelector('#verify-title');
+const verifyHint = document.querySelector('#verify-hint');
+const verifyBack = document.querySelector('#verify-back');
 const verifyCode = document.querySelector('#verify-code');
 const verifyContinue = document.querySelector('#verify-continue');
 const verifyResend = document.querySelector('#verify-resend');
@@ -39,9 +42,8 @@ const statusText = document.querySelector('#status-text');
 const logoutButton = document.querySelector('#auth-logout');
 
 let whiteboardUrl;
-let pendingEmail = null;
-let pendingPassword = null;
 let isSignupMode = false;
+let pending = null; // the sign-in waiting for a code: {step: 'verify' | 'otp', email, password, challenge}
 
 // ---- Helpers ----
 
@@ -63,37 +65,20 @@ function setLoading(el, loading) {
   inputs.forEach(i => i.disabled = loading);
 }
 
-async function api(route, options = {}) {
-  const headers = { 'Content-Type': 'application/json', ...options.headers };
-  const response = await fetch(`${AUTH_BASE_URL}${route}`, {
-    ...options,
-    headers,
-  });
-  let body;
-  try { body = await response.json(); } catch { body = {}; }
-  if (!response.ok) {
-    const err = (body && body.error) || {};
-    throw new Error(err.message || `HTTP ${response.status}`);
-  }
-  return body;
-}
-
-async function apiWithToken(route, options = {}) {
-  const session = await window.plovaneAuth.loadSession();
-  const token = session && session.access_token;
-  const headers = { 'Content-Type': 'application/json', ...options.headers };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${AUTH_BASE_URL}${route}`, {
-    ...options,
-    headers,
-  });
-  let body;
-  try { body = await response.json(); } catch { body = {}; }
-  if (!response.ok) {
-    const err = (body && body.error) || {};
-    throw new Error(err.message || `HTTP ${response.status}`);
-  }
-  return body;
+/**
+ * Input: route (string), body (object | undefined), token (string | undefined)
+ * Output: Promise<object>
+ * Processing: Call the account service through the main process (GET without a body); throws an Error with a plain message and the HTTP status.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+async function api(route, body, token) {
+  const { status: code, data } = await window.plovaneAuth.request({ method: body ? 'POST' : 'GET', path: route, body, token });
+  if (code >= 200 && code < 300) return data;
+  const message = code === 0 ? 'Can’t reach the Plovane sign-in service. Check that it is running and try again.'
+    : code === 429 ? 'Too many attempts. Wait a minute and try again.'
+      : data.message || `The sign-in service answered HTTP ${code}. Try again.`;
+  throw Object.assign(new Error(message), { status: code });
 }
 
 function showStatus(text, kind = '') {
@@ -101,196 +86,229 @@ function showStatus(text, kind = '') {
   status.className = `status ${kind}`;
 }
 
-// ---- Auth mode toggle ----
+// ---- Sign in / create account ----
 
+/**
+ * Input: signup (boolean)
+ * Output: void
+ * Processing: Show the start card as "Sign in" or "Create account"; both ask for email and password.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
 function setAuthMode(signup) {
   isSignupMode = signup;
-
-  if (signup) {
-    authTitle.textContent = 'Create a Plovane account';
-    authDescription.textContent = 'Enter your email and choose a password.';
-    authHint.textContent = 'We’ll send a confirmation email to verify your address.';
-    authSwitch.textContent = 'Already have an account? Sign in';
-    authContinue.textContent = 'Create account';
-    authPassword.hidden = false;
-    authPassword.required = true;
-  } else {
-    authTitle.textContent = 'Sign in to Plovane';
-    authDescription.textContent = 'Enter your email to sign in to your account.';
-    authHint.textContent = 'We’ll send a verification link to your inbox.';
-    authSwitch.textContent = "Don't have an account? Create one";
-    authContinue.textContent = 'Continue';
-    authPassword.hidden = true;
-    authPassword.required = false;
-  }
+  authTitle.textContent = signup ? 'Create a Plovane account' : 'Sign in to Plovane';
+  authDescription.textContent = signup ? 'Enter your email and choose a password.' : 'Use your Plovane account.';
+  authHint.textContent = signup ? 'At least 8 characters. We’ll email you a 6-digit code to confirm your address.' : '';
+  authSwitch.textContent = signup ? 'Already have an account? Sign in' : 'Create an account';
+  authContinue.textContent = signup ? 'Create account' : 'Sign in';
+  authPassword.autocomplete = signup ? 'new-password' : 'current-password';
   showError(authError, '');
   authEmail.focus();
 }
 
-// ---- Auth: login / signup ----
+/**
+ * Input: next ({step: 'verify' | 'otp', email: string, password: string, challenge: string | undefined})
+ * Output: void
+ * Processing: Ask for the emailed code of a sign-up (verify) or a sign-in (otp).
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+function askForCode(next) {
+  pending = next;
+  verifyTitle.textContent = next.step === 'otp' ? 'Check your email' : 'Confirm your email';
+  verifyEmail.textContent = next.email;
+  verifyHint.textContent = 'Enter the code from your email.';
+  verifyCode.value = '';
+  showError(verifyError, '');
+  showCard(verifyCard);
+}
 
-async function startAuth() {
+/**
+ * Input: email (string), password (string)
+ * Output: Promise<void>
+ * Processing: Sign in; moves to the code card when the service wants a sign-in code or the email is not confirmed yet.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+async function signIn(email, password) {
+  const result = await api('/auth/login', { email, password });
+  if (result.otp_required) {
+    askForCode({ step: 'otp', email, password, challenge: result.challenge });
+  } else if (result.email_verification_required) {
+    await api('/auth/resend-verification', { email });
+    askForCode({ step: 'verify', email, password });
+  } else {
+    await finishAuth(result);
+  }
+}
+
+/**
+ * Input: none
+ * Output: Promise<void>
+ * Processing: Check the start card's fields, then create the account or sign in; runs once at a time.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+const startAuth = singleFlight(async () => {
   const email = authEmail.value.trim();
-  const password = authPassword.value.trim();
-
-  if (!email) { showError(authError, 'Enter your email address.'); return; }
-  if (isSignupMode && !password) { showError(authError, 'Choose a password.'); return; }
-
-  const endpoint = isSignupMode ? '/auth/register' : '/auth/login';
-  pendingEmail = email;
-  pendingPassword = password;
+  const password = authPassword.value;
+  const problem = validate(isSignupMode ? 'register' : 'signin', { email, password });
+  if (problem) { showError(authError, problem.message); return; }
 
   setLoading(authLoading, true);
   showError(authError, '');
   try {
-    const result = await api(endpoint, {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-
-    // Login may return tokens directly if email is already verified.
-    const tokens = result.tokens;
-    if (tokens && tokens.access_token) {
-      await finishAuth({
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        user: result.user || { email },
-      });
-      return;
+    if (isSignupMode) {
+      await api('/auth/register', { email, password });
+      askForCode({ step: 'verify', email, password });
+    } else {
+      await signIn(email, password);
     }
-
-    // Otherwise (register, or login with unverified email), go to verification.
-    showCard(verifyCard);
-    verifyEmail.textContent = email;
-    verifyCode.value = '';
-    showError(verifyError, '');
   } catch (error) {
-    // If login fails because email is not verified, go to verification screen.
-    if (isSignupMode === false && error.message && (
-      error.message.toLowerCase().includes('verify') ||
-      error.message.toLowerCase().includes('unverified') ||
-      error.message.toLowerCase().includes('confirm')
-    )) {
-      showCard(verifyCard);
-      verifyEmail.textContent = email;
-      verifyCode.value = '';
-      showError(verifyError, '');
-      return;
-    }
     showError(authError, error.message);
-    pendingEmail = null;
-    pendingPassword = null;
   } finally {
     setLoading(authLoading, false);
+    if (!verifyCard.hidden) verifyCode.focus();
   }
-}
+});
 
 authContinue.addEventListener('click', startAuth);
+authEmail.addEventListener('keydown', e => { if (e.key === 'Enter') startAuth(); });
+authPassword.addEventListener('keydown', e => { if (e.key === 'Enter') startAuth(); });
+authSwitch.addEventListener('click', () => setAuthMode(!isSignupMode));
 
-authEmail.addEventListener('keypress', e => { if (e.key === 'Enter') startAuth(); });
-authPassword.addEventListener('keypress', e => { if (e.key === 'Enter') startAuth(); });
+// ---- 6-digit code ----
 
-authSwitch.addEventListener('click', () => {
-  setAuthMode(!isSignupMode);
-});
+/**
+ * Input: none
+ * Output: Promise<void>
+ * Processing: Send the typed code for the pending sign-up or sign-in and finish signing in; runs once at a time.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+const submitCode = singleFlight(async () => {
+  const problem = validate(pending.step, { code: verifyCode.value });
+  if (problem) { showError(verifyError, problem.message); return; }
+  const code = digits(verifyCode.value);
+  const { step, email, password, challenge } = pending;
 
-// ---- Auth: verify email (code) ----
-
-verifyContinue.addEventListener('click', async () => {
-  const code = verifyCode.value.trim();
-  if (!code) { showError(verifyError, 'Enter the verification code.'); return; }
-  await completeVerification({ email: pendingEmail, code });
-});
-
-verifyCode.addEventListener('keypress', e => { if (e.key === 'Enter') verifyContinue.click(); });
-
-verifyResend.addEventListener('click', async () => {
-  if (!pendingEmail) return;
-  await startAuth();
-});
-
-// ---- Auth: complete verification ----
-
-async function completeVerification(payload) {
   setLoading(verifyLoading, true);
   showError(verifyError, '');
   try {
-    await api('/auth/verify-email', {
-      method: 'POST',
-      body: JSON.stringify({ token: payload.code }),
-    });
-    // Verification succeeded. Now log in to get access tokens.
-    await api('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: pendingEmail, password: pendingPassword }),
-    }).then(result => {
-      const tokens = result.tokens;
-      finishAuth({
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        user: result.user || { email: pendingEmail },
-      });
-    });
+    const result = step === 'otp'
+      ? await api('/auth/verify-otp', { challenge, otp_code: code })
+      : await api('/auth/verify-email', { email, token: code, password });
+    if (result.tokens) await finishAuth(result);
+    else await signIn(email, password);
   } catch (error) {
     showError(verifyError, error.message);
   } finally {
     setLoading(verifyLoading, false);
+    if (!verifyCard.hidden) verifyCode.focus();
   }
-}
+});
 
-async function finishAuth({ access_token, refresh_token, user }) {
-  if (!access_token) throw new Error('No access token received.');
+verifyContinue.addEventListener('click', submitCode);
+verifyCode.addEventListener('keydown', e => { if (e.key === 'Enter') submitCode(); });
+verifyCode.addEventListener('input', () => {
+  const clean = digits(verifyCode.value);
+  if (verifyCode.value !== clean) verifyCode.value = clean;
+  if (clean.length === 6) submitCode();
+});
 
-  const session = {
-    access_token,
-    refresh_token,
+verifyResend.addEventListener('click', async () => {
+  setLoading(verifyLoading, true);
+  showError(verifyError, '');
+  try {
+    if (pending.step === 'otp') await api('/auth/resend-otp', { challenge: pending.challenge });
+    else await api('/auth/resend-verification', { email: pending.email });
+    verifyCode.value = '';
+    verifyHint.textContent = 'We sent a new code.';
+  } catch (error) {
+    showError(verifyError, error.message);
+  } finally {
+    setLoading(verifyLoading, false);
+    verifyCode.focus();
+  }
+});
+
+verifyBack.addEventListener('click', () => {
+  pending = null;
+  setAuthMode(false);
+  showCard(authCard);
+});
+
+// ---- Session ----
+
+/**
+ * Input: result ({user: object, tokens: object, session_id: string})
+ * Output: Promise<void>
+ * Processing: Keep the signed-in session in ~/.plovane/session.json.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+async function storeSession({ user, tokens, session_id }) {
+  await window.plovaneAuth.saveSession({
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token,
+    session_id,
     user_id: user.id,
     email: user.email,
-  };
+  });
+}
 
-  await window.plovaneAuth.saveSession(session);
+/**
+ * Input: result ({user: object, tokens: object, session_id: string})
+ * Output: Promise<void>
+ * Processing: Save the session, forget the password and show the project picker.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
+async function finishAuth(result) {
+  await storeSession(result);
+  pending = null;
+  authPassword.value = '';
   showCard(projectCard);
   showStatus('Signed in', 'connected');
 }
 
-// ---- Session restore on load ----
-
+/**
+ * Input: none
+ * Output: Promise<boolean>
+ * Processing: Reuse the saved session, renewing its 15-minute access token when it ran out; forgets it only when the service refuses it.
+ * Changed by: Claude Opus 5.6
+ * Date: 2026-12-25
+ */
 async function restoreSession() {
   const session = await window.plovaneAuth.loadSession();
   if (!session || !session.access_token) return false;
-
   try {
-    const user = await apiWithToken('/users/me');
-    pendingEmail = user.email;
+    try {
+      await api('/users/me', undefined, session.access_token);
+    } catch (error) {
+      if (error.status !== 401 || !session.refresh_token) throw error;
+      await storeSession(await api('/auth/refresh', { refresh_token: session.refresh_token }));
+    }
     showCard(projectCard);
     showStatus('Signed in', 'connected');
     return true;
-  } catch {
-    await window.plovaneAuth.clearSession();
+  } catch (error) {
+    if (error.status >= 400 && error.status < 500 && error.status !== 429) await window.plovaneAuth.clearSession();
     return false;
   }
 }
 
-// ---- Logout ----
-
 logoutButton.addEventListener('click', async () => {
   const session = await window.plovaneAuth.loadSession();
-  if (session && session.access_token) {
-    try {
-      await api('/auth/logout', {
-        method: 'POST',
-        body: JSON.stringify({ session_token: session.access_token }),
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-    } catch {
-      // Ignore logout errors; clear session anyway.
-    }
+  if (session && session.session_id) {
+    await api('/auth/logout', { session_id: session.session_id }).catch(() => {}); // signed out here regardless
   }
   await window.plovaneAuth.clearSession();
-  showCard(authCard);
   authEmail.value = '';
   authPassword.value = '';
-  showError(authError, '');
+  setAuthMode(false);
+  showCard(authCard);
   showStatus('Not connected');
 });
 

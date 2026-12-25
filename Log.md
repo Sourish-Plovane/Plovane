@@ -119,3 +119,6 @@
 [2026-12-25 11:18] Claude Code — committed and pushed the resize fix and the saved board to aarav, then merging dev into aarav — no issue — asked by the user
 [2026-12-25 11:23] Claude Code — merged dev into aarav (projects page, GitHub, editor find and replace) — no issue — conflicts in workbench.js, workbench.css and index.html: both sides kept; dev's ⌘] erased a single line, fixed here; not pushed
 [2026-12-25 11:54] Claude Code — opened an issue for this merge and pushed aarav to aarav and dev — issue #101 — asked by the user; full Chrome run 1,836 passed, 1 failed on timing and passed 7 of 7 repeats
+[2026-12-25 12:08] Claude Code — connected sign-in to login-signup-infrastructure: local copy in ~/plovane-auth with its own PostgreSQL and emailed 6-digit codes; desktop start page's sign-in fixed — no issue — frontend/desktop only in this repo; 11 Chrome and 9 Electron checks passed; not committed
+[2026-12-25 12:18] Claude Code — the whiteboard's Sign in button is gone while someone is signed in — no issue — frontend/whiteboard only (index.html, account.js, whiteboard.css); 4 Chrome checks passed; not committed
+[2026-12-25 12:19] Claude Code — committed and pushed the sign-in work to aarav — no issue — asked by the user; frontend/desktop, frontend/whiteboard and the saved board
