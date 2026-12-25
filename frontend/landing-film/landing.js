@@ -3,7 +3,7 @@ Input: Scrolling, resizing, the pointer, menu, layer, play and cookie clicks, an
 Output: The hero and map scene, the whiteboard assembling itself, the story of a costly AI fix, the moving sections,
   the cookie notice and a sent application
 Processing: Draws one simple swell of dotted hills with WebGL and flattens it into a map with the scroll, builds the hero whiteboard
-  from pieces of a real screenshot, plays the story and the whiteboard clips, lifts the layers apart, then checks the form and
+  from pieces of a real screenshot, plays the story, the drawing and the whiteboard clips, lifts the layers apart, then checks the form and
   inserts it as a row in the Supabase table beta_applications using the public key in supabase-config.js
   (the same table as frontend/landing). With no key set, it says applications cannot be
   sent and points to email. The browser keeps only the cookie answer (localStorage, plovane-cookies).
@@ -314,6 +314,12 @@ else {
   new IntersectionObserver(([e], seen) => { if (e.isIntersecting) { seen.disconnect(); play(); } }, { threshold: 0.7 }).observe(svg);
 })();
 
+// Drawing: the example project draws itself once, in about three seconds, when it scrolls into view (landing.css holds the timing)
+(() => {
+  const draw = $('.draw');
+  new IntersectionObserver(([e], seen) => { if (e.isIntersecting) { seen.disconnect(); draw.classList.add('play'); } }, { rootMargin: '0px 0px -40% 0px' }).observe(draw);
+})();
+
 // Layers: the sheets lift apart as they scroll in; each name is joined to its sheet by a trace (yellow for the whiteboard, violet for the rest), and choosing one isolates it
 const stack = $('#stack');
 const sheets = $$('.sheet', stack);
@@ -328,11 +334,8 @@ const choose = (n) => {
   names.forEach((b, i) => { const on = Number(b.dataset.layer) === n; b.setAttribute('aria-pressed', String(on)); lines[i].p.classList.toggle('on', on); });
 };
 names.forEach((b) => b.addEventListener('click', () => choose(chosen === Number(b.dataset.layer) ? -1 : Number(b.dataset.layer))));
-const drawLayers = (vh) => {
-  const box = stack.getBoundingClientRect();
-  if (box.top > vh * 1.2 || box.bottom < -200) return;
-  stack.style.setProperty('--lift', (still.matches ? 1 : ramp(0.05, 0.85, (vh - box.top) / (box.height * 0.5 + vh * 0.5))).toFixed(4));
-  if (window.innerWidth <= 760) return;
+// Joins each name to its sheet; also used for the smaller copy in the last benefit
+const drawTraces = (box, names, sheets, lines) => {
   const ends = names.map((b) => { const r = b.getBoundingClientRect(), q = $('.pin', sheets[Number(b.dataset.layer)]).getBoundingClientRect(); return { x: r.right - box.left + 14, y: r.top + r.height / 2 - box.top, X: q.left - box.left, Y: q.top - box.top }; });
   const start = Math.max(...ends.map((e) => e.x)) + 10;
   ends.forEach((e, i) => {
@@ -341,6 +344,27 @@ const drawLayers = (vh) => {
     lines[i].c.setAttribute('cx', e.X); lines[i].c.setAttribute('cy', e.Y);
   });
 };
+const drawLayers = (vh) => {
+  const box = stack.getBoundingClientRect();
+  if (box.top > vh * 1.2 || box.bottom < -200) return;
+  stack.style.setProperty('--lift', (still.matches ? 1 : ramp(0.05, 0.85, (vh - box.top) / (box.height * 0.5 + vh * 0.5))).toFixed(4));
+  if (window.innerWidth > 760) drawTraces(box, names, sheets, lines);
+};
+
+// Weak spots: the same five sheets, copied small into the last benefit, with the security sheet in orange (landing.css). The photo there is only for visitors without JavaScript
+(() => {
+  const pic = $('.weak');
+  if (!pic) return;
+  const copy = stack.cloneNode(true), labels = $$('.stack-names button', copy);
+  copy.removeAttribute('id'); copy.setAttribute('aria-hidden', 'true');
+  const names = labels.map((b) => { const s = document.createElement('span'); s.textContent = b.textContent; s.dataset.layer = b.dataset.layer; b.replaceWith(s); return s; });
+  const paths = $$('.stack-traces path', copy), dots = $$('.stack-traces circle', copy), lines = names.map((n, i) => ({ p: paths[i], c: dots[i] }));
+  [lines[0].p, lines[0].c].forEach((el) => el.classList.add('hot'));
+  pic.setAttribute('role', 'img');
+  pic.setAttribute('aria-label', 'The five layers of the project map, with the cyber security layer in orange marking a block that has no login check');
+  pic.replaceChildren(copy);
+  new ResizeObserver(() => { if (window.innerWidth > 760) drawTraces(copy.getBoundingClientRect(), names, $$('.sheet', copy), lines); }).observe(pic);
+})();
 
 // Benefits: the headline nearest the middle of the screen is lit, and its picture shows
 const benefits = $$('.benefit');
