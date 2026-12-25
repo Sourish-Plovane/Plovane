@@ -115,3 +115,5 @@
 [2026-12-25 10:03] Claude Code — added the list of the 136 whiteboard bugs worked on that night to the issue (124 fixed, 12 partly) — issue #100 — as a comment; no code changed, nothing committed
 [2026-12-25 10:57] Claude Code — ticked the 12 bugs that were partly fixed — issue #100 — all 136 lines of the list are ticked; their text still says "Partly.", and the code is not committed yet
 [2026-12-25 11:11] Claude Code — fixed the 12 partly fixed whiteboard bugs and put them with the night's fixes in the project — issue #100 — failing test first for each; full Chrome run 1,803 checks, 0 failed; backend: only backend/whiteboard/engine.py and its tests
+[2026-12-25 11:13] Claude Code — fixed resizing the prompt and chat panel: its edge now follows the mouse and leaves no empty space — no issue — frontend/whiteboard only (agent-chat, whiteboard); 2 new Chrome tests; not committed
+[2026-12-25 11:18] Claude Code — committed and pushed the resize fix and the saved board to aarav, then merging dev into aarav — no issue — asked by the user

@@ -471,24 +471,37 @@ Date: 2026-12-25
       else workspace.append(root);
     }
     dock.classList.toggle('has-chat', ui.place === 'bottom');
+    document.dispatchEvent(new CustomEvent('plovane:chatplace')); // whiteboard.js applyLayout: how tall the prompt's part is
     size();
+  }
+
+  // How much room the chat takes, and the least the things around it keep.
+  const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
+  const MIN_CHAT = 140; // px of an open chat at the bottom
+  const MIN_CLI = 150; // px the open CLI keeps, as in --cli-height (whiteboard.css)
+  // Input: none
+  // Output: number (px)
+  // Processing: How tall the chat may be at the bottom now: the board, the bars over it, the prompt and an open CLI keep their room; only its tab bar when that leaves too little to read.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function tallest() {
+    // The prompt box must always stay on screen: the chat history gives up height first in a short window.
+    const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
+    const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
+    const cli = dock.classList.contains('cli-open') ? MIN_CLI : 0;
+    const room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
+    return room < 110 ? BAR : Math.round(Math.min(innerHeight * 0.6, room));
   }
 
   // Input: none
   // Output: void
   // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
-  const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
-  const MIN_CLI = 150; // px the open CLI keeps, as in --cli-height (whiteboard.css)
+  // Changed by: Claude Code
+  // Date: 2026-12-25
   function size() {
     const style = document.documentElement.style;
     const closed = dock.classList.contains('closed');
-    // The prompt box must always stay on screen: the chat history gives up height first in a short window.
-    const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
-    const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
-    const cli = dock.classList.contains('cli-open') ? MIN_CLI : 0;
-    let room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
-    if (room < 110) room = BAR;  // too short to read: show only the tab bar
-    const height = Math.round(Math.max(Math.min(ui.height, innerHeight * 0.6, room), BAR));
+    const height = Math.round(Math.max(Math.min(ui.height, tallest()), BAR));
     const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
     style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${isOpen() ? height : BAR}px` : '0px');
     style.setProperty('--chat-w', `${isOpen() ? width : 52}px`);
@@ -559,24 +572,44 @@ Date: 2026-12-25
     });
   });
 
-  // Drag the chat's edge to resize it: its top at the bottom, its inner edge at a side.
-  $('.dc-resize', root).addEventListener('pointerdown', e => {
-    const start = { x: e.clientX, y: e.clientY, height: ui.height, width: ui.width };
+  // Input: event (PointerEvent on the edge being dragged)
+  // Output: void
+  // Processing: Resize the chat by its own edge, or at the bottom by the panel's top edge: the edge stays under the mouse from the size on screen. At the bottom, pulled nearly shut it folds to its tabs, and pulled up from there it opens again. What is seen when the mouse is let go is what is kept.
+  // Changed by: Claude Code
+  // Date: 2026-12-25
+  function resizeChat(event) {
+    if (event.button !== 0) return;
+    const style = getComputedStyle(document.documentElement), start = { x: event.clientX, y: event.clientY, height: parseFloat(style.getPropertyValue('--chat-h')) || BAR, width: parseFloat(style.getPropertyValue('--chat-w')) || ui.width };
+    let moved = false;
     document.body.classList.add('dc-resizing');
-    drag(e.currentTarget, e, ev => {
-      if (ui.place === 'bottom') ui.height = start.height + (start.y - ev.clientY);
-      else ui.width = start.width + (ui.place === 'right' ? start.x - ev.clientX : ev.clientX - start.x);
-      ui.open = true;
-      size();
+    drag(event.currentTarget, event, ev => {
+      moved = true;
+      const was = isOpen();
+      if (ui.place === 'bottom') {
+        if (tallest() <= BAR) return; // no room in this window: keep the size chosen in a taller one
+        const want = start.height + start.y - ev.clientY;
+        ui.open = want >= 90;
+        if (ui.open) ui.height = Math.round(Math.max(MIN_CHAT, Math.min(want, tallest())));
+      } else {
+        ui.open = true;
+        ui.width = Math.round(Math.max(280, Math.min(start.width + (ui.place === 'right' ? start.x - ev.clientX : ev.clientX - start.x), innerWidth * 0.5)));
+      }
+      if (was === isOpen()) size(); else render();
+      clearDock();
     }, () => {
       document.body.classList.remove('dc-resizing');
-      ui.height = Math.round(Math.min(Math.max(ui.height, 140), innerHeight * 0.6));
-      ui.width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
+      if (!moved) return;
       save('plovane-chat-height', ui.height);
       save('plovane-chat-width', ui.width);
+      save('plovane-chat-open', ui.open);
       render();
+      clearDock();
     });
-  });
+  }
+  $('.dc-resize', root).addEventListener('pointerdown', resizeChat);
+  // With the chat in the bottom panel, the panel's own top edge is the chat's: it goes here before whiteboard.js, which
+  // would only make the prompt's part taller.
+  $('#bottom-resize').addEventListener('pointerdown', e => { if (ui.place !== 'bottom') return; e.stopImmediatePropagation(); resizeChat(e); }, true);
   // The bottom panel can be closed; the chat's room there goes with it.
   new MutationObserver(size).observe(dock, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', size);

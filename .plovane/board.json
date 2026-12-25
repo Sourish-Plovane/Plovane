@@ -30,7 +30,10 @@
    "instructions": "",
    "model": "",
    "name": "plovane",
-   "place": {},
+   "place": {
+    "x": 0.8988,
+    "y": 0.1646
+   },
    "provider": "",
    "regions": []
   }
@@ -1195,7 +1198,7 @@
     "detail": [
      "uses symbols"
     ],
-    "line": 273,
+    "line": 277,
     "uses": [
      "symbols"
     ]
@@ -1543,7 +1546,7 @@
     "detail": [
      "uses ops_in, read, run"
     ],
-    "line": 253,
+    "line": 261,
     "uses": [
      "ops_in",
      "read",
@@ -1957,7 +1960,7 @@
     "detail": [
      "uses file_of"
     ],
-    "line": 132,
+    "line": 372,
     "uses": [
      "file_of"
     ]
@@ -1975,7 +1978,7 @@
     "detail": [
      "uses language_of, module_name, import_line, comment, append_block"
     ],
-    "line": 15,
+    "line": 19,
     "uses": [
      "language_of",
      "module_name",
@@ -1997,7 +2000,7 @@
     "detail": [
      "uses Context"
     ],
-    "line": 16,
+    "line": 20,
     "uses": [
      "Context"
     ]
@@ -2015,7 +2018,7 @@
     "detail": [
      "uses delete_step_code"
     ],
-    "line": 461,
+    "line": 711,
     "uses": [
      "delete_step_code"
     ]
@@ -2033,7 +2036,7 @@
     "detail": [
      "uses language_of, module_name, import_line, comment, append_block"
     ],
-    "line": 15,
+    "line": 19,
     "uses": [
      "language_of",
      "module_name",
@@ -2055,7 +2058,7 @@
     "detail": [
      "uses Block, PIN_FIELDS"
     ],
-    "line": 17,
+    "line": 21,
     "uses": [
      "Block",
      "PIN_FIELDS"
@@ -2074,7 +2077,7 @@
     "detail": [
      "uses apply_position, grow_to_fit, resolve_all"
     ],
-    "line": 18,
+    "line": 22,
     "uses": [
      "apply_position",
      "grow_to_fit",
@@ -2092,14 +2095,16 @@
    "id": "blocks-py-to-project-py",
    "meta": {
     "detail": [
-     "uses blocks_under, drop_blocks, ensure_folder_block, importers_of"
+     "uses blocks_under, check_new_path, drop_blocks, ensure_folder_block, importers_of, read_imports"
     ],
-    "line": 19,
+    "line": 23,
     "uses": [
      "blocks_under",
+     "check_new_path",
      "drop_blocks",
      "ensure_folder_block",
-     "importers_of"
+     "importers_of",
+     "read_imports"
     ]
    },
    "source": "blocks-py",
@@ -2113,13 +2118,16 @@
    "id": "blocks-py-to-refactor-py",
    "meta": {
     "detail": [
-     "uses Symbol, apply_edits, rename_edits, rewrite_js_imports, rewrite_python_imports, symbols"
+     "uses Modules, Symbol, apply_edits, rename_edits, resolve_from, rewrite_html_links and 3 more"
     ],
-    "line": 20,
+    "line": 24,
     "uses": [
+     "Modules",
      "Symbol",
      "apply_edits",
      "rename_edits",
+     "resolve_from",
+     "rewrite_html_links",
      "rewrite_js_imports",
      "rewrite_python_imports",
      "symbols"
@@ -2138,7 +2146,7 @@
     "detail": [
      "uses OpError, integer, operation"
     ],
-    "line": 21,
+    "line": 26,
     "uses": [
      "OpError",
      "integer",
@@ -2525,7 +2533,7 @@
     "detail": [
      "uses check_mode"
     ],
-    "line": 319,
+    "line": 399,
     "uses": [
      "check_mode"
     ]
@@ -2561,7 +2569,7 @@
     "detail": [
      "uses split_ref"
     ],
-    "line": 295,
+    "line": 375,
     "uses": [
      "split_ref"
     ]
@@ -2579,7 +2587,7 @@
     "detail": [
      "uses Context"
     ],
-    "line": 49,
+    "line": 50,
     "uses": [
      "Context"
     ]
@@ -2597,7 +2605,7 @@
     "detail": [
      "uses py, md, link, render"
     ],
-    "line": 130,
+    "line": 145,
     "uses": [
      "py",
      "md",
@@ -2618,7 +2626,7 @@
     "detail": [
      "uses ARROW_TYPES, BLOCK_KINDS, DEFAULT_LAYERS, DEFAULT_PRESETS, Agent, Arrow and 6 more"
     ],
-    "line": 50,
+    "line": 51,
     "uses": [
      "ARROW_TYPES",
      "BLOCK_KINDS",
@@ -2664,12 +2672,14 @@
    "id": "boardfile-py-to-plo-py",
    "meta": {
     "detail": [
-     "uses ops_in, run"
+     "uses ops_in, run, arrow_ref, block_id"
     ],
-    "line": 202,
+    "line": 220,
     "uses": [
      "ops_in",
-     "run"
+     "run",
+     "arrow_ref",
+     "block_id"
     ]
    },
    "source": "boardfile-py",
@@ -2685,7 +2695,7 @@
     "detail": [
      "uses py, md, link, render, PloError, parse and 1 more"
     ],
-    "line": 130,
+    "line": 145,
     "uses": [
      "py",
      "md",
@@ -2709,7 +2719,7 @@
     "detail": [
      "uses OpError, integer, items, operation, pair, span"
     ],
-    "line": 54,
+    "line": 55,
     "uses": [
      "OpError",
      "integer",
@@ -2732,7 +2742,7 @@
     "detail": [
      "uses BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, now"
     ],
-    "line": 55,
+    "line": 56,
     "uses": [
      "BOARD_EXTENSION",
      "MAIN_BOARD",
@@ -2989,7 +2999,7 @@
     "detail": [
      "uses outline_tree, read_symbol"
     ],
-    "line": 158,
+    "line": 160,
     "uses": [
      "outline_tree",
      "read_symbol"
@@ -3107,7 +3117,7 @@
    "id": "code-window-test-js-to-code-blocks-js",
    "meta": {
     "detail": [
-     "uses readerRows, rowAt, rowOfLine, windowRange, scanLine, lineStates"
+     "uses readerRows, rowAt, rowOfLine, windowRange, scanLine, lineStates and 1 more"
     ],
     "line": 15,
     "uses": [
@@ -3116,7 +3126,8 @@
      "rowOfLine",
      "windowRange",
      "scanLine",
-     "lineStates"
+     "lineStates",
+     "colourOf"
     ]
    },
    "source": "code-window-test-js",
@@ -3297,7 +3308,7 @@
     "detail": [
      "uses backend.whiteboard.ops"
     ],
-    "line": 510,
+    "line": 539,
     "uses": [
      "backend.whiteboard.ops"
     ]
@@ -4249,6 +4260,26 @@
    "target": "store-py-2",
    "type": "import"
   },
+  "editing-test-js-to-editing-js": {
+   "endpoint": null,
+   "id": "editing-test-js-to-editing-js",
+   "meta": {
+    "detail": [
+     "uses isText, indentUnit, shiftLines"
+    ],
+    "line": 10,
+    "uses": [
+     "isText",
+     "indentUnit",
+     "shiftLines"
+    ]
+   },
+   "source": "editing-test-js",
+   "status": "built",
+   "style": {},
+   "target": "editing-js",
+   "type": "import"
+  },
   "embedding-py-to-config-py-2": {
    "endpoint": null,
    "id": "embedding-py-to-config-py-2",
@@ -4449,6 +4480,24 @@
    "target": "registry-py",
    "type": "import"
   },
+  "endpoints-py-to-routes-py": {
+   "endpoint": null,
+   "id": "endpoints-py-to-routes-py",
+   "meta": {
+    "detail": [
+     "uses read_routes"
+    ],
+    "line": 447,
+    "uses": [
+     "read_routes"
+    ]
+   },
+   "source": "endpoints-py",
+   "status": "built",
+   "style": {},
+   "target": "routes-py",
+   "type": "import"
+  },
   "engine-py-4-to-boardfile-py": {
    "endpoint": null,
    "id": "engine-py-4-to-boardfile-py",
@@ -4456,7 +4505,7 @@
     "detail": [
      "uses build_board, render"
     ],
-    "line": 495,
+    "line": 509,
     "uses": [
      "build_board",
      "render"
@@ -4475,7 +4524,7 @@
     "detail": [
      "uses COMMANDS, parse"
     ],
-    "line": 299,
+    "line": 302,
     "uses": [
      "COMMANDS",
      "parse"
@@ -4494,7 +4543,7 @@
     "detail": [
      "uses load_dataset"
     ],
-    "line": 605,
+    "line": 619,
     "uses": [
      "load_dataset"
     ]
@@ -4512,7 +4561,7 @@
     "detail": [
      "uses engine, get_engine"
     ],
-    "line": 599,
+    "line": 613,
     "uses": [
      "engine",
      "get_engine"
@@ -4524,22 +4573,40 @@
    "target": "engine-py-5",
    "type": "import"
   },
+  "engine-py-4-to-explorer-py": {
+   "endpoint": null,
+   "id": "engine-py-4-to-explorer-py",
+   "meta": {
+    "detail": [
+     "uses FILE_EXPLORER"
+    ],
+    "line": 752,
+    "uses": [
+     "FILE_EXPLORER"
+    ]
+   },
+   "source": "engine-py-4",
+   "status": "built",
+   "style": {},
+   "target": "explorer-py",
+   "type": "import"
+  },
   "engine-py-4-to-init-py-17": {
    "endpoint": null,
    "id": "engine-py-4-to-init-py-17",
    "meta": {
     "detail": [
-     "uses own_status, OWN, api_key, canonical, complete, model_for and 1 more"
+     "uses own_status, OWN, api_key, canonical, AgentError, complete and 1 more"
     ],
-    "line": 383,
+    "line": 397,
     "uses": [
      "own_status",
      "OWN",
      "api_key",
      "canonical",
+     "AgentError",
      "complete",
-     "model_for",
-     "AgentError"
+     "model_for"
     ]
    },
    "source": "engine-py-4",
@@ -4555,7 +4622,7 @@
     "detail": [
      "uses boardfile, library, py, touch, announce"
     ],
-    "line": 427,
+    "line": 441,
     "uses": [
      "boardfile",
      "library",
@@ -4577,7 +4644,7 @@
     "detail": [
      "uses get_engine, _engine, LIBRARY, ask"
     ],
-    "line": 599,
+    "line": 613,
     "uses": [
      "get_engine",
      "_engine",
@@ -4598,7 +4665,7 @@
     "detail": [
      "uses search_online"
     ],
-    "line": 734,
+    "line": 773,
     "uses": [
      "search_online"
     ]
@@ -4616,7 +4683,7 @@
     "detail": [
      "uses py, touch, announce"
     ],
-    "line": 880,
+    "line": 920,
     "uses": [
      "py",
      "touch",
@@ -4634,17 +4701,17 @@
    "id": "engine-py-4-to-llm-agent-py",
    "meta": {
     "detail": [
-     "uses own_status, OWN, api_key, canonical, complete, model_for and 1 more"
+     "uses own_status, OWN, api_key, canonical, AgentError, complete and 1 more"
     ],
-    "line": 383,
+    "line": 397,
     "uses": [
      "own_status",
      "OWN",
      "api_key",
      "canonical",
+     "AgentError",
      "complete",
-     "model_for",
-     "AgentError"
+     "model_for"
     ]
    },
    "source": "engine-py-4",
@@ -4660,7 +4727,7 @@
     "detail": [
      "uses ask"
     ],
-    "line": 634,
+    "line": 648,
     "uses": [
      "ask"
     ]
@@ -4678,7 +4745,7 @@
     "detail": [
      "uses DEFAULT_SIZE, LAYER_FOR_KIND, Block, Board, PIN_FIELDS, BLOCK_KINDS"
     ],
-    "line": 33,
+    "line": 35,
     "uses": [
      "DEFAULT_SIZE",
      "LAYER_FOR_KIND",
@@ -4701,7 +4768,7 @@
     "detail": [
      "uses ScanCache"
     ],
-    "line": 450,
+    "line": 464,
     "uses": [
      "ScanCache"
     ]
@@ -4719,7 +4786,7 @@
     "detail": [
      "uses OPERATIONS, OpError, OpSpec"
     ],
-    "line": 34,
+    "line": 36,
     "uses": [
      "OPERATIONS",
      "OpError",
@@ -4737,9 +4804,9 @@
    "id": "engine-py-4-to-store-py-2",
    "meta": {
     "detail": [
-     "uses BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes and 1 more"
+     "uses BOARD_EXTENSION, MAIN_BOARD, SKIP_DIRS, FileJournal, Store, apply_changes and 4 more"
     ],
-    "line": 35,
+    "line": 37,
     "uses": [
      "BOARD_EXTENSION",
      "MAIN_BOARD",
@@ -4747,7 +4814,10 @@
      "FileJournal",
      "Store",
      "apply_changes",
-     "now"
+     "apply_delta",
+     "board_delta",
+     "now",
+     "slim_entry"
     ]
    },
    "source": "engine-py-4",
@@ -6154,7 +6224,7 @@
     "detail": [
      "loads it"
     ],
-    "line": 200,
+    "line": 201,
     "uses": []
    },
    "source": "functions-view-js",
@@ -8417,6 +8487,18 @@
    "style": {},
    "target": "access-py",
    "type": "import"
+  },
+  "issue-94-browser-js-to-server-py-2": {
+   "endpoint": "server-py-2:POST /api/v1/whiteboard/command",
+   "id": "issue-94-browser-js-to-server-py-2",
+   "meta": {
+    "scanned": true
+   },
+   "source": "issue-94-browser-js",
+   "status": "built",
+   "style": {},
+   "target": "server-py-2",
+   "type": "api"
   },
   "keyword-py-to-config-py-2": {
    "endpoint": null,
@@ -11850,7 +11932,7 @@
     "detail": [
      "uses data, parent_first, text"
     ],
-    "line": 1313,
+    "line": 1316,
     "uses": [
      "data",
      "parent_first",
@@ -11870,7 +11952,7 @@
     "detail": [
      "uses BY_PHRASE, parse_command"
     ],
-    "line": 919,
+    "line": 922,
     "uses": [
      "BY_PHRASE",
      "parse_command"
@@ -11889,7 +11971,7 @@
     "detail": [
      "uses ARROW_TYPES, DEFAULT_LAYERS, DEFAULT_PRESETS, Layer"
     ],
-    "line": 686,
+    "line": 689,
     "uses": [
      "ARROW_TYPES",
      "DEFAULT_LAYERS",
@@ -11910,7 +11992,7 @@
     "detail": [
      "uses default_overlays, default_roles"
     ],
-    "line": 1314,
+    "line": 1317,
     "uses": [
      "default_overlays",
      "default_roles"
@@ -11929,7 +12011,7 @@
     "detail": [
      "uses OpError"
     ],
-    "line": 920,
+    "line": 923,
     "uses": [
      "OpError"
     ]
@@ -12211,7 +12293,7 @@
     "detail": [
      "uses new_arrow"
     ],
-    "line": 591,
+    "line": 648,
     "uses": [
      "new_arrow"
     ]
@@ -12229,7 +12311,7 @@
     "detail": [
      "uses symbol_blocks"
     ],
-    "line": 431,
+    "line": 488,
     "uses": [
      "symbol_blocks"
     ]
@@ -12247,7 +12329,7 @@
     "detail": [
      "uses version_of"
     ],
-    "line": 432,
+    "line": 489,
     "uses": [
      "version_of"
     ]
@@ -12265,7 +12347,7 @@
     "detail": [
      "uses language_of, module_name, file_content"
     ],
-    "line": 15,
+    "line": 16,
     "uses": [
      "language_of",
      "module_name",
@@ -12285,7 +12367,7 @@
     "detail": [
      "uses Context"
     ],
-    "line": 17,
+    "line": 18,
     "uses": [
      "Context"
     ]
@@ -12303,7 +12385,7 @@
     "detail": [
      "uses language_of, module_name, file_content"
     ],
-    "line": 15,
+    "line": 16,
     "uses": [
      "language_of",
      "module_name",
@@ -12323,7 +12405,7 @@
     "detail": [
      "uses Block, pinned"
     ],
-    "line": 18,
+    "line": 19,
     "uses": [
      "Block",
      "pinned"
@@ -12342,7 +12424,7 @@
     "detail": [
      "uses apply_position"
     ],
-    "line": 19,
+    "line": 20,
     "uses": [
      "apply_position"
     ]
@@ -12360,7 +12442,7 @@
     "detail": [
      "uses resolve_from"
     ],
-    "line": 16,
+    "line": 17,
     "uses": [
      "resolve_from"
     ]
@@ -12378,7 +12460,7 @@
     "detail": [
      "uses OpError, flag, operation"
     ],
-    "line": 20,
+    "line": 21,
     "uses": [
      "OpError",
      "flag",
@@ -12937,7 +13019,7 @@
     "detail": [
      "uses language_of, module_name"
     ],
-    "line": 27,
+    "line": 31,
     "uses": [
      "language_of",
      "module_name"
@@ -12956,7 +13038,7 @@
     "detail": [
      "uses doc_comment_above, BRACE_LANGUAGES, extract_braced"
     ],
-    "line": 165,
+    "line": 173,
     "uses": [
      "doc_comment_above",
      "BRACE_LANGUAGES",
@@ -12976,7 +13058,7 @@
     "detail": [
      "uses language_of, module_name"
     ],
-    "line": 27,
+    "line": 31,
     "uses": [
      "language_of",
      "module_name"
@@ -13084,6 +13166,24 @@
    "target": "schemas-py",
    "type": "import"
   },
+  "routes-py-to-codegen-py": {
+   "endpoint": null,
+   "id": "routes-py-to-codegen-py",
+   "meta": {
+    "detail": [
+     "uses find_marked"
+    ],
+    "line": 25,
+    "uses": [
+     "find_marked"
+    ]
+   },
+   "source": "routes-py",
+   "status": "built",
+   "style": {},
+   "target": "codegen-py",
+   "type": "import"
+  },
   "routes-py-to-engine-py-4": {
    "endpoint": null,
    "id": "routes-py-to-engine-py-4",
@@ -13091,7 +13191,7 @@
     "detail": [
      "uses Context"
     ],
-    "line": 24,
+    "line": 26,
     "uses": [
      "Context"
     ]
@@ -13102,6 +13202,24 @@
    "target": "engine-py-4",
    "type": "import"
   },
+  "routes-py-to-init-py-17": {
+   "endpoint": null,
+   "id": "routes-py-to-init-py-17",
+   "meta": {
+    "detail": [
+     "uses find_marked"
+    ],
+    "line": 25,
+    "uses": [
+     "find_marked"
+    ]
+   },
+   "source": "routes-py",
+   "status": "built",
+   "style": {},
+   "target": "init-py-17",
+   "type": "import"
+  },
   "routes-py-to-init-py-18": {
    "endpoint": null,
    "id": "routes-py-to-init-py-18",
@@ -13109,7 +13227,7 @@
     "detail": [
      "uses route_pattern"
     ],
-    "line": 26,
+    "line": 28,
     "uses": [
      "route_pattern"
     ]
@@ -13127,7 +13245,7 @@
     "detail": [
      "uses route_pattern"
     ],
-    "line": 26,
+    "line": 28,
     "uses": [
      "route_pattern"
     ]
@@ -13145,7 +13263,7 @@
     "detail": [
      "uses Arrow, Endpoint"
     ],
-    "line": 25,
+    "line": 27,
     "uses": [
      "Arrow",
      "Endpoint"
@@ -13162,10 +13280,11 @@
    "id": "routes-py-to-registry-py",
    "meta": {
     "detail": [
-     "uses operation"
+     "uses OpError, operation"
     ],
-    "line": 27,
+    "line": 29,
     "uses": [
+     "OpError",
      "operation"
     ]
    },
@@ -15400,7 +15519,7 @@
     "detail": [
      "uses Board, default_board"
     ],
-    "line": 39,
+    "line": 40,
     "uses": [
      "Board",
      "default_board"
@@ -15419,7 +15538,7 @@
     "detail": [
      "uses OpError"
     ],
-    "line": 40,
+    "line": 41,
     "uses": [
      "OpError"
     ]
@@ -16502,6 +16621,25 @@
    "status": "built",
    "style": {},
    "target": "whiteboard-helpers-py",
+   "type": "import"
+  },
+  "test-board-file-py-to-commands-py": {
+   "endpoint": null,
+   "id": "test-board-file-py-to-commands-py",
+   "meta": {
+    "detail": [
+     "uses BY_PHRASE, parse"
+    ],
+    "line": 311,
+    "uses": [
+     "BY_PHRASE",
+     "parse"
+    ]
+   },
+   "source": "test-board-file-py",
+   "status": "built",
+   "style": {},
+   "target": "commands-py",
    "type": "import"
   },
   "test-board-file-py-to-engine-py-4": {
@@ -17908,7 +18046,7 @@
     "detail": [
      "uses comment"
     ],
-    "line": 129,
+    "line": 130,
     "uses": [
      "comment"
     ]
@@ -17919,12 +18057,30 @@
    "target": "codegen-py",
    "type": "import"
   },
+  "test-explorer-py-to-engine-py-4": {
+   "endpoint": null,
+   "id": "test-explorer-py-to-engine-py-4",
+   "meta": {
+    "detail": [
+     "uses Workspace"
+    ],
+    "line": 8,
+    "uses": [
+     "Workspace"
+    ]
+   },
+   "source": "test-explorer-py",
+   "status": "built",
+   "style": {},
+   "target": "engine-py-4",
+   "type": "import"
+  },
   "test-explorer-py-to-explorer-py": {
    "endpoint": null,
    "id": "test-explorer-py-to-explorer-py",
    "meta": {
     "detail": [
-     "uses FILE_EXPLORER, Watcher, hidden_build_output, HIDDEN_TTL, save_sync, SYNC_FILE"
+     "uses FILE_EXPLORER, Watcher, hidden_build_output, HIDDEN_TTL, save_sync, SYNC_FILE and 1 more"
     ],
     "line": 7,
     "uses": [
@@ -17933,7 +18089,8 @@
      "hidden_build_output",
      "HIDDEN_TTL",
      "save_sync",
-     "SYNC_FILE"
+     "SYNC_FILE",
+     "ensure_board"
     ]
    },
    "source": "test-explorer-py",
@@ -17949,7 +18106,7 @@
     "detail": [
      "uses EXTENSION_LANGUAGE, language_for_path"
     ],
-    "line": 130,
+    "line": 131,
     "uses": [
      "EXTENSION_LANGUAGE",
      "language_for_path"
@@ -17966,7 +18123,7 @@
    "id": "test-explorer-py-to-init-py-17",
    "meta": {
     "detail": [
-     "uses FILE_EXPLORER, Watcher, hidden_build_output, HIDDEN_TTL, save_sync, SYNC_FILE and 1 more"
+     "uses FILE_EXPLORER, Watcher, hidden_build_output, HIDDEN_TTL, save_sync, SYNC_FILE and 2 more"
     ],
     "line": 7,
     "uses": [
@@ -17976,6 +18133,7 @@
      "HIDDEN_TTL",
      "save_sync",
      "SYNC_FILE",
+     "ensure_board",
      "comment"
     ]
    },
@@ -17992,7 +18150,7 @@
     "detail": [
      "uses create_app"
     ],
-    "line": 18,
+    "line": 19,
     "uses": [
      "create_app"
     ]
@@ -18070,7 +18228,7 @@
     "detail": [
      "uses FileJournal, is_build_output"
     ],
-    "line": 99,
+    "line": 100,
     "uses": [
      "FileJournal",
      "is_build_output"
@@ -18087,11 +18245,12 @@
    "id": "test-explorer-py-to-whiteboard-helpers-py",
    "meta": {
     "detail": [
-     "uses import, py"
+     "uses ok, project, py"
     ],
-    "line": 8,
+    "line": 9,
     "uses": [
-     "import",
+     "ok",
+     "project",
      "py"
     ]
    },
@@ -24372,7 +24531,7 @@
     "detail": [
      "uses COMMANDS, parse"
     ],
-    "line": 10,
+    "line": 11,
     "uses": [
      "COMMANDS",
      "parse"
@@ -24389,10 +24548,11 @@
    "id": "test-whiteboard-engine-py-to-engine-py-4",
    "meta": {
     "detail": [
-     "uses Workspace"
+     "uses Context, Workspace"
     ],
-    "line": 11,
+    "line": 12,
     "uses": [
+     "Context",
      "Workspace"
     ]
    },
@@ -24409,7 +24569,7 @@
     "detail": [
      "uses backend.whiteboard.ops"
     ],
-    "line": 22,
+    "line": 24,
     "uses": [
      "backend.whiteboard.ops"
     ]
@@ -24427,7 +24587,7 @@
     "detail": [
      "uses OPERATIONS, OpError"
     ],
-    "line": 12,
+    "line": 13,
     "uses": [
      "OPERATIONS",
      "OpError"
@@ -24439,6 +24599,24 @@
    "target": "registry-py",
    "type": "import"
   },
+  "test-whiteboard-engine-py-to-store-py-2": {
+   "endpoint": null,
+   "id": "test-whiteboard-engine-py-to-store-py-2",
+   "meta": {
+    "detail": [
+     "uses FileJournal"
+    ],
+    "line": 14,
+    "uses": [
+     "FileJournal"
+    ]
+   },
+   "source": "test-whiteboard-engine-py",
+   "status": "built",
+   "style": {},
+   "target": "store-py-2",
+   "type": "import"
+  },
   "test-whiteboard-engine-py-to-whiteboard-helpers-py": {
    "endpoint": null,
    "id": "test-whiteboard-engine-py-to-whiteboard-helpers-py",
@@ -24446,7 +24624,7 @@
     "detail": [
      "uses fails, ok, project"
     ],
-    "line": 13,
+    "line": 15,
     "uses": [
      "fails",
      "ok",
@@ -24978,6 +25156,42 @@
    "target": "engine-py-5",
    "type": "import"
   },
+  "test-whiteboard-ops-py-to-init-py-17": {
+   "endpoint": null,
+   "id": "test-whiteboard-ops-py-to-init-py-17",
+   "meta": {
+    "detail": [
+     "uses llm_agent"
+    ],
+    "line": 759,
+    "uses": [
+     "llm_agent"
+    ]
+   },
+   "source": "test-whiteboard-ops-py",
+   "status": "built",
+   "style": {},
+   "target": "init-py-17",
+   "type": "import"
+  },
+  "test-whiteboard-ops-py-to-init-py-27": {
+   "endpoint": null,
+   "id": "test-whiteboard-ops-py-to-init-py-27",
+   "meta": {
+    "detail": [
+     "uses llm"
+    ],
+    "line": 760,
+    "uses": [
+     "llm"
+    ]
+   },
+   "source": "test-whiteboard-ops-py",
+   "status": "built",
+   "style": {},
+   "target": "init-py-27",
+   "type": "import"
+  },
   "test-whiteboard-ops-py-to-library-py": {
    "endpoint": null,
    "id": "test-whiteboard-ops-py-to-library-py",
@@ -24994,6 +25208,42 @@
    "status": "built",
    "style": {},
    "target": "library-py",
+   "type": "import"
+  },
+  "test-whiteboard-ops-py-to-llm-agent-py": {
+   "endpoint": null,
+   "id": "test-whiteboard-ops-py-to-llm-agent-py",
+   "meta": {
+    "detail": [
+     "uses llm_agent"
+    ],
+    "line": 759,
+    "uses": [
+     "llm_agent"
+    ]
+   },
+   "source": "test-whiteboard-ops-py",
+   "status": "built",
+   "style": {},
+   "target": "llm-agent-py",
+   "type": "import"
+  },
+  "test-whiteboard-ops-py-to-llm-py": {
+   "endpoint": null,
+   "id": "test-whiteboard-ops-py-to-llm-py",
+   "meta": {
+    "detail": [
+     "uses llm"
+    ],
+    "line": 760,
+    "uses": [
+     "llm"
+    ]
+   },
+   "source": "test-whiteboard-ops-py",
+   "status": "built",
+   "style": {},
+   "target": "llm-py",
    "type": "import"
   },
   "test-whiteboard-ops-py-to-registry-py": {
@@ -25119,7 +25369,7 @@
     "detail": [
      "uses fails, ok, project"
     ],
-    "line": 11,
+    "line": 13,
     "uses": [
      "fails",
      "ok",
@@ -26322,6 +26572,30 @@
    "target": "store-py-2",
    "type": "import"
   },
+  "whiteboard-bugs-browser-js-to-issue-94-browser-js": {
+   "endpoint": null,
+   "id": "whiteboard-bugs-browser-js-to-issue-94-browser-js",
+   "meta": {
+    "detail": [
+     "uses TESTS, test, main, sleep, ASK, REPO and 1 more"
+    ],
+    "line": 9,
+    "uses": [
+     "TESTS",
+     "test",
+     "main",
+     "sleep",
+     "ASK",
+     "REPO",
+     "PYTHON"
+    ]
+   },
+   "source": "whiteboard-bugs-browser-js",
+   "status": "built",
+   "style": {},
+   "target": "issue-94-browser-js",
+   "type": "import"
+  },
   "whiteboard-helpers-py-to-embedding-py": {
    "endpoint": null,
    "id": "whiteboard-helpers-py-to-embedding-py",
@@ -26804,7 +27078,7 @@
     "language": "css",
     "summary": "Lays out the chat, its tabs, roster, messages, drag zones and right-click menu",
     "summary_by": "parser",
-    "summary_hash": "1a2b5707f2d0"
+    "summary_hash": "1f9f740a920e"
    },
    "name": "agent-chat.css",
    "parent": "frontend-whiteboard",
@@ -26814,8 +27088,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 536.0
+   "x": 1508.0,
+   "y": 48.0
   },
   "agent-chat-js": {
    "h": 60,
@@ -26826,7 +27100,7 @@
     "language": "javascript",
     "summary": "One tabbed chat in the bottom panel with every agent and the whiteboard AI",
     "summary_by": "parser",
-    "summary_hash": "47556a84770f"
+    "summary_hash": "415bce46f6a2"
    },
    "name": "agent-chat.js",
    "parent": "frontend-whiteboard",
@@ -26836,8 +27110,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 536.0
+   "x": 20.0,
+   "y": 704.0
   },
   "agent-chat-py": {
    "h": 60,
@@ -26904,7 +27178,7 @@
     "language": "css",
     "summary": "Agent studio: palette, agent bubbles, link arrow, and the setup and permissions sheets.",
     "summary_by": "parser",
-    "summary_hash": "e76787d2d1ff"
+    "summary_hash": "79ae99e4c6c9"
    },
    "name": "agent-studio.css",
    "parent": "frontend-whiteboard",
@@ -26914,8 +27188,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 536.0
+   "x": 204.0,
+   "y": 704.0
   },
   "agent-studio-js": {
    "h": 60,
@@ -26926,7 +27200,7 @@
     "language": "javascript",
     "summary": "Agent studio: an icon palette you drag onto the board",
     "summary_by": "parser",
-    "summary_hash": "98ac29c304e1"
+    "summary_hash": "09cfe0e9a585"
    },
    "name": "agent-studio.js",
    "parent": "frontend-whiteboard",
@@ -26936,8 +27210,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 536.0
+   "x": 388.0,
+   "y": 704.0
   },
   "agent-studio-test-js": {
    "h": 60,
@@ -27336,8 +27610,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 536.0
+   "x": 572.0,
+   "y": 704.0
   },
   "arrows-py": {
    "h": 60,
@@ -27348,7 +27622,7 @@
     "language": "python",
     "summary": "Arrows and connections: typed links between blocks, backed by code where possible.",
     "summary_by": "parser",
-    "summary_hash": "1bf5422e8ae5"
+    "summary_hash": "75deb2a9392e"
    },
    "name": "arrows.py",
    "parent": "backend-whiteboard-ops",
@@ -27446,8 +27720,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 536.0
+   "x": 940.0,
+   "y": 704.0
   },
   "auth-form-js": {
    "h": 60,
@@ -27468,8 +27742,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 536.0
+   "x": 756.0,
+   "y": 704.0
   },
   "auth-form-test-js": {
    "h": 60,
@@ -27512,8 +27786,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 536.0
+   "x": 1124.0,
+   "y": 704.0
   },
   "auth-js": {
    "h": 60,
@@ -27556,8 +27830,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 620.0
+   "x": 1308.0,
+   "y": 704.0
   },
   "auth-py": {
    "h": 60,
@@ -28074,7 +28348,7 @@
     "language": "python",
     "summary": "Base, setup, focus and link commands.",
     "summary_by": "parser",
-    "summary_hash": "c1398c79451a"
+    "summary_hash": "289b0403795a"
    },
    "name": "bases.py",
    "parent": "backend-whiteboard-ops",
@@ -28225,7 +28499,7 @@
     "language": "python",
     "summary": "Blocks: add, move, group, split, merge, rename, delete and inspect.",
     "summary_by": "parser",
-    "summary_hash": "91bfe343e4a9"
+    "summary_hash": "907fa2e42dc1"
    },
    "name": "blocks.py",
    "parent": "backend-whiteboard-ops",
@@ -28269,7 +28543,7 @@
     "language": "python",
     "summary": "Whiteboard files (#72): every whiteboard is a .plo file, written in Plovane's whiteboard language.",
     "summary_by": "parser",
-    "summary_hash": "6470a91f7496"
+    "summary_hash": "129de6f56561"
    },
    "name": "boardfile.py",
    "parent": "backend-whiteboard-ops",
@@ -28528,7 +28802,7 @@
     "language": "css",
     "summary": "Defines the visual styles for the embedded command line",
     "summary_by": "parser",
-    "summary_hash": "0896c9b01ce6"
+    "summary_hash": "020e1ad9ed8c"
    },
    "name": "cli.css",
    "parent": "frontend-cli",
@@ -28548,9 +28822,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "Sends commands to the whiteboard API and updates the terminal",
+    "summary": "Sends commands to the whiteboard API and updates the terminal.",
     "summary_by": "parser",
-    "summary_hash": "8710bf542121"
+    "summary_hash": "f20254a5a407"
    },
    "name": "cli.js",
    "parent": "frontend-cli",
@@ -28630,7 +28904,7 @@
     "language": "javascript",
     "summary": "The import block at the top of the file",
     "summary_by": "parser",
-    "summary_hash": "ecb0bfe90f54"
+    "summary_hash": "1ed30f696b3e"
    },
    "name": "code-blocks.js",
    "parent": "frontend-whiteboard",
@@ -28640,8 +28914,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 620.0
+   "x": 1492.0,
+   "y": 704.0
   },
   "code-blocks-test-js": {
    "h": 60,
@@ -28674,7 +28948,7 @@
     "language": "python",
     "summary": "Code: open a block's code, see what changed, explain it in plain English.",
     "summary_by": "parser",
-    "summary_hash": "d9630aea5965"
+    "summary_hash": "851bca61bd90"
    },
    "name": "code.py",
    "parent": "backend-whiteboard-ops",
@@ -28718,7 +28992,7 @@
     "language": "css",
     "summary": "Styled semantic code view and file detail panel",
     "summary_by": "parser",
-    "summary_hash": "7aacffd77ea8"
+    "summary_hash": "2da3a82a72b0"
    },
    "name": "code-view.css",
    "parent": "frontend-whiteboard",
@@ -28728,8 +29002,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 620.0
+   "x": 20.0,
+   "y": 788.0
   },
   "code-view-js": {
    "h": 60,
@@ -28740,7 +29014,7 @@
     "language": "javascript",
     "summary": "Plain-English file blocks and the code reader panel",
     "summary_by": "parser",
-    "summary_hash": "1f410f87d206"
+    "summary_hash": "7f75c235cadd"
    },
    "name": "code-view.js",
    "parent": "frontend-whiteboard",
@@ -28750,8 +29024,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 620.0
+   "x": 204.0,
+   "y": 788.0
   },
   "code-window-test-js": {
    "h": 60,
@@ -28762,7 +29036,7 @@
     "language": "javascript",
     "summary": "Checks the reader's windowing: the flat rows",
     "summary_by": "parser",
-    "summary_hash": "f63242a58e1c"
+    "summary_hash": "9d262d01f26a"
    },
    "name": "code-window.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -28828,7 +29102,7 @@
     "language": "python",
     "summary": "Slash commands: what a person types, parsed into an operation.",
     "summary_by": "parser",
-    "summary_hash": "cb0a3e85d104"
+    "summary_hash": "cb820faaf68f"
    },
    "name": "commands.py",
    "parent": "backend-whiteboard",
@@ -28967,7 +29241,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 6816.0,
+   "x": 6820.0,
    "y": 3188.0
   },
   "connectors-py": {
@@ -29253,8 +29527,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 620.0
+   "x": 388.0,
+   "y": 788.0
   },
   "dataset-py": {
    "h": 60,
@@ -29539,6 +29813,50 @@
    "x": 204.0,
    "y": 48.0
   },
+  "editing-js": {
+   "h": 60,
+   "id": "editing-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Window.PlovaneEditing: isText, NOT_TEXT, indentUnit, shiftLines, tabKey",
+    "summary_by": "parser",
+    "summary_hash": "5abbd7cf17ab"
+   },
+   "name": "editing.js",
+   "parent": "frontend-whiteboard",
+   "path": "frontend/whiteboard/editing.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 572.0,
+   "y": 788.0
+  },
+  "editing-test-js": {
+   "h": 60,
+   "id": "editing-test-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests for which files may be edited, the indentation of a file",
+    "summary_by": "parser",
+    "summary_hash": "d285d663c362"
+   },
+   "name": "editing.test.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/editing.test.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 132.0
+  },
   "embedding-py": {
    "h": 60,
    "id": "embedding-py",
@@ -29570,7 +29888,7 @@
     "language": "python",
     "summary": "API endpoints: ports on service blocks, backed by real route handlers.",
     "summary_by": "parser",
-    "summary_hash": "69d6ccf45186"
+    "summary_hash": "3261dedd64bd"
    },
    "name": "endpoints.py",
    "parent": "backend-whiteboard-ops",
@@ -29658,7 +29976,7 @@
     "language": "python",
     "summary": "Runs whiteboard operations.",
     "summary_by": "parser",
-    "summary_hash": "0499ace11a40"
+    "summary_hash": "596a3b0e156c"
    },
    "name": "engine.py",
    "parent": "backend-whiteboard",
@@ -29702,7 +30020,7 @@
     "language": "python",
     "summary": "English blocks and compile: code shown as plain-English steps, and back.",
     "summary_by": "parser",
-    "summary_hash": "5bc87078c00d"
+    "summary_hash": "d63b07d28240"
    },
    "name": "english.py",
    "parent": "backend-whiteboard-ops",
@@ -30096,7 +30414,7 @@
     "language": "css",
     "summary": "Turns the overlay bar",
     "summary_by": "parser",
-    "summary_hash": "7d8b5e87f8b5"
+    "summary_hash": "58d5f32f67ea"
    },
    "name": "explorer.css",
    "parent": "frontend-whiteboard",
@@ -30106,8 +30424,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 620.0
+   "x": 756.0,
+   "y": 788.0
   },
   "explorer-js": {
    "h": 60,
@@ -30118,7 +30436,7 @@
     "language": "javascript",
     "summary": "The overlay bar under File explorer, the start card on an empty whiteboard",
     "summary_by": "parser",
-    "summary_hash": "7fe45639c61a"
+    "summary_hash": "61211ca676eb"
    },
    "name": "explorer.js",
    "parent": "frontend-whiteboard",
@@ -30128,8 +30446,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 620.0
+   "x": 940.0,
+   "y": 788.0
   },
   "explorer-py": {
    "h": 60,
@@ -30462,7 +30780,7 @@
    "y": 216.0
   },
   "frontend": {
-   "h": 2232.0,
+   "h": 2400.0,
    "id": "frontend",
    "kind": "folder",
    "layer": 2,
@@ -30474,7 +30792,7 @@
    "status": "built",
    "style": {},
    "symbol": null,
-   "w": 1908.0,
+   "w": 1912.0,
    "x": 40.0,
    "y": 3188.0
   },
@@ -30598,7 +30916,7 @@
    "y": 368.0
   },
   "frontend-whiteboard": {
-   "h": 1120.0,
+   "h": 1288.0,
    "id": "frontend-whiteboard",
    "kind": "folder",
    "layer": 2,
@@ -30610,7 +30928,7 @@
    "status": "built",
    "style": {},
    "symbol": null,
-   "w": 1504.0,
+   "w": 1688.0,
    "x": 20.0,
    "y": 1092.0
   },
@@ -30632,7 +30950,7 @@
    "y": 48.0
   },
   "frontend-whiteboard-tests": {
-   "h": 464.0,
+   "h": 632.0,
    "id": "frontend-whiteboard-tests",
    "kind": "folder",
    "layer": 2,
@@ -30713,7 +31031,7 @@
     "language": "javascript",
     "summary": "The last zoom level, explaining how the file works",
     "summary_by": "parser",
-    "summary_hash": "d75972ce2997"
+    "summary_hash": "c99cd9008cbf"
    },
    "name": "functions-view.js",
    "parent": "frontend-whiteboard",
@@ -30723,8 +31041,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 620.0
+   "x": 1124.0,
+   "y": 788.0
   },
   "functions-view-test-js": {
    "h": 60,
@@ -30745,7 +31063,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 132.0
   },
   "fusion-py": {
@@ -30943,8 +31261,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 704.0
+   "x": 1308.0,
+   "y": 788.0
   },
   "grouping-stable-test-js": {
    "h": 60,
@@ -30965,7 +31283,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 132.0
   },
   "grouping-test-js": {
@@ -30987,8 +31305,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 132.0
+   "x": 20.0,
+   "y": 216.0
   },
   "handlers-py": {
    "h": 60,
@@ -31195,9 +31513,9 @@
    "layer": 3,
    "meta": {
     "language": "html",
-    "summary": "Web page: Plovane CLI",
+    "summary": "Loads the terminal markup, styles, and script",
     "summary_by": "parser",
-    "summary_hash": "7f0b78f11291"
+    "summary_hash": "52aa95ed8866"
    },
    "name": "index.html",
    "parent": "frontend-cli",
@@ -31241,7 +31559,7 @@
     "language": "html",
     "summary": "Loads the whiteboard markup, styles, and script",
     "summary_by": "parser",
-    "summary_hash": "661cb4300164"
+    "summary_hash": "8d75036f9f52"
    },
    "name": "index.html",
    "parent": "frontend-whiteboard",
@@ -31251,8 +31569,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 704.0
+   "x": 1492.0,
+   "y": 788.0
   },
   "index-html-4": {
    "h": 60,
@@ -31329,7 +31647,7 @@
     "language": "html",
     "summary": "The Plovane landing page",
     "summary_by": "parser",
-    "summary_hash": "925dd97cc952"
+    "summary_hash": "e4b9b1494e3b"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -32128,6 +32446,28 @@
    "x": 20.0,
    "y": 48.0
   },
+  "issue-94-browser-js": {
+   "h": 60,
+   "id": "issue-94-browser-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests for real clicks",
+    "summary_by": "parser",
+    "summary_hash": "5f0dd42717d0"
+   },
+   "name": "issue-94.browser.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/issue-94.browser.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 216.0
+  },
   "keyword-py": {
    "h": 60,
    "id": "keyword-py",
@@ -32203,7 +32543,7 @@
     "language": "css",
     "summary": "The look of the Plovane site",
     "summary_by": "parser",
-    "summary_hash": "4caebdbdc780"
+    "summary_hash": "42fdb3abe2ae"
    },
    "name": "landing.css",
    "parent": "frontend-landing-film",
@@ -32247,7 +32587,7 @@
     "language": "javascript",
     "summary": "The hero and map scene, the whiteboard assembling itself",
     "summary_by": "parser",
-    "summary_hash": "82b9d721baae"
+    "summary_hash": "8585927d6565"
    },
    "name": "landing.js",
    "parent": "frontend-landing-film",
@@ -32301,7 +32641,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 388.0,
    "y": 216.0
   },
   "layers-py": {
@@ -32345,8 +32685,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 704.0
+   "x": 20.0,
+   "y": 872.0
   },
   "layout-test-js": {
    "h": 60,
@@ -32367,7 +32707,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 572.0,
    "y": 216.0
   },
   "legibility-py": {
@@ -32401,7 +32741,7 @@
     "language": "css",
     "summary": "Lays out and styles the verified library browser, light and dark",
     "summary_by": "parser",
-    "summary_hash": "5c93778ef7cc"
+    "summary_hash": "c3ae5a90c36f"
    },
    "name": "library.css",
    "parent": "frontend-whiteboard",
@@ -32411,8 +32751,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 704.0
+   "x": 204.0,
+   "y": 872.0
   },
   "library-js": {
    "h": 60,
@@ -32423,7 +32763,7 @@
     "language": "javascript",
     "summary": "A searchable browser of every verified function, with its code and an insert button",
     "summary_by": "parser",
-    "summary_hash": "db5304d4fce4"
+    "summary_hash": "3a8a1303edc1"
    },
    "name": "library.js",
    "parent": "frontend-whiteboard",
@@ -32433,8 +32773,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 704.0
+   "x": 388.0,
+   "y": 872.0
   },
   "library-py": {
    "h": 60,
@@ -32533,7 +32873,7 @@
     "language": "css",
     "summary": "Live view (live-view.js): agents working, orchestration, API status, attacks, readable code, drawing tools.",
     "summary_by": "parser",
-    "summary_hash": "9e56dbb4a8c7"
+    "summary_hash": "cfb19945dbd0"
    },
    "name": "live-view.css",
    "parent": "frontend-whiteboard",
@@ -32543,8 +32883,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 704.0
+   "x": 572.0,
+   "y": 872.0
   },
   "live-view-js": {
    "h": 60,
@@ -32555,7 +32895,7 @@
     "language": "javascript",
     "summary": "Live view for the whiteboard: what agents are doing, how requests are going",
     "summary_by": "parser",
-    "summary_hash": "8d468bcc4167"
+    "summary_hash": "719dce4b493f"
    },
    "name": "live-view.js",
    "parent": "frontend-whiteboard",
@@ -32565,8 +32905,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 704.0
+   "x": 756.0,
+   "y": 872.0
   },
   "llm-agent-py": {
    "h": 60,
@@ -32687,7 +33027,7 @@
     "language": "css",
     "summary": "Text under 11px on screen is hidden",
     "summary_by": "parser",
-    "summary_hash": "f0c2bf24f3e1"
+    "summary_hash": "da0419649b62"
    },
    "name": "lod.css",
    "parent": "frontend-whiteboard",
@@ -32697,8 +33037,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 704.0
+   "x": 940.0,
+   "y": 872.0
   },
   "lod-js": {
    "h": 60,
@@ -32709,7 +33049,7 @@
     "language": "javascript",
     "summary": "What a piece of text measures on screen is its font size times the zoom.",
     "summary_by": "parser",
-    "summary_hash": "f9371f0ea5bd"
+    "summary_hash": "6537b813b685"
    },
    "name": "lod.js",
    "parent": "frontend-whiteboard",
@@ -32719,8 +33059,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 788.0
+   "x": 1124.0,
+   "y": 872.0
   },
   "lod-test-js": {
    "h": 60,
@@ -32741,8 +33081,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 216.0
+   "x": 20.0,
+   "y": 300.0
   },
   "login-code-html": {
    "h": 60,
@@ -32992,7 +33332,7 @@
     "language": "javascript",
     "summary": "Turns markdown text from an AI reply into safe HTML",
     "summary_by": "parser",
-    "summary_hash": "31a3fec968d0"
+    "summary_hash": "26c76dc77842"
    },
    "name": "markdown.js",
    "parent": "frontend-whiteboard",
@@ -33002,8 +33342,30 @@
    "style": {},
    "symbol": null,
    "w": 160,
+   "x": 1308.0,
+   "y": 872.0
+  },
+  "markdown-test-js": {
+   "h": 60,
+   "id": "markdown-test-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests for code inside a list item stays one block with its own text",
+    "summary_by": "parser",
+    "summary_hash": "fdd2868ac815"
+   },
+   "name": "markdown.test.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/markdown.test.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
    "x": 204.0,
-   "y": 788.0
+   "y": 300.0
   },
   "matching-py": {
    "h": 60,
@@ -33080,7 +33442,7 @@
     "language": "javascript",
     "summary": "The agent memory in 3D with three.js (frontend/whiteboard/vendor/three, MIT): planes stacked like floors",
     "summary_by": "parser",
-    "summary_hash": "a68d9a968ade"
+    "summary_hash": "b271c794534a"
    },
    "name": "memory-3d.js",
    "parent": "frontend-whiteboard",
@@ -33090,8 +33452,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 788.0
+   "x": 1492.0,
+   "y": 872.0
   },
   "memory-board-css": {
    "h": 60,
@@ -33102,7 +33464,7 @@
     "language": "css",
     "summary": "The config whiteboard (memory-board.js): the agents' memory as contexts on planes.",
     "summary_by": "parser",
-    "summary_hash": "a8c64b5382f0"
+    "summary_hash": "18aa2f70d5c4"
    },
    "name": "memory-board.css",
    "parent": "frontend-whiteboard",
@@ -33112,8 +33474,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 788.0
+   "x": 20.0,
+   "y": 956.0
   },
   "memory-board-js": {
    "h": 60,
@@ -33124,7 +33486,7 @@
     "language": "javascript",
     "summary": "The config whiteboard: the agents' memory as contexts (squares) on planes, in 2D",
     "summary_by": "parser",
-    "summary_hash": "1e69051e4f96"
+    "summary_hash": "671b4c9674f7"
    },
    "name": "memory-board.js",
    "parent": "frontend-whiteboard",
@@ -33134,8 +33496,30 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 788.0
+   "x": 204.0,
+   "y": 956.0
+  },
+  "memory-merge-test-js": {
+   "h": 60,
+   "id": "memory-merge-test-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests for two edits of one .plc text end up in one",
+    "summary_by": "parser",
+    "summary_hash": "4412e3d6ce56"
+   },
+   "name": "memory-merge.test.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/memory-merge.test.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 388.0,
+   "y": 300.0
   },
   "mermaid-py": {
    "h": 60,
@@ -33217,7 +33601,7 @@
    "style": {},
    "symbol": null,
    "w": 3424.0,
-   "x": 1972.0,
+   "x": 1976.0,
    "y": 3188.0
   },
   "ml-evaluation": {
@@ -33599,8 +33983,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 788.0
+   "x": 388.0,
+   "y": 956.0
   },
   "naming-test-js": {
    "h": 60,
@@ -33622,7 +34006,7 @@
    "symbol": null,
    "w": 160,
    "x": 572.0,
-   "y": 216.0
+   "y": 300.0
   },
   "native-scan-py": {
    "h": 60,
@@ -33699,7 +34083,7 @@
     "language": "javascript",
     "summary": "Only blocks with meta.nested.more do anything.",
     "summary_by": "parser",
-    "summary_hash": "2b93c11dbb69"
+    "summary_hash": "93de061ebc57"
    },
    "name": "nested-view.js",
    "parent": "frontend-whiteboard",
@@ -33709,8 +34093,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 788.0
+   "x": 572.0,
+   "y": 956.0
   },
   "nested-view-test-js": {
    "h": 60,
@@ -33732,7 +34116,7 @@
    "symbol": null,
    "w": 160,
    "x": 20.0,
-   "y": 300.0
+   "y": 384.0
   },
   "next-css": {
    "h": 60,
@@ -33809,7 +34193,7 @@
     "language": "css",
     "summary": "A side panel showing what a block or endpoint does",
     "summary_by": "parser",
-    "summary_hash": "67a74484bcbb"
+    "summary_hash": "f24ea78f4f24"
    },
    "name": "open-view.css",
    "parent": "frontend-whiteboard",
@@ -33819,8 +34203,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 788.0
+   "x": 756.0,
+   "y": 956.0
   },
   "open-view-js": {
    "h": 60,
@@ -33831,7 +34215,7 @@
     "language": "javascript",
     "summary": "The open panel (click a block or an API) and the API diagram overlay",
     "summary_by": "parser",
-    "summary_hash": "1be6742d3a94"
+    "summary_hash": "b8acd0bea59e"
    },
    "name": "open-view.js",
    "parent": "frontend-whiteboard",
@@ -33841,8 +34225,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 872.0
+   "x": 940.0,
+   "y": 956.0
   },
   "orbitcontrols-js": {
    "h": 60,
@@ -34083,8 +34467,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 872.0
+   "x": 1124.0,
+   "y": 956.0
   },
   "overlays-js": {
    "h": 60,
@@ -34095,7 +34479,7 @@
     "language": "javascript",
     "summary": "Overlay marks on cards, tiles and the frame, faded cards outside a focused overlay",
     "summary_by": "parser",
-    "summary_hash": "21dc26dea063"
+    "summary_hash": "077177d6c681"
    },
    "name": "overlays.js",
    "parent": "frontend-whiteboard",
@@ -34105,8 +34489,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 872.0
+   "x": 1308.0,
+   "y": 956.0
   },
   "overlays-py": {
    "h": 60,
@@ -34650,7 +35034,7 @@
    "style": {},
    "symbol": null,
    "w": 504.0,
-   "x": 5420.0,
+   "x": 5424.0,
    "y": 3188.0
   },
   "pizza-detector-backend": {
@@ -34779,7 +35163,7 @@
     "language": "python",
     "summary": "Plo, the whiteboard language: what a .plo file holds and what Atlas writes.",
     "summary_by": "parser",
-    "summary_hash": "28b40328ca32"
+    "summary_hash": "a2274d7a02e0"
    },
    "name": "plo.py",
    "parent": "backend-whiteboard",
@@ -34801,7 +35185,7 @@
     "language": "css",
     "summary": "Plovane theme: warm paper and gold, matching the logo.",
     "summary_by": "parser",
-    "summary_hash": "dfb028bb01e1"
+    "summary_hash": "17cc5c39538c"
    },
    "name": "plovane-theme.css",
    "parent": "frontend-whiteboard",
@@ -34811,8 +35195,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 872.0
+   "x": 1492.0,
+   "y": 956.0
   },
   "prefer-whiteboard-py": {
    "h": 60,
@@ -34977,7 +35361,7 @@
     "language": "python",
     "summary": "Project structure: real folders and files, and the blocks that stand for them.",
     "summary_by": "parser",
-    "summary_hash": "e292594852fa"
+    "summary_hash": "b2785b0fb189"
    },
    "name": "project.py",
    "parent": "backend-whiteboard-ops",
@@ -35075,7 +35459,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 7000.0,
+   "x": 7004.0,
    "y": 3188.0
   },
   "query-py": {
@@ -35207,8 +35591,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 872.0
+   "x": 20.0,
+   "y": 1040.0
   },
   "readable-js": {
    "h": 60,
@@ -35229,8 +35613,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 872.0
+   "x": 204.0,
+   "y": 1040.0
   },
   "readable-py": {
    "h": 60,
@@ -35329,7 +35713,7 @@
     "language": "python",
     "summary": "Safe code changes: symbols, real references, and imports that follow a move.",
     "summary_by": "parser",
-    "summary_hash": "0b99a815fd62"
+    "summary_hash": "3d7fdd175910"
    },
    "name": "refactor.py",
    "parent": "backend-whiteboard",
@@ -35635,9 +36019,9 @@
    "layer": 3,
    "meta": {
     "language": "python",
-    "summary": "Find an app's API routes in its code, and the code that calls them, so API\u2026",
+    "summary": "Find an app's API routes in its code, and the code that calls them",
     "summary_by": "parser",
-    "summary_hash": "e0a11a4805aa"
+    "summary_hash": "a6e7b73a964f"
    },
    "name": "routes.py",
    "parent": "backend-whiteboard-ops",
@@ -35818,7 +36202,7 @@
    "style": {},
    "symbol": null,
    "w": 600,
-   "x": 5948.0,
+   "x": 5952.0,
    "y": 3188.0
   },
   "secret-box-css": {
@@ -35830,7 +36214,7 @@
     "language": "css",
     "summary": "A small card above the prompt box: provider choice with how the agents work",
     "summary_by": "parser",
-    "summary_hash": "35c3c3561610"
+    "summary_hash": "71f6253c75d6"
    },
    "name": "secret-box.css",
    "parent": "frontend-whiteboard",
@@ -35840,8 +36224,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 872.0
+   "x": 388.0,
+   "y": 1040.0
   },
   "secret-box-js": {
    "h": 60,
@@ -35852,7 +36236,7 @@
     "language": "javascript",
     "summary": "Atlas's short line in the chat, then an app-drawn card: choose a provider",
     "summary_by": "parser",
-    "summary_hash": "4136501f9c34"
+    "summary_hash": "b078d1e1f19c"
    },
    "name": "secret-box.js",
    "parent": "frontend-whiteboard",
@@ -35862,8 +36246,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 872.0
+   "x": 572.0,
+   "y": 1040.0
   },
   "secret-box-test-js": {
    "h": 60,
@@ -35874,7 +36258,7 @@
     "language": "javascript",
     "summary": "Tests the masked key field never echoes (type password, no autocomplete/spellcheck)",
     "summary_by": "parser",
-    "summary_hash": "adb17e03abfe"
+    "summary_hash": "0bcfd6252a5c"
    },
    "name": "secret-box.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -35885,7 +36269,7 @@
    "symbol": null,
    "w": 160,
    "x": 204.0,
-   "y": 300.0
+   "y": 384.0
   },
   "secret-store-py": {
    "h": 60,
@@ -35918,7 +36302,7 @@
     "language": "css",
     "summary": "Sections at the top of a project, and arrows routed through the gaps (sections.js).",
     "summary_by": "parser",
-    "summary_hash": "be2bd135813f"
+    "summary_hash": "afd1f2d49857"
    },
    "name": "sections.css",
    "parent": "frontend-whiteboard",
@@ -35928,8 +36312,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 956.0
+   "x": 756.0,
+   "y": 1040.0
   },
   "sections-js": {
    "h": 60,
@@ -35940,7 +36324,7 @@
     "language": "javascript",
     "summary": "Sections and arrow routing for the whiteboard (whiteboard.js calls in here).",
     "summary_by": "parser",
-    "summary_hash": "6a71eda4a085"
+    "summary_hash": "907626b9379f"
    },
    "name": "sections.js",
    "parent": "frontend-whiteboard",
@@ -35950,8 +36334,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 956.0
+   "x": 940.0,
+   "y": 1040.0
   },
   "sections-routing-test-js": {
    "h": 60,
@@ -35973,7 +36357,7 @@
    "symbol": null,
    "w": 160,
    "x": 388.0,
-   "y": 300.0
+   "y": 384.0
   },
   "sections-test-js": {
    "h": 60,
@@ -35995,7 +36379,7 @@
    "symbol": null,
    "w": 160,
    "x": 572.0,
-   "y": 300.0
+   "y": 384.0
   },
   "serve-py": {
    "h": 60,
@@ -36050,7 +36434,7 @@
     "language": "python",
     "summary": "The whiteboard's local HTTP API, for the desktop app and the CLI.",
     "summary_by": "parser",
-    "summary_hash": "f66fcd9af705"
+    "summary_hash": "647e878138f7"
    },
    "name": "server.py",
    "parent": "backend-whiteboard",
@@ -36192,8 +36576,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 956.0
+   "x": 1124.0,
+   "y": 1040.0
   },
   "share-js": {
    "h": 60,
@@ -36204,7 +36588,7 @@
     "language": "javascript",
     "summary": "Polls collab/sync about once a second for a shared whiteboard; everything else is on demand.",
     "summary_by": "parser",
-    "summary_hash": "0da7239d8475"
+    "summary_hash": "bd144c97ffe2"
    },
    "name": "share.js",
    "parent": "frontend-whiteboard",
@@ -36214,8 +36598,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 956.0
+   "x": 1308.0,
+   "y": 1040.0
   },
   "share-test-js": {
    "h": 60,
@@ -36237,7 +36621,7 @@
    "symbol": null,
    "w": 160,
    "x": 20.0,
-   "y": 384.0
+   "y": 468.0
   },
   "similarity-py": {
    "h": 60,
@@ -36484,7 +36868,7 @@
     "language": "python",
     "summary": "Where the whiteboard keeps its state, and how file changes are recorded.",
     "summary_by": "parser",
-    "summary_hash": "c9368bb8cb0f"
+    "summary_hash": "c4090f564307"
    },
    "name": "store.py",
    "parent": "backend-whiteboard",
@@ -36682,7 +37066,7 @@
     "language": "css",
     "summary": "Temporary display: the Tasks area beside the board, and its corner chip.",
     "summary_by": "parser",
-    "summary_hash": "288a84d16393"
+    "summary_hash": "8a674157ff11"
    },
    "name": "tasks.css",
    "parent": "frontend-whiteboard",
@@ -36692,8 +37076,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 956.0
+   "x": 1492.0,
+   "y": 1040.0
   },
   "tasks-js": {
    "h": 60,
@@ -36702,9 +37086,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "Temporary display: long-running tasks (a GPU training run, the whiteboard AI building the board, a test\u2026",
+    "summary": "Temporary display: long-running tasks",
     "summary_by": "parser",
-    "summary_hash": "6ee7c4f0f5bc"
+    "summary_hash": "a36bbbc8a8a9"
    },
    "name": "tasks.js",
    "parent": "frontend-whiteboard",
@@ -36714,8 +37098,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 956.0
+   "x": 20.0,
+   "y": 1124.0
   },
   "tasks-py": {
    "h": 60,
@@ -37012,7 +37396,7 @@
     "language": "python",
     "summary": "Tests for bases, setups, focus",
     "summary_by": "parser",
-    "summary_hash": "157797692ef6"
+    "summary_hash": "17afec6e6be1"
    },
    "name": "test_bases.py",
    "parent": "backend-whiteboard-tests",
@@ -37056,7 +37440,7 @@
     "language": "python",
     "summary": "Tests for whiteboard files (#72): every whiteboard is a .plo file in the whiteboard language",
     "summary_by": "parser",
-    "summary_hash": "eed005af6a54"
+    "summary_hash": "388a079f11cc"
    },
    "name": "test_board_file.py",
    "parent": "backend-whiteboard-tests",
@@ -37540,7 +37924,7 @@
     "language": "python",
     "summary": "Tests the File explorer whiteboard, kept in step with disk.",
     "summary_by": "parser",
-    "summary_hash": "b0173c48e5cd"
+    "summary_hash": "1ae5f0c8dbc3"
    },
    "name": "test_explorer.py",
    "parent": "backend-whiteboard-tests",
@@ -37751,6 +38135,28 @@
    "x": 940.0,
    "y": 604.0
   },
+  "test-issue-94-browser-py": {
+   "h": 60,
+   "id": "test-issue-94-browser-py",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "python",
+    "summary": "Runs the Chrome tests for the bugs of issue #94",
+    "summary_by": "parser",
+    "summary_hash": "b2bafa11e3e4"
+   },
+   "name": "test_issue_94_browser.py",
+   "parent": "backend-whiteboard-tests",
+   "path": "backend/whiteboard/tests/test_issue_94_browser.py",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 388.0,
+   "y": 300.0
+  },
   "test-labelling-py": {
    "h": 60,
    "id": "test-labelling-py",
@@ -37792,7 +38198,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 300.0
   },
   "test-legibility-py": {
@@ -37814,7 +38220,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 300.0
   },
   "test-library-access-py": {
@@ -37902,7 +38308,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 300.0
   },
   "test-local-backend-app-py": {
@@ -37990,7 +38396,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1124.0,
    "y": 300.0
   },
   "test-logs-py": {
@@ -38012,8 +38418,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 300.0
+   "x": 20.0,
+   "y": 384.0
   },
   "test-mcp-server-py": {
    "h": 60,
@@ -38056,7 +38462,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 384.0
   },
   "test-model-service-py": {
@@ -38100,7 +38506,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 384.0
   },
   "test-native-scan-py": {
@@ -38122,7 +38528,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 384.0
   },
   "test-nested-property-py": {
@@ -38144,7 +38550,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 384.0
   },
   "test-nested-sketch-py": {
@@ -38166,7 +38572,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 384.0
   },
   "test-nested-view-js-py": {
@@ -38188,7 +38594,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1124.0,
    "y": 384.0
   },
   "test-nested-wiring-py": {
@@ -38210,8 +38616,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 384.0
+   "x": 20.0,
+   "y": 468.0
   },
   "test-outline-languages-py": {
    "h": 60,
@@ -38254,7 +38660,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 468.0
   },
   "test-overlay-match-py": {
@@ -38276,7 +38682,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 468.0
   },
   "test-overlay-propose-py": {
@@ -38298,7 +38704,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 468.0
   },
   "test-overlay-rules-py": {
@@ -38320,7 +38726,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 468.0
   },
   "test-overlays-py": {
@@ -38342,7 +38748,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 468.0
   },
   "test-own-model-py": {
@@ -38364,7 +38770,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1124.0,
    "y": 468.0
   },
   "test-plc-py": {
@@ -38386,8 +38792,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 468.0
+   "x": 20.0,
+   "y": 552.0
   },
   "test-plo-language-py": {
    "h": 60,
@@ -38408,7 +38814,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 552.0
   },
   "test-presence-py": {
@@ -38430,7 +38836,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 552.0
   },
   "test-project-bench-audit-py": {
@@ -38562,7 +38968,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 552.0
   },
   "test-ranking-py": {
@@ -38606,7 +39012,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 552.0
   },
   "test-references-py": {
@@ -38672,7 +39078,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 552.0
   },
   "test-reuse-py": {
@@ -38738,7 +39144,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1124.0,
    "y": 552.0
   },
   "test-secret-store-py": {
@@ -38760,8 +39166,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 552.0
+   "x": 20.0,
+   "y": 636.0
   },
   "test-sketch-py": {
    "h": 60,
@@ -38782,7 +39188,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 636.0
   },
   "test-sketch-tidy-py": {
@@ -38804,7 +39210,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 636.0
   },
   "test-stage3-training-py": {
@@ -38892,7 +39298,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 636.0
   },
   "test-template-ranking-py": {
@@ -38980,7 +39386,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 636.0
   },
   "test-training-py": {
@@ -39102,7 +39508,7 @@
     "language": "python",
     "summary": "Tests the whiteboard engine: parsing, transactions, undo, confirmation, batch, agent permissions and persistence.",
     "summary_by": "parser",
-    "summary_hash": "451d9b33845d"
+    "summary_hash": "4730bbe507ae"
    },
    "name": "test_whiteboard_engine.py",
    "parent": "backend-whiteboard-tests",
@@ -39112,7 +39518,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 636.0
   },
   "test-whiteboard-interfaces-py": {
@@ -39134,7 +39540,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1124.0,
    "y": 636.0
   },
   "test-whiteboard-live-py": {
@@ -39156,8 +39562,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 636.0
+   "x": 20.0,
+   "y": 720.0
   },
   "test-whiteboard-ops-py": {
    "h": 60,
@@ -39168,7 +39574,7 @@
     "language": "python",
     "summary": "Tests for every whiteboard command category against a real temporary project.",
     "summary_by": "parser",
-    "summary_hash": "dd518d252275"
+    "summary_hash": "5e36f6f5cc1e"
    },
    "name": "test_whiteboard_ops.py",
    "parent": "backend-whiteboard-tests",
@@ -39178,7 +39584,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 720.0
   },
   "test-whiteboard-outline-py": {
@@ -39200,7 +39606,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 720.0
   },
   "test-whiteboard-refactor-py": {
@@ -39210,9 +39616,9 @@
    "layer": 3,
    "meta": {
     "language": "python",
-    "summary": "The reliability fixes: renames follow real references, classes and methods appear as blocks, relative imports are\u2026",
+    "summary": "Tests the reliability fixes: renames follow real references, classes and methods appear as blocks",
     "summary_by": "parser",
-    "summary_hash": "896ba6ee28a6"
+    "summary_hash": "d65ef6622cdd"
    },
    "name": "test_whiteboard_refactor.py",
    "parent": "backend-whiteboard-tests",
@@ -39222,7 +39628,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 720.0
   },
   "test-zoom-detail-py": {
@@ -39244,7 +39650,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 756.0,
    "y": 720.0
   },
   "theme-py": {
@@ -39737,7 +40143,7 @@
     "language": "css",
     "summary": "\"Atlas asks\": the questions that assemble a setup, one at a time",
     "summary_by": "parser",
-    "summary_hash": "9a69be5266b9"
+    "summary_hash": "d561e058cf7d"
    },
    "name": "view-setup.css",
    "parent": "frontend-whiteboard",
@@ -39747,8 +40153,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 956.0
+   "x": 204.0,
+   "y": 1124.0
   },
   "view-setup-js": {
    "h": 60,
@@ -39759,7 +40165,7 @@
     "language": "javascript",
     "summary": "The \"Atlas asks\" card that assembles a setup from a few questions",
     "summary_by": "parser",
-    "summary_hash": "4bb03a544954"
+    "summary_hash": "9fd45cc1ab93"
    },
    "name": "view-setup.js",
    "parent": "frontend-whiteboard",
@@ -39769,8 +40175,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 956.0
+   "x": 388.0,
+   "y": 1124.0
   },
   "views-py": {
    "h": 60,
@@ -39794,6 +40200,28 @@
    "x": 572.0,
    "y": 636.0
   },
+  "whiteboard-bugs-browser-js": {
+   "h": 60,
+   "id": "whiteboard-bugs-browser-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests for real clicks, drags and key presses in Chrome for whiteboard bugs found",
+    "summary_by": "parser",
+    "summary_hash": "77d381e77feb"
+   },
+   "name": "whiteboard-bugs.browser.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/whiteboard-bugs.browser.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 468.0
+  },
   "whiteboard-cards-test-js": {
    "h": 60,
    "id": "whiteboard-cards-test-js",
@@ -39813,8 +40241,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 384.0
+   "x": 388.0,
+   "y": 468.0
   },
   "whiteboard-css": {
    "h": 60,
@@ -39825,7 +40253,7 @@
     "language": "css",
     "summary": "Defines whiteboard layout, themes, and responsive behavior",
     "summary_by": "parser",
-    "summary_hash": "9ead159e483e"
+    "summary_hash": "37dd2975f94b"
    },
    "name": "whiteboard.css",
    "parent": "frontend-whiteboard",
@@ -39835,8 +40263,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
-   "y": 1040.0
+   "x": 572.0,
+   "y": 1124.0
   },
   "whiteboard-helpers-py": {
    "h": 60,
@@ -39857,7 +40285,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 940.0,
    "y": 720.0
   },
   "whiteboard-js": {
@@ -39869,7 +40297,7 @@
     "language": "javascript",
     "summary": "Turns whiteboard actions and server project state into updated canvas, panels, and command results",
     "summary_by": "parser",
-    "summary_hash": "503b4c4c776e"
+    "summary_hash": "0d6c0464530a"
    },
    "name": "whiteboard.js",
    "parent": "frontend-whiteboard",
@@ -39879,8 +40307,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
-   "y": 1040.0
+   "x": 756.0,
+   "y": 1124.0
   },
   "whiteboard-js-2": {
    "h": 60,
@@ -39901,7 +40329,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1548.0,
+   "x": 1732.0,
    "y": 1092.0
   },
   "whiteboard-py": {
@@ -39945,8 +40373,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 384.0
+   "x": 572.0,
+   "y": 468.0
   },
   "widgets-css": {
    "h": 60,
@@ -39967,8 +40395,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
-   "y": 1040.0
+   "x": 940.0,
+   "y": 1124.0
   },
   "widgets-js": {
    "h": 60,
@@ -39979,7 +40407,7 @@
     "language": "javascript",
     "summary": "Widgets on block cards",
     "summary_by": "parser",
-    "summary_hash": "1223787ec0b8"
+    "summary_hash": "9aa77093fabe"
    },
    "name": "widgets.js",
    "parent": "frontend-whiteboard",
@@ -39989,8 +40417,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 1040.0
+   "x": 1124.0,
+   "y": 1124.0
   },
   "widgets-py": {
    "h": 60,
@@ -40023,7 +40451,7 @@
     "language": "css",
     "summary": "Workbench: Explorer in the Files tab, and a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "ebcf45b0a06d"
+    "summary_hash": "70d48d97b538"
    },
    "name": "workbench.css",
    "parent": "frontend-whiteboard",
@@ -40033,8 +40461,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
-   "y": 1040.0
+   "x": 1308.0,
+   "y": 1124.0
   },
   "workbench-js": {
    "h": 60,
@@ -40045,7 +40473,7 @@
     "language": "javascript",
     "summary": "Workbench: a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "bea6c7cef39f"
+    "summary_hash": "4a86bafcd082"
    },
    "name": "workbench.js",
    "parent": "frontend-whiteboard",
@@ -40055,8 +40483,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 1040.0
+   "x": 1492.0,
+   "y": 1124.0
   },
   "worker": {
    "h": 140,
@@ -40072,7 +40500,7 @@
    "style": {},
    "symbol": null,
    "w": 220,
-   "x": 6572.0,
+   "x": 6576.0,
    "y": 3188.0
   },
   "worker-ts": {
@@ -40116,8 +40544,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 1040.0
+   "x": 20.0,
+   "y": 1208.0
   },
   "zoom-blend-test-js": {
    "h": 60,
@@ -40138,8 +40566,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 384.0
+   "x": 20.0,
+   "y": 552.0
   },
   "zz-harness-html": {
    "h": 60,
@@ -40704,6 +41132,30 @@
    "request": null,
    "response": null,
    "service": "fake-auth-service-py",
+   "status": "built"
+  },
+  "issue-94-browser-js:GET /orders": {
+   "handler": "frontend/whiteboard/tests/issue-94.browser.js",
+   "id": "issue-94-browser-js:GET /orders",
+   "last_test": null,
+   "method": "GET",
+   "mock": null,
+   "path": "/orders",
+   "request": null,
+   "response": null,
+   "service": "issue-94-browser-js",
+   "status": "built"
+  },
+  "issue-94-browser-js:POST /orders": {
+   "handler": "frontend/whiteboard/tests/issue-94.browser.js",
+   "id": "issue-94-browser-js:POST /orders",
+   "last_test": null,
+   "method": "POST",
+   "mock": null,
+   "path": "/orders",
+   "request": null,
+   "response": null,
+   "service": "issue-94-browser-js",
    "status": "built"
   },
   "main-py-5:GET /track/{order_id}": {
@@ -41856,7 +42308,7 @@
  "views": {
   "user": {
    "appearance": {
-    "accent": "#25845F",
+    "accent": "#7357E8",
     "mode": "dark"
    },
    "base_role": "developer",

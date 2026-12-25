@@ -578,6 +578,7 @@ body[data-theme="plovane"] .chat-agent .md-code { --mc-bg:var(--pv-card); --mc-l
 body.dock-auto .workspace { height:calc(100vh - var(--topbar-h, 58px) - var(--dock-slim)); }
 body.dock-auto .prompt-dock { z-index:45; margin-top:calc(var(--dock-slim) - var(--prompt-height)); transition:margin-top .16s ease, height .16s ease; }
 body.dock-auto .prompt-dock.has-chat { margin-top:calc(var(--dock-slim) - var(--prompt-height) - var(--chat-h)); }
+body:is(.dc-resizing, .dock-resizing) .prompt-dock { transition:none; } /* the edge stays under the mouse */
 body.dock-auto:not(.dock-slim) .prompt-dock { box-shadow:0 -10px 30px #20242c14; }
 body.dock-slim .prompt-dock,
 body.dock-slim .prompt-dock.has-chat { height:var(--dock-slim); margin-top:0; padding-top:5px; padding-bottom:5px; overflow:hidden; }
@@ -589,7 +590,7 @@ body.dock-slim .prompt-dock .bottom-resize,
 body.dock-slim .prompt-dock .corner-resize,
 body.dock-slim .prompt-dock .autocomplete { display:none; }
 body.dock-slim .prompt-box { height:36px; padding:4px 6px 4px 10px; align-items:center; box-shadow:none; }
-body.dock-slim .prompt-box textarea { height:20px !important; line-height:20px; overflow:hidden; white-space:nowrap; }
+body.dock-slim .prompt-box textarea { height:20px !important; min-height:0; line-height:20px; overflow:hidden; white-space:nowrap; }
 body.dock-slim .prompt-box .attach-btn,
 body.dock-slim .prompt-box .send-btn { margin-top:0; }
 body.dock-slim .prompt-box .send-btn { height:27px; width:27px; font-size:15px; }
