@@ -430,6 +430,31 @@ def clean(records: list[dict[str, Any]], max_length: int = MAX_LENGTH,
     return kept, dropped, stats
 
 
+# Input: kept (list[dict[str, Any]]), dropped (list[dict[str, Any]]), stats (dict[str, Any])
+# Output: tuple[list[dict[str, Any]], list[dict[str, Any]]]
+# Processing: Keep one diagram per repository and split (the most grounded, then the one with the most arrows), since a repository's prompt is the same for each of its diagrams and several answers to one prompt teach and score nothing.
+# Changed by: Claude Code
+# Date: 2026-12-26
+def one_per_repo(kept: list[dict[str, Any]], dropped: list[dict[str, Any]],
+                 stats: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    best: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in kept:
+        key = (r["split"], r["repo"])
+        rank = (r.get("grounded") or 0, r["target"].count("->"), -len(r["target"]))
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, r)
+    chosen = {id(v[1]) for v in best.values()}
+    stay = [r for r in kept if id(r) in chosen]
+    for r in kept:
+        if id(r) not in chosen:
+            r["drop_reasons"] = ["same_repo_other_view"]
+            stats["drop_reason"][f'{r["split"]}:same_repo_other_view'] += 1
+            stats["kept"][r["split"]] -= 1
+            stats["dropped"][r["split"]] += 1
+            dropped.append(r)
+    return stay, dropped
+
+
 # Input: kept (list[dict[str, Any]]), dropped (list[dict[str, Any]]), stats (dict[str, Any]), out (Path)
 # Output: dict[str, Any]
 # Processing: Write the kept, dropped and chat files per split and report.json into out; returns the report.
@@ -458,17 +483,21 @@ def write(kept: list[dict[str, Any]], dropped: list[dict[str, Any]], stats: dict
 
 # Input: argv (list[str] | None)
 # Output: dict[str, Any]
-# Processing: Command line: clean an examples file into --out and print the per-split summary.
+# Processing: Command line: clean an examples file into --out (one diagram per repository unless --all-views) and print the per-split summary.
 # Changed by: Claude Code
-# Date: 2026-12-25
+# Date: 2026-12-26
 def main(argv: list[str] | None = None) -> dict[str, Any]:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--input", type=Path, default=EXAMPLES)
     parser.add_argument("--split", choices=("train", "eval"), help="split for rows that do not carry one (chat files)")
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--max-length", type=int, default=MAX_LENGTH)
+    parser.add_argument("--all-views", action="store_true",
+                        help="keep every diagram of a repository (default: one per repository and split)")
     args = parser.parse_args(argv)
     kept, dropped, stats = clean(load(args.input, args.split), args.max_length)
+    if not args.all_views:
+        kept, dropped = one_per_repo(kept, dropped, stats)
     report = write(kept, dropped, stats, args.out)
     print(json.dumps({k: report[k] for k in ("splits", "kept", "dropped", "drop_reason")}, indent=1))
     return report

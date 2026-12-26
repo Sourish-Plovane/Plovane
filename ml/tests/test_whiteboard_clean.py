@@ -215,3 +215,22 @@ def test_chat_tokens() -> None:
             {"role": "assistant", "content": "c" * 40}]
     total, prompt = clean.chat_tokens(msgs, count)
     assert prompt > 20 and total == prompt + count("c" * 40 + "<|im_end|>\n")
+
+
+# Input: none
+# Output: None
+# Processing: One diagram is kept per repository and split, the most grounded; the others are dropped with a reason and counted.
+# Changed by: Claude Code
+# Date: 2026-12-26
+def test_one_per_repo() -> None:
+    from collections import Counter
+
+    rows = [{"repo": "a/x", "split": "train", "grounded": 0.6, "target": '"A" -> "B"'},
+            {"repo": "a/x", "split": "train", "grounded": 0.9, "target": '"A" -> "B"'},
+            {"repo": "a/x", "split": "eval", "grounded": 0.5, "target": ""},
+            {"repo": "b/y", "split": "train", "grounded": 0.4, "target": ""}]
+    stats = {"drop_reason": Counter(), "kept": Counter(train=3, eval=1), "dropped": Counter()}
+    kept, dropped = clean.one_per_repo(rows, [], stats)
+    assert [r["grounded"] for r in kept] == [0.9, 0.5, 0.4]
+    assert dropped == [rows[0]] and dropped[0]["drop_reasons"] == ["same_repo_other_view"]
+    assert stats["kept"]["train"] == 2 and stats["dropped"]["train"] == 1
