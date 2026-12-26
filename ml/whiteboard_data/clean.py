@@ -48,7 +48,7 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "ml" / "data" / "whiteboard_examples.jsonl"
-OUT = Path("/private/tmp/claude-502/s/590046611490/scratchpad/diagram_work/clean")
+OUT = ROOT / "ml" / "data" / "whiteboard_clean"
 MAX_LENGTH = 5120  # train_whiteboard_lora.py / prefer_whiteboard.py --max-length
 DPO_PROMPT = MAX_LENGTH - 800  # prefer_whiteboard.py max_prompt_length
 MAX_LABEL = 40
@@ -483,7 +483,7 @@ def write(kept: list[dict[str, Any]], dropped: list[dict[str, Any]], stats: dict
 
 # Input: argv (list[str] | None)
 # Output: dict[str, Any]
-# Processing: Command line: clean an examples file into --out (one diagram per repository unless --all-views) and print the per-split summary.
+# Processing: Command line: clean an examples file into --out (one diagram per repository unless --all-views; prompts from --prompts when given) and print the per-split summary.
 # Changed by: Claude Code
 # Date: 2026-12-26
 def main(argv: list[str] | None = None) -> dict[str, Any]:
@@ -492,12 +492,25 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     parser.add_argument("--split", choices=("train", "eval"), help="split for rows that do not carry one (chat files)")
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--max-length", type=int, default=MAX_LENGTH)
+    parser.add_argument("--prompts", type=Path,
+                        help="folder with prepare.py's whiteboard_sft_{train,eval}.jsonl: their prompts (code links "
+                             "included) replace the plain ones in the kept rows")
     parser.add_argument("--all-views", action="store_true",
                         help="keep every diagram of a repository (default: one per repository and split)")
     args = parser.parse_args(argv)
     kept, dropped, stats = clean(load(args.input, args.split), args.max_length)
     if not args.all_views:
         kept, dropped = one_per_repo(kept, dropped, stats)
+    if args.prompts:
+        prompts = {}
+        for split in ("train", "eval"):
+            path = args.prompts / f"whiteboard_sft_{split}.jsonl"
+            for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+                row = json.loads(line)
+                prompts[(row["repo"], row.get("diagram"))] = row["messages"][1]["content"]
+        for r in kept:
+            if (r["repo"], r.get("diagram")) in prompts:
+                r["messages"][1]["content"] = prompts[(r["repo"], r.get("diagram"))]
     report = write(kept, dropped, stats, args.out)
     print(json.dumps({k: report[k] for k in ("splits", "kept", "dropped", "drop_reason")}, indent=1))
     return report

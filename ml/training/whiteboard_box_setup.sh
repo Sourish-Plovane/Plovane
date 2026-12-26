@@ -12,6 +12,7 @@
 #   WB_MODE      "prefer": preference training (prefer_whiteboard.py) from the adapter at WB_ADAPTER_URL
 #                "full": fine-tune (WB_FLAGS), then draw versions with vLLM and preference-train
 #                (WB_PREFER_FLAGS) on the same box: one model download, one rental
+#   WB_CLEAN     1 (default): code links + cleaner (one diagram per repository); 0: plain prepare as before
 #   WB_PREFER_FLAGS  flags for prefer_whiteboard.py and sample_whiteboard_vllm.py (WB_MODE=full;
 #                in WB_MODE=prefer, WB_FLAGS is used as before)
 
@@ -35,7 +36,18 @@ echo
 echo "== data =="
 export PYTHONPATH="$PWD"
 python3 -m ml.whiteboard_data.harvest --from-manifest
-python3 -m ml.whiteboard_data.prepare
+if [ "${WB_CLEAN:-1}" = 1 ]; then
+  # Code links from the committed precomputed file (no checkouts), then the cleaner: one diagram per repository,
+  # leaks, duplicates and unusable diagrams dropped; its chat files replace the plain ones.
+  python3 -m ml.whiteboard_data.prepare --code-edges --links ml/whiteboard_data/code_links.json \
+    --clones /root/wb_clones --out /root/wb_prep
+  python3 -m ml.whiteboard_data.clean --prompts /root/wb_prep --out /root/wb_clean
+  cp /root/wb_clean/sft_train.jsonl ml/data/whiteboard_sft_train.jsonl
+  cp /root/wb_clean/sft_eval.jsonl ml/data/whiteboard_sft_eval.jsonl
+  wc -l ml/data/whiteboard_sft_train.jsonl ml/data/whiteboard_sft_eval.jsonl
+else
+  python3 -m ml.whiteboard_data.prepare
+fi
 
 echo
 echo "== train (or score a trained adapter) =="

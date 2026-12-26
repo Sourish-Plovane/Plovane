@@ -85,14 +85,17 @@ def answer_for(example: dict[str, Any]) -> str:
 
 # Input: argv (list[str] | None)
 # Output: dict[str, int]
-# Processing: Write the train and eval chat files from the harvested examples (with code links in every prompt when asked); returns how many of each.
+# Processing: Write the train and eval chat files from the harvested examples (with code links in every prompt when asked, read from --links where precomputed); returns how many of each.
 # Changed by: Claude Code
-# Date: 2026-12-25
+# Date: 2026-12-26
 def main(argv: list[str] | None = None) -> dict[str, int]:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--code-edges", action="store_true", help="add the code links summary to every prompt")
     parser.add_argument("--clones", type=Path, help="folder for the projects' checkouts (needed with --code-edges)")
     parser.add_argument("--out", type=Path, help="write whiteboard_sft_{train,eval}.jsonl here instead of ml/data")
+    parser.add_argument("--links", type=Path,
+                        help="precomputed code links (repo@commit -> summary, e.g. ml/whiteboard_data/code_links.json): "
+                             "projects found there are not checked out")
     args = parser.parse_args(argv or [])
     if args.code_edges and not args.clones:
         parser.error("--code-edges needs --clones")
@@ -103,6 +106,8 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
     if args.code_edges:
         args.clones.mkdir(parents=True, exist_ok=True)
         cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+        if args.links:
+            cache = {**json.loads(args.links.read_text(encoding="utf-8")), **cache}
     train_path.parent.mkdir(parents=True, exist_ok=True)
     counts = {"train": 0, "eval": 0}
     with train_path.open("w", encoding="utf-8") as train, eval_path.open("w", encoding="utf-8") as held:

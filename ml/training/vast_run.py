@@ -59,7 +59,8 @@ from pathlib import Path
 API = "https://console.vast.ai/api/v0"
 REPO_PATH = "github.com/Sourish-Plovane/Plovane.git"
 REPO_SLUG = "Sourish-Plovane/Plovane"
-BRANCH = "Sourish"
+BRANCH = os.environ.get("PLOVANE_GPU_BRANCH", "Sourish")
+"""The branch the box clones (and tags releases on); PLOVANE_GPU_BRANCH runs another branch's code."""
 ADAPTER_ASSET = "whiteboard_lora_adapter.tar.gz.enc"
 """The trained adapter's release asset: encrypted, because the repository's releases are public."""
 KEY_FILE = Path(os.path.expanduser("~")) / ".config" / "plovane" / "model_key"
