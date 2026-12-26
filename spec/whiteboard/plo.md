@@ -104,7 +104,7 @@ Three bases are built in. A file can replace one by using the same id.
 
 `check NAME` puts a built-in check on the board. Boards start with no checks.
 `check cyber_security` brings in every check in that group. The built-in checks
-are listed in the whiteboard's Overlays menu.
+are shown in the whiteboard's overlay bar.
 
 An `overlay` colours blocks and arrows by rules:
 

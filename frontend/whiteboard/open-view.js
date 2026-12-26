@@ -290,15 +290,15 @@ Date: 2026-12-24
   }
 
   /**
-   * Input: none
+   * Input: changed (boolean): only when what it says has changed
    * Output: void
-   * Processing: Fill the open block's panel again, keeping where it was scrolled to.
+   * Processing: Fill the open panel again, keeping where it was scrolled to. One that would say the same is left alone, with the text selected in it.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
-  function renderAgain() {
-    const top = $('.op-body', panel)?.scrollTop || 0
-    render(st.open)
+  function renderAgain(changed = false) {
+    const top = $('.op-body', panel)?.scrollTop || 0, was = changed ? st.html : null
+    st.open.startsWith('ep:') ? renderEndpoint(st.open.slice(3), was) : render(st.open, 0, was)
     const body = $('.op-body', panel)
     if (body) body.scrollTop = top
   }
@@ -355,14 +355,14 @@ Date: 2026-12-24
   }
 
   /**
-   * Input: id (block id), line (number to jump to, or 0)
+   * Input: id (block id), line (number to jump to, or 0), was (string | null: what the panel shows now, to leave it alone when that is the same)
    * Output: none
    * Processing: Fill the panel: what the block does, what it uses and what uses it (a folder counts everything inside it),
    *   the endpoints it serves or calls, its risky lines and tests, and for a file the code with plain English under each line.
    * Changed by: Claude Code
-   * Date: 2026-11-23
+   * Date: 2026-12-25
    */
-  function render(id, line = 0) {
+  function render(id, line = 0, was = null) {
     const all = blocks(), b = all[id]; if (!b) return hide()
     const isFile = b.kind === 'file' && b.path, isFolder = b.kind === 'folder' || b.kind === 'group'
     const mine = x => isFolder ? inside(x, id) : x === id
@@ -385,7 +385,7 @@ Date: 2026-12-24
     const kind = isFile ? (b.meta?.language || 'file') : (KIND_NAME[b.kind] || b.kind)
     // "Read code" (code-view.js opens anything marked data-code-read): a file from its top, a function card at its line.
     const readPath = isFolder ? '' : (b.path || b.meta?.file || ''), readLine = isFile ? 0 : (b.meta?.lines?.[0] || b.meta?.line || b.line || 0)
-    panel.innerHTML = `
+    const html = `
       <div class="op-head"><span class="op-icon">${icon(b)}</span><div><h3>${esc(b.name)}</h3><div class="op-path">${esc(b.path || kind)}</div></div>
         <div class="op-actions">${readPath ? `<button data-code-read="${esc(readPath)}"${readLine ? ` data-code-line="${readLine}"` : ''} title="Read the code, with imports folded and long functions in labelled blocks">&lt;/&gt; Read code</button>` : ''}<button data-op-zoom="${esc(id)}" title="Zoom the board into this block">⤢ Zoom in</button><button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
@@ -402,24 +402,26 @@ Date: 2026-12-24
         ${test?.own ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge ${test.status === 'tested' ? 'ok' : ''}">${test.status === 'tested' ? '✓ Tested' : 'No tests'}</span></div>` : isFolder && untested ? `<div class="op-sec"><h4>Tests</h4><span class="op-badge">${plural(untested, 'file')} with no tests</span></div>` : ''}
         ${isFile ? `<div class="op-sec"><h4>What each line does <button class="op-trace-btn" data-op-trace title="Run a pytest file under coverage and mark the lines that didn't run">${st.traceRunning ? 'Tracing…' : (traceFor(b.path) ? '↻ Re-run trace' : '▶ Trace with…')}</button></h4>${traceSummary(b)}<ol class="op-reader" id="op-reader"><li><span class="en">Loading…</span></li></ol></div>` : ''}
       </div>`
+    if (html === was) return
+    panel.innerHTML = st.html = html
     if (isFile) { loadAbout(b); loadLines(b, line) }
   }
 
   /**
-   * Input: eid (endpoint id, such as "POST /charge")
+   * Input: eid (endpoint id, such as "POST /charge"), was (string | null: as in render)
    * Output: none
    * Processing: Fill the panel for one of your endpoints: its status, the code that serves it, the code that calls it,
    *   and its request, response and last test when known.
    * Changed by: Claude Code
    * Date: 2026-11-23
    */
-  function renderEndpoint(eid) {
+  function renderEndpoint(eid, was = null) {
     const e = endpoints()[eid]; if (!e) return hide()
     const [method, path] = splitEndpoint(eid)
     const handler = handlerOf(e)
     const callers = arrows().filter(a => a.endpoint === eid).map(a => a.from)
     const json = v => `<pre class="op-json">${esc(JSON.stringify(v, null, 2))}</pre>`
-    panel.innerHTML = `
+    const html = `
       <div class="op-head"><span class="op-icon"><span class="kind-icon">🔌</span></span><div><h3>${esc(method)} ${esc(path)}</h3><div class="op-path">Endpoint · ${esc(e.status || 'unknown')}</div></div>
         <div class="op-actions">${handler ? `<button data-op-zoom="${esc(handler)}" title="Zoom the board into the code that serves it">⤢ Zoom in</button>` : ''}<button data-op-close aria-label="Close" title="Close (Esc)">✕</button></div></div>
       <div class="op-body">
@@ -431,6 +433,7 @@ Date: 2026-12-24
         ${e.response ? `<div class="op-sec"><h4>Response</h4>${json(e.response)}</div>` : ''}
         ${e.last_test ? `<div class="op-sec"><h4>Last check</h4>${json(e.last_test)}</div>` : ''}
       </div>`
+    if (html !== was) panel.innerHTML = st.html = html
   }
   function openEndpoint(eid) { if (!endpoints()[eid]) return; st.open = `ep:${eid}`; renderEndpoint(eid); show() }
 
@@ -715,8 +718,9 @@ Date: 2026-12-24
   }, 120)
 
   // Keep the diagram and an open panel in step with the board as it changes. A panel under the mouse is not redrawn
-  // until the mouse leaves it; the panel of a block that is gone closes at once, since none of its buttons work.
+  // until the mouse leaves it, nor one with selected text until that is let go of; the panel of a block that is gone closes at once, since none of its buttons work.
   let late = false
+  const selecting = () => { const s = getSelection(); return !s.isCollapsed && panel.contains(s.anchorNode) }
   setInterval(() => {
     const seq = wb.board?.seq
     if (seq === st.seq && !late) return
@@ -726,8 +730,8 @@ Date: 2026-12-24
     if (!st.open) return
     const endpoint = st.open.startsWith('ep:'), b = blocks()[st.open]
     if (!endpoint && (!b || (b.status === 'missing' && ['file', 'folder'].includes(b.kind)))) return hide()
-    if (panel.matches(':hover')) { late = true; return }
-    endpoint ? renderEndpoint(st.open.slice(3)) : render(st.open)
+    if (panel.matches(':hover') || selecting()) { late = true; return }
+    renderAgain(true)
   }, 1500)
   // An undo or redo, and a change made outside, do not list their files. Another program's edit raises no event at all when
   // nothing on the board changes, so the open file is looked at too. A folder is scanned again when it is next opened: on

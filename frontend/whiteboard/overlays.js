@@ -14,7 +14,7 @@ Date: 2026-11-25
   const COLORS = { red: '#d93025', orange: '#e37400', blue: '#1a73e8', green: '#188038', purple: '#9334e6', gray: '#5f6368' }
   const MAX_BADGES = 3
 
-  // One short name per built-in overlay, used wherever it is named: the bar, the Overlays list, tooltips and messages.
+  // One short name per built-in overlay, used wherever it is named: the bar, tooltips and messages.
   // The bar shows them in this order.
   const NAMES = {
     code_vulnerabilities: 'Vulnerabilities', leaked_secrets: 'Leaked secrets', unauthenticated_endpoints: 'No login check',

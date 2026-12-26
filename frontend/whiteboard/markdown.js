@@ -104,20 +104,25 @@ Date: 2026-12-25
       return l.slice(i)
     })
   }
+  /**
+   * Input: lines (string[]: a list, from its first item)
+   * Output: string (HTML)
+   * Processing: Draw a list: its items, with their check boxes, nested lists and code.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   function list(lines) {
     const first = lines[0].match(ITEM)
     const base = indentOf(lines[0])
     const ordered = /\d/.test(first[2])
-    const items = []
-    let fence = ''
-    for (const line of lines) {
-      const m = !fence && line.match(ITEM)
+    const items = [], inCode = codeReader(lines, base, ordered)
+    for (const [k, line] of lines.entries()) {
+      const inside = inCode(k), m = !inside && line.match(ITEM)
       if (m && indentOf(line) <= base + 1) {
         // Code that starts on the item's own line ("- ```js") is a block in the item, not its text.
         const code = FENCE.test(m[3])
         items.push(code ? { text: '', rest: [' '.repeat(indentOf(line) + line.trimStart().length - m[3].length) + m[3]] } : { text: m[3], rest: [] })
-      } else if (items.length && (fence || line.trim())) items[items.length - 1].rest.push(line)
-      fence = fenceAfter(line, fence)
+      } else if (items.length && (inside || line.trim())) items[items.length - 1].rest.push(line)
     }
     const html = items.map(item => {
       let text = item.text, box = ''
@@ -161,23 +166,79 @@ Date: 2026-12-25
    */
   function fenceAfter(line, open) {
     if (open) return closesFence(line, open) ? '' : open
-    const item = line.match(ITEM), start = (item ? item[3] : line).match(FENCE)
+    const start = fenceOf(line)
     return start ? start[1] : ''
+  }
+  const fenceOf = line => { const item = line.match(ITEM); return (item ? item[3] : line).match(FENCE) }
+
+  /**
+   * Input: lines (string[]), base (number: the indentation of the list), ordered (boolean: a numbered list)
+   * Output: function (k: number) => boolean, for one line after the other: whether line k is inside code; its number()
+   *   is that of the last item
+   * Processing: Code an AI forgot to close ends at the list's next item, so the later steps stay steps. It was forgotten
+   *   when no fence closes it, or when one does only after the next item, and that item has the next number or opens
+   *   code of its own.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function codeReader(lines, base, ordered) {
+    const itemAt = l => { const m = l.match(ITEM); return m && indentOf(l) <= base + 1 && /\d/.test(m[2]) === ordered ? m : null }
+    let fence = '', open = false, number = 0
+    const forgotten = k => {
+      let item = false, sure = false
+      for (let i = k + 1; i < lines.length; i++) {
+        if (closesFence(lines[i], fence)) return sure
+        const next = itemAt(lines[i])
+        if (next && !item) { item = true; sure = ordered && parseInt(next[2], 10) === number + 1 }
+        if (item && fenceOf(lines[i])?.[2]) sure = true
+      }
+      return true
+    }
+    const reader = k => {
+      const item = itemAt(lines[k])
+      if (fence && open && item) fence = ''
+      const inside = !!fence
+      if (item && !inside) number = parseInt(item[2], 10)
+      fence = fenceAfter(lines[k], fence)
+      if (fence && !inside) open = forgotten(k)
+      return inside
+    }
+    return Object.assign(reader, { number: () => number })
+  }
+
+  /**
+   * Input: lines (string[]), k (number: a line that opens code at the margin, after a numbered list), mark (string: its
+   *   fence), number (number: of the list's last step)
+   * Output: number (the line of the next step, when the code was forgotten; else -1)
+   * Processing: Such code belongs to the step before it. It was forgotten when the next step comes and no fence closes the
+   *   code after it, or only one of code the next step opens itself.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function nextStep(lines, k, mark, number) {
+    let step = -1
+    for (let i = k + 1; i < lines.length; i++) {
+      if (closesFence(lines[i], mark)) return -1
+      const item = lines[i].match(ITEM)
+      if (step < 0 && item && indentOf(item[0]) < 2 && parseInt(item[2], 10) === number + 1) step = i
+      if (step >= 0 && fenceOf(lines[i])?.[2]) return step
+    }
+    return step
   }
 
   function blocks(lines) {
     const out = []
-    let i = 0
+    let i = 0, step = NaN // the number of the last step of the numbered list above
     while (i < lines.length) {
       const line = lines[i]
       if (!line.trim()) { i++; continue }
       let m
       if ((m = line.match(FENCE))) {
-        const mark = m[1], lang = m[2], body = [], margin = indentOf(line)
+        const mark = m[1], lang = m[2], body = [], margin = indentOf(line), next = step ? nextStep(lines, i, mark, step) : -1
         i++
         // An unclosed fence runs to the end, so a reply cut off mid-code still shows as code.
-        while (i < lines.length && !closesFence(lines[i], mark)) body.push(lines[i++])
-        i++
+        while (i < lines.length && i !== next && !closesFence(lines[i], mark)) body.push(lines[i++])
+        if (i !== next) i++
         while (body.length && !body[body.length - 1].trim()) body.pop()
         // Only the fence's own indentation goes: what the lines of the code share belongs to it.
         out.push(codeBlock(dedent(body, margin).join('\n'), lang))
@@ -203,11 +264,10 @@ Date: 2026-12-25
         const ordered = /\d/.test(line.match(ITEM)[2])
         // A bullet after a numbered list (or the reverse) at the same depth starts a new list.
         const otherKind = l => { const m = l.match(ITEM); return m && indentOf(l) <= base + 1 && /\d/.test(m[2]) !== ordered }
-        let fence = ''
+        const inCode = codeReader(lines, base, ordered)
         while (i < lines.length) {
-          const l = lines[i], inside = fence
-          fence = fenceAfter(l, fence)
-          if (inside) { body.push(l); i++; continue } // code stays whole, whatever its lines look like
+          const l = lines[i]
+          if (inCode(i)) { body.push(l); i++; continue } // code stays whole, whatever its lines look like
           if (!l.trim()) {
             // A blank line ends the list unless the next line carries on with it.
             const next = lines[i + 1]
@@ -218,6 +278,7 @@ Date: 2026-12-25
           if (indentOf(l) === base && !ITEM.test(l) && body.length && startsBlock(lines, i)) break
           body.push(l); i++
         }
+        step = ordered ? inCode.number() : NaN
         out.push(list(body))
         continue
       }

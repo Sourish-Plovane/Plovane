@@ -414,17 +414,18 @@
     paintTabs(); paintStatus(); paintExplorer()
   }
 
+  // Asked again while the file is on its way, it waits for the same answer.
+  const reload = () => { const t = held; return t && wb.once(`read ${t.path} again`, () => readAgain(t)) }
   /**
-   * Input: none
+   * Input: t (object: a tab)
    * Output: Promise<void>
-   * Processing: Read the file of the tab on screen again, asking first when it has unsaved text, which goes. Text typed after that, while the file is on its way, is kept.
+   * Processing: Read the file of a tab again, asking first when it has unsaved text, which goes. Text typed after that, while the file is on its way, is kept.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
-  async function reload() {
-    const t = held
+  async function readAgain(t) {
     keep()
-    if (!t || (dirty(t) && !window.confirm('Reload from disk? Your unsaved edits will be lost.'))) return
+    if (dirty(t) && !window.confirm('Reload from disk? Your unsaved edits will be lost.')) return
     const was = t.draft
     try {
       const now = (await op('code.open', { target: t.path })).result || {}
@@ -630,7 +631,10 @@
 
   // -- Editing: indentation like VS Code ----------------------------------------------------------
   input.addEventListener('beforeinput', e => {
-    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); stepHistory(e.inputType === 'historyUndo') } // the browser's or the app's Edit menu
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { // the browser's or the app's Edit menu
+      e.preventDefault()
+      if (document.activeElement === input) stepHistory(e.inputType === 'historyUndo') // Chrome also sends it from another field with nothing to undo
+    }
     else spot = [input.selectionStart, input.selectionEnd]
   })
   input.addEventListener('compositionend', () => { if (held) held.run = null })
@@ -938,10 +942,13 @@
     else if (action === 'goto') openGoto()
     else if (action === 'keys') showKeys()
   })
-  // Rows and tabs are reached with Tab; Enter or Space opens them.
+  // Rows and tabs are reached with Tab; Enter or Space opens them. On one that was clicked with the mouse, Space is for the board (hold it and drag).
+  let clicked = false
+  document.addEventListener('pointerdown', () => { clicked = true }, true)
   document.addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.wb-row, .wb-tab[tabindex]')) { e.preventDefault(); e.target.click() }
-  })
+    if (['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) clicked = false
+    if ((e.key === 'Enter' || (e.key === ' ' && !clicked)) && e.target.matches?.('.wb-row, .wb-tab[tabindex]')) { e.preventDefault(); e.target.click() }
+  }, true)
   tabStrip.addEventListener('auxclick', e => { const t = e.target.closest('[data-wb=tab]'); if (t && e.button === 1) close(t.dataset.path) })
   window.addEventListener('beforeunload', e => { if (st.tabs.some(dirty)) { e.preventDefault(); e.returnValue = '' } })
   new ResizeObserver(() => { if (st.shown) paintCode() }).observe(scroller)

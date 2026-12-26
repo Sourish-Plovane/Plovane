@@ -16,10 +16,16 @@ Date: 2026-12-25
   // The rules of backend/whiteboard/secret_store.py (a setup request, or something that looks like a key), held to
   // requests about the AI itself: only words like "my" or "a new" may stand before what is set up, and nothing that
   // makes it part of the project may follow ("add API key checks to the login route" is work, not setup).
-  const FILL = '(?:(?:my|the|this|a|an|your|our|some|new|another|other|all|of|up|to|with|plovane|coding|ai|api|claude|anthropic|openai|chatgpt|gpt|deepseek)(?:\'s)?\\s+)*';
+  const FILL = '(?:(?:my|the|this|a|an|your|our|own|some|new|old|current|two|three|first|second|next|another|other|all|of|up|to|with|plovane|coding|ai|api|claude|anthropic|openai|chatgpt|gpt|deepseek)(?:\'s)?\\s+)*';
   const ENDS = '(?=\\s*(?:$|[.,;:!?)]|(?:please|now|here|again|first|so|and|then|account)\\b|(?:for|with|using|to|from)\\s+(?:(?:my|the|this|your)\\s+)?(?:agents?|ai|atlas|plovane|me|it|project|whiteboard|board|claude|anthropic|openai|chatgpt|gpt|deepseek)\\b))';
-  const SETUP_A = new RegExp(`\\b(?:set ?up|configure|connect|hook up)\\s+${FILL}(?:agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|(?:ai )?providers?|api[ -]?keys?|keys?)\\b${ENDS}`, 'i');
-  const SETUP_B = new RegExp(`\\b(?:add|enter|change|replace|update|remove|delete|paste|save|rotate)\\s+${FILL}(?:api[ -]?keys?|(?:claude|anthropic|openai|deepseek|gpt) keys?|keys? for (?:claude|anthropic|openai|deepseek))\\b${ENDS}`, 'i');
+  // "with my own key", "to a new one"; "an agent for the backend" is still about the agent, when nothing more is asked of it.
+  const STOP = '(?=\\s*(?:$|[.,;:!?)]|(?:please|now|here|again|first|so|and|then)\\b))';
+  const WITH_KEY = `(?=\\s+(?:with|using|to|by)\\s+${FILL}(?:(?:different|fresh)\\s+)?(?:api[ -]?)?keys?${STOP})`, NEW_ONE = `(?=\\s+(?:to|with|by|for)\\s+(?:(?:a|the|my)\\s+)?(?:new|different|fresh|another|other|second)\\s+(?:one|(?:api )?key)${STOP}|\\s+(?:to|with|by|for)\\s+another${STOP})`;
+  const FOR_WORK = `(?=\\s+for\\s+(?:the|my|our|your|this|each|every)\\s+[\\w-]+(?:\\s+[\\w-]+)?(?:${STOP}|${WITH_KEY}))`;
+  // "use my own key", "enter a new key", "replace my key": a key of the person, and nothing after it that makes it part of the project.
+  const MY_KEY = `(?:use\\s+(?:my|our)|(?:enter|paste|save)\\s+(?:a|my|the)|(?:change|replace|update|remove|delete|rotate)\\s+my)\\s+(?:(?:own|new|old|current|other|api|claude|anthropic|openai|gpt|deepseek)\\s+)*keys?\\b(?:${STOP}|${NEW_ONE})`;
+  const SETUP_A = new RegExp(`\\b(?:(?:set[ -]?up|configure)\\s+${FILL}agents?\\b${FOR_WORK}|(?:set[ -]?up|configure|connect|hook up)\\s+${FILL}(?:claude code|(?:claude|anthropic|openai|chatgpt|gpt|deepseek) api|agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|(?:ai )?providers?|api[ -]?keys?|keys?)\\b(?:${ENDS}|${WITH_KEY}))`, 'i');
+  const SETUP_B = new RegExp(`\\b(?:${MY_KEY}|(?:add|enter|change|replace|update|remove|delete|paste|save|rotate)\\s+${FILL}(?:api[ -]?keys?|(?:claude|anthropic|openai|deepseek|gpt) keys?|keys? for (?:claude|anthropic|openai|deepseek))\\b(?:${ENDS}|${NEW_ONE}))`, 'i');
   // What may stand around the request in its sentence: a greeting, a question or a wish before it, and after a comma or
   // "and" another request about the AI, or words about the person. "Draw a job to remove the API keys" and "add an API
   // key, a user table and a login page" name keys as part of the work, and go to Atlas.
@@ -28,6 +34,9 @@ Date: 2026-12-25
   const WORK = /^(?:please\s+)?(?:add|draw|make|create|build|write|design|sketch|show|put|implement|model|plan|include|give|connect|link|move|rename|delete|remove|generate|refactor|fix|update|change)\b/i;
   const PROVIDER = new RegExp(`^${FILL}(?:agents?|ai|llms?|claude|anthropic|openai|chatgpt|gpt|deepseek|cursor|codex|copilot|gemini|mistral|ollama|providers?|api[ -]?keys?|keys?)\\b\\s*(?=$|[.,;:!?)]|and\\b|please\\b|to\\b|for\\b|with\\b)`, 'i');
   const KEYISH = /\bsk-[A-Za-z0-9_-]{12,}/g;
+  // A name such as sk-learn-pipelines-v2: words, short forms (ML, k8s), versions and years, with a number in two of them at most. What follows a provider's own start is a key, however it reads.
+  const NAME = /^sk(?=[-_]+[^-_]+[-_])(?:[-_]+(?:[A-Z]?[a-z]{1,14}\d{0,3}|[a-z]{15,24}|[A-Z]{2,5}|[a-z]\d{1,2}[a-z]|[vV]?\d{1,2}[a-z]?|(?:19|20)\d\d))+[-_]*$/, KEY_START = /^sk-(?:ant|proj|live|test|svcacct|admin|or)-/;
+  const isName = found => NAME.test(found) && !KEY_START.test(found) && (found.match(/\d+/g) || []).length <= 2;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /**
@@ -46,13 +55,14 @@ Date: 2026-12-25
   /**
    * Input: text (string)
    * Output: string: the first thing in it that looks like an API key, or ''
-   * Processing: Look for a key anywhere in the text, whoever it is for and whatever stands before it. A file or folder in a path, such as src/sk-learn-pipelines.py, is not one: real keys have digits or capitals.
+   * Processing: Look for a key anywhere in the text, whoever it is for and whatever stands before it. A name made of words (isName) is not one, nor is a file or folder in a path without digits or capitals.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
   function keyIn(text) {
     const all = String(text || '');
     for (const { 0: found, index } of all.matchAll(KEYISH)) {
+      if (isName(found)) continue;
       const inPath = /[\w.]\/$/.test(all.slice(0, index)) || /^(?:\.\w|\/)/.test(all.slice(index + found.length));
       if (!inPath || /[A-Z0-9]/.test(found)) return found;
     }
@@ -62,12 +72,12 @@ Date: 2026-12-25
   /**
    * Input: text (string): what was typed in a dialog or field
    * Output: string[]: the API keys in it
-   * Processing: As keyIn, but a name goes in many of these fields, and a word like sk-learn-pipelines is one: real keys have digits or capitals.
+   * Processing: As keyIn, but a name goes in many of these fields, so what has no digits or capitals is not one either.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
   function typedKeys(text) {
-    return [...String(text || '').matchAll(KEYISH)].map(m => m[0]).filter(found => /[A-Z0-9]/.test(found));
+    return [...String(text || '').matchAll(KEYISH)].map(m => m[0]).filter(found => /[A-Z0-9]/.test(found) && !isName(found));
   }
 
   /**

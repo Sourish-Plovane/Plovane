@@ -278,6 +278,24 @@ Date: 2026-12-25
     v.cols = Math.max(v.cols, (v.lines[number - 1] || '').replace(/\t/g, '    ').length)
   }
 
+  const HUGE = 20000 // characters: a longer line is not shown whole for a match in it, which takes the browser a third of a second at each letter
+  /**
+   * Input: v (object: reader.view), number (number: a line), query (string), at (number: where the match is in the line, or -1 in a line that is never cut)
+   * Output: void
+   * Processing: Before a line with a match is drawn: when the match is in the hidden part of a long line, show the line whole, or in a huge one the part around the match.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function uncover(v, number, query, at) {
+    if (at < 0 || v.expanded.has(number)) return
+    const body = v.lines[number - 1].replace(/^[ \t]*/, ''), clip = window.PlovaneCodeBlocks.clipLine(body)
+    if (!clip.hidden || at + query.length <= clip.head.length) { if (v.part?.line === number) v.part = null; return }
+    if (body.length <= HUGE) return expand(v, number)
+    const from = Math.max(0, at - 200), to = Math.min(body.length, Math.max(from + window.PlovaneCodeBlocks.LONG_LINE, at + query.length + 200))
+    v.part = { line: number, from, to }
+    v.cols = Math.max(v.cols, to - from + 90)
+  }
+
   // The flat list of rows to draw, from the folds' open state (code-blocks.js readerRows).
   function buildRows(v) {
     v.rows = window.PlovaneCodeBlocks.readerRows(v.lines.length, v.folds, f => foldOpen(v.path, f),
@@ -289,11 +307,13 @@ Date: 2026-12-25
   const codeWidth = v => `calc(var(--cv-gutter) + ${v.cols}ch + 40px)`
 
   // One code line: the leading spaces become padding (--i) so the number column stays put.
-  // A very long line (a minified bundle) shows its start and a "show all" button (code-blocks.js clipLine).
+  // A very long line (a minified bundle) shows its start, or the part Find is at (uncover), and a "show all" button (code-blocks.js clipLine).
   function readerLine(v, n, state, extra) {
     const text = v.lines[n - 1], lead = /^[ \t]*/.exec(text)[0], indent = lead.replace(/\t/g, '    ').length, body = text.slice(lead.length)
     const clip = v.expanded.has(n) ? { head: body, hidden: 0, whole: true } : window.PlovaneCodeBlocks.clipLine(body)
-    const code = clip.hidden ? `${esc(clip.head)}<button class="cv-more" data-fd="more" data-ln="${n}" title="Show the whole line">… ${clip.hidden.toLocaleString()} more characters · show all</button>`
+    const part = clip.hidden && v.part?.line === n ? v.part : null
+    if (part) Object.assign(clip, { head: body.slice(part.from, part.to), hidden: body.length - part.to + part.from })
+    const code = clip.hidden ? `${part ? `<span class="cv-before" data-n="${part.from.toLocaleString()}"></span>` : ''}${esc(clip.head)}<button class="cv-more" data-fd="more" data-ln="${n}" title="Show the whole line">… ${clip.hidden.toLocaleString()} more characters · show all</button>`
       : clip.whole && !v.colour(text) ? esc(body) : highlight(body, v.language, state)
     const item = v.heads.get(n), gap = v.gaps.has(n)
     const classes = `${item ? ` cv-def depth-${Math.min(item.depth, 2)}` : ''}${gap ? ' cv-gap' : ''}${clip.hidden ? ' cv-long' : ''}${extra}`
@@ -615,32 +635,41 @@ Date: 2026-12-25
 
   /**
    * Input: lines (string[]), query (string)
-   * Output: the line numbers (1-based) holding the text, case ignored, at most MAX_HITS
+   * Output: {hits (number[]: the line numbers, 1-based, holding the text, at most MAX_HITS), places (number[]: for each, where in the line's text after its indentation, or -1)}
+   * Processing: Find the text, case ignored. A line that is short enough to be read at a glance is one hit; in a very long one each match is, with its place.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
    */
   function findLines(lines, query) {
-    const q = lowerCase(query), hits = []
-    if (!q) return hits
-    for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) if (lowerCase(lines[i]).includes(q)) hits.push(i + 1)
-    return hits
+    const q = lowerCase(query), hits = [], places = [], long = window.PlovaneCodeBlocks.LONG_LINE * 1.25
+    for (let i = 0; q && i < lines.length && hits.length < MAX_HITS; i++) {
+      const text = lowerCase(lines[i])
+      let at = text.indexOf(q)
+      if (at < 0) continue
+      if (text.length <= long) { hits.push(i + 1); places.push(-1); continue }
+      for (const lead = /^[ \t]*/.exec(text)[0].length; at >= 0 && hits.length < MAX_HITS; at = text.indexOf(q, at + q.length)) { hits.push(i + 1); places.push(Math.max(0, at - lead)) }
+    }
+    return { hits, places }
   }
   /**
    * Input: f (object: reader.find), v (object: reader.view, of the file's text now)
    * Output: void
-   * Processing: The file changed while Find is open: look again, and stay on the match nearest to the one shown, without moving the view. A match in the hidden part of a very long line shows the whole line.
+   * Processing: The file changed while Find is open: look again, and stay on the match nearest to the one shown, without moving the view. A match in the hidden part of a very long line is uncovered.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
   function findAgain(f, v) {
     f.lines = v.lines
-    f.hits = findLines(v.lines, f.query)
-    f.index = f.hits.reduce((best, n, i) => Math.abs(n - f.line) < Math.abs(f.hits[best] - f.line) ? i : best, 0)
+    Object.assign(f, findLines(v.lines, f.query))
+    const off = i => Math.abs(f.hits[i] - f.line) * 1e9 + Math.abs(f.places[i] - f.at)
+    f.index = f.hits.reduce((best, _, i) => off(i) < off(best) ? i : best, 0)
     f.line = f.hits[f.index] || 0
-    if (!f.line) return
-    const clip = window.PlovaneCodeBlocks.clipLine(v.lines[f.line - 1].replace(/^[ \t]*/, ''))
-    if (clip.hidden && !lowerCase(clip.head).includes(lowerCase(f.query))) expand(v, f.line)
+    f.at = f.places[f.index] ?? -1
+    if (f.line) uncover(v, f.line, f.query, f.at)
   }
   // Wrap each match of the find text in the drawn lines in <mark> (the current line's stronger); a match may span
-  // several colour spans, so the text nodes are split where it starts and ends.
+  // several colour spans, so the text nodes are split where it starts and ends. The match Find is at is .cv-now; in a
+  // very long line the others are only marked (.cv-other).
   function markMatches(win) {
     const f = reader.find, q = f?.path === panel.path ? lowerCase(f.query) : ''
     if (!q || !f.hits.length) return
@@ -649,6 +678,7 @@ Date: 2026-12-25
       if (!text.includes(q)) continue
       const spans = []
       for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) spans.push([i, i + q.length])
+      const line = +code.parentElement.dataset.ln, part = reader.view.part, here = line !== f.line ? -1 : f.at < 0 ? spans[0][0] : f.at - (part?.line === line && !reader.view.expanded.has(line) ? part.from : 0)
       const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT), nodes = []
       for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement.closest('.cv-more')) nodes.push(n)
       let at = 0
@@ -663,7 +693,7 @@ Date: 2026-12-25
           const from = Math.max(s, a) - a, to = Math.min(e, b) - a
           if (from > k) frag.append(node.data.slice(k, from))
           const mark = document.createElement('mark')
-          mark.className = 'cv-match'; mark.textContent = node.data.slice(from, to)
+          mark.className = `cv-match${s === here ? ' cv-now' : line === f.line && f.at >= 0 ? ' cv-other' : ''}`; mark.textContent = node.data.slice(from, to)
           frag.append(mark); k = to
         }
         if (k < node.data.length) frag.append(node.data.slice(k))
@@ -671,9 +701,9 @@ Date: 2026-12-25
       }
     }
   }
-  // Scroll sideways so the current line's first match is in view (a long line's match can sit past the right edge).
+  // Scroll sideways so the match Find is at is in view (a long line's match can sit past the right edge).
   function showMatch() {
-    const scroller = panel.el?.querySelector('.cv-scroll'), mark = scroller?.querySelector('.cv-hit .cv-match')
+    const scroller = panel.el?.querySelector('.cv-scroll'), mark = scroller?.querySelector('.cv-hit .cv-now')
     if (!mark) return
     const box = scroller.getBoundingClientRect(), r = mark.getBoundingClientRect(), gutter = scroller.querySelector('.cv-hit .cv-ln')?.offsetWidth || 0
     if (r.right > box.right - 24) scroller.scrollLeft += r.right - box.right + box.width / 3
@@ -682,7 +712,7 @@ Date: 2026-12-25
   function openFind() {
     const bar = panel.el?.querySelector('.cv-find'), input = bar?.querySelector('input')
     if (!bar || !reader.view) return
-    if (reader.find?.path !== panel.path) reader.find = { path: panel.path, lines: reader.view.lines, query: '', hits: [], index: 0, line: 0 }
+    if (reader.find?.path !== panel.path) reader.find = { path: panel.path, lines: reader.view.lines, query: '', hits: [], places: [], index: 0, line: 0, at: -1 }
     bar.hidden = false
     input.focus(); input.select()
   }
@@ -693,16 +723,18 @@ Date: 2026-12-25
     panel.el?.querySelector('.cv-scroll')?.focus({ preventScroll: true })
     renderWindow(true)
   }
-  // Go to match i (wrapping); the line goes under the sticky header with its row marked. A match in the hidden part of a very long line shows the whole line.
+  // Go to match i (wrapping); the line goes under the sticky header with its row marked. A match in the hidden part of a very long line is uncovered first.
   function showHit(i) {
     const f = reader.find
     if (!f) return
     if (f.hits.length) {
       f.index = (i + f.hits.length) % f.hits.length
       f.line = f.hits[f.index]
+      f.at = f.places[f.index]
+      const v = reader.view, was = v.cols
+      uncover(v, f.line, f.query, f.at)
+      if (v.cols !== was) relayout()
       jump(f.line, false)
-      const long = panel.el?.querySelector('.cv-hit.cv-long')
-      if (long && !long.querySelector('.cv-match')) showWholeLine(f.line)
       showMatch()
     } else f.line = 0
     const count = panel.el?.querySelector('.cv-find-count')
@@ -716,7 +748,7 @@ Date: 2026-12-25
       const f = reader.find, v = reader.view
       if (!f || !v) return
       f.query = input.value
-      f.hits = findLines(v.lines, f.query)
+      Object.assign(f, findLines(v.lines, f.query))
       const from = topLine() || 1, next = f.hits.findIndex(n => n >= from) // the first match from where you are reading
       showHit(next < 0 ? 0 : next)
     })

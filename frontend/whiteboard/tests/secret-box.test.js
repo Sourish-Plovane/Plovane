@@ -95,6 +95,18 @@ for (const text of ['set up my agents', 'Setup my AI', 'connect Claude', '/atlas
   'connect Claude and tell me how it works', 'Where do I add my API key?', 'I need to change the API key']) {
   assert.ok(box.wantsSetup(text), `setup: ${text}`);
 }
+for (const text of ['connect the Claude API', 'set up the OpenAI API', 'set up my agents with my own key', 'change my api key to a new one', 'set up my first agent',
+  'I want to connect my own Claude account', 'set up Claude Code', 'set up an agent for the backend', 'set up an agent for our billing service, please', 'replace my Claude key with a different one',
+  'replace my key with a new one', 'change my old API key to a new one', 'use my own API key', 'I want to use my own Claude key', 'change my api key to another', 'enter a new key', 'set up two agents', 'set up an agent for the backend with my own key', 'set-up the OpenAI API',
+  'connect the Claude API to my agents', 'please set up my own agent', 'can you set up a second agent?', 'connect Claude with an API key']) {
+  assert.ok(box.wantsSetup(text), `setup: ${text}`);
+}
+for (const text of ['connect the Claude API to the checkout page', 'set up the OpenAI API client in the backend', 'set up an agent for the backend, a queue and a database', 'set up the first agent step in the flow',
+  'set up the AI with a key vault', 'change the API key to a hash', 'set up Claude Code review for the repo', 'connect the agent for payments to the database', 'draw how to set up an agent for the backend',
+  'set up an AI agent for customer support', 'set up an agent for order processing', 'use the API key from the config', 'use my key for the tests', 'add a new key to the config', 'enter a new key in the table', 'replace the key with a new one in the cache',
+  'connect my own service to the backend', 'set up my first endpoint', 'replace the API key with a token']) {
+  assert.equal(box.wantsSetup(text), null, `not setup: ${text}`);
+}
 for (const text of ['draw the payment flow', 'how does a request reach the database?', 'add a retry to payments',
   '/agent add bob', 'update the user models', 'connect the frontend to the backend', '/deepseek-2 set up my agents',
   'Add API key checks to the login route', 'connect the login page to the AI service', 'Update the README with the new API key',
@@ -118,6 +130,18 @@ for (const text of ['/block add service desk-lamp-controller', '/agent add risk-
   '/file create src/sk-learn-pipelines.py', '/open sk-learn-pipelines.py', '@helper look at src/sk-learn-pipelines, please']) {
   assert.equal(box.keyIn(text), '', `no key: ${text}`);
   assert.equal(box.wantsSetup(text), null, `goes through: ${text}`);
+}
+// A name made of words, with a number after one or a version, is not a key, in a prompt, a command or a field.
+for (const name of ['sk-learn-pipelines-v2', 'sk-learn-helpers2', 'sk-learn-pipelines', 'sk-learn-3d-plots', 'sk-learn-2024-models', 'sk-Learn-Pipelines', 'sk-learn_py311-tools', 'sk-learn-k8s-tools', 'sk-learn-ML-tools', 'sk-learn-pipelines-V2', 'sk-learn-e2e-tests', 'sk-learn-recommendationsystem']) {
+  for (const text of [name, `src/${name}.py`, `/block add service ${name}`, `/block rename api ${name}`, `Work on ${name} only.`]) {
+    assert.equal(box.keyIn(text), '', `no key: ${text}`);
+    assert.equal(box.typedKeys(text).length, 0, `no key in a field: ${text}`);
+  }
+}
+for (const key of ['sk-MADEUP51madeup0123456789', 'sk-ant-api03-MADEUP1madeup0123456789abcd', 'sk-proj-MADEUP8madeup0123456789wxyz', 'sk-live-1234567890abcdef1234567890', 'sk-1234567890abcdef1234567890abcdef',
+  'sk-0a1b2c3d4e5f60718293a4b5c6d7e8f9', 'sk-ant-made-up-key-1', 'sk-or-v1-0123456789abcdef0123456789abcdef', 'sk-abcdefghijklmnopqrstuv12', 'sk-svcacct-Made_Up-1', 'sk-abc123-def456-ghi789', 'sk-prod-1234-abcd-5678', 'sk-made-up-key-0001']) {
+  assert.equal(box.keyIn(`use ${key} now`), key, `key: ${key}`);
+  assert.deepEqual([...box.typedKeys(`use ${key} now`)], [key], `key in a field: ${key}`);
 }
 assert.equal(box.keyIn(`src/${KEY}.py`), KEY, 'a real key in a path is still a key');
 assert.equal(box.keyIn(`/open src/sk-learn-pipelines.py ${KEY}`), KEY, 'and so is one after a file name');

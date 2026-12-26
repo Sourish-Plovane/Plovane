@@ -1,13 +1,13 @@
 /*
 Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's overlay state
-Output: The overlay bar under File explorer, the start card on an empty whiteboard (Plovane's AI), and the
+Output: The overlay bar (every overlay as a button of its own in one row), the start card on an empty whiteboard (Plovane's AI), and the
   numbered arrows drawn by arrow overlays (API requests and the custom ones Plovane's AI defines)
 Processing: Switches overlays with /overlay on|off, asks Plovane's AI for new ones with /overlay suggest, offers
   Plovane's AI on an empty whiteboard, and draws arrow overlays over the board: one arrow per pair of blocks with the
   number of requests on it, split into numbered arrows (one per API request) once you zoom in far enough or click it.
   Outside AI tools get no whiteboard controls: only Plovane changes the whiteboard.
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-25
 */
 
 (() => {
@@ -23,7 +23,7 @@ Date: 2026-12-21
   // The overlays people reach for first, in this order, with the short names overlays.js gives them. Anything else
   // (custom ones an AI defined included) follows.
   const SHORT = window.PlovaneOverlays?.NAMES || {}
-  const FIRST = Object.keys(SHORT)
+  const FIRST = Object.keys(SHORT), SECURITY = ['code_vulnerabilities', 'leaked_secrets', 'unauthenticated_endpoints']
   const nameOf = id => window.PlovaneOverlays?.nameOf(id) || overlayState()?.defs?.[id]?.label || id
 
   const st = { expanded: new Set(), drawing: false, drawQueued: false, suggesting: false, pop: null }
@@ -37,6 +37,9 @@ Date: 2026-12-21
     return reply
   }
 
+  // The colour of a built-in check that is not on this board yet; the board's own .plo gives it once it is.
+  const NOT_YET = { code_vulnerabilities: 'red', leaked_secrets: 'red', log_errors: 'red', unauthenticated_endpoints: 'orange' }
+
   // --------------------------------------------------------------- Overlay bar -----
 
   const area = $('.canvas-area'), viewport = $('#canvas-viewport'), toolbar = $('.canvas-toolbar')
@@ -44,6 +47,8 @@ Date: 2026-12-21
   const bar = document.createElement('div')
   bar.className = 'ex-bar'; bar.hidden = true
   bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Overlays on this whiteboard')
+  bar.innerHTML = '<span class="ex-label">Overlays</span><span class="ex-chips"></span><span class="ex-end"></span>'
+  const strip = $('.ex-chips', bar), end = $('.ex-end', bar), drawn = new Map()
   area.append(bar)
 
   /**
@@ -83,17 +88,72 @@ Date: 2026-12-21
   window.addEventListener('resize', fitMenu)
 
   /**
+   * Input: node (Element: a part of the bar), html (string)
+   * Output: void
+   * Processing: Fill a part of the bar only when it changed, so a click is never lost. What had the keyboard gets it back, and the row stays scrolled where it was.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function fill(node, html) {
+    if (drawn.get(node) === html) return
+    drawn.set(node, html)
+    const at = node.contains(document.activeElement) ? document.activeElement.dataset : null, left = node.scrollLeft
+    const key = at && ['exOverlay', 'exFocus', 'exPop'].find(k => at[k]), value = key && at[key]
+    node.innerHTML = html
+    node.scrollLeft = left
+    if (key) [...node.querySelectorAll('button')].find(b => b.dataset[key] === value)?.focus({ preventScroll: true })
+  }
+
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Fade the end of the row where more overlays are out of sight.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function fadeEnds() {
+    strip.classList.toggle('more-left', strip.scrollLeft > 1)
+    strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+  }
+  strip.addEventListener('scroll', fadeEnds, { passive: true })
+  new ResizeObserver(fadeEnds).observe(strip)
+  // A mouse wheel only turns up and down: over the row it goes sideways.
+  strip.addEventListener('wheel', e => {
+    if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth) return
+    e.preventDefault()
+    strip.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1)
+  }, { passive: false })
+
+  /**
+   * Input: s (object, the overlay state), view (object: what the board shows now)
+   * Output: string
+   * Processing: Every overlay as a button that switches it on or off: the built-in checks first, the security ones as a group of
+   *   their own, also those not on this board yet (pressing one adds it), then the board's own. One that is on is filled with its colour and
+   *   says how many places it found. "New overlay with AI" comes last.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function chips(s, view) {
+    const own = Object.keys(s.defs).filter(id => s.defs[id].source !== 'group' && !SHORT[id])
+    const chip = id => {
+      const spec = s.defs[id], on = s.active.includes(id), n = on ? found(spec, s.results?.[id]) : 0, focused = on && view.focus?.includes(id), broken = s.unavailable?.[id]
+      const tip = [spec?.description || nameOf(id), focused ? 'Only what this overlay is about is shown (⋯ menu)' : '', broken ? `Can't run: ${broken}` : ''].filter(Boolean).join('\n')
+      return `<button class="ex-chip${on ? ' on' : ''}${focused ? ' focused' : ''}${broken ? ' broken' : ''}" data-ex-overlay="${esc(id)}" aria-pressed="${on}" title="${esc(tip)}" style="--c:${spec ? colorOf(spec) : COLORS[NOT_YET[id] || 'blue']}"><span class="ex-dot"></span>${esc(nameOf(id))}${n ? `<b>${n}</b>` : ''}</button>`
+    }
+    const safe = FIRST.filter(id => SECURITY.includes(id)), rest = [...FIRST.filter(id => !SECURITY.includes(id)), ...own]
+    return `<span class="ex-group" role="group" aria-label="Cyber security">${safe.map(chip).join('')}</span>${rest.map(chip).join('')}`
+      + `<button class="ex-chip ex-ai" data-ex-suggest ${st.suggesting ? 'disabled' : ''} title="Have the AI look at this project and design an overlay for it">${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button>`
+  }
+
+  /**
    * Input: none
    * Output: none
-   * Processing: Draw the compact view bar: the base you look at, one Overlays dropdown (each overlay on or off, focus, and
-   *             the built-in checks not on the board yet) and a ⋯ menu (View layer components, set up my view, new
-   *             overlay with AI, link a .plo file). Shown on File explorer always, on other whiteboards once they have blocks;
+   * Processing: Draw the view bar: every overlay side by side, then the base you look at and a ⋯ menu (agent memory, presets,
+   *             showing only what one overlay is about, View layer components, set up my view, link a .plo file). Shown on File explorer always, on other whiteboards once they have blocks;
    *             when it appears or goes, the level is shaped and fitted again for the room left (whiteboard.js refit).
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-25
    */
-  const SMALL_PROJECT = 30  // blocks; up to this, single overlays show in the dropdown without the ⋯
-
   function renderBar() {
     const s = overlayState(), onFiles = wb.plo === FILES
     const hasBlocks = Object.values(boardBlocks()).some(b => b.kind !== 'agent')
@@ -108,19 +168,18 @@ Date: 2026-12-21
     if (bar.hidden) return
     const B = wb.board?.bases, view = B?.view || {}, base = B?.bases?.[view.base]
     const setup = view.setup ? B?.setups?.[view.setup] : null
-    const on = s.active.filter(id => s.defs[id]?.source !== 'group')
-    const baseButton = onFiles || !B ? '' : `<span class="ex-pop"><button class="ex-chip ex-drop" data-ex-pop="base" aria-expanded="${st.pop === 'base'}" title="${esc(base?.description || 'The sheet you look at')}">▦ ${esc(base?.label || 'Base')}${setup ? ` <i>· ${esc(setup.label)}</i>` : ''} ▾</button>${st.pop === 'base' ? baseMenu(B) : ''}</span>`
-    const overlayButton = `<span class="ex-pop"><button class="ex-chip ex-drop" data-ex-pop="overlays" aria-expanded="${st.pop === 'overlays'}" title="Overlays: filters that show one aspect of the code">◫ Overlays${on.length ? ` <b>${on.length}</b>` : ''}${view.focus?.length ? ' <i>· focused</i>' : ''} ▾</button>${st.pop === 'overlays' ? overlayMenu(s, view) : ''}</span>`
-    const moreButton = `<span class="ex-pop"><button class="ex-chip ex-more" data-ex-pop="more" aria-expanded="${st.pop === 'more'}" aria-label="More" title="More">⋯</button>${st.pop === 'more' ? moreMenu() : ''}</span>`
-    const html = `<span class="ex-label">${onFiles ? 'Show on your files' : 'View'}</span>${baseButton}${overlayButton}${moreButton}`
-    if (html !== st.barHTML) { st.barHTML = html; bar.innerHTML = html } // an unchanged bar keeps its buttons, so a click is never lost
+    const baseButton = onFiles || !B ? '' : `<span class="ex-pop"><button class="ex-chip ex-drop" data-ex-pop="base" aria-expanded="${st.pop === 'base'}" aria-label="Base: ${esc(base?.label || 'none')}" title="What the board shows: ${esc(base?.label || 'its base')}${setup ? ` (preset: ${esc(setup.label)})` : ''}">▦ ▾</button>${st.pop === 'base' ? baseMenu(B) : ''}</span>`
+    const moreButton = `<span class="ex-pop"><button class="ex-chip ex-dots" data-ex-pop="more" aria-expanded="${st.pop === 'more'}" aria-label="More about this view" title="Agent memory, presets and more">⋯</button>${st.pop === 'more' ? moreMenu(s, view) : ''}</span>`
+    fill(strip, chips(s, view))
+    fill(end, baseButton + moreButton)
+    fadeEnds()
     fitMenu()
   }
 
   /**
    * Input: B (object, the board reply's bases)
    * Output: string
-   * Processing: The base menu: every base with what it shows (the setups live in the Overlays dropdown, as presets).
+   * Processing: The base menu: every base with what it shows (the setups are in the ⋯ menu, as presets).
    * Changed by: Claude Code
    * Date: 2026-12-15
    */
@@ -131,45 +190,23 @@ Date: 2026-12-21
   }
 
   /**
-   * Input: s (object), view (object)
+   * Input: s (object, the overlay state), view (object: what the board shows now)
    * Output: string
-   * Processing: The Overlays dropdown, kept minimal because Atlas does most of the work: Agent memory first (which agents
-   *             know which parts of the project, always in sight), then the presets (the setups), then Ask Atlas. Switching single overlays by
-   *             hand shows by itself only on a small project; otherwise it waits behind the ⋯ in the dropdown.
+   * Processing: The ⋯ menu: Agent memory first (which agents know which parts of the project), then the presets (the setups), what to
+   *             show alone (one row for each overlay that is on), and the rest.
    * Changed by: Claude Code
-   * Date: 2026-12-16
+   * Date: 2026-12-25
    */
-  function overlayMenu(s, view) {
+  function moreMenu(s, view) {
     const B = wb.board?.bases || {}
-    const small = Object.values(boardBlocks()).filter(b => b.kind !== 'agent').length <= SMALL_PROJECT
-    const manual = small || st.manual
-    const presets = Object.entries(B.setups || {}).map(([id, x]) => `<button role="menuitemradio" aria-checked="${B.view?.setup === id}" data-ex-setup="${esc(id)}" title="${esc(x.description || '')}"><b>${B.view?.setup === id ? '● ' : ''}${esc(x.label)}</b><small>${esc(x.description || '')}</small></button>`).join('')
-    const memory = `<button role="menuitem" class="ex-preset-memory" data-ex-memory><b>◫ Agent memory</b><small>Which agents know which parts of the project</small></button>`
-    const head = `<span class="ex-menu-head"><em>Presets</em>${small ? '' : `<button class="ex-dots ${st.manual ? 'on' : ''}" data-ex-manual aria-pressed="${!!st.manual}" title="${st.manual ? 'Hide the single overlays' : 'Choose single overlays yourself'}">⋯</button>`}</span>`
-    let hand = ''
-    if (manual) {
-      const drawing = Object.entries(s.defs).filter(([, spec]) => spec.source !== 'group')
-      const order = [...FIRST.filter(id => s.defs[id]), ...drawing.map(([id]) => id).filter(id => !SHORT[id])]
-      const rows = order.map(id => {
-        const spec = s.defs[id], on = s.active.includes(id), n = on ? found(spec, s.results?.[id]) : 0, focused = view.focus?.includes(id)
-        return `<span class="ex-row ${on ? 'on' : ''}" style="--c:${colorOf(spec)}"><button role="menuitemcheckbox" aria-checked="${on}" data-ex-overlay="${esc(id)}" title="${esc(spec.description || nameOf(id))}"><span class="ex-box">${on ? '✓' : ''}</span>${spec.source === 'custom' ? '<i>✦</i> ' : ''}${esc(nameOf(id))}${on ? `<b>${n}</b>` : ''}</button>${on ? `<button class="ex-focus ${focused ? 'on' : ''}" data-ex-focus="${esc(id)}" title="${focused ? 'Show everything again' : 'Show only what this overlay is about'}">${focused ? '◉' : '◎'}</button>` : ''}</span>`
-      }).join('')
-      const missing = FIRST.filter(id => !s.defs[id])
-      const add = missing.length ? `${missing.map(id => `<button role="menuitem" data-ex-overlay="${esc(id)}">＋ ${esc(nameOf(id))}</button>`).join('')}` : ''
-      hand = `<em>Single overlays</em>${rows || '<small class="ex-empty">No overlays on this board yet.</small>'}${add}`
-    }
-    return `<span class="ex-menu wide" role="menu">${memory}${head}${presets}${hand}<button class="ex-ask" data-ex-ask>✦ Ask Atlas to show something…</button></span>`
-  }
-
-  /**
-   * Input: none
-   * Output: string
-   * Processing: The ⋯ menu.
-   * Changed by: Claude Code
-   * Date: 2026-12-15
-   */
-  function moreMenu() {
-    return `<span class="ex-menu" role="menu"><button role="menuitem" data-ex-components>▤ View layer components</button><button role="menuitem" data-ex-ask>✦ Set up my view with Atlas…</button><button role="menuitem" data-ex-suggest ${st.suggesting ? 'disabled' : ''}>${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button><button role="menuitem" data-ex-link>⛓ Link a .plo file…</button></span>`
+    const presets = Object.entries(B.setups || {}).map(([id, x]) => `<button role="menuitemradio" aria-checked="${view.setup === id}" data-ex-setup="${esc(id)}" title="${esc(x.description || '')}"><b>${view.setup === id ? '● ' : ''}${esc(x.label)}</b><small>${esc(x.description || '')}</small></button>`).join('')
+    const alone = s.active.filter(id => s.defs[id] && s.defs[id].source !== 'group').map(id => {
+      const focused = !!view.focus?.includes(id)
+      return `<button role="menuitemcheckbox" aria-checked="${focused}" data-ex-focus="${esc(id)}" title="${focused ? 'Show everything again' : 'Fade what this overlay is not about'}">${focused ? '◉' : '◎'} ${esc(nameOf(id))}</button>`
+    }).join('')
+    return `<span class="ex-menu wide" role="menu"><button role="menuitem" class="ex-preset-memory" data-ex-memory><b>◫ Agent memory</b><small>Which agents know which parts of the project</small></button>`
+      + `${presets ? `<em>Presets</em>${presets}` : ''}${alone ? `<em>Show only</em>${alone}` : ''}<em>This view</em>`
+      + `<button role="menuitem" data-ex-components>▤ View layer components</button><button role="menuitem" data-ex-link>⛓ Link a .plo file…</button><button role="menuitem" class="ex-ask" data-ex-ask>✦ Set up my view with Atlas…</button></span>`
   }
 
   /**
@@ -518,7 +555,7 @@ Date: 2026-12-21
   // ------------------------------------------------------------------ Events -----
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-ex-overlay],[data-ex-pop],[data-ex-base],[data-ex-setup],[data-ex-focus],[data-ex-ask],[data-ex-components],[data-ex-link],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go],[data-ex-memory],[data-ex-manual]')
+    const t = e.target.closest('[data-ex-overlay],[data-ex-pop],[data-ex-base],[data-ex-setup],[data-ex-focus],[data-ex-ask],[data-ex-components],[data-ex-link],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go],[data-ex-memory]')
     if (!t) { if (st.pop && !e.target.closest('.ex-pop')) { st.pop = null; renderBar() } return }
     const d = t.dataset
     e.stopPropagation()
@@ -532,7 +569,6 @@ Date: 2026-12-21
     if (d.exLink !== undefined) { st.pop = null; renderBar(); return window.PlovaneViewSetup?.link() }
     if (d.exSuggest !== undefined) { st.pop = null; return suggest() }
     if (d.exMemory !== undefined) { st.pop = null; renderBar(); return window.PlovaneMemory?.open() }
-    if (d.exManual !== undefined) { st.manual = !st.manual; return renderBar() }
     if (d.exDraw !== undefined) return drawFromCode()
     if (d.exFiles !== undefined) return wb.switchBoard?.(FILES)
     if (d.exExpand) { st.expanded.has(d.exExpand) ? st.expanded.delete(d.exExpand) : st.expanded.add(d.exExpand); return drawArrows() }

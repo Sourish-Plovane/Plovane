@@ -23,6 +23,20 @@ assert.equal(indentUnit('a.js', 'if (a) {\n    b()\n    if (c) {\n        d()\n 
 assert.equal(indentUnit('a.js', '/**\n * a comment is no indentation\n */\nx\n'), '  ')
 assert.equal(indentUnit('a.py', 'x = 1\n'), '    ')
 assert.equal(indentUnit('a.js'), '  ')
+// Python: only the lines of a block count, not a docstring's own indentation, nor a line that goes on inside brackets, a text or after a backslash.
+const DOCSTRING = 'def pay(a):\n    """Pay.\n\n    Args:\n      a: the order\n      b: the rest\n\n    Returns:\n      nothing\n\n    Raises:\n      an error\n    """\n    return a\n'
+assert.equal(indentUnit('a.py', DOCSTRING), '    ')
+assert.equal(indentUnit('a.py', 'COMMANDS = [\n        Command(1),\n]\nOTHER = {\n        1: 2,\n}\n\ndef run(a,\n        b):\n    return a\n'), '    ')
+assert.equal(indentUnit('a.py', 'total = one + \\\n        two\nmore = one + \\\n        two\nif total:\n    more = 2\n'), '    ')
+assert.equal(indentUnit('a.py', 'def a():\n  if b:\n    return 1\n  return "a:"  # note:\n'), '  ', 'a file with two spaces keeps them')
+assert.equal(indentUnit('a.py', "TEXT = '''\na:\n        b\n'''\ndef a():\n  return 1\n"), '  ')
+assert.equal(indentUnit('a.py', 'def a():\n  return pay(1,\n\ndef b():\n  if c:\n    return 1\n'), '  ', 'a bracket that is not closed yet hides nothing after it')
+assert.equal(indentUnit('a.py', 'def a():\n\treturn 1\n'), '\t')
+assert.equal(indentUnit('a.py', 'x = [\n  1,\n]\n'), '    ', 'no block yet: the usual')
+{
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..', '..', '..')
+  for (const f of ['backend/whiteboard/commands.py', 'backend/whiteboard/engine.py', 'backend/whiteboard/store.py']) assert.equal(indentUnit(f, fs.readFileSync(path.join(root, f), 'utf8')), '    ', f)
+}
 
 // Input: text with the selection between [ and ]  Output: the same after Tab (or Shift+Tab)
 const press = (marked, unit, back = false) => {

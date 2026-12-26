@@ -193,7 +193,7 @@ body[data-theme="dark"] .fd-file-icon.badge { color:#15171c; }
     justify-self:center;
     padding:20px 0 32px;
 }
-.fd-loading { padding:40px; text-align:center; color:var(--fd-muted); }
+.fd-loading { padding:40px; text-align:center; color:var(--fd-muted); outline:none; }
 .fd-code-grid {
     font-family:var(--font-mono);
     font-size:12px;
@@ -597,7 +597,7 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
 .cv-line.cv-hit, .cv-line.cv-hit .cv-ln { background:#fff4c2; }
 /* Find matches in the drawn lines; the current line's are stronger */
 .cv-match { background:#fde68a; color:inherit; border-radius:2px; box-shadow:0 0 0 1px #fde68a; }
-.cv-hit .cv-match { background:#f5b938; box-shadow:0 0 0 1px #f5b938; }
+.cv-hit .cv-match:not(.cv-other) { background:#f5b938; box-shadow:0 0 0 1px #f5b938; }
 /* The function a card opened the reader at: a soft band and an accent bar beside its line numbers */
 .cv-line.cv-target, .cv-line.cv-target .cv-ln { background:#f6f4ff; }
 .cv-line.cv-target .cv-ln { box-shadow:inset 3px 0 0 var(--accent, #7357e8); }
@@ -607,6 +607,7 @@ body[data-theme="dark"] .cp-notice { background:#3a2f17; border-color:#5a4720; c
     color:var(--cv-label); font:500 12px/1.5 var(--cv-ui); text-indent:0; white-space:nowrap; cursor:pointer;
 }
 .cv-more:hover { color:var(--fd-ink); border-color:#c9cdd6; }
+.cv-before::before { content:'… ' attr(data-n) ' characters before · '; color:var(--fd-muted); } /* drawn here, so it is not part of the text that is searched or copied */
 .cv-more:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .cv-line.cv-gap { padding-top:10px; }
 .cv-line.cv-def.depth-0 .cv-ln { color:var(--fd-ink); }
@@ -643,7 +644,7 @@ body[data-theme="dark"] .cv-jump:hover, body[data-theme="dark"] .cv-line:hover, 
 body[data-theme="dark"] .cv-line.cv-hit, body[data-theme="dark"] .cv-line.cv-hit .cv-ln { background:#4a4120; }
 body[data-theme="dark"] .cv-line.cv-target, body[data-theme="dark"] .cv-line.cv-target .cv-ln { background:#29273a; }
 body[data-theme="dark"] .cv-match { background:#7a5d12; box-shadow:0 0 0 1px #7a5d12; }
-body[data-theme="dark"] .cv-hit .cv-match { background:#b07d0c; box-shadow:0 0 0 1px #b07d0c; }
+body[data-theme="dark"] .cv-hit .cv-match:not(.cv-other) { background:#b07d0c; box-shadow:0 0 0 1px #b07d0c; }
 body[data-theme="dark"] .cv-jump.current { background:#323743; }
 body[data-theme="dark"] .cv-kind { background:#343946; color:#c9ceda; }
 body[data-theme="dark"] .cv-kind.class { background:#3a3556; color:#cfc6ff; }

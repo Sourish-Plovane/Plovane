@@ -58,6 +58,14 @@ saved('a memory at the end of a shared block', file(['one'], [], [], [block(['s 
 saved('a context cut in two', two, two.replace('    memory "two"', '  context fresh area 2,3 to 9,10\n    memory "two"'), late, { one: 'context notes', late: 'context notes', two: 'context fresh' });
 saved('a context with another name', two, two.replace('context notes', 'context log'), late, { one: 'context log', late: 'context log' });
 saved('a context that is gone', two, plc([{ id: 'main', contexts: [{ id: 'project', memory: ['p one'] }] }]), late, { late: undefined, one: undefined }, ['memory "late"']);
+{
+  const gone = plc([{ id: 'main', contexts: [{ id: 'project', memory: ['p one'] }] }]), strays = (...texts) => [...(mergeTexts(...texts).strays || [])].map(l => l.trim());
+  assert.deepEqual(strays(two, late, gone), ['memory "late"'], 'mine, in a context that was deleted there: the person is asked');
+  saved('mine at the start of a context that was deleted there', two, file(['late', 'one', 'two']), gone, { late: 'context notes' }, ['(removed there)']);
+  assert.deepEqual(strays(two, gone, late), [], 'theirs, in a context I deleted, is a clash and not one of mine');
+  assert.deepEqual(strays(two, late, file(['one', 'two', 'more'])), [], 'with the context still there nothing is asked');
+  assert.deepEqual(strays(two, two, gone), [], 'nor when I changed nothing');
+}
 saved('a line both changed, and one more', two, file(['one', 'two mine']), file(['one', 'two theirs', 'late']), { late: 'context notes', 'two mine': 'context notes', 'two theirs': undefined }, ['memory "two theirs"']);
 
 const pick = list => list[random(list.length)];
@@ -87,25 +95,24 @@ function change(base, who) {
 }
 const homes = model => Object.fromEntries([...model.planes.flatMap(p => p.contexts), ...model.shared].flatMap(b => b.memory.map(m => [m, b.uid])));
 const names = model => Object.fromEntries([...model.planes.flatMap(p => p.contexts.map(c => [`context ${c.id}`, c.uid])), ...model.shared.map(s => [`shared ${s.between.join(' and ')}`, s.uid])]);
-let kept = 0, asked = 0, left = 0;
+let kept = 0, asked = 0;
 for (let i = 0; i < 6000; i++) {
   const base = { planes: ['main', 'side'].slice(0, 1 + random(2)).map(id => ({ id, contexts: Array.from({ length: 1 + random(3) }, (_, c) => ({ id: `${id}${c}`, uid: `${id}${c}`, memory: Array.from({ length: random(4) }, (_, m) => `${id}${c} ${m}`) })) })), shared: [] };
   if (random(2)) base.shared.push({ between: ['main0', 'main1'], uid: 'both', memory: ['s 0', 's 1'].slice(random(2)) });
   const mine = change(base, 'M'), theirs = change(base, 'T'), [b, m, t] = [base, mine, theirs].map(x => plc(x.planes, x.shared)), r = mergeTexts(b, m, t);
   assert.equal(mergeTexts(b, m, b).text, m, 'only mine changed');
   assert.equal(mergeTexts(b, b, t).text, t, 'only theirs changed');
-  const [was, here, there] = [homes(base), homes(mine), homes(theirs)], uid = { ...names(base), ...names(theirs), ...names(mine) }, now = places(r.text), alive = new Set(Object.values(names(theirs)));
+  const [was, here, there] = [homes(base), homes(mine), homes(theirs)], uid = { ...names(base), ...names(theirs), ...names(mine) }, now = places(r.text);
   for (const memory of new Set([...Object.keys(here), ...Object.keys(there), ...Object.keys(now)])) {
     const wanted = here[memory] === was[memory] || !here[memory] && there[memory] !== was[memory] ? there[memory] : here[memory],  // one I removed that they moved stays there
       found = (now[memory] || []).map(p => uid[p] || p);
     const both = here[memory] !== was[memory] && there[memory] !== was[memory] && here[memory] && there[memory];  // each put it somewhere: a copy in both
     if (found.length === 1 && found[0] === wanted || !found.length && !wanted || both && found.join() === [here[memory], there[memory]].sort((a, b) => found.indexOf(a) - found.indexOf(b)).join()) kept++;
-    else if (r.clashes.length) asked++;  // the person sees a question before anything is saved
-    else if (here[memory] && !there[memory] && !alive.has(here[memory])) left++;  // mine, in a context that was deleted there
+    else if (r.clashes.length || r.strays?.length) asked++;  // the person sees a question before anything is saved
     else assert.fail(`${memory}: in ${found}, not in ${wanted}, and no question\n--- base\n${b}\n--- mine\n${m}\n--- theirs\n${t}\n--- merged\n${r.text}`);
   }
 }
-assert.ok(kept > 20 * (asked + left), `nearly every memory needs no question: ${kept} kept, ${asked} asked, ${left} left`);
+assert.ok(kept > 20 * asked, `nearly every memory needs no question: ${kept} kept, ${asked} asked`);
 
 assert.deepEqual([...ownComments('plc 1  # mine\n# server\n  memory "a # b" by x#y\n#two', 'plc 1\n# server')], ['# mine', '#two'], 'the comments of the person: not the server’s, nor a # in a text');
 console.log('memory-board.js merge ok');

@@ -1,9 +1,9 @@
 /*
 Input: The overlay bar, the start card and the arrow overlay layer from explorer.js
-Output: Their look: a chip bar under the toolbar, a centred dark-accented card, numbered arrows and a legend
+Output: Their look: a row of chips under the toolbar, a centred dark-accented card, numbered arrows and a legend
 Processing: Styles that sit on top of the whiteboard without moving anything it already draws
 Changed by: Claude Code
-Date: 2026-12-21
+Date: 2026-12-25
 */
 
 /* ---------------------------------------------------------------- Overlay bar */
@@ -16,16 +16,33 @@ Date: 2026-12-21
     align-items:center;
     gap:6px;
     padding:7px 18px;
-    overflow-x:auto;
-    scrollbar-width:none;
     background:#ffffffe6;
     backdrop-filter:blur(12px);
     border-bottom:1px solid var(--line);
 }
-.ex-bar::-webkit-scrollbar { display:none; }
 .ex-bar[hidden] { display:none; }
-/* The bar scrolls sideways, which would clip the checks menu, so it stops scrolling while the menu is open. */
-.ex-bar:has(.ex-menu) { overflow:visible; z-index:60; }
+.ex-bar:has(.ex-menu) { z-index:60; }
+/* The overlays, side by side. When they need more room than there is they scroll sideways, and fade out at the end where more are. */
+.ex-chips {
+    --l:0px;
+    --r:0px;
+    flex:0 1 auto;
+    min-width:0;
+    display:flex;
+    align-items:center;
+    gap:6px;
+    margin:-4px;
+    padding:4px; /* room for the ring of the one with the keyboard */
+    overflow-x:auto;
+    scrollbar-width:none;
+    scroll-padding:0 30px;
+    -webkit-mask-image:linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
+    mask-image:linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
+}
+.ex-chips::-webkit-scrollbar { display:none; }
+.ex-chips.more-left { --l:28px; }
+.ex-chips.more-right { --r:28px; }
+.ex-end { flex:none; display:flex; align-items:center; gap:6px; margin-left:4px; }
 .ex-label {
     flex:none;
     margin-right:4px;
@@ -71,6 +88,7 @@ Date: 2026-12-21
     background:color-mix(in srgb, var(--c) 10%, #fff);
 }
 .ex-chip.on .ex-dot { background:var(--c); }
+.ex-chip.focused { box-shadow:inset 0 0 0 1px var(--c); }
 .ex-chip b {
     min-width:18px;
     padding:1px 6px;
@@ -80,13 +98,11 @@ Date: 2026-12-21
     font-size:10.5px;
     text-align:center;
 }
-.ex-chip b.warn { background:#e37400; }
-.ex-chip.custom i { color:var(--accent); font-style:normal; }
 .ex-chip.broken { opacity:.75; }
 .ex-chip.ex-ai {
     border-style:dashed;
     border-color:#c9bff7;
-    color:var(--accent);
+    color:color-mix(in srgb, var(--accent) 50%, var(--ink)); /* readable for every accent */
     background:var(--accent-soft);
 }
 .ex-chip.ex-ai[disabled] { cursor:progress; opacity:.7; }
@@ -279,9 +295,6 @@ body[data-theme="dark"] .ex-legend-row span { color:#e5e7ee; }
 body[data-theme="dark"] .ex-arrows circle { stroke:#17191f; }
 body[data-theme="dark"] .ex-arrows text.tag { stroke:#17191f; }
 
-/* "+ Checks": built-in checks not on this board yet (boards start with none). Changed by: Claude Code, 2026-12-14 */
-.ex-add { position:relative; display:inline-flex; }
-.ex-add-btn { border-style:dashed; }
 .ex-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:30; display:flex; flex-direction:column; min-width:170px; padding:4px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:var(--shadow); }
 .ex-menu button { text-align:left; border:0; background:none; padding:6px 10px; border-radius:6px; font:inherit; color:var(--ink); cursor:pointer; }
 .ex-menu button:hover, .ex-menu button:focus-visible { background:var(--accent-soft); }
@@ -289,37 +302,22 @@ body[data-theme="dark"] .ex-menu { background:#252932; border-color:#3a3f4b; }
 body[data-theme="dark"] .ex-menu button { color:#e8eaf0; }
 body[data-theme="dark"] .ex-menu button:hover { background:#33364a; }
 
-/* --------------------------------------------------------------- Compact view bar (base, overlays, more) */
+/* --------------------------------------------------------------- Base and ⋯, at the end of the row */
 .ex-pop { position:relative; display:inline-flex; flex:none; }
-.ex-drop i { font-style:normal; color:var(--muted); }
-.ex-drop b { font-weight:600; min-width:16px; padding:0 5px; border-radius:8px; background:var(--accent-soft, #efeafd); color:var(--accent); font-size:11px; }
-.ex-more { padding:0 10px; font-weight:700; letter-spacing:1px; }
+.ex-chip.ex-dots { padding:0 10px; font-weight:700; letter-spacing:1px; }
 .ex-menu.wide { min-width:280px; max-height:min(70vh, 520px); overflow-y:auto; }
 .ex-menu em { display:block; padding:8px 10px 4px; font-style:normal; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
 .ex-menu button b { display:block; font-weight:600; }
 .ex-menu button small { display:block; color:var(--muted); font-size:12px; line-height:1.35; margin-top:1px; }
 .ex-menu .ex-ask { margin-top:6px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--accent); font-weight:600; }
-.ex-row { display:flex; align-items:center; gap:2px; }
-.ex-row > button:first-child { flex:1; display:flex; align-items:center; gap:8px; }
-.ex-row > button:first-child b { display:inline; margin-left:auto; min-width:18px; text-align:center; font-size:11px; padding:0 5px; border-radius:8px; background:color-mix(in srgb, var(--c) 14%, transparent); color:var(--c); }
-.ex-box { width:16px; height:16px; flex:none; display:inline-grid; place-items:center; border:1.5px solid color-mix(in srgb, var(--c) 60%, var(--line)); border-radius:4px; font-size:11px; color:#fff; }
-.ex-row.on .ex-box { background:var(--c); border-color:var(--c); }
-.ex-focus { flex:none; width:30px; text-align:center !important; color:var(--muted) !important; }
-.ex-focus.on { color:var(--accent) !important; }
-.ex-empty { display:block; padding:8px 10px; color:var(--muted); }
 body[data-theme="dark"] .ex-menu em, body[data-theme="dark"] .ex-menu button small { color:#a0a6b4; }
 /* Compact: one line per choice (the description is cut short and shown in full on hover); the menu scrolls
    inside the canvas instead of running past it. */
-.ex-menu.wide { width:300px; max-height:min(340px, 60vh); }
+.ex-menu.wide { width:300px; max-height:min(560px, 60vh); }
 .ex-menu.wide button { padding:5px 10px; }
 .ex-menu.wide button small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ex-menu:not(.wide) { min-width:230px; }
 .ex-menu:not(.wide) button { white-space:nowrap; }
 
-/* Overlays dropdown: presets first; single overlays behind ⋯ on bigger projects */
-.ex-menu-head { display:flex; align-items:center; justify-content:space-between; }
-.ex-menu-head em { padding-right:0; }
-.ex-menu .ex-dots { width:28px; height:24px; padding:0; text-align:center; border-radius:6px; color:var(--muted); font-size:15px; line-height:1; }
-.ex-menu .ex-dots.on { background:var(--accent-soft); color:var(--accent); }
 .ex-menu button b { display:block; font-weight:600; }
 .ex-menu button small { display:block; color:var(--muted); font-size:11.5px; }

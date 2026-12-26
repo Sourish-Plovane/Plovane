@@ -570,7 +570,11 @@
     const first = stops[0], last = stops[stops.length - 1], at = document.activeElement
     if (!sheet.contains(at) || (e.shiftKey ? at === first : at === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus() }
   })
-  sheet.addEventListener('pointerdown', e => { if (e.target === sheet) leaveSheet() })
+  // A click beside the sheet leaves it: pressed and let go there, so text selected out of the sheet does not. On the click, since the press itself would take the keyboard away from a question again.
+  let beside = false
+  sheet.addEventListener('pointerdown', e => { beside = e.target === sheet })
+  sheet.addEventListener('pointerup', e => { if (e.target !== sheet) beside = false })
+  sheet.addEventListener('click', e => { if (beside && e.target === sheet) leaveSheet() })
 
   let providerCache = null
   async function providers() {
@@ -719,11 +723,11 @@
   /**
    * Input: agent (object: as the server has it)
    * Output: {instructions (string), access (Map<string, string>), approvers (Map<string, string>)}
-   * Processing: What the permissions sheet changes, in the form it compares.
+   * Processing: What the permissions sheet changes, in the form it compares: a text box gives every line end as \n, however it was saved.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
-  const settingsOf = agent => ({ instructions: (agent.instructions || '').trim(), access: accessRows(agent.grants), approvers: people(agent.approvers || []) })
+  const settingsOf = agent => ({ instructions: (agent.instructions || '').replace(/\r\n?/g, '\n').trim(), access: accessRows(agent.grants), approvers: people(agent.approvers || []) })
   const sameSettings = (a, b) => a.instructions === b.instructions && sameAccess(a.access, b.access) && sameAccess(a.approvers, b.approvers)
 
   /**
@@ -836,7 +840,7 @@
     sheet.onsubmit = async e => {
       e.preventDefault()
       keep()
-      if (window.PlovaneSecretBox?.refuseKey?.(`${draft.instructions}\n${draft.person}`, opened.instructions)) return
+      if (window.PlovaneSecretBox?.refuseKey?.(draft.who === 'team' ? `${draft.instructions}\n${draft.person}` : draft.instructions, opened.instructions)) return
       if (draft.who === 'team' && draft.person.trim()) { addPerson(); draw('.ss-primary') }
       working(true)
       const headers = { 'X-Plovane-Board': wb.MAIN_BOARD } // agents belong to the main whiteboard, whichever is open
@@ -860,11 +864,14 @@
         }
         const grants = wholeProject(draft.grants, false), whole = (agent.grants || []).findIndex(g => g.path === '.')
         const overruled = whole >= 0 && agent.grants.slice(whole).some(oneLetter) // see wholeProject
-        const commands = [{ op: 'agent.configure', args: { agent: name, instructions: draft.instructions, approvers: [...wanted.approvers.values()] } }]
+        const moved = overruled || !sameAccess(now.access, wanted.access), commands = []
+        if (now.instructions !== wanted.instructions || !sameAccess(now.approvers, wanted.approvers) || !moved) commands.push({ op: 'agent.configure', args: { agent: name, instructions: now.instructions === wanted.instructions ? agent.instructions || '' : draft.instructions, approvers: [...wanted.approvers.values()] } })
         // The whole list at once: agent.revoke blocks a path that a wider row still covers, and one call per row could stop half way.
-        if (overruled || !sameAccess(now.access, wanted.access)) commands.push({ op: 'agent.put', args: { agent: name, block: main.blocks?.[agent.block] ? agent.block : '', grants, regions: agent.regions || [] } })
+        if (moved) commands.push({ op: 'agent.put', args: { agent: name, block: main.blocks?.[agent.block] ? agent.block : '', grants, regions: agent.regions || [] } })
         sent = wanted
-        await wb.request('op', { method: 'POST', headers, body: JSON.stringify({ op: 'batch', args: { commands }, confirm: true }) })
+        const from = Date.now()
+        await wb.request('op', { method: 'POST', headers, body: JSON.stringify({ ...(commands.length > 1 ? { op: 'batch', args: { commands } } : commands[0]), confirm: true }) })
+        if (commands.length > 1) wb.nameBatch('/agent configure', from)
         await wb.refresh()
         lastKey = ''
         if (turn === opening) closeSheet()

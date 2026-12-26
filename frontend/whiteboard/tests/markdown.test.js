@@ -43,6 +43,30 @@ for (const mark of ['```', '~~~']) {
 }
 // Cut off in the middle of the code: what came is shown as code.
 assert.deepEqual(codes(render('1. Create it:\n   ```js\n   const a = 1\n\n   const b')), ['const a = 1\n\nconst b'])
+// A step's code that is never closed ends where the next step starts: the later steps are not swallowed.
+for (const [text, code, items] of [
+  ['1. Install:\n   ```sh\n   npm install\n2. Start it.\n3. Open it.', 'npm install', 3],
+  ['1. Install:\n   ```sh\n   npm install\n\n2. Start it:\n   ```sh\n   npm start\n   ```\n3. Open it.', 'npm install|npm start', 3],
+  ['- Install:\n  ```sh\n  npm install\n- Start it.', 'npm install', 2],
+  ['1. Install:\n   ```sh\n   npm install\n2. Start it:\n   ```sh\n   npm start\n3. Open it.', 'npm install|npm start', 3],
+]) {
+  html = render(text)
+  assert.deepEqual(codes(html), code.split('|'), text)
+  assert.equal(count(html, 'li'), items, text)
+}
+// The same with the fence at the start of the line.
+html = render('1. Install:\n```bash\nnpm i\n2. Start\n3. Open')
+assert.deepEqual(codes(html), ['npm i'])
+assert.match(html, /<ol start="2"><li>Start<\/li><li>Open<\/li><\/ol>$/)
+html = render('1. Install:\n```bash\nnpm i\n\n2. Start:\n```bash\nnpm start\n```\n3. Open')
+assert.deepEqual(codes(html), ['npm i', 'npm start'])
+assert.match(html, /<ol start="3"><li>Open<\/li><\/ol>$/)
+// Code that is closed keeps its numbered lines, and code cut off without a next step stays whole.
+assert.deepEqual(codes(render('1. Append this:\n```text\n2. second\n3. third\n```\n2. Run it')), ['2. second\n3. third'])
+assert.deepEqual(codes(render('1. One\n2. Two\n\n```yaml\n- a\n5. b')), ['- a\n5. b'])
+// Text after the list, at its own margin, is not the code's either.
+html = render('1. Install:\n   ```sh\n   npm install\n2. Start it.\n\nThen you are done.')
+assert.match(html, /<\/ol><p>Then you are done\.<\/p>$/)
 // Three backticks around code on one line are inline code, and what follows is not swallowed.
 html = render('- ```npm install```\n- ```npm test``` runs the tests\n\nDone.')
 assert.deepEqual(codes(html), [])

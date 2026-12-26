@@ -689,10 +689,20 @@ Date: 2026-12-25
     slimSync();
   });
   // Back to the board (a press on the canvas, the side panels or the bars) shrinks it again; what was typed stays in the bar.
+  // The side bar and the detail panel end above the panel, so what is in them moves when it shrinks: there it waits until
+  // the press is over, and stays open when that gave the prompt the keyboard.
   document.addEventListener('pointerdown', e => {
     const t = e.target;
     if (!slim.awake || !t?.closest || dock.contains(t) || t.closest('.dock-chat, .dc-menu, .dc-zones, dialog, .autocomplete')) return;
-    if (t.closest('.workspace, .topbar')) setAwake(false);
+    if (!t.closest('.workspace, .topbar')) return;
+    if (!t.closest('.sidebar, .op-panel')) { setAwake(false); return; }
+    let back = false;
+    const again = () => { back = true; }, over = () => {
+      for (const kind of ['pointerup', 'pointercancel']) removeEventListener(kind, over, true);
+      setTimeout(() => { dock.removeEventListener('focusin', again); if (!back) setAwake(false); });  // after its click
+    };
+    dock.addEventListener('focusin', again);
+    for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, over, true);
   }, true);
 
   // -- Tabs ---------------------------------------------------------------------

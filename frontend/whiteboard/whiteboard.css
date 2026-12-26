@@ -242,6 +242,14 @@ body.cli-open .workspace {
 /* With the CLI open, or the prompt panel kept open, the side bar can be shorter than what is in it: it scrolls as a whole instead of drawing over the panel. */
 body:not(.dock-auto) .sidebar:not(.collapsed) { overflow-y:auto; }
 body:not(.dock-auto) .side-resize { right:0; } /* inside the side bar, which cuts off what sticks out */
+/* "Git" and "Verified library" stay in sight at its end while the rest scrolls behind them; when there is little height (.low, set in whiteboard.js) they share one line. */
+.sidebar[style*="--dock-over"] .sidebar-bottom, body:not(.dock-auto) .sidebar-bottom { position:sticky; bottom:0; z-index:1; background:inherit; }
+.sidebar[style*="--dock-over"], body:not(.dock-auto) .sidebar { scroll-padding-bottom:calc(var(--dock-over, 0px) + 60px); }
+.sidebar.low .sidebar-bottom { display:flex; align-items:center; gap:4px; padding:5px 11px; }
+.sidebar.low :is(.github-card, .library-link) { height:34px; min-width:0; margin:0; }
+.sidebar.low .github-card { flex:0 0 auto; width:auto; }
+.sidebar.low .github-card small { display:none; }
+.sidebar.low .library-link { flex:1; width:auto; }
 .sidebar.collapsed {
     width:0;
     overflow:hidden;

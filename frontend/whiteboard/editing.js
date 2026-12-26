@@ -26,29 +26,53 @@ Date: 2026-12-24
    */
   const isText = text => typeof text === 'string' && !/[\uFFFD\0]/.test(text)
 
+  // What decides where a Python line ends: a text (three quotes run over lines), a comment, a backslash at the end of a line, a bracket, a line break. A line that starts like a statement ends any bracket still open: it is being typed.
+  const PYTHON = /("{3}|'{3})(?:\\[^]|[^\\])*?(?:\1|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|#.*|\\\r?\n|[([{]|[)\]}]|\n/g
+  /**
+   * Input: text (string: Python code)
+   * Output: string
+   * Processing: The code with every statement on one line, without its texts and comments, so that only the indentation of statements is left.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
+  function statements(text) {
+    let depth = 0
+    return text.replace(PYTHON, (found, _, at) => {
+      if (found === '\n') {
+        if (depth && /^[ \t]*(?:def|class|return|import|while|try)\b/.test(text.slice(at + 1, at + 200))) depth = 0
+        return depth ? ' ' : '\n'
+      }
+      if (/^[([{]$/.test(found)) depth++
+      else if (/^[)\]}]$/.test(found)) depth = Math.max(0, depth - 1)
+      return /^["']/.test(found) ? '""' : /^[#\\]/.test(found) ? '' : found
+    })
+  }
+
   /**
    * Input: path (string), text (string: the file's text)
    * Output: string
-   * Processing: One level of indentation: always a tab in a Makefile (spaces do not work there), else what the file's own lines use, else the usual for its language.
+   * Processing: One level of indentation: always a tab in a Makefile (spaces do not work there), else what the file's own lines use, else the usual for its language. In Python only the first line of a block counts: a docstring and a line that goes on may be indented in any way.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   function indentUnit(path, text = '') {
     if (MAKEFILE.test(path)) return '\t'
     const steps = new Map()
-    let tabs = 0, spaces = 0, before = 0
-    for (const line of text.slice(0, LOOK_AT).split('\n')) {
+    const python = /\.pyi?$/i.test(path), code = text.slice(0, LOOK_AT)
+    let tabs = 0, spaces = 0, before = 0, opens = true
+    for (const line of (python ? statements(code) : code).split('\n')) {
       if (!line.trim()) continue
       if (line[0] === '\t') { tabs++; continue }
       const width = line.search(/[^ ]/), step = width - before
       before = width
       if (width > 1) spaces++
-      if (step > 1 && step <= 8) steps.set(step, (steps.get(step) || 0) + 1)
+      if (opens && step > 1 && step <= 8) steps.set(step, (steps.get(step) || 0) + 1)
+      if (python) opens = /:\s*$/.test(line)
     }
     if (tabs > spaces) return '\t'
     const usual = [...steps].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]
     if (usual) return ' '.repeat(usual[0])
-    return /\.go$/i.test(path) ? '\t' : /\.pyi?$/i.test(path) ? '    ' : '  '
+    return /\.go$/i.test(path) ? '\t' : python ? '    ' : '  '
   }
 
   /**

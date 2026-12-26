@@ -239,7 +239,7 @@ Date: 2026-12-25
         <dt>Where it comes from</dt><dd>${id} · ${origin(spec.from, spec.source === 'premade' || group)}${made ? ` · ${made}` : ''}</dd>
         ${s.unavailable?.[id] ? `<dt>Problem</dt><dd class="vc-warn">${esc(s.unavailable[id])}</dd>` : ''}
         ${plo ? `<dt>In .plo</dt><dd><pre>${esc(plo)}</pre></dd>` : ''}</dl></details>`
-    }).join('') || '<p class="vc-empty">No overlays on this board yet. Add a built-in check from the Overlays menu, or ask Atlas for one.</p>'
+    }).join('') || '<p class="vc-empty">No overlays on this board yet. Switch on a built-in check in the row above the board, or ask Atlas for one.</p>'
     const links = (B.links || []).map(f => `<li><code>${esc(f)}</code> <button class="secondary" data-vc-unlink="${esc(f)}">Unlink</button></li>`).join('') || '<li class="vc-empty">No linked files.</li>'
     return `<div class="vc">
       <p class="vc-lead">A <b>base</b> is the sheet you look at. An <b>overlay</b> is a filter that shows one aspect of the code on it. A <b>setup</b> is a base with overlays, ready to use. All of them are written in the board's .plo file.</p>

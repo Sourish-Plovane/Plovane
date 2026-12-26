@@ -107,19 +107,20 @@ Date: 2026-12-25
   }
   /**
    * Input: out ({text (string), head (boolean: whether it starts a context), wants (string[]: the blocks it may sit in, best first), who (0 | 1 | undefined: only mine, only theirs, or in both), source (object[]: the lines of the text it is from), at (number: its place there)}[]: the merged lines; changed in place), names (object: as in owners)
-   * Output: string[] (the lines whose block is gone)
-   * Processing: Put every line that landed in another plane, context or shared block back in its own, after the line it followed there. A line of theirs whose block is gone is taken out; any other stays where it is, and one of mine is not named.
+   * Output: {gone (string[]: the lines of theirs, or of both, whose block is gone), strays (string[]: mine whose block is gone)}
+   * Processing: Put every line that landed in another plane, context or shared block back in its own, after the line it followed there. A line of theirs whose block is gone is taken out; any other stays where it is, and one of mine is named apart.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */
   function putInPlace(out, names) {
-    const gone = [];
+    const gone = [], strays = [];
     let at = owners(out.map(l => l.text), names);
     const wanted = out.filter(l => l.wants.length);
     for (const line of [...wanted.filter(l => l.head), ...wanted.filter(l => !l.head)]) {  // a context goes first, with what is in it
       const from = out.indexOf(line), home = line.wants.find(id => at.some(o => o.opens === id));
-      if (home ? at[from].own === home : line.who === 0) continue;
-      if (!home) gone.push(line.text);
+      if (home && at[from].own === home) continue;
+      if (!home) (line.who === 0 ? strays : gone).push(line.text);
+      if (!home && line.who === 0) continue;
       if (!home && line.who === undefined) continue;
       let size = 1;
       if (home && at[from].opens) while (at[from + size]?.own === at[from].opens) size++;
@@ -132,11 +133,11 @@ Date: 2026-12-25
       out.splice(to + 1, 0, ...moved);
       if (line.head) at = owners(out.map(l => l.text), names); else at.splice(to + 1, 0, { own: home, opens: null });
     }
-    return gone;
+    return { gone, strays };
   }
   /**
    * Input: base, mine, theirs (string: a text, and two texts made from it)
-   * Output: {text (string), clashes (string[]: the lines of theirs that lost, or that they were removed)}
+   * Output: {text (string), clashes (string[]: the lines of theirs that lost, or that they were removed), strays (string[]: mine whose block they removed, now in another)}
    * Processing: Both sets of changes in one text. Lines both added at one place are all kept, mine first; where both changed the same lines differently, mine win and theirs are listed. In a .plc text every line stays in the plane, context or shared block it was written in; one of theirs whose block I removed is listed too.
    * Changed by: Claude Code
    * Date: 2026-12-25
@@ -189,8 +190,9 @@ Date: 2026-12-25
       const start = l.was === undefined ? places[l.who + 1][l.at] : places[0][l.was];
       Object.assign(l, { head: !!(start.own && start.opens), wants: l.wants.filter(Boolean), source: stands[who], at: l.was === undefined ? l.at : [mineAt, theirsAt][who] });
     }
-    clashes.push(...putInPlace(out, { ...names[1], ...names[0] }));
-    return { text: out.map(l => l.text).join('\n'), clashes };
+    const { gone, strays } = putInPlace(out, { ...names[1], ...names[0] });
+    clashes.push(...gone);
+    return { text: out.map(l => l.text).join('\n'), clashes, strays };
   }
   /**
    * Input: text, known (string: a .plc text, and the one the server has)
@@ -1311,8 +1313,8 @@ Date: 2026-12-25
   // Changed by: Claude Code
   // Date: 2026-12-25
   function fileState() {
-    const draft = edited();
-    $('#mb-file-state', root).textContent = draft ? `your changes are not saved${state.text !== state.base ? '; the file changed meanwhile, and Save keeps both' : ''}` : state.exists ? 'saved' : 'not saved yet: a starting point';
+    const draft = edited(), line = $('#mb-file-state', root), says = draft ? `your changes are not saved${state.text !== state.base ? '; the file changed meanwhile, and Save keeps both' : ''}` : state.exists ? 'saved' : 'not saved yet: a starting point';
+    if (line.textContent !== says) line.textContent = says;  // a change of the page at every letter would make ⌘Z take back one letter at a time
     $('[data-mb="drop-draft"]', root).hidden = !draft;
   }
   // Input: none
@@ -1333,7 +1335,7 @@ Date: 2026-12-25
   const saveFile = () => wb.once('save the memory file', saveText);
   // Input: none
   // Output: Promise<void>
-  // Processing: Save the edited .plc text, unless an API key was typed in it, together with what was saved somewhere else since it was shown, asking first when both changed the same lines and when it holds comments, which the server drops. The file is read again after every answer. A mistake is shown under it with its line. What is typed while it saves stays.
+  // Processing: Save the edited .plc text, unless an API key was typed in it, together with what was saved somewhere else since it was shown, asking first when both changed the same lines, when the context of something new was deleted there, and when it holds comments, which the server drops. The file is read again after every answer. A mistake is shown under it with its line. What is typed while it saves stays.
   // Changed by: Claude Code
   // Date: 2026-12-25
   async function saveText() {
@@ -1349,6 +1351,7 @@ Date: 2026-12-25
         const notes = ownComments(both.text, now.text);
         ask = [
           { about: notes, title: 'Comments are not kept', text: 'The .plc file keeps no comments. Saving removes: ', ok: 'Save without them' },
+          { about: both.strays, title: 'Their place was deleted somewhere else', text: 'The context, shared block or plane these were in is gone. Saving puts them in another one: ', ok: 'Save them there' },
           { about: both.clashes, title: 'The same lines were changed somewhere else', text: 'Saving puts yours in place of: ', ok: 'Save mine' },
         ].find(q => q.about.length && !agreed.has(q.title + q.about.join('\n')));
         if (ask && !(await wb.askConfirm(ask.title, ask.text + listed(ask.about), { ok: ask.ok, cancel: 'Keep editing' }))) return fileState();
@@ -1642,7 +1645,7 @@ Date: 2026-12-25
   });
 
   document.addEventListener('keydown', e => {
-    if (!state.open) return;
+    if (!state.open || document.querySelector('dialog[open]')) return;  // a question on top has the keys, Escape too
     const typing = e.target.closest?.('input,textarea,select,[contenteditable="true"]');
     if (e.key === 'Escape') {
       e.stopImmediatePropagation();

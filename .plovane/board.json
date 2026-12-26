@@ -42649,7 +42649,128 @@
   }
  },
  "links": [],
- "overlays": {},
+ "overlays": {
+  "api_endpoints": {
+   "appearance": {
+    "1": "detail",
+    "2": "count",
+    "3": "mark"
+   },
+   "channel": "port",
+   "engine_ref": "plovane.overlays.api_endpoints@1",
+   "label": "API endpoints",
+   "priority": 50,
+   "source": "premade",
+   "style": {
+    "color": "blue"
+   }
+  },
+  "api_requests": {
+   "appearance": {
+    "0": "count",
+    "1": "detail",
+    "2": "count",
+    "3": "detail",
+    "4": "detail",
+    "5": "detail"
+   },
+   "channel": "arrows",
+   "description": "One arrow per API request route, from the code that calls it to the code that answers it. Zoom into an arrow to split it into numbered requests.",
+   "engine_ref": "plovane.overlays.api_requests@1",
+   "label": "API requests",
+   "priority": 70,
+   "source": "premade",
+   "style": {
+    "color": "blue"
+   }
+  },
+  "code_vulnerabilities": {
+   "appearance": {
+    "1": "count",
+    "2": "count",
+    "3": "mark",
+    "4": "mark",
+    "5": "detail"
+   },
+   "channel": "border",
+   "engine_ref": "plovane.overlays.code_vulnerabilities@1",
+   "label": "Vulnerabilities in code",
+   "parent": "cyber_security",
+   "priority": 100,
+   "source": "premade",
+   "style": {
+    "badge": "risky code",
+    "color": "red"
+   }
+  },
+  "cyber_security": {
+   "label": "Cyber security",
+   "source": "group"
+  },
+  "leaked_secrets": {
+   "appearance": {
+    "1": "count",
+    "2": "count",
+    "3": "mark",
+    "4": "mark",
+    "5": "detail"
+   },
+   "channel": "badge",
+   "engine_ref": "plovane.overlays.leaked_secrets@1",
+   "label": "Leaked secrets",
+   "parent": "cyber_security",
+   "priority": 100,
+   "source": "premade",
+   "style": {
+    "badge": "secret",
+    "color": "red"
+   }
+  },
+  "library_code": {
+   "appearance": {
+    "2": "count",
+    "3": "mark",
+    "4": "mark"
+   },
+   "channel": "icon",
+   "engine_ref": "plovane.overlays.library_code@1",
+   "label": "Verified library code",
+   "priority": 30,
+   "source": "premade",
+   "style": {
+    "icon": "\u2713"
+   }
+  },
+  "test_health": {
+   "appearance": {
+    "2": "count",
+    "3": "mark",
+    "4": "mark"
+   },
+   "channel": "fill",
+   "engine_ref": "plovane.overlays.test_health@1",
+   "label": "Test health",
+   "priority": 60,
+   "source": "premade"
+  },
+  "unauthenticated_endpoints": {
+   "appearance": {
+    "1": "mark",
+    "2": "count",
+    "3": "mark"
+   },
+   "channel": "badge",
+   "engine_ref": "plovane.overlays.unauthenticated_endpoints@1",
+   "label": "Endpoints with no login check",
+   "parent": "cyber_security",
+   "priority": 90,
+   "source": "premade",
+   "style": {
+    "badge": "no auth",
+    "color": "orange"
+   }
+  }
+ },
  "overlays_chosen": true,
  "presets": {
   "agent": {
@@ -42908,17 +43029,14 @@
     "accent": "#25845F",
     "mode": "dark"
    },
+   "base": "code",
    "base_role": "developer",
-   "overlays_add": [
-    "leaked_secrets",
-    "unauthenticated_endpoints",
-    "code_vulnerabilities"
-   ],
+   "focus": [],
+   "overlays_add": [],
    "overlays_remove": [
-    "agent_access",
-    "api_endpoints",
-    "test_health"
-   ]
+    "api_endpoints"
+   ],
+   "setup": "reviewer"
   }
  },
  "widgets": {}

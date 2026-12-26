@@ -1095,7 +1095,7 @@ test('d11-panel-left', async (p, ok, h) => {
 // Text that could not be read: Atlas's questions, "Agent memory", the row in use, file names in Open whiteboard, and the × of All whiteboards.
 for (const theme of THEMES) test(`d13-readable-${theme}`, async (p, ok, h) => {
   await h.explorer(); await dress(p, theme); const see = async (what, sel) => { ok(await h.count(sel.split(',')[0]) > 0, `${what} is on screen`); const found = await faint(p, sel); ok(none(found), `${theme}: ${what}`, found) }
-  await p.click('[data-ex-pop="overlays"]'); await sleep(200); await see('Agent memory', '.ex-menu .ex-preset-memory b'); await p.keyboard.press('Escape')
+  await see('the overlays in the bar', '.ex-chips button'); await h.cmd('/overlay on test_health'); await h.cmd('/overlay on code_vulnerabilities'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(500); await see('and those that are on', '.ex-chip.on'); await p.click('[data-ex-pop="more"]'); await sleep(200); await see('Agent memory', '.ex-menu .ex-preset-memory b'); await p.keyboard.press('Escape')
   await askAtlas(p); await sleep(900); await see('Atlas’s question, its options and Send', '.vs-ask .vs-q,.vs-ask header b,.vs-ask .vs-option b,.vs-other button'); for (let i = 0; i < 3; i++) { await p.click('.vs-option'); await sleep(900); if (await h.count('.vs-sum')) break; await see('Back', '.vs-ask footer button') } await see('what it put together', '.vs-ask .vs-sum,.vs-ask .vs-q,.vs-ask footer button'); await p.click('.vs-ask footer [data-vs-close]')
   await p.click('[data-ex-pop="more"]'); await p.click('[data-ex-components]'); await sleep(300); await see('the row in use', '#modal .vc tr.current'); await p.keyboard.press('Escape')
   await h.menu('File', 'Open whiteboard'); await sleep(600); await see('the names in Open whiteboard', '#modal .board-pick'); await p.keyboard.press('Escape'); await sleep(200)
@@ -1858,5 +1858,246 @@ test('m1-editor-keys-undo', async (p, ok, h) => {
   const long = 'x = 1\n'.repeat(3000); await put(long); const t0 = Date.now(); await p.keyboard.press('Meta+a'); await p.keyboard.press('Meta+/'); await sleep(100); const took = Date.now() - t0; ok(await text() === '# x = 1\n'.repeat(3000) && took < 3000, 'commenting 3,000 lines is quick', took); await p.keyboard.press('Meta+z'); await sleep(200); ok(await text() === long, 'and one undo takes it back')
   await put(base); await p.click('[data-wb="save"]'); await h.until(() => /✓ Saved/.test(document.querySelector('.wb-status').textContent)); ok(true, 'the Save button in the status line saves')
 })
+
+// --- the 25 bugs still open in issue #100 ---
+
+// Space right after reading a file opened the file again instead of moving the board: its row still had the keyboard.
+test('g2-space-moves-board', async (p, ok, h) => {
+  await h.explorer(); await openFile(p, h, STORE, 1, 900); ok(await h.count('.code-panel') === 1, 'a click reads the file'); await p.keyboard.press('Escape'); await sleep(500)
+  const v = await h.box('#canvas-viewport'), was = await h.view(), drag = async () => { await p.mouse.move(v.cx, v.cy); await p.keyboard.down(' '); await sleep(80); await p.mouse.down(); await p.mouse.move(v.cx - 120, v.cy - 60, { steps: 6 }); await p.mouse.up(); await p.keyboard.up(' '); await sleep(700) }
+  await drag(); const now = await h.view(); ok(!(await h.count('.code-panel')), 'Space does not open it again'); ok(Math.abs(now.x - was.x + 120) < 20 && Math.abs(now.y - was.y + 60) < 20, 'and moves the board', { was, now })
+  await openFile(p, h, STORE, 1, 900); await p.keyboard.press('Escape'); await sleep(400); await p.keyboard.press('Enter'); await sleep(700); ok(await h.count('.code-panel') === 1, 'Enter still opens the row just clicked'); await p.keyboard.press('Escape'); await sleep(400)
+  await p.keyboard.press('Tab'); await p.keyboard.press('Shift+Tab'); await p.keyboard.press(' '); await sleep(900); ok(await h.count('.code-panel') === 1, 'and Space opens a row reached with the keyboard', await p.evaluate(() => document.activeElement.className))
+})
+
+// ⌘Z in the empty "New file" dialog took back typing in the file behind it.
+test('g3-undo-in-new-file', async (p, ok, h) => {
+  await openFile(p, h, STORE); await toTop(p); await p.keyboard.type('# mine'); await h.menu('File', 'New file'); await p.waitForSelector(`${ASK} input`); await sleep(200); for (let i = 0; i < 3; i++) await p.keyboard.press('Meta+z'); await sleep(200); await p.keyboard.press('Meta+Shift+z'); await sleep(200)
+  ok((await p.inputValue(BOX)).startsWith('# mine'), 'the file behind keeps its text', (await p.inputValue(BOX)).slice(0, 30)); await p.keyboard.type('docs/a.md'); await p.keyboard.press('Meta+z'); await sleep(200); ok((await p.inputValue(BOX)).startsWith('# mine'), 'also after typing a name', await h.dialog())
+  await p.keyboard.press('Escape'); await sleep(300); await p.focus(BOX); await p.keyboard.press('Meta+z'); await sleep(200); ok(!(await p.inputValue(BOX)).startsWith('# mine'), 'in the file itself ⌘Z works as before', (await p.inputValue(BOX)).slice(0, 30))
+})
+
+// Escape on a question of the .plc file closed all of Agent memory with it.
+test('g4-escape-on-memory-question', async (p, ok, h) => {
+  await memNotes(p, ['one', 'two']); await plcFile(p); const shown = () => p.evaluate(() => document.querySelector('#memory-board').classList.contains('shown')), says = async () => (await h.dialog())?.text || '', save = async () => { await p.click('[data-mb="save-file"]'); await sleep(800) }
+  await typeAfter(p, 'fact one', ' mine'); await swapText(p, 'fact one', 'fact one theirs'); await save(); ok(/same lines/.test(await says()), 'the question comes', await says()); await p.keyboard.press('Escape'); await sleep(500)
+  ok(!(await says()) && await shown() && /fact one mine/.test(await boxText(p)), 'Escape closes the question and nothing else', { q: await says(), shown: await shown() }); if (!await shown()) return
+  await p.fill('#mb-text', (await memOp(p, 'context.show')).text.replace('fact two', 'fact two" # a note "')); await p.fill('#mb-text', `${(await memOp(p, 'context.show')).text}\n# my own note\n`); await sleep(200); await save(); ok(/Comments/.test(await says()), 'the one about comments too', await says()); await p.keyboard.press('Escape'); await sleep(500); ok(!(await says()) && await shown() && /my own note/.test(await boxText(p)), 'closes alone')
+  await p.keyboard.press('Escape'); await sleep(300); await p.keyboard.press('Escape'); await sleep(500); ok(!(await shown()), 'without a question Escape still closes the page')
+})
+
+// A memory added to a context that was deleted somewhere else was saved in another context without a word.
+test('g5-memory-in-deleted-context', async (p, ok, h) => {
+  await memNotes(p, ['one', 'two']); await memOp(p, 'context.add', { name: 'zlast', label: 'Last' }); await plcFile(p); const text = (await memOp(p, 'context.show')).text, lines = text.split('\n'), i = lines.findIndex(l => /context notes/.test(l)), end = lines.findIndex((l, k) => k > i && /^\S|^ {2}\S/.test(l)), without = [...lines.slice(0, i), ...lines.slice(end < 0 ? lines.length : end)].join('\n')
+  await typeAfter(p, lines.slice(i, end).filter(l => /memory/.test(l)).at(-1), '\n    memory "fact mine"'); await memOp(p, 'context.save', { text: without }); ok(!/fact/.test((await memOp(p, 'context.show')).text), 'the context is deleted elsewhere'); await p.click('[data-mb="save-file"]'); await sleep(900); const says = (await h.dialog())?.text || ''
+  ok(/deleted/.test(says) && /fact mine/.test(says), 'Save asks, and names the memory', says); await p.click(`${ASK} .secondary`).catch(() => {}); await sleep(500); ok(!/fact mine/.test((await memOp(p, 'context.show')).text) && /fact mine/.test(await boxText(p)), 'Keep editing saves nothing and keeps the text')
+  await p.click('[data-mb="save-file"]'); await sleep(900); await p.click(`${ASK} button[type=submit]`).catch(() => {}); await sleep(1200); ok(/fact mine/.test((await memOp(p, 'context.show')).text), 'the other answer saves it')
+})
+
+// Common requests to set up the AI went to Atlas as work.
+test('g6-setup-requests', async (p, ok, h) => {
+  const run = await h.stub(u => /prompt\/run$/.test(u), { data: { status: 'unchanged', summary: 'Fine.', commands: [], tokens: {} } }), shut = () => p.evaluate(() => PlovaneSecretBox.close())
+  for (const text of ['connect the Claude API', 'set up the OpenAI API', 'set up my agents with my own key', 'change my api key to a new one', 'set up my first agent', 'I want to connect my own Claude account', 'set up Claude Code', 'set up an agent for the backend']) { await say(p, text); ok(await h.until(() => document.querySelector('.secret-box')?.getClientRects().length, null, 3000) && !run.length, `"${text}" opens the setup card`, run.length); await shut(); await sleep(150) }
+  await say(p, 'connect the Claude API to the checkout page'); await sleep(900); ok(run.length === 1 && !(await h.count('.secret-box')), 'work on the project goes to Atlas', run.length)
+})
+
+// Names such as sk-learn-pipelines-v2 were taken for API keys.
+test('g7-names-are-not-keys', async (p, ok, h) => {
+  const box = () => h.count('.secret-box'), name = 'sk-learn-pipelines-v2'
+  await say(p, '/block add service sk-learn-pipelines'); await sleep(1200); ok((await h.names()).includes('sk-learn-pipelines') && !(await box()), 'the command runs', { box: await box(), names: await h.names() }); await shutBox(p)
+  await p.fill('#workspace-name', name).catch(() => {}); await p.evaluate(name => { const n = document.querySelector('#workspace-name'); n.focus(); n.textContent = name; n.blur() }, name); await sleep(300); const shown = () => p.evaluate(() => document.querySelector('#workspace-name').textContent); ok(await shown() === name && !(await box()), 'the workspace can have such a name', await shown()); await shutBox(p)
+  await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board); await sleep(900); ok(await shown() === name, 'also after a reload', await shown())
+  await h.cmd('/block add service billing'); await act(p, h, 'billing', 'edit', name).catch(() => {}); await sleep(600); ok((await h.names()).includes(name) && !(await box()), 'and so can a service', await h.names()); await shutBox(p)
+  await h.menu('File', 'New file'); await p.waitForSelector(`${ASK} input`); await p.fill(`${ASK} input`, 'src/sk-learn-helpers2.py'); await p.keyboard.press('Enter'); await sleep(1200); ok(h.exists('src/sk-learn-helpers2.py') && !(await box()), 'and a file'); await shutBox(p)
+  await helperWith(p, h, [['docs', 'read']]); await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', `Work on ${name} only`); await sheetSave(p, h); ok(!(await h.count('.ss-perm')), "and an agent's instructions can name it")
+  await sheetOf(p, 'helper').catch(() => {}); await p.fill('.ss-perm textarea', `Use ${FAKE}`); await p.click('.studio-sheet .ss-primary'); await sleep(500); ok(await h.count('.ss-perm') === 1, 'a key is still refused')
+})
+
+// "Let an AI build" opened with the task of an earlier visit, though the prompt said something else by then.
+test('g8-task-follows-prompt', async (p, ok, h) => {
+  await h.cmd('/agent add helper'); const task = () => p.inputValue('#run-task'), open = async () => { await h.menu('Tools', 'Let an AI build'); await p.waitForSelector('#run-task'); await sleep(200) }, away = async () => { await p.click('#modal [data-action="connections"]'); await sleep(400); await p.keyboard.press('Escape'); await sleep(400) }
+  await p.fill('#prompt-input', 'build a queue'); await p.keyboard.press('Escape'); await open(); ok(await task() === 'build a queue', 'the task is what the prompt says', await task()); await away(); await p.fill('#prompt-input', 'another thing'); await p.keyboard.press('Escape'); await open(); ok(await task() === 'another thing', 'after a look at the keys, the new prompt', await task())
+  await p.fill('#run-task', 'another thing, with retries'); await away(); await open(); ok(await task() === 'another thing, with retries', 'with the same prompt, the task changed in the dialog is kept', await task()); await p.keyboard.press('Escape'); await sleep(300)
+})
+
+// ⌘Z in the .plc file took back one letter at a time.
+test('g9-plc-undo-words', async (p, ok, h) => {
+  await memNotes(p, ['one', 'two']); await plcFile(p); const was = await boxText(p); await typeAfter(p, 'fact one', ' hello big world'); const typed = await boxText(p); ok(typed.includes('fact one hello big world'), 'typed'); await p.keyboard.press('Meta+z'); await sleep(200); const now = await boxText(p); ok(typed.length - now.length > 3, 'one ⌘Z takes back more than a letter', typed.length - now.length)
+  for (let i = 0; i < 6 && await boxText(p) !== was; i++) await p.keyboard.press('Meta+z'); ok(await boxText(p) === was, 'a few take back all of it'); ok(/^(saved|not saved yet)/.test(await h.text('#mb-file-state')), 'and it says so', await h.text('#mb-file-state'))
+})
+
+// While the server is away, the panel beside Agent memory lay over the page's own buttons.
+const memoryAway = async (p, ok, h, server) => {
+  await memNotes(p, ['one', 'two']); await h.menu('Window', 'Agent memory').catch(() => p.evaluate(() => PlovaneMemory.open())); await sleep(1300); await p.evaluate(() => document.querySelector('.mb-ctx[data-ctx="notes"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(500)
+  if (!await h.count('.mb-inspector.open')) { const b = await h.box('.mb-ctx[data-ctx="notes"] .mb-sq'); await p.mouse.click(b.cx, b.cy); await sleep(500) } ok(await h.count('.mb-inspector.open') === 1, 'the panel is open'); await server.stop(); ok(await h.until(() => document.querySelector('#offline-banner:not([hidden])'), null, 15000), 'the server is away'); await sleep(500)
+  const top = await h.box('.mb-top'), panel = await h.box('.mb-inspector.open'); await p.screenshot({ path: `${process.env.SHOTS}/g10-${p.viewportSize().width}.png` }); ok(!(await h.covered('.mb-top button, .mb-ins-close')).length && panel.y >= top.b - 1, 'nothing of the bar is covered', { c: await h.covered('.mb-top button, .mb-ins-close'), top, panel }); await p.click('.mb-close', { timeout: 1500 }).catch(() => {}); await sleep(500); ok(!(await p.evaluate(() => document.querySelector('#memory-board').classList.contains('shown'))), 'Close works')
+}
+test('g10-memory-panel-away', memoryAway)
+test('g10-memory-panel-away-narrow', memoryAway, [700, 700])
+
+// A board change while the mouse was over the block panel threw the panel to its top, and the selected text away, once the mouse left.
+test('g11-panel-stays-put', async (p, ok, h) => {
+  await h.explorer(); await h.fly('src/core'); await panelOf(p, h, STORE); const at = () => p.evaluate(() => Math.round(document.querySelector('.op-panel .op-body').scrollTop)), sel = () => p.evaluate(() => getSelection().toString()), b = await h.box('.op-panel .op-body'), v = await h.box('#canvas-viewport')
+  await p.setViewportSize({ width: 1280, height: 520 }); await sleep(400); const c = await h.box('.op-panel .op-body'); await p.mouse.move(c.cx, c.cy); await p.mouse.wheel(0, 220); await sleep(500); const was = await at(); ok(was > 60, 'the panel is scrolled', was); const row = await h.box('.op-panel .op-body'); await p.mouse.move(row.x + 60, row.y + 60); await p.mouse.dblclick(row.x + 60, row.cy); await sleep(150); const picked = await sel(); ok(picked.length > 0, 'a word is selected', picked)
+  await h.cmd('/block add service later'); await sleep(1800); await p.mouse.move(v.x + 40, c.cy); await sleep(3800); ok(Math.abs(await at() - was) < 3, 'the panel stays where it was read', { was, now: await at() }); ok(await sel() === picked, 'and the word stays selected', await sel())
+  await p.evaluate(() => getSelection().removeAllRanges()); const made = await h.cmd(`/connect ${STORE} -> later`); await sleep(3800); ok(/later/.test(await h.text('.op-panel')), 'a change to the block itself is still shown', { made, text: (await h.text('.op-panel')).slice(0, 200) }); ok(Math.abs(await at() - was) < 60, 'without jumping to the top', await at())
+})
+
+// Undo after an agent's permissions were saved said "Undid /batch.".
+test('g12-undo-says-what', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); const seen = async () => { await clearToast(p); await h.key('Meta+z'); await h.until(() => /Undid/.test(document.querySelector('#toast').textContent)); return h.toast() }
+  await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', 'Only docs'); await sheetSave(p, h); let t = await seen(); ok(/Undid \/agent configure/.test(t), 'text changed', t); await sleep(900)
+  await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', 'Docs again'); await p.click('.ss-perm [data-mode="read-write"]'); await sheetSave(p, h); t = await seen(); ok(/Undid \/agent configure/.test(t), 'text and access changed', t); await sleep(900); ok(String(await access(p, 'helper')) === 'docs:read', 'one undo takes both back', await access(p, 'helper'))
+  await sheetOf(p, 'helper'); await p.click('.ss-perm [data-mode="read-write"]'); await sheetSave(p, h); ok(String(await access(p, 'helper')) === 'docs:read-write', 'access is saved', await access(p, 'helper')); t = await seen(); ok(/Undid \/agent/.test(t) && !/batch/.test(t), 'only access changed', t); await sleep(900); ok(String(await access(p, 'helper')) === 'docs:read', 'and undone', await access(p, 'helper'))
+})
+
+// In a low window the open prompt panel lay over "Git" and "Verified library" in the side bar.
+for (const [w, ht] of [[1000, 600], [1100, 560], [1280, 640]]) test(`g13-side-bottom-${w}`, async (p, ok, h) => {
+  await h.side('files'); await p.click('#prompt-input'); await sleep(1100); const both = '.sidebar .github-card, .sidebar .library-link', dock = await h.box('.prompt-dock'), out = () => p.evaluate(both => [...document.querySelectorAll(both)].filter(n => { const r = n.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !t || !n.contains(t) }).map(n => n.className), both)
+  await p.screenshot({ path: `${process.env.SHOTS}/g13-${w}.png` }); const list = await h.box('.sidebar-content'); ok(!(await out()).length, 'both can be pressed', { out: await out(), git: await h.box('.github-card'), dock: dock.y }); ok(list.h >= 60, 'and the file list is not squeezed', list.h)
+  const last = () => p.evaluate(() => { const rows = [...document.querySelectorAll('.sidebar .wb-row')], n = rows.at(-1); n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && n.contains(t) }); ok(await last(), 'the last file can be reached'); ok(!(await out()).length, 'with the two still there', await out())
+}, [w, ht])
+
+// A key typed as a teammate stopped Save although "Only me" was chosen, with no field on screen to empty.
+test('g15-teammate-not-on-screen', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', 'Only docs'); await p.click('.ss-radio input[value="team"]'); await sleep(150); await p.fill('.ss-perm input[name="person"]', FAKE); await p.click('.studio-sheet .ss-primary'); await sleep(500); ok(await h.count('.ss-perm') === 1, 'with the field on screen the key is refused'); await p.click('.ss-radio input[value="me"]'); await sleep(150); await sheetSave(p, h)
+  ok(!(await h.count('.ss-perm')), '"Only me" saves', await h.toast()); ok(await p.evaluate(async () => (await PlovaneWhiteboard.request('board')).board.agents.helper.instructions) === 'Only docs', 'what was typed')
+})
+
+// In a low window with the CLI open, the side bar's edge to drag scrolled away with the files.
+test('g17-side-edge-stays', async (p, ok, h) => {
+  await h.side('files'); await p.evaluate(() => document.querySelector('[data-action="toggle-cli"]').click()); await sleep(900)
+  const m = () => p.evaluate(() => { const s = document.querySelector('.sidebar'), a = s.getBoundingClientRect(), e = document.querySelector('.side-resize').getBoundingClientRect(); return { scrolls: s.scrollHeight - s.clientHeight, top: s.scrollTop, side: [a.top, a.bottom].map(Math.round), edge: [e.top, e.bottom].map(Math.round) } }); const first = await m(); ok(first.scrolls > 20, 'the side bar scrolls', first); await p.evaluate(() => { document.querySelector('.sidebar').scrollTop = 9999 }); await sleep(300)
+  const s = await m(); ok(s.top > 20 && s.edge[0] <= s.side[0] + 1 && s.edge[1] >= s.side[1] - 2, 'its edge stays all along it', s); ok(s.scrolls === first.scrolls, 'and makes it no longer', { first, s }); const side = await h.box('.sidebar'), w = side.w; await p.mouse.move(side.r - 3, side.y + 12); await p.mouse.down(); await p.mouse.move(side.r + 57, side.y + 12, { steps: 5 }); await p.mouse.up(); await sleep(400); ok((await h.box('.sidebar')).w > w + 30, 'and can be dragged at its top', { w, now: (await h.box('.sidebar')).w })
+}, [1000, 650])
+
+// "Reload from disk" pressed twice while the file loads slowly said that the person had typed.
+test('g18-reload-twice', async (p, ok, h) => {
+  answer(p, true); await openFile(p, h, LIMITS); const other = async n => { await toTop(p); await p.keyboard.type('// draft '); h.write(LIMITS, `export const LIMIT = ${n}\n`); return h.until(() => document.querySelector('[data-wb="reload"]'), null, 9000) }; ok(await other(77), 'the file changed on disk'); await h.stub((u, b) => /code\.open/.test(b), { wait: 900, through: true }); await clearToast(p); const press = () => p.evaluate(() => document.querySelector('[data-wb="reload"]').click()); await press(); await sleep(300); await press(); const seen = await toastsFor(h, 2600)
+  ok(!seen.some(t => /You typed/.test(t)), 'nothing says so', seen); ok(/77/.test(await p.inputValue(BOX)), 'and the file is read again', await p.inputValue(BOX)); await other(88); await press(); await sleep(200); await p.focus(BOX); await p.keyboard.type('// me'); const then = await toastsFor(h, 2000); ok(then.some(t => /You typed/.test(t)) && /\/\/ me/.test(await p.inputValue(BOX)), 'typing meanwhile still keeps the text and says so', then)
+})
+
+// The zoomed-in editor closed during a slow save and opened again took the person's own save for somebody else's.
+test('g19-close-while-saving', async (p, ok, h) => {
+  await h.explorer(); await openZoomed(p, h, LIMITS); await slowSave(h, 2500); await toEnd(p, ZOOMED); await p.keyboard.type('// mine'); await p.keyboard.press('Meta+s'); await sleep(200); await p.click('#code-editor [data-action="editor-close"]'); await sleep(300); if (await h.dialog()) await p.click(`${ASK} button[type=submit]`); await sleep(200)
+  await p.locator('[data-action="edit-code"]:visible').first().click(); await h.until(() => !document.querySelector('#code-editor').hidden, null, 8000); await toEnd(p, ZOOMED); await p.keyboard.type('// more'); await sleep(4500); const z = await zoomed(p); ok(!/changed on disk/.test(z.notice) && (await p.inputValue(ZOOMED)).endsWith('// mine// more'), 'opened again it has what was saved, and what is typed next', { z, text: await p.inputValue(ZOOMED) })
+  await toEnd(p, ZOOMED); await p.keyboard.type(' two'); await p.keyboard.press('Meta+s'); await sleep(3600); ok(h.read(LIMITS).endsWith('// mine// more two'), 'and the next save works', { file: h.read(LIMITS), toast: await h.toast() })
+})
+
+// The key box closed itself at once when it opened about a second after something else had closed.
+test('g20-key-box-stays-open', async (p, ok, h) => {
+  await drawKey(h); await h.cmd('/agent add helper'); await p.evaluate(() => { const back = history.back.bind(history); history.back = () => setTimeout(back, 120) }) // as on a busy computer
+  for (const after of [820, 900, 960]) {
+    await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board); await sleep(1500); await p.evaluate(() => { const back = history.back.bind(history); history.back = () => { window.wentBack = Date.now(); setTimeout(back, 120) } })
+    await h.menu('Tools', 'Let an AI build'); await p.waitForSelector('#run-task'); await p.fill('#run-task', `use ${FAKE}`); await p.keyboard.press('Escape'); await h.until(() => window.wentBack, null, 3000); const t = await p.evaluate(() => window.wentBack)
+    await h.menu('Tools', 'Let an AI build'); await p.waitForSelector('#run-task'); await p.fill('#run-task', `use ${FAKE}`); const left = after - (await p.evaluate(() => Date.now()) - t); if (left > 0) await sleep(left); await p.click('[data-action="ai-run-start"]'); await sleep(1300)
+    ok(await h.count('.secret-box') === 1, `the box is open, ${after} ms after a dialog closed`, { late: left < 0 }); await shutBox(p); await sleep(300)
+  }
+})
+
+// A file that loaded slowly showed "Loading code…" in a blue frame.
+test('g21-loading-no-frame', async (p, ok, h) => {
+  await h.stub(u => /code\/text/.test(u), { wait: 1800, through: true }); await p.keyboard.press('Meta+p'); await sleep(600); await p.keyboard.type('store.py'); await sleep(200); await p.keyboard.press('Enter'); await sleep(500)
+  const s = await p.evaluate(() => { const n = document.querySelector('.fd-loading'), c = n && getComputedStyle(n); return n && { focus: document.activeElement === n, outline: c.outlineStyle, width: c.outlineWidth } }); ok(s?.focus && s.outline === 'none', 'the text has the keyboard but no frame', s)
+})
+
+// Find took a third of a second for each letter in a file with one line of 2 MB.
+test('g22-find-in-huge-line', async (p, ok, h) => {
+  const word = i => `item${i}=${(i * 7919) % 100003};`, huge = Array.from({ length: 130000 }, (_, i) => word(i)).join(''); h.write('src/web/huge.js', `${huge.slice(0, 2e6)}NEEDLE one ${'z'.repeat(400)}\nconst b = 1\n`); await readFile(p, 'huge.js'); await sleep(900); await p.keyboard.press('Meta+f'); await sleep(200)
+  const times = []; for (const q of ['n', 'ne', 'nee', 'need', 'needl', 'needle', 'needle o']) times.push(await p.evaluate(async q => { const i = document.querySelector('.cv-find-input'), t = performance.now(); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => requestAnimationFrame(() => setTimeout(r))); return Math.round(performance.now() - t) }, q))
+  ok(times.slice(1).every(t => t < 150), 'each letter is quick', times); const seen = await p.evaluate(() => { const m = document.querySelector('.cv-hit .cv-match'), r = m?.getBoundingClientRect(), b = document.querySelector('.cv-scroll').getBoundingClientRect(); return { text: m?.textContent, on: !!m && r.left >= b.left && r.right <= b.right } }); ok(seen.on && /^needle o$/i.test(seen.text), 'and the match is on screen', seen)
+  await p.keyboard.press('Escape'); await sleep(200); await p.click('.cv-hit .cv-more, .cv-line .cv-more'); await sleep(1500); ok(await p.evaluate(() => document.querySelector('.cv-line[data-ln="1"] code').textContent.length) > 2e6, 'the whole line can still be shown')
+})
+
+// "Full screen view" chosen with the keyboard left it on the menu behind: Space and Enter opened that menu unseen.
+test('g23-full-screen-by-keyboard', async (p, ok, h) => {
+  const at = () => p.evaluate(() => document.activeElement.textContent.trim().slice(0, 16)), open = () => p.evaluate(() => document.querySelectorAll('.menu-wrap.open').length); await p.focus('.menu-trigger:text-is("Window")'); await p.keyboard.press('Enter'); await sleep(150); for (let i = 0; i < 20 && !/^Full screen/.test(await at()); i++) await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); await sleep(900)
+  ok(await p.evaluate(() => document.body.classList.contains('relax')), 'full screen'); for (const k of [' ', 'Enter']) { await p.keyboard.press(k); await sleep(200); ok(!(await open()), `${k === ' ' ? 'Space' : k} opens no menu`, await at()) } ok(await p.evaluate(() => document.activeElement.id === 'canvas-viewport'), 'the board has the keyboard', await heldBy(p)); await p.keyboard.press('Escape'); await sleep(700); ok(!(await p.evaluate(() => document.body.classList.contains('relax'))), 'Escape leaves it')
+})
+
+// After a click beside an agent's sheet, Enter did nothing in the question about the unsaved text.
+test('g24-question-has-keyboard', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); await sheetOf(p, 'helper'); await p.click('.ss-perm textarea'); await p.keyboard.type('Only docs'); await p.mouse.click(30, 450); await sleep(400); ok(await p.evaluate(sel => document.activeElement === document.querySelector(`${sel} .secondary`), ASK), '"Keep editing" has the keyboard', await heldBy(p)); await p.keyboard.press('Enter'); await sleep(400); ok(!(await h.dialog()) && await h.count('.ss-perm') === 1, 'Enter keeps editing')
+  const t = await h.box('.ss-perm textarea'); await p.mouse.move(t.cx, t.cy); await p.mouse.down(); await p.mouse.move(30, 450, { steps: 5 }); await p.mouse.up(); await sleep(300); ok(!(await h.dialog()) && await h.count('.ss-perm') === 1, 'selecting text out of the sheet asks nothing'); await p.mouse.move(30, 450); await p.mouse.down(); await p.mouse.move(t.cx, t.cy, { steps: 5 }); await p.mouse.up(); await sleep(300); ok(!(await h.dialog()) && await h.count('.ss-perm') === 1, 'nor does a press beside it let go inside')
+})
+
+// An untouched sheet asked to discard changes when the saved instructions had Windows line ends.
+test('g25-windows-line-ends', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); const text = 'One\r\nTwo\r\nThree', now = () => p.evaluate(async () => (await PlovaneWhiteboard.request('board')).board.agents.helper.instructions); await memOp(p, 'agent.configure', { agent: 'helper', instructions: text }); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(400); ok(await now() === text, 'saved with Windows line ends', await now())
+  await sheetOf(p, 'helper'); await p.keyboard.press('Escape'); await sleep(300); ok(!(await h.dialog()) && !(await h.count('.ss-perm')), 'the untouched sheet closes at once', await h.dialog()); if (await h.dialog()) { await p.click(`${ASK} button[type=submit]`); await sleep(300) }
+  await sheetOf(p, 'helper'); await p.click('.ss-perm [data-mode="read-write"]'); await sheetSave(p, h); ok(await now() === text && String(await access(p, 'helper')) === 'docs:read-write', 'saving the access leaves the text as it was', { text: await now(), access: await access(p, 'helper') }); await sheetOf(p, 'helper'); await p.click('.ss-perm textarea'); await p.keyboard.type('x'); await p.keyboard.press('Escape'); await sleep(300); ok(/Discard/.test((await h.dialog())?.text || ''), 'a real change still asks')
+})
+
+// --- found while the fixes above were tested ---
+
+// The first press on something in the side bar was lost while the prompt panel was open: the panel shrank and the button moved away under the mouse.
+for (const [w, ht] of [[1000, 600], [1280, 640], [1440, 900]]) test(`g26-first-press-${w}`, async (p, ok, h) => {
+  const slim = () => p.evaluate(() => document.body.classList.contains('dock-slim')), wake = async () => { await p.click('#prompt-input'); await sleep(900) }, hold = async sel => { const b = await h.box(sel); await p.mouse.move(b.x + Math.min(40, b.w / 2), b.cy); await p.mouse.down(); await sleep(90); await p.mouse.up(); await sleep(900) }
+  await library(h); await h.side('files'); await wake(); ok(!(await slim()), 'the panel is open'); await hold('.sidebar .library-link'); ok(await h.count('.lib-sheet') === 1, '"Verified library" opens on the first press'); await p.keyboard.press('Escape'); await sleep(400); ok(await slim(), 'and the panel shrinks')
+  await wake(); await p.evaluate(() => { window.pressed = 0; document.querySelector('.github-card').addEventListener('click', () => { window.pressed++ }) }); await hold('.sidebar .github-card'); ok(await p.evaluate(() => window.pressed) === 1, '"Git" too'); for (let i = 0; i < 3 && (await h.count('dialog[open], .wb-git, .git-panel')); i++) { await p.keyboard.press('Escape'); await sleep(300) }
+  await h.side('files'); await wake(); await p.evaluate(() => document.querySelector('.wb-row[data-path="tests"]').scrollIntoView({ block: 'nearest' })); await sleep(200); const was = await p.getAttribute('.wb-row[data-path="tests"]', 'aria-expanded'); await hold('.wb-row[data-path="tests"]'); ok(await p.getAttribute('.wb-row[data-path="tests"]', 'aria-expanded') !== was, 'and a folder in the list')
+  await wake(); const v = await h.box('#canvas-viewport'); await p.mouse.move(v.cx, v.y + 60); await p.mouse.down(); await sleep(120); ok(await slim(), 'a press on the board still shrinks it at once'); await p.mouse.up()
+}, [w, ht])
+
+// After a reload, or in another window, undoing saved permissions still said "/batch".
+test('g27-undo-name-after-reload', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', 'Docs'); await p.click('.ss-perm [data-mode="read-write"]'); await sheetSave(p, h); await sleep(1200); await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board); await sleep(900); await h.key('Meta+z'); await h.until(() => /Undid/.test(document.querySelector('#toast').textContent)); ok(/Undid \/agent configure/.test(await h.toast()), 'after a reload', await h.toast())
+})
+
+// A second click beside the sheet, or on the question's text, took the keyboard away from the question.
+test('g28-question-keeps-keyboard', async (p, ok, h) => {
+  await helperWith(p, h, [['docs', 'read']]); await sheetOf(p, 'helper'); await p.fill('.ss-perm textarea', 'Only docs'); for (const at of ['beside', 'text']) { await p.mouse.click(30, 450); await sleep(250); if (at === 'beside') await p.mouse.click(30, 450); else await p.click(`${ASK} .modal-body p`); await sleep(250); ok(!!(await h.dialog()), 'the question stays'); await p.keyboard.press('Enter'); await sleep(400); ok(!(await h.dialog()) && await h.count('.ss-perm') === 1, `after a click ${at === 'beside' ? 'beside it' : 'on its text'} Enter still keeps editing`) }
+})
+
+// The side bar's edge stayed shifted down when the side bar stopped scrolling as a whole.
+test('g29-side-edge-comes-back', async (p, ok, h) => {
+  const m = () => p.evaluate(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), e = document.querySelector('.side-resize').getBoundingClientRect(); return { top: document.querySelector('.sidebar').scrollTop, off: Math.round(e.top - s.top) } }), down = async () => { const s = await h.box('.sidebar'); await p.mouse.move(s.cx, s.y + 100); await p.mouse.wheel(0, 900); await sleep(400) }
+  await h.side('files'); await p.click('#prompt-input'); await sleep(900); await down(); ok((await m()).top > 20, 'the side bar is scrolled', await m()); const v = await h.box('#canvas-viewport'); await p.mouse.click(v.r - 60, v.y + 30); await sleep(900); ok(Math.abs((await m()).off) <= 1, 'with the prompt panel shrunk the edge is back in place', await m())
+  await p.evaluate(() => document.querySelector('[data-action="toggle-cli"]').click()); await sleep(800); await down(); await p.evaluate(() => document.querySelector('[data-action="toggle-cli"]').click()); await sleep(900); ok(Math.abs((await m()).off) <= 1, 'and with the CLI closed', await m())
+}, [1000, 600])
+
+// Of several matches in one very long line Find showed only the first.
+test('g30-matches-in-one-long-line', async (p, ok, h) => {
+  const fill = n => 'item=12;'.repeat(n / 8), seen = () => p.evaluate(() => { const m = document.querySelector('.cv-hit .cv-now'), r = m?.getBoundingClientRect(), b = document.querySelector('.cv-scroll').getBoundingClientRect(); return { on: !!m && r.left >= b.left && r.right <= b.right, after: m?.parentElement.closest('code').textContent.slice(...(i => [i, i + 10])(m.parentElement.closest('code').textContent.indexOf('MIDDLE'))) , count: document.querySelector('.cv-find-count').textContent, next: (m?.nextSibling || m?.parentElement.nextSibling)?.textContent.slice(0, 6) } })
+  h.write('src/web/huge.js', `MIDDLE one;${fill(1e6)}MIDDLE two;${fill(1e6)}MIDDLE six\nconst b = "MIDDLE end"\n`); h.write('src/web/longer.js', `${fill(3000)}MIDDLE one;${fill(3000)}MIDDLE two;\n`)
+  await readFile(p, 'huge.js'); await sleep(600); await p.keyboard.press('Meta+f'); await p.keyboard.type('middle'); await sleep(500); const got = []; for (let i = 0; i < 5; i++) { got.push(await seen()); await p.keyboard.press('Enter'); await sleep(400) }
+  ok(got.every(g => g.on), 'each match is on screen', got); ok(got.map(g => g.count).join() === '1 of 4,2 of 4,3 of 4,4 of 4,1 of 4' && got.map(g => g.next.trim().slice(0, 3)).join() === 'one,two,six,end,one', 'one after the other, and round again', got); await p.keyboard.press('Shift+Enter'); await p.keyboard.press('Shift+Enter'); await sleep(400); ok((await seen()).count === '4 of 4' || (await seen()).count === '1 of 4', 'backwards too', await seen())
+  await p.keyboard.press('Escape'); await readFile(p, 'longer.js'); await p.keyboard.press('Meta+f'); await p.keyboard.type('middle'); await sleep(400); const a = await seen(); await p.keyboard.press('Enter'); await sleep(400); const b = await seen(); ok(a.on && b.on && a.count === '1 of 2' && b.count === '2 of 2' && /two/.test(b.next), 'also in a shorter long line', { a, b })
+})
+
+// The editor, waiting for a slow save, opened late over whatever the person had gone to.
+test('g31-late-editor', async (p, ok, h) => {
+  await h.explorer(); await openZoomed(p, h, LIMITS); await slowSave(h, 2500); await toEnd(p, ZOOMED); await p.keyboard.type('// mine'); await p.keyboard.press('Meta+s'); await sleep(200); await p.click('#code-editor [data-action="editor-close"]'); await sleep(300); if (await h.dialog()) await p.click(`${ASK} button[type=submit]`); await sleep(200)
+  await p.locator('[data-action="edit-code"]:visible').first().click(); await sleep(300); await p.keyboard.press('Escape'); await sleep(3800); ok(!(await h.count('#code-editor')), 'after Escape it stays closed'); ok(h.read(LIMITS).endsWith('// mine'), 'the save arrived')
+})
+
+// --- the overlays side by side in the bar above the board ---
+
+const chipOf = (p, id) => p.evaluate(id => { const n = document.querySelector(`.ex-chips [data-ex-overlay="${id}"]`); return n && { on: n.getAttribute('aria-pressed') === 'true', text: n.textContent.trim(), fill: getComputedStyle(n).backgroundColor } }, id), sees = p => p.evaluate(() => { const s = document.querySelector('.ex-chips')?.getBoundingClientRect(); return [...document.querySelectorAll('.ex-chips button')].filter(n => { const r = n.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 }).map(n => n.textContent.trim()) })
+const ROW = ['Vulnerabilities', 'Leaked secrets', 'No login check', 'Errors in logs', 'Untested code', 'API requests', 'Endpoints', 'Verified code', 'Agent access']
+
+// Every overlay is in the bar itself, also on a board that has none yet, and one press switches it.
+test('o1-overlays-in-a-row', async (p, ok, h) => {
+  for (const id of ['code_vulnerabilities', 'unauthenticated_endpoints', 'test_health', 'api_requests', 'api_endpoints']) await h.cmd(`/overlay on ${id}`); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(500); ok((await sees(p)).filter(t => ROW.some(n => t.startsWith(n))).length === 9, 'on the main board all nine are in sight at 1440 px, with five of them on', await sees(p)); for (const id of ['test_health', 'api_endpoints']) await h.cmd(`/overlay off ${id}`)
+  await h.explorer(); const names = await p.evaluate(() => [...document.querySelectorAll('.ex-chips [data-ex-overlay]')].map(n => { const c = n.cloneNode(true); c.querySelector('b')?.remove(); return c.textContent.trim() })); ok(names.join() === ROW.join(), 'all nine stand side by side, in order', names); ok((await sees(p)).length >= 8 && !(await h.count('[data-ex-pop="overlays"]')), 'in sight, without a dropdown', await sees(p))
+  const off = await chipOf(p, 'test_health'); ok(off && !off.on, 'one that is not on the board yet is off'); await p.click('[data-ex-overlay="test_health"]'); await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'true'); const on = await chipOf(p, 'test_health'); ok(/Untested code\s*[1-9]/.test(on.text) && on.fill !== off.fill, 'one press puts it on the board, filled, with its count', { off, on })
+  await p.click('[data-ex-overlay="test_health"]'); await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'false'); ok((await chipOf(p, 'test_health')).text === 'Untested code', 'another takes it off')
+  await p.focus('[data-ex-overlay="api_endpoints"]'); await p.keyboard.press('Enter'); await h.until(() => document.querySelector('[data-ex-overlay="api_endpoints"]').getAttribute('aria-pressed') === 'true'); ok(await p.evaluate(() => document.activeElement.dataset.exOverlay) === 'api_endpoints', 'with the keyboard it keeps its place')
+  await p.click('.ex-chips [data-ex-suggest]'); await sleep(300); ok(/New overlay with AI/.test((await h.dialog())?.text), 'a new one is asked for at the end of the row'); await p.keyboard.press('Escape')
+})
+
+// What the dropdown held besides the overlays is in the ⋯ menu.
+test('o2-more-menu', async (p, ok, h) => {
+  await h.explorer(); await h.cmd('/overlay on test_health'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(400); const more = async () => { await p.click('[data-ex-pop="more"]'); await sleep(250) }; await more(); const text = await h.text('.ex-menu'); ok(['Agent memory', 'PRESETS', 'Security', 'SHOW ONLY', 'Untested code', 'View layer components', 'Link a .plo file', 'Set up my view'].every(t => text.toLowerCase().includes(t.toLowerCase())), 'it has all of it', text); ok(!(await h.covered('.ex-menu button')).length, 'on top of the board')
+  await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => document.querySelector('.ex-chip.focused')); ok(await p.evaluate(() => PlovaneWhiteboard.board.bases.view.focus.join()) === 'test_health', '"Show only" focuses the overlay and marks its button'); await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => !document.querySelector('.ex-chip.focused')); ok(true, 'and shows everything again')
+  await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-setup="security"]'); await sleep(1500); ok((await chipOf(p, 'code_vulnerabilities')).on, 'a preset switches its overlays on in the row', await chipOf(p, 'code_vulnerabilities'))
+})
+
+// Where they do not all fit the row scrolls, by wheel and by Tab, and the board under it stays where it is.
+for (const [w, ht] of [[1024, 700], [375, 700]]) test(`o3-row-scrolls-${w}`, async (p, ok, h) => {
+  await h.explorer(); await sleep(400); const at = () => p.evaluate(() => ({ left: Math.round(document.querySelector('.ex-chips').scrollLeft), cls: document.querySelector('.ex-chips').className, zoom: PlovaneWhiteboard.view?.zoom ?? JSON.stringify(PlovaneWhiteboard.view) })); const a = await at(); ok(/more-right/.test(a.cls) && !/more-left/.test(a.cls), 'the row fades where more follow', a)
+  const end = await p.evaluate(() => [...document.querySelectorAll('.ex-end button')].every(n => n.getBoundingClientRect().right <= innerWidth)); ok(end, '⋯ is always in sight'); const b = await h.box('.ex-chips'); await p.mouse.move(b.cx, b.cy); for (let i = 0; i < 14; i++) { await p.mouse.wheel(0, 120); await sleep(40) } await sleep(400); const z = await at(); ok(z.left > 0 && /more-left/.test(z.cls) && !/more-right/.test(z.cls) && z.zoom === a.zoom, 'the wheel takes it to its end, the board does not zoom', { a, z }); ok((await sees(p)).some(t => /New overlay/.test(t)), 'with the last one in sight', await sees(p))
+  await p.click('[data-ex-overlay="agent_access"]'); await h.until(() => document.querySelector('[data-ex-overlay="agent_access"]').getAttribute('aria-pressed') === 'true'); ok((await at()).left > 0, 'switching one leaves the row where it is', await at()); await p.focus('[data-ex-overlay="code_vulnerabilities"]'); await sleep(300); ok((await sees(p)).some(t => /Vulnerabilities/.test(t)), 'one reached with the keyboard comes into sight', await sees(p))
+}, [w, ht])
 
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })
