@@ -35,7 +35,10 @@ python3 -m pip install -q -e . --no-deps
 echo
 echo "== data =="
 export PYTHONPATH="$PWD"
-python3 -m ml.whiteboard_data.harvest --from-manifest
+date -u +"%H:%M:%S fetching examples"
+# In parallel with progress lines: one repository at a time took a box in Korea over 75 billed minutes.
+python3 -m ml.whiteboard_data.fetch_manifest --workers 16
+date -u +"%H:%M:%S examples fetched"
 if [ "${WB_CLEAN:-1}" = 1 ]; then
   # Code links from the committed precomputed file (no checkouts), then the cleaner: one diagram per repository,
   # leaks, duplicates and unusable diagrams dropped; its chat files replace the plain ones.
@@ -45,6 +48,7 @@ if [ "${WB_CLEAN:-1}" = 1 ]; then
   cp /root/wb_clean/sft_train.jsonl ml/data/whiteboard_sft_train.jsonl
   cp /root/wb_clean/sft_eval.jsonl ml/data/whiteboard_sft_eval.jsonl
   wc -l ml/data/whiteboard_sft_train.jsonl ml/data/whiteboard_sft_eval.jsonl
+  date -u +"%H:%M:%S data ready"
 else
   python3 -m ml.whiteboard_data.prepare
 fi
