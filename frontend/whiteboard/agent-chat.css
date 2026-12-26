@@ -1,13 +1,14 @@
 /*
 Input: The bottom chat's elements and whiteboard theme tokens
-Output: A tabbed chat with a roster, docked at the bottom or beside the whiteboard, light and dark
-Processing: Lays out the chat, its tabs, roster, messages, drag zones and right-click menu
+Output: The conversation on top of the prompt box or beside the whiteboard, and the column that controls it, light and dark
+Processing: Lays out the bottom panel, the conversation, the column's buttons, chats and agents, the messages, drag zones and right-click menu
 Changed by: Claude Code
-Date: 2026-12-25
+Date: 2026-12-26
 */
 
 /* The chat with the whiteboard AI and every agent (agent-chat.js).
-   It sits in the bottom prompt panel or, dragged by its grip, beside the whiteboard.
+   The conversation sits in the bottom prompt panel or, dragged by the grip, beside the whiteboard.
+   The column that controls it (.dc-controls) is always at the right of the prompt box.
    Uses whiteboard.css's tokens (--accent, --accent-soft, --line, --muted, --ink, --green). */
 
 /* -- Room for the chat ------------------------------------------------------- */
@@ -26,26 +27,43 @@ body.cli-open .workspace {
 }
 .prompt-dock.closed .dock-chat { display:none; }
 
-/* -- The panel --------------------------------------------------------------- */
+/* -- The bottom panel ---------------------------------------------------------
+   Left: the conversation, the prompt box and the line under it. Right: the column. The CLI goes under both.
+   .talking: the conversation shows, and takes the height the box does not need. */
+.prompt-dock {
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) 300px;
+    grid-template-rows:0 minmax(0, 1fr) auto auto;
+    column-gap:20px;
+}
+.prompt-dock.talking { grid-template-rows:minmax(0, 1fr) 69px auto auto; }
+.prompt-dock > .dock-chat { grid-area:1 / 1; }
+.prompt-dock > .prompt-box { grid-area:2 / 1; }
+.prompt-dock > .prompt-footer { grid-area:3 / 1; }
+.prompt-dock > .dc-controls { grid-area:1 / 2 / 4 / 3; }
+.prompt-dock > .cli-panel { grid-area:4 / 1 / 5 / -1; }
+
+/* -- The conversation -------------------------------------------------------- */
 .dock-chat {
     position:relative;
     display:flex;
     flex-direction:column;
-    height:calc(var(--chat-h) - 10px);
-    margin-bottom:10px;
+    min-height:0;
     background:#fff;
-    border:1px solid #e6e8ee;
-    border-radius:12px;
+    border:1px solid #d9dce4;
+    border-radius:14px 14px 0 0;
+    border-bottom:0; /* the prompt box's own top edge is the line between them */
     overflow:hidden;
-    box-shadow:0 1px 2px #20242c08;
 }
+.dock-chat.collapsed:not(.side) { display:none; }
+.prompt-dock.talking .prompt-box { border-radius:0 0 14px 14px; box-shadow:none; }
+.prompt-dock.talking .prompt-box:focus-within, .prompt-dock.talking:has(.prompt-box:focus-within) .dock-chat { border-color:#b8aaf0; } /* the frame around both */
 .dock-chat.side {
     width:var(--chat-w);
-    height:auto;
-    margin:0;
     flex-shrink:0;
     border-radius:0;
     border-width:0 0 0 1px;
+    border-color:#e6e8ee;
     box-shadow:-6px 0 20px #20242c08;
     z-index:9;
 }
@@ -53,6 +71,7 @@ body.cli-open .workspace {
     border-width:0 1px 0 0;
     box-shadow:6px 0 20px #20242c08;
 }
+.dock-chat.side.collapsed { border:0; box-shadow:none; visibility:hidden; } /* no width, but it keeps its place in the row (side-nav.css) */
 
 /* Resize edge: the top at the bottom, the inner edge at a side. */
 .dc-resize {
@@ -78,153 +97,78 @@ body.cli-open .workspace {
 body.dc-resizing .dc-resize { background:color-mix(in srgb, var(--accent) 22%, transparent); }
 body.dc-resizing, body.dc-resizing * { cursor:inherit; user-select:none; }
 
-/* -- Tab bar ----------------------------------------------------------------- */
-.dc-bar {
+/* -- The column at the right ------------------------------------------------- */
+.dc-controls {
     display:flex;
-    align-items:center;
-    gap:6px;
-    height:30px;
-    padding:0 6px;
-    flex-shrink:0;
-    border-bottom:1px solid var(--line);
-    background:#fbfbfd;
-}
-.dock-chat.side .dc-bar { height:40px; padding:0 8px; }
-.dc-grip {
-    border:0;
-    background:none;
-    color:var(--muted);
-    font-size:14px;
-    line-height:1;
-    padding:4px 2px;
-    cursor:grab;
-    touch-action:none;
-    border-radius:5px;
-}
-.dc-grip:hover { color:var(--accent); background:var(--accent-soft); }
-body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:none; }
-.dc-tabs {
-    display:flex;
-    align-items:center;
-    gap:2px;
+    flex-direction:column;
+    gap:4px;
     min-width:0;
-    overflow-x:auto;
-    scrollbar-width:none;
+    min-height:0;
+    padding-left:16px;
+    border-left:1px solid var(--line);
+    background:inherit;
 }
-.dc-tabs::-webkit-scrollbar { display:none; }
-.dc-tab {
-    flex-shrink:0;
-    display:flex;
-    align-items:center;
-    gap:5px;
-    height:22px;
-    padding:0 9px;
-    border:0;
-    border-radius:6px;
-    background:none;
-    color:#6b7180;
-    font-size:11px;
-    font-weight:500;
-    white-space:nowrap;
-}
-.dc-tab:hover { background:#f0f1f5; color:var(--ink); }
-.dc-tab.active { background:var(--accent-soft); color:var(--accent); font-weight:600; }
-.dc-tab .dc-avatar { width:15px; height:15px; font-size:7px; }
-.dc-tabwrap { display:flex; align-items:center; flex-shrink:0; }
-.dc-close {
-    border:0;
-    background:none;
-    font-size:11px;
-    line-height:1.4;
-    margin:0 2px 0 -5px;
-    padding:0 3px;
-    border-radius:4px;
-    color:var(--muted);
-    opacity:0;
-}
-.dc-tabwrap:hover .dc-close, .dc-tab.active + .dc-close, .dc-close:focus-visible { opacity:1; }
-.dc-close:hover { background:#20242c14; color:var(--ink); }
-.dc-busy {
-    width:6px;
-    height:6px;
-    border-radius:50%;
-    background:var(--accent);
-    animation:chat-pulse 1.2s ease-in-out infinite;
-}
-.dc-add {
-    flex-shrink:0;
-    width:22px;
-    height:22px;
-    border:0;
-    border-radius:6px;
-    background:none;
-    color:var(--muted);
-    font-size:13px;
-}
-.dc-add:hover { background:#f0f1f5; color:var(--accent); }
-.dc-actions { display:flex; align-items:center; gap:4px; margin-left:auto; flex-shrink:0; }
+.dc-actions { display:flex; align-items:center; gap:4px; flex:none; }
 .dc-actions button {
-    height:22px;
+    height:24px;
     border:0;
     border-radius:6px;
     background:none;
     padding:0 7px;
     color:var(--muted);
-    font-size:10.5px;
+    font-size:11px;
     white-space:nowrap;
 }
 .dc-actions button:hover { background:#f0f1f5; color:var(--ink); }
-.dc-toggle { font-size:13px !important; transition:transform .15s; }
-.dock-chat.collapsed:not(.side) .dc-toggle { transform:rotate(180deg); }
+.dc-actions .dc-toggle { margin-left:auto; font-size:14px; }
+.dc-toggle[aria-expanded="true"] { transform:rotate(180deg); }
+.dc-controls button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.dc-actions .dc-grip { padding:0 4px; font-size:14px; cursor:grab; touch-action:none; }
+.dc-actions .dc-grip:hover { color:var(--accent); background:var(--accent-soft); }
+body.dc-dragging, body.dc-dragging * { cursor:grabbing !important; user-select:none; }
 
-/* -- Body: roster + conversation -------------------------------------------- */
-.dc-body { display:flex; flex:1; min-height:0; }
-.dock-chat.collapsed:not(.side) .dc-body { display:none; }
-.dock-chat:not(.side).collapsed { border-radius:9px; }
-.dc-roster {
-    width:172px;
-    flex-shrink:0;
-    overflow-y:auto;
-    padding:8px 6px;
-    border-right:1px solid var(--line);
-    background:#fbfbfd;
-}
-.dc-roster-head {
-    display:flex;
-    justify-content:space-between;
-    padding:0 6px 6px;
-    font-size:9.5px;
-    font-weight:600;
-    letter-spacing:.4px;
-    text-transform:uppercase;
-    color:var(--muted);
-}
-.dc-roster-head small { font-weight:500; }
-.dc-member {
+/* The open chats, then the active agents: one list, which scrolls. */
+.dc-list { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:thin; }
+.dc-list-head { display:flex; align-items:center; justify-content:space-between; height:18px; padding-left:6px; }
+.dc-list-head b { color:var(--muted); font-size:9.5px; font-weight:600; letter-spacing:.4px; text-transform:uppercase; }
+.dc-chats { margin-bottom:4px; }
+.dc-add { width:22px; height:18px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); font-size:13px; line-height:1; }
+.dc-add:hover { background:#f0f1f5; color:var(--accent); }
+.dc-tabwrap { position:relative; display:flex; }
+.dc-tab, .dc-member {
     display:flex;
     align-items:center;
-    gap:8px;
+    gap:7px;
     width:100%;
-    padding:5px 6px;
+    min-width:0;
+    height:24px;
+    padding:0 8px 0 6px;
     border:0;
-    border-radius:8px;
+    border-radius:7px;
     background:none;
-    text-align:left;
     color:var(--ink);
+    text-align:left;
 }
-.dc-member:hover { background:#f0f1f5; }
-.dc-member.current { background:var(--accent-soft); }
-.dc-member-text { display:flex; flex-direction:column; min-width:0; }
-.dc-member-text b { font-size:11.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dc-member-text small { font-size:9.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dc-member.busy small { color:var(--accent); }
-.dc-roster-empty { margin:8px 6px; font-size:10.5px; color:var(--muted); line-height:1.5; }
+.dc-tab:hover, .dc-member:hover { background:#f0f1f5; }
+.dc-tab.active { background:var(--accent-soft); color:var(--accent); }
+.dc-tab b, .dc-member b { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; font-weight:600; }
+.dc-tab small, .dc-member small { flex:1 1 0; min-width:56px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:10px; color:var(--muted); }
+.dc-tab.busy small, .dc-member.busy small { color:var(--accent); }
+.dc-tabwrap:has(.dc-close) .dc-tab { padding-right:26px; }
+.dc-close { position:absolute; top:3px; right:4px; width:18px; height:18px; padding:0; border:0; border-radius:5px; background:none; color:var(--muted); font-size:12px; line-height:1; }
+.dc-close:hover { background:#20242c14; color:var(--ink); }
+.dc-none { margin:2px 6px; font-size:10.5px; line-height:1.5; color:var(--muted); }
+/* The live status at its end (index.html). */
+.dc-controls .prompt-meta { flex:none; height:20px; padding-left:6px; white-space:nowrap; }
+.dc-controls .prompt-meta > * { flex:none; }
+.dc-controls #change-count { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.dc-controls .dock-pin { margin-left:auto; }
+
 /* "Add a key…" under an error: the browser's own button had dark text on dark, and black on red, in two of the themes. */
 .chat-error .dc-key { margin-left:4px; padding:3px 10px; border:1px solid currentColor; border-radius:6px; background:#fff; color:#8f2f24; font:inherit; font-weight:600; cursor:pointer; }
 .chat-error .dc-key:hover, .chat-error .dc-key:focus-visible { background:#8f2f24; border-color:#8f2f24; color:#fff; }
 body[data-theme="dark"] .chat-error .dc-key { background:#22252d; color:#f0a69d; }
 body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat-error .dc-key:focus-visible { background:#f0a69d; border-color:#f0a69d; color:#22252d; }
-.dc-roster-empty button { border:0; background:none; padding:0; color:var(--accent); font-weight:600; font-size:inherit; }
 
 .dc-avatar {
     position:relative;
@@ -242,20 +186,24 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
     letter-spacing:.2px;
 }
 .dc-avatar-wb { background:linear-gradient(135deg, #8f7af0, var(--accent)); font-size:11px; }
-.dc-member.busy .dc-avatar::after {
+.dc-avatar-all { background:#8a909b; font-size:8.5px; }
+.dc-controls .dc-avatar { width:18px; height:18px; font-size:7.5px; }
+.dc-controls .dc-avatar-wb { font-size:10px; }
+.dc-controls .dc-avatar-all { font-size:7px; }
+/* Working: a pulsing dot. Connected: a green one. */
+:is(.dc-tab, .dc-member):is(.busy, .online) .dc-avatar::after {
     content:"";
     position:absolute;
-    right:-1px;
-    bottom:-1px;
-    width:8px;
-    height:8px;
+    right:-3px;
+    bottom:-3px;
+    width:7px;
+    height:7px;
     border-radius:50%;
-    background:var(--accent);
-    border:2px solid #fbfbfd;
-    animation:chat-pulse 1.2s ease-in-out infinite;
+    background:var(--green);
+    border:2px solid #fff;
 }
+:is(.dc-tab, .dc-member).busy .dc-avatar::after { background:var(--accent); animation:chat-pulse 1.2s ease-in-out infinite; }
 
-.dc-main { flex:1; min-width:0; display:flex; flex-direction:column; }
 .dc-head {
     display:flex;
     align-items:center;
@@ -281,48 +229,6 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
     flex-direction:column;
     gap:8px;
 }
-
-/* Side dock: the roster becomes a row of people above the conversation. */
-.dock-chat.side .dc-body { flex-direction:column; }
-.dock-chat.side .dc-roster {
-    width:auto;
-    display:flex;
-    gap:4px;
-    padding:8px;
-    overflow-x:auto;
-    overflow-y:hidden;
-    border-right:0;
-    border-bottom:1px solid var(--line);
-    scrollbar-width:thin;
-}
-.dock-chat.side .dc-roster-head { display:none; }
-.dock-chat.side .dc-member {
-    width:auto;
-    flex-shrink:0;
-    gap:6px;
-    padding:4px 9px 4px 4px;
-    border:1px solid var(--line);
-    border-radius:999px;
-    background:#fff;
-}
-.dock-chat.side .dc-member.current { border-color:color-mix(in srgb, var(--accent) 35%, transparent); background:var(--accent-soft); }
-.dock-chat.side .dc-member-text small { display:none; }
-.dock-chat.side .dc-avatar { width:20px; height:20px; font-size:8px; }
-.dock-chat.side .dc-roster-empty { margin:2px 4px; white-space:nowrap; }
-
-/* Side dock, collapsed: a slim rail of avatars. */
-.dock-chat.side.collapsed .dc-tabs,
-.dock-chat.side.collapsed .dc-add,
-.dock-chat.side.collapsed .dc-head,
-.dock-chat.side.collapsed .dc-log,
-.dock-chat.side.collapsed .dc-actions button:not(.dc-toggle),
-.dock-chat.side.collapsed .dc-member-text,
-.dock-chat.side.collapsed .dc-resize { display:none; }
-.dock-chat.side.collapsed .dc-bar { flex-direction:column; height:auto; padding:8px 0; gap:6px; }
-.dock-chat.side.collapsed .dc-actions { margin:0; }
-.dock-chat.side.collapsed .dc-roster { flex-direction:column; align-items:center; overflow-y:auto; overflow-x:hidden; border:0; padding:8px 0; background:none; }
-.dock-chat.side.collapsed .dc-member { padding:2px; border:0; background:none; }
-.dock-chat.side.collapsed .dc-avatar { width:26px; height:26px; font-size:9px; }
 
 /* -- Messages ---------------------------------------------------------------- */
 .dc-row { display:flex; align-items:flex-end; gap:7px; max-width:88%; }
@@ -403,7 +309,7 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
 .chat-working span { animation:chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity:.25; } }
 @media (prefers-reduced-motion: reduce) {
-    .chat-working span, .dc-busy, .dc-member.busy .dc-avatar::after { animation:none; }
+    .chat-working span, :is(.dc-tab, .dc-member).busy .dc-avatar::after { animation:none; }
 }
 
 /* -- Who the prompt goes to (in the prompt box) ------------------------------ */
@@ -450,9 +356,9 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
     font-weight:600;
 }
 .dc-zone.on { background:color-mix(in srgb, var(--accent) 14%, transparent); border-color:var(--accent); border-style:solid; }
-.dc-zone[data-zone="left"] { top:66px; left:8px; width:min(380px, 32vw); bottom:calc(var(--prompt-height) + var(--chat-h) + 8px); }
+.dc-zone[data-zone="left"] { top:66px; left:calc(var(--left-room) + 8px); width:min(380px, 32vw); bottom:calc(var(--prompt-height) + var(--chat-h) + 8px); }
 .dc-zone[data-zone="right"] { top:66px; right:8px; width:min(380px, 32vw); bottom:calc(var(--prompt-height) + var(--chat-h) + 8px); }
-.dc-zone[data-zone="bottom"] { left:8px; right:8px; bottom:8px; height:max(120px, calc(var(--prompt-height) + var(--chat-h) - 8px)); }
+.dc-zone[data-zone="bottom"] { left:calc(var(--left-room) + 8px); right:8px; bottom:8px; height:max(120px, calc(var(--prompt-height) + var(--chat-h) - 8px)); }
 
 /* -- Right-click menu -------------------------------------------------------- */
 .dc-menu {
@@ -496,25 +402,22 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
 body[data-theme="dark"] .dock-chat,
 body[data-theme="dark"] .dc-menu,
 body[data-theme="dark"] .dc-zone span { background:#1f2229; border-color:#33363f; color:#e5e7ee; }
-body[data-theme="dark"] .dc-bar,
-body[data-theme="dark"] .dc-roster { background:#1b1d23; border-color:#33363f; }
+body[data-theme="dark"] .dock-chat:not(.side) { background:#22252d; border-color:#414652; } /* one frame with the prompt box */
 body[data-theme="dark"] .dc-head,
 body[data-theme="dark"] .dc-menu hr { border-color:#33363f; }
 body[data-theme="dark"] .dc-head b,
 body[data-theme="dark"] .dc-member,
 body[data-theme="dark"] .dc-menu button { color:#e5e7ee; }
-body[data-theme="dark"] .dc-tab { color:#a3a9b6; }
+body[data-theme="dark"] .dc-tab { color:#e5e7ee; }
+body[data-theme="dark"] .dc-controls { border-color:#383c47; }
 body[data-theme="dark"] .dc-tab:hover,
 body[data-theme="dark"] .dc-member:hover,
 body[data-theme="dark"] .dc-actions button:hover,
 body[data-theme="dark"] .dc-add:hover { background:#2a2d35; color:#e5e7ee; }
 body[data-theme="dark"] .dc-tab.active,
-body[data-theme="dark"] .dc-member.current,
 body[data-theme="dark"] .dc-to,
 body[data-theme="dark"] .dc-menu button:hover { background:#2a2442; color:#b9a9ff; }
-body[data-theme="dark"] .dock-chat.side .dc-member { background:#22252d; border-color:#33363f; }
-body[data-theme="dark"] .dock-chat.side .dc-member.current { background:#2a2442; }
-body[data-theme="dark"] .dc-member.busy .dc-avatar::after { border-color:#1b1d23; }
+body[data-theme="dark"] :is(.dc-tab, .dc-member) .dc-avatar::after { border-color:#22252d; }
 body[data-theme="dark"] .chat-agent { background:#2a2d35; color:#e5e7ee; }
 body[data-theme="dark"] .chat-msg code,
 body[data-theme="dark"] .dc-head code,
@@ -524,7 +427,6 @@ body[data-theme="dark"] .chat-error,
 body[data-theme="dark"] .dc-to-unknown { background:#3a2220; color:#f0a69d; }
 
 @media (max-width: 720px) {
-    .dock-chat:not(.side) .dc-roster { display:none; }
     .chat-msg { max-width:92%; }
 }
 .chat-agent .dc-md > :first-child { margin-top:0; }
@@ -583,19 +485,50 @@ body.dock-auto:not(.dock-slim) .prompt-dock { box-shadow:0 -10px 30px #20242c14;
 body.dock-slim .prompt-dock,
 body.dock-slim .prompt-dock.has-chat { height:var(--dock-slim); margin-top:0; padding-top:5px; padding-bottom:5px; overflow:hidden; }
 body.dock-slim .prompt-dock .dock-chat,
-body.dock-slim .prompt-dock .prompt-top,
 body.dock-slim .prompt-dock .prompt-footer,
 body.dock-slim .prompt-dock .cli-panel,
 body.dock-slim .prompt-dock .bottom-resize,
-body.dock-slim .prompt-dock .corner-resize,
 body.dock-slim .prompt-dock .autocomplete { display:none; }
 body.dock-slim .prompt-box { height:36px; padding:4px 6px 4px 10px; align-items:center; box-shadow:none; }
 body.dock-slim .prompt-box textarea { height:20px !important; min-height:0; line-height:20px; overflow:hidden; white-space:nowrap; }
 body.dock-slim .prompt-box .attach-btn,
 body.dock-slim .prompt-box .send-btn { margin-top:0; }
 body.dock-slim .prompt-box .send-btn { height:27px; width:27px; font-size:15px; }
-.dock-wake { display:none; border:0; background:transparent; color:var(--muted); font-size:13px; padding:2px 6px; cursor:pointer; }
-.dock-wake:hover { color:var(--ink); }
-body.dock-slim .dock-wake { display:inline-block; }
 .prompt-meta .dock-pin { border:0; background:transparent; color:var(--muted, #8a909b); font:inherit; font-size:10px; padding:0 4px; white-space:nowrap; cursor:pointer; }
 .prompt-meta .dock-pin:hover { color:var(--ink); }
+
+/* -- The column as one row ----------------------------------------------------
+   In the one-line bar: the faces of the open chats and active agents, ＋, Autopilot and ⌃, right of the prompt box.
+   In a narrow panel (body.chat-narrow, agent-chat.js size): everything, in a row under the box that scrolls sideways. */
+body:is(.dock-slim, .chat-narrow) .dc-controls { flex-direction:row; align-items:center; padding:0; border:0; }
+body:is(.dock-slim, .chat-narrow) :is(.dc-list, .dc-list-head, .dc-actions) { display:contents; }
+body:is(.dock-slim, .chat-narrow) :is(.dc-list-head b, .dc-none, .dc-controls small) { display:none; }
+body:is(.dock-slim, .chat-narrow) :is(.dc-chats, .dc-agents) { display:flex; flex:none; gap:2px; margin:0; }
+body:is(.dock-slim, .chat-narrow) .dc-controls button { flex:none; }
+body:is(.dock-slim, .chat-narrow) .dc-agents { order:1; }
+body:is(.dock-slim, .chat-narrow) .dc-add { order:2; height:24px; }
+body:is(.dock-slim, .chat-narrow) .dc-autopilot { order:3; }
+body:is(.dock-slim, .chat-narrow) .dc-clear { order:4; }
+body:is(.dock-slim, .chat-narrow) .dc-place { order:5; }
+body:is(.dock-slim, .chat-narrow) .dc-grip { order:6; }
+body:is(.dock-slim, .chat-narrow) .prompt-meta { order:7; }
+body:is(.dock-slim, .chat-narrow) .dc-toggle { order:8; }
+
+body.dock-slim .prompt-dock { grid-template:36px / minmax(0, 1fr) auto; column-gap:10px; }
+body.dock-slim .prompt-dock > .prompt-box { grid-area:1 / 1; border-radius:14px; }
+body.dock-slim .prompt-dock > .dc-controls { grid-area:1 / 2; }
+body.dock-slim :is(.dc-clear, .dc-place, .dc-grip, .dc-close, .prompt-dock .prompt-meta, .dc-controls b) { display:none; }
+body.dock-slim :is(.dc-chats, .dc-agents) { max-width:132px; overflow-x:auto; scrollbar-width:none; }
+body.dock-slim :is(.dc-tab, .dc-member) { width:30px; height:30px; padding:0; justify-content:center; }
+body.dock-slim .dc-tabwrap:has(.dc-close) .dc-tab { padding:0; }
+body.dock-slim .dc-controls .dc-avatar { width:22px; height:22px; font-size:8.5px; }
+body.dock-slim.chat-narrow :is(.dc-add, .dc-autopilot) { display:none; }
+body.dock-slim.dock-tight :is(.dc-chats, .dc-agents) { display:none; }
+
+body.chat-narrow:not(.dock-slim) .prompt-dock { grid-template-columns:minmax(0, 1fr); grid-template-rows:0 minmax(64px, 1fr) auto auto auto; }
+body.chat-narrow:not(.dock-slim) .prompt-dock.talking { grid-template-rows:minmax(0, 1fr) auto auto auto auto; }
+body.chat-narrow:not(.dock-slim) .prompt-dock > .dc-controls { grid-area:3 / 1; height:30px; margin-top:4px; overflow-x:auto; scrollbar-width:none; }
+body.chat-narrow:not(.dock-slim) .prompt-dock > .prompt-footer { grid-area:4 / 1; }
+body.chat-narrow:not(.dock-slim) .prompt-dock > .cli-panel { grid-area:5 / 1; }
+body.chat-narrow:not(.dock-slim) .dc-controls :is(.dc-tab, .dc-member) { width:auto; max-width:150px; }
+body.chat-narrow:not(.dock-slim) .dc-controls .dc-toggle { position:sticky; right:0; background:inherit; } /* in reach however far the row is scrolled */

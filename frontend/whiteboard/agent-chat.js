@@ -1,20 +1,22 @@
 /*
 Input: Prompts typed in the bottom panel, the board's agents, and server chat updates
-Output: One tabbed chat in the bottom panel with every agent and the whiteboard AI
-Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps tabs, roster and feed current; shrinks the panel to a one-line bar while you work on the board
+Output: One chat in the bottom panel with every agent and the whiteboard AI, and a column at its right with the open chats, the active agents and the chat's buttons
+Processing: Routes /name and /whiteboard prompts, polls each agent's chat, and keeps the chats, agents and feed current; shrinks the panel to a one-line bar while you work on the board
 Changed by: Claude Code
-Date: 2026-12-25
+Date: 2026-12-26
 */
 
 /* The bottom chat: every agent and the whiteboard AI in one place.
  *
- * The chat sits inside the bottom prompt panel, above the prompt box:
+ * The conversation sits inside the bottom prompt panel, on top of the prompt box and in one frame with it.
+ * Everything that controls it is in the column at their right (.dc-controls), which stays there:
  *   - "All" shows every conversation in one feed, oldest first.
- *   - "Whiteboard" is Plovane's own AI (the prompt/run planner in whiteboard.js).
- *   - Any agent can get its own tab: right-click it (here, on the canvas or in the
+ *   - "Atlas" is Plovane's own AI (the prompt/run planner in whiteboard.js).
+ *   - Any agent can get its own chat there: press ＋, right-click the agent (here, on the canvas or in the
  *     Agents list) and choose "Open chat in new tab", or type /NAME on its own.
- *   - The roster on the left lists every agent with what it runs on and whether it is busy.
- *   - Drag the grip (⠿) to move the chat: drop it on the left or right edge to dock it
+ *   - Under the chats: the agents working or connected now that have no open chat.
+ *   - ⌃ shows or hides the conversation; in the one-line bar it opens the panel.
+ *   - Drag the grip (⠿), or press Side, to move the conversation: drop it on the left or right edge to dock it
  *     beside the whiteboard, or at the bottom to put it back in the prompt panel. Its
  *     edge resizes it. The place and size are kept per browser.
  *
@@ -25,13 +27,45 @@ Date: 2026-12-25
  *   any other /command                    runs as a command, as before
  * A real command wins over an agent with the same name: use @name for that agent.
  * /agent clone NAME --count N adds copies of an agent (same AI, model, instructions and access).
- * ✦ Autopilot (top right): plain messages go to Atlas, which plans the work, splits big tasks across agents
+ * ✦ Autopilot (in the column): plain messages go to Atlas, which plans the work, splits big tasks across agents
  *   (pilot-1, pilot-2...), keeps them in step with one shared brief and handoff notes, and asks you only when
  *   something needs you. Server side: backend/whiteboard/autopilot.py.
  *
  * Server side: backend/whiteboard/agent_chat.py. Loaded after whiteboard.js and
  * agent-studio.js, whose window.PlovaneWhiteboard and window.PlovaneStudio we use.
  */
+
+/**
+ * Input: tabs (string[]: agents with an open chat, in order), agents (string[]: the board's agents, sorted), live ((name) => {online, busy} | null | undefined: its connection), running ((name) => boolean: Plovane runs it now)
+ * Output: {chats: {key, working, online}[], active: {key, working, online}[]}
+ * Processing: What the column beside the chat lists: All, Atlas and the open chats in their order, then the agents working or connected now that have no open chat, the working ones first. The agent called plovane is Atlas itself, so it counts for Atlas's line and gets none of its own.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+function chatRows({ tabs, agents, live = () => null, running = () => false }) {
+  const row = (key, name = key) => {
+    const now = live(name), working = Boolean(running(key) || now?.busy);
+    return { key, working, online: working || Boolean(now?.online) };
+  };
+  const chats = [{ key: 'all', working: false, online: false }, row('whiteboard', 'plovane'), ...tabs.map(name => row(name))];
+  const rest = agents.filter(name => name !== 'plovane' && !tabs.includes(name)).map(name => row(name)).filter(r => r.online);
+  return { chats, active: [...rest.filter(r => r.working), ...rest.filter(r => !r.working)] };
+}
+
+/**
+ * Input: open (boolean), want (number: px it was last given), free (number: px the board, the bars and the prompt leave it), tall (number: px the window is high)
+ * Output: number (px)
+ * Processing: How much height the conversation adds to the bottom panel: what was chosen, but never more than is free or than 60% of the window, and none while it is folded or when too little is left to read in.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+function chatHeight({ open, want, free, tall }) {
+  const most = Math.min(tall * 0.6, free);
+  return open && most >= chatHeight.LEAST ? Math.round(Math.max(chatHeight.LEAST, Math.min(want, most))) : 0;
+}
+chatHeight.LEAST = 80;
+window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
+
 (() => {
   const wb = window.PlovaneWhiteboard;
   if (!wb) return;
@@ -66,7 +100,6 @@ Date: 2026-12-25
   // Output: boolean
   // Processing: Whether the chat panel is open: as the person last left it, or, before they choose, once any conversation has messages, so a new board gets the room.
   const isOpen = () => ui.open ?? [...convos.values()].some(c => c.events && c.events.length);
-  const BAR = 40;  // the tab bar's height, all that shows of a collapsed chat at the bottom
   // One conversation per agent, plus the whiteboard AI's (kept in this browser).
   const convos = new Map();
   const whiteboard = convo(WHITEBOARD);
@@ -82,24 +115,24 @@ Date: 2026-12-25
   root.setAttribute('aria-label', 'Chat with Atlas and your agents');
   root.innerHTML = `
     <div class="dc-resize" title="Drag to resize" aria-hidden="true"></div>
-    <div class="dc-bar">
-      <button type="button" class="dc-grip" title="Drag to move the chat beside the whiteboard or back to the bottom" aria-label="Move the chat">⠿</button>
-      <div class="dc-tabs" role="tablist"></div>
-      <button type="button" class="dc-add" data-dc="add-tab" title="Open a chat with an agent in a new tab" aria-label="Open a chat in a new tab">＋</button>
-      <div class="dc-actions">
-        <button type="button" data-dc="autopilot" class="dc-autopilot" title="Autopilot: talk only to Atlas. It plans the work, splits it across agents and asks you only when something needs you." aria-pressed="false">✦ Autopilot</button>
-        <button type="button" data-dc="clear" title="Forget this conversation">New chat</button>
-        <button type="button" data-dc="place" class="dc-place" title="Move the chat"></button>
-        <button type="button" data-dc="toggle" class="dc-toggle" title="Hide or show the chat" aria-expanded="true">⌄</button>
-      </div>
+    <div class="dc-head"></div>
+    <div class="dc-log" aria-live="polite"></div>`;
+  // The column at the right of the chat (index.html), with the live status already at its end.
+  const controls = $('.dc-controls');
+  controls.insertAdjacentHTML('afterbegin', `
+    <div class="dc-actions">
+      <button type="button" class="dc-grip" title="Drag to move the conversation beside the whiteboard or back to the bottom" aria-label="Move the conversation">⠿</button>
+      <button type="button" data-dc="autopilot" class="dc-autopilot" title="Autopilot: talk only to Atlas. It plans the work, splits it across agents and asks you only when something needs you." aria-label="Autopilot" aria-pressed="false">✦ <span>Autopilot</span></button>
+      <button type="button" data-dc="clear" class="dc-clear" title="Forget this conversation">New chat</button>
+      <button type="button" data-dc="place" class="dc-place"></button>
+      <button type="button" data-dc="toggle" class="dc-toggle" title="Show or hide the conversation" aria-label="Conversation" aria-expanded="true">⌃</button>
     </div>
-    <div class="dc-body">
-      <aside class="dc-roster" aria-label="Agents"></aside>
-      <div class="dc-main">
-        <div class="dc-head"></div>
-        <div class="dc-log" aria-live="polite"></div>
-      </div>
-    </div>`;
+    <div class="dc-list">
+      <div class="dc-list-head"><b>Chats</b><button type="button" class="dc-add" data-dc="add-tab" title="Open a chat with an agent" aria-label="Open a chat with an agent">＋</button></div>
+      <div class="dc-chats" role="tablist" aria-label="Open chats" aria-orientation="vertical"></div>
+      <div class="dc-list-head"><b>Active agents</b></div>
+      <div class="dc-agents"></div>
+    </div>`);
   const zones = document.createElement('div');
   zones.className = 'dc-zones';
   zones.hidden = true;
@@ -197,8 +230,11 @@ Date: 2026-12-25
 
   // Input: name (string)
   // Output: string
-  // Processing: A small avatar: ✦ for the whiteboard AI, coloured initials for an agent.
+  // Processing: A small avatar: ✦ for the whiteboard AI, coloured initials for an agent, All for every conversation.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
   function avatar(name) {
+    if (name === ALL) return '<span class="dc-avatar dc-avatar-all" aria-hidden="true">All</span>';
     if (name === WHITEBOARD) return '<span class="dc-avatar dc-avatar-wb" aria-hidden="true">✦</span>';
     return `<span class="dc-avatar" style="--hue:${hueOf(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
   }
@@ -302,38 +338,35 @@ Date: 2026-12-25
     lines.slice(at).forEach(n => n.remove());
   }
 
-  // Input: none
-  // Output: void
-  // Processing: Draw the tab strip: All, Whiteboard, then each open agent tab.
+  // Input: row (object: one of chatRows' lines)
+  // Output: string
+  // Processing: What a chat or agent is doing, in a few words: working, else what it runs on, else whether it is connected at all.
   // Changed by: Claude Code
-  // Date: 2026-12-25
-  function renderTabs() {
-    const tab = (key, label, closable) => {
-      const busy = key !== ALL && convo(key).running ? '<i class="dc-busy" title="Working"></i>' : '';
-      return `<span class="dc-tabwrap"><button type="button" role="tab" class="dc-tab${ui.active === key ? ' active' : ''}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${ui.active === key}">
-        ${key === ALL ? '' : avatar(key)}<span>${esc(label)}</span>${busy}</button>${closable ? `<button type="button" class="dc-close" data-dc-close="${esc(key)}" title="Close tab" aria-label="Close ${esc(label)}">×</button>` : ''}</span>`;
-    };
-    fill($('.dc-tabs', root), tab(ALL, 'All', false) + tab(WHITEBOARD, 'Atlas', false) +
-      ui.tabs.map(name => tab(name, name, true)).join(''));
+  // Date: 2026-12-26
+  function stateOf({ key, working, online }) {
+    if (key === ALL) return 'Every conversation';
+    if (working) return 'Working…';
+    const on = runsOn(key);
+    if (key === WHITEBOARD || on !== 'Default AI') return on;
+    return online ? 'Connected' : agentMap()[key]?.connection ? on : 'Not set up';
   }
 
   // Input: none
   // Output: void
-  // Processing: Draw the roster: the whiteboard AI and every agent, with what it runs on and whether it is busy.
+  // Processing: Draw the column's two lists: the open chats (All, Atlas, then each agent's), and the agents active now without one.
   // Changed by: Claude Code
-  // Date: 2026-12-25
-  function renderRoster() {
-    const row = name => {
-      const c = convo(name);
-      const agent = agentMap()[name];
-      const state = c.running ? 'Working…' : name !== WHITEBOARD && agent && !agent.connection ? 'Not set up' : runsOn(name);
-      return `<button type="button" class="dc-member${tabTarget() === name ? ' current' : ''}${c.running ? ' busy' : ''}" data-agent="${esc(name)}" title="Click to message · double-click for its own tab · right-click for more">
-        ${avatar(name)}<span class="dc-member-text"><b>${esc(name === WHITEBOARD ? 'Atlas' : name)}</b><small>${esc(state)}</small></span></button>`;
-    };
-    const names = agentNames();
-    fill($('.dc-roster', root), `<div class="dc-roster-head">In this chat <small>${names.length + 1}</small></div>` +
-      row(WHITEBOARD) + names.map(row).join('') +
-      (names.length ? '' : '<p class="dc-roster-empty">No agents yet. <button type="button" data-dc="new-agent">Add one</button></p>'));
+  // Date: 2026-12-26
+  function renderLists() {
+    const { chats, active } = chatRows({ tabs: ui.tabs, agents: agentNames(), live: name => studio().liveOf?.(name), running: name => convo(name).running });
+    const label = key => key === ALL ? 'All' : key === WHITEBOARD ? 'Atlas' : key;
+    const look = row => `${row.working ? ' busy' : row.online ? ' online' : ''}`;
+    const inside = row => `${avatar(row.key)}<b>${esc(label(row.key))}</b><small>${esc(stateOf(row))}</small>`;
+    fill($('.dc-chats', controls), chats.map(row => {
+      const { key } = row, on = ui.active === key, own = key !== ALL && key !== WHITEBOARD;
+      return `<span class="dc-tabwrap"><button type="button" role="tab" class="dc-tab${on ? ' active' : ''}${look(row)}" data-tab="${esc(key)}"${key !== ALL ? ` data-agent="${esc(key)}"` : ''} aria-selected="${on}" title="${esc(`${label(key)} · ${stateOf(row)}`)}">${inside(row)}</button>${own ? `<button type="button" class="dc-close" data-dc-close="${esc(key)}" title="Close chat" aria-label="Close ${esc(key)}">×</button>` : ''}</span>`;
+    }).join(''));
+    fill($('.dc-agents', controls), active.map(row => `<button type="button" class="dc-member${look(row)}" data-agent="${esc(row.key)}" title="${esc(`${row.key} · ${stateOf(row)}. Click to open its chat, right-click for more.`)}">${inside(row)}</button>`).join('')
+      || '<p class="dc-none">No agent is active right now.</p>');
   }
 
   // Input: none
@@ -438,21 +471,19 @@ Date: 2026-12-25
   // Input: none
   // Output: void
   // Processing: Redraw everything and size the panel.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
   function render() {
-    renderTabs();
-    renderRoster();
+    renderLists();
     renderHead();
     renderLog();
     renderTarget();
-    root.classList.toggle('collapsed', !isOpen());
-    const auto = $('.dc-autopilot', root);
+    const auto = $('.dc-autopilot', controls);
     auto.setAttribute('aria-pressed', String(pilot.on));
     auto.classList.toggle('on', pilot.on);
-    $('.dc-toggle', root).setAttribute('aria-expanded', String(isOpen()));
-    $('.dc-toggle', root).textContent = ui.place === 'bottom' ? '⌄' : ui.place === 'left' ? '‹' : '›';
-    const place = $('.dc-place', root);
+    const place = $('.dc-place', controls);
     place.textContent = ui.place === 'bottom' ? '◧ Side' : '⬓ Bottom';
-    place.title = ui.place === 'bottom' ? 'Move the chat beside the whiteboard' : 'Move the chat back to the bottom';
+    place.title = ui.place === 'bottom' ? 'Move the conversation beside the whiteboard' : 'Move the conversation back to the bottom';
     size();
   }
 
@@ -460,11 +491,13 @@ Date: 2026-12-25
 
   // Input: none
   // Output: void
-  // Processing: Put the chat in the bottom panel or beside the whiteboard, as ui.place says.
+  // Processing: Put the conversation in the bottom panel or beside the whiteboard, as ui.place says. The column that controls it stays in the panel.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
   function mount() {
     root.dataset.place = ui.place;
     root.classList.toggle('side', ui.place !== 'bottom');
-    if (ui.place === 'bottom') dock.insertBefore(root, $('.prompt-top', dock));
+    if (ui.place === 'bottom') dock.insertBefore(root, $('.prompt-box', dock));
     else {
       const workspace = $('.workspace');
       if (ui.place === 'left') workspace.insertBefore(root, $('.canvas-area', workspace));
@@ -477,34 +510,61 @@ Date: 2026-12-25
 
   // How much room the chat takes, and the least the things around it keep.
   const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
-  const MIN_CHAT = 140; // px of an open chat at the bottom
   const MIN_CLI = 150; // px the open CLI keeps, as in --cli-height (whiteboard.css)
   // Input: none
   // Output: number (px)
-  // Processing: How tall the chat may be at the bottom now: the board, the bars over it, the prompt and an open CLI keep their room; only its tab bar when that leaves too little to read.
+  // Processing: How tall the chat may be at the bottom now: the board, the bars over it, the prompt and an open CLI keep their room; chatHeight says when that is too little to read in.
   // Changed by: Claude Code
-  // Date: 2026-12-25
-  function tallest() {
+  // Date: 2026-12-26
+  function roomLeft() {
     // The prompt box must always stay on screen: the chat history gives up height first in a short window.
     const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
-    const bars = ['.canvas-toolbar', '.ex-bar:not([hidden])', '.wb-tabs:not([hidden])'].reduce((n, s) => n + ($(s)?.offsetHeight || 0), 0);
+    const bars = $('.wb-tabs:not([hidden])')?.offsetHeight || 0;
     const cli = dock.classList.contains('cli-open') ? MIN_CLI : 0;
-    const room = innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
-    return room < 110 ? BAR : Math.round(Math.min(innerHeight * 0.6, room));
+    return innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
+  }
+
+  // Input: none
+  // Output: number (px)
+  // Processing: What the side bar and the side nav take from the left of the window (on a phone the side bar opens over the board and takes nothing).
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  const leftRoom = () => ($('#side-nav')?.offsetWidth || 0) + (innerWidth > 620 ? $('#sidebar')?.offsetWidth || 0 : 0);
+  document.addEventListener('plovane:nav', () => { size(); clearDock(); });
+
+  // Input: want (number: px, else what was chosen last)
+  // Output: number (px)
+  // Processing: The height the conversation gets in the bottom panel now, 0 when there is no room for it.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  const heightNow = (want = ui.height) => chatHeight({ open: true, want, free: roomLeft(), tall: innerHeight });
+
+  const NARROW = 760; // px of panel under which the column has no room beside the chat and becomes a row under it (body.chat-narrow)
+  // Input: none
+  // Output: void
+  // Processing: Tell the page how much room the conversation takes: its height in the bottom panel, or its width at a side, where it leaves the board at least half of what the side bar and the side nav leave. Folded it takes none. Says also whether it shows (.collapsed, .talking) and whether the panel is narrow.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function size() {
+    const style = document.documentElement.style, room = innerWidth - leftRoom(), atBottom = ui.place === 'bottom';
+    const height = atBottom && isOpen() && !dock.classList.contains('closed') ? heightNow() : 0;
+    const width = Math.round(Math.min(Math.max(ui.width, 280), room * 0.5));
+    style.setProperty('--chat-h', `${height}px`);
+    style.setProperty('--chat-w', `${isOpen() ? width : 0}px`);
+    root.classList.toggle('collapsed', atBottom ? !height : !isOpen());
+    dock.classList.toggle('talking', height > 0);
+    document.body.classList.toggle('chat-narrow', room < NARROW);
+    renderToggle();
   }
 
   // Input: none
   // Output: void
-  // Processing: Tell the page how much room the chat takes: its height in the bottom panel, or its width at a side.
+  // Processing: Say on the ⌃ button whether the conversation shows: not in the one-line bar, unless it stands beside the board.
   // Changed by: Claude Code
-  // Date: 2026-12-25
-  function size() {
-    const style = document.documentElement.style;
-    const closed = dock.classList.contains('closed');
-    const height = Math.round(Math.max(Math.min(ui.height, tallest()), BAR));
-    const width = Math.round(Math.min(Math.max(ui.width, 280), innerWidth * 0.5));
-    style.setProperty('--chat-h', ui.place === 'bottom' && !closed ? `${isOpen() ? height : BAR}px` : '0px');
-    style.setProperty('--chat-w', `${isOpen() ? width : 52}px`);
+  // Date: 2026-12-26
+  function renderToggle() {
+    const asleep = ui.place === 'bottom' && document.body.classList.contains('dock-slim');
+    $('.dc-toggle', controls).setAttribute('aria-expanded', String(!asleep && !root.classList.contains('collapsed')));
   }
 
   // Input: place (string)
@@ -525,7 +585,7 @@ Date: 2026-12-25
   function zoneAt(x, y) {
     const bottom = innerHeight - dock.getBoundingClientRect().height - 60;
     if (y > Math.max(bottom, innerHeight * 0.62)) return 'bottom';
-    return x < innerWidth / 2 ? 'left' : 'right';
+    return x < (innerWidth + leftRoom()) / 2 ? 'left' : 'right';
   }
 
   // Input: handle (Element), event (PointerEvent), onMove (Function), onEnd ((lost: boolean) => void)
@@ -554,7 +614,7 @@ Date: 2026-12-25
   }
 
   // Drag the grip to move the chat; the target dock lights up while you drag.
-  $('.dc-grip', root).addEventListener('pointerdown', e => {
+  $('.dc-grip', controls).addEventListener('pointerdown', e => {
     const start = { x: e.clientX, y: e.clientY };
     let moved = false;
     let zone = ui.place;
@@ -574,22 +634,22 @@ Date: 2026-12-25
 
   // Input: event (PointerEvent on the edge being dragged)
   // Output: void
-  // Processing: Resize the chat by its own edge, or at the bottom by the panel's top edge: the edge stays under the mouse from the size on screen. At the bottom, pulled nearly shut it folds to its tabs, and pulled up from there it opens again. What is seen when the mouse is let go is what is kept.
+  // Processing: Resize the chat by its own edge, or at the bottom by the panel's top edge: the edge stays under the mouse from the size on screen. At the bottom, pulled nearly shut it folds away, and pulled up from there it opens again. What is seen when the mouse is let go is what is kept.
   // Changed by: Claude Code
-  // Date: 2026-12-25
+  // Date: 2026-12-26
   function resizeChat(event) {
     if (event.button !== 0) return;
-    const style = getComputedStyle(document.documentElement), start = { x: event.clientX, y: event.clientY, height: parseFloat(style.getPropertyValue('--chat-h')) || BAR, width: parseFloat(style.getPropertyValue('--chat-w')) || ui.width };
+    const style = getComputedStyle(document.documentElement), start = { x: event.clientX, y: event.clientY, height: parseFloat(style.getPropertyValue('--chat-h')) || 0, width: parseFloat(style.getPropertyValue('--chat-w')) || ui.width };
     let moved = false;
     document.body.classList.add('dc-resizing');
     drag(event.currentTarget, event, ev => {
       moved = true;
       const was = isOpen();
       if (ui.place === 'bottom') {
-        if (tallest() <= BAR) return; // no room in this window: keep the size chosen in a taller one
+        if (!heightNow()) return; // no room in this window: keep the size chosen in a taller one
         const want = start.height + start.y - ev.clientY;
-        ui.open = want >= 90;
-        if (ui.open) ui.height = Math.round(Math.max(MIN_CHAT, Math.min(want, tallest())));
+        ui.open = want >= chatHeight.LEAST / 2;
+        if (ui.open) ui.height = heightNow(want);
       } else {
         ui.open = true;
         ui.width = Math.round(Math.max(280, Math.min(start.width + (ui.place === 'right' ? start.x - ev.clientX : ev.clientX - start.x), innerWidth * 0.5)));
@@ -624,27 +684,19 @@ Date: 2026-12-25
   pin.type = 'button';
   pin.className = 'dock-pin';
   $('.prompt-meta')?.append(pin);
-  const wake = document.createElement('button');
-  wake.type = 'button';
-  wake.className = 'dock-wake';
-  wake.textContent = '⌃';
-  wake.title = 'Show the whole prompt panel: chat, status and tools';
-  wake.setAttribute('aria-label', 'Show the whole prompt panel');
-  $('.prompt-box')?.append(wake);
-
   // Input: none
   // Output: void
   // Processing: While the panel is open over the board, hide the board's controls it would cover (half a zoom button
-  //   showed above it), let the agents move clear of it, and end the side bar and the detail panel above it.
-  const COVERED = '.zoom-controls, #minimap, .tray-toggle, .tray-items, .studio-palette, .task-chip, .ex-legend, .canvas-hint';
+  //   showed above it), and end the detail panel above it, and the side bar where it reaches under it. What stands beside it, in the side nav, stays.
+  const COVERED = '.zoom-controls, #minimap, .tray-toggle, .agent-row, .tray-items, .studio-palette, .task-chip, .ex-legend, .canvas-hint';
   function clearDock() {
     const over = document.body.classList.contains('dock-auto') && !document.body.classList.contains('dock-slim');
-    const top = over ? dock.getBoundingClientRect().top : Infinity;
-    for (const n of document.querySelectorAll(COVERED)) n.classList.toggle('under-dock', n.getBoundingClientRect().bottom > top + 1);
+    const D = dock.getBoundingClientRect(), top = over ? D.top : Infinity, beside = r => r.right <= D.left + 1 || r.left >= D.right - 1;
+    for (const n of document.querySelectorAll(COVERED)) { const r = n.getBoundingClientRect(); n.classList.toggle('under-dock', r.bottom > top + 1 && !beside(r)); }
     // The side bar and the detail panel stay in sight: they end above it.
     for (const n of document.querySelectorAll('.sidebar, .op-panel')) {
       n.style.removeProperty('--dock-over');
-      const under = over && n.offsetWidth ? Math.ceil(n.getBoundingClientRect().bottom - top) : 0;
+      const r = n.getBoundingClientRect(), under = over && r.width && !beside(r) ? Math.ceil(r.bottom - top) : 0;
       if (under > 1) n.style.setProperty('--dock-over', `${under}px`);
     }
     document.dispatchEvent(new CustomEvent('plovane:dock'));
@@ -660,6 +712,7 @@ Date: 2026-12-25
     const auto = slim.mode === 'auto' && !dock.classList.contains('closed') && !dock.classList.contains('cli-open');
     document.body.classList.toggle('dock-auto', auto);
     document.body.classList.toggle('dock-slim', auto && !slim.awake);
+    renderToggle();
     clearDock();
     clearTimeout(slim.settling);
     slim.settling = setTimeout(clearDock, 240);  // once it has slid to its place
@@ -676,12 +729,10 @@ Date: 2026-12-25
   }
   slimSync();
   new MutationObserver(slimSync).observe(dock, { attributes: true, attributeFilter: ['class'] });
-  dock.addEventListener('focusin', () => setAwake(true));
-  dock.addEventListener('pointerdown', () => setAwake(true));
+  // The column's buttons work in the bar as they are: opening the panel on the press would move them away from under the click.
+  for (const kind of ['focusin', 'pointerdown']) dock.addEventListener(kind, e => { if (!e.target.closest?.('.dc-controls')) setAwake(true); });
   input.addEventListener('input', () => { if (input.value.trim()) setAwake(true); });  // also text another part of the page puts there
   input.addEventListener('keydown', e => { if (e.key === 'Escape' && slim.mode === 'auto') { setAwake(false); input.blur(); } });
-  // On press, not click: the panel opens under the pointer, so the button is gone before the click would land.
-  wake.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setAwake(true); input.focus(); });
   pin.addEventListener('click', () => {
     slim.mode = slim.mode === 'auto' ? 'full' : 'auto';
     save('plovane-dock-mode', slim.mode);
@@ -745,17 +796,29 @@ Date: 2026-12-25
     $('#autocomplete').hidden = true;  // the agent is chosen already
   }
 
-  // Input: name (string)
+  // Input: key (string)
   // Output: void
-  // Processing: A double-click in the roster: open the agent's own tab, and take back the /name its first click wrote (the tab already says who it is for).
+  // Processing: A chat or agent chosen in the column: show its conversation, and from the one-line bar open the panel for it.
   // Changed by: Claude Code
-  // Date: 2026-12-23
-  function openFromRoster(name) {
-    const start = `/${name} `;
-    if (input.value.startsWith(start)) input.value = input.value.slice(start.length);
-    show(name);
-    input.dispatchEvent(new Event('input'));
-    input.focus();
+  // Date: 2026-12-26
+  function openChat(key) {
+    const asleep = document.body.classList.contains('dock-slim');
+    show(key);
+    if (asleep) { setAwake(true); input.focus(); }
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: The ⌃ button: show or hide the conversation. From the one-line bar it opens the panel with the conversation in it. A window too low for it says so, since nothing would change.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function toggleChat() {
+    const atBottom = ui.place === 'bottom', asleep = atBottom && document.body.classList.contains('dock-slim');
+    ui.open = asleep || root.classList.contains('collapsed');
+    save('plovane-chat-open', ui.open);
+    if (asleep) { setAwake(true); input.focus(); }
+    render();
+    if (ui.open && atBottom && !heightNow()) wb.toast('This window is too low to show the conversation. Make it taller, or press Side.');
   }
 
   // -- Server -------------------------------------------------------------------
@@ -1111,10 +1174,10 @@ Date: 2026-12-25
 
   // Input: target (Element)
   // Output: string
-  // Processing: The agent a right-clicked element stands for: a bubble, card, canvas block, roster row or tab.
+  // Processing: The agent a right-clicked element stands for: a bubble, card, canvas block, or a chat or agent in the column.
   function agentAt(target) {
     const tagged = target.closest('[data-agent]');
-    if (tagged && (tagged.closest('.dock-chat') || tagged.classList.contains('agent-bubble'))) return tagged.dataset.agent;
+    if (tagged && (tagged.closest('.dock-chat, .dc-controls') || tagged.classList.contains('agent-bubble'))) return tagged.dataset.agent;
     const card = target.closest('.agent-card');
     if (card) return findAgent($('b', card)?.textContent || '');
     const block = target.closest('#blocks [data-block]');
@@ -1162,19 +1225,13 @@ Date: 2026-12-25
 
   // -- Clicks inside the chat ---------------------------------------------------
 
-  root.addEventListener('click', e => {
+  const pressed = e => {
     const closeTab = e.target.closest('[data-dc-close]');
     if (closeTab) { e.stopPropagation(); close(closeTab.dataset.dcClose); return; }
     const tab = e.target.closest('.dc-tab');  // not [data-tab]: the log has one too, and its buttons must keep working
-    if (tab) { show(tab.dataset.tab); return; }
+    if (tab) { openChat(tab.dataset.tab); return; }
     const member = e.target.closest('.dc-member');
-    if (member) {
-      // The first click can redraw the roster, and then the browser sends no dblclick here, so count the clicks instead.
-      if (e.detail > 1) { openFromRoster(member.dataset.agent); return; }
-      if (!isOpen()) { ui.open = true; render(); }
-      address(member.dataset.agent);
-      return;
-    }
+    if (member) { openChat(member.dataset.agent); return; }
     const run = e.target.closest('[data-dc-run]');
     if (run) { wb.runCommand(run.dataset.dcRun); return; }
     const plan = e.target.closest('[data-dc-plan]');
@@ -1189,7 +1246,7 @@ Date: 2026-12-25
       render();
       return;
     }
-    if (action === 'toggle') { ui.open = !isOpen(); save('plovane-chat-open', ui.open); render(); }
+    if (action === 'toggle') toggleChat();
     else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
     else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);
     else if (action === 'grant') wb.runCommand(`/agent grant ${wb.quoteArg(ui.active)} . --mode read-write`);
@@ -1198,17 +1255,18 @@ Date: 2026-12-25
     else if (action === 'add-tab') {
       const box = e.target.closest('[data-dc]').getBoundingClientRect();
       const names = agentNames().filter(n => !ui.tabs.includes(n));
-      if (!names.length) { if (agentNames().length || !studio().newAgent) wb.toast('Every agent already has a tab.'); else studio().newAgent(); return; }
+      if (!names.length) { if (agentNames().length || !studio().newAgent) wb.toast('Every agent already has a chat open.'); else studio().newAgent(); return; }
       menu.innerHTML = '<div class="dc-menu-head"><b>Open a chat with</b></div>' +
         names.map(n => `<button type="button" role="menuitem" data-open="${esc(n)}">${avatar(n)}${esc(n)}<small>${esc(runsOn(n))}</small></button>`).join('');
       menu.hidden = false;
-      menu.style.left = `${box.left}px`;
+      menu.style.left = `${Math.min(box.left, innerWidth - menu.offsetWidth - 8)}px`;
       menu.style.top = `${Math.max(8, box.top - menu.getBoundingClientRect().height - 6)}px`;
     }
-  });
+  };
+  for (const part of [root, controls]) part.addEventListener('click', pressed);
   menu.addEventListener('click', e => {
     const open = e.target.closest('[data-open]');
-    if (open) { menu.hidden = true; show(open.dataset.open); }
+    if (open) { menu.hidden = true; openChat(open.dataset.open); }
   });
   // Clicking an agent in the side bar's Agents list opens its tab.
   document.addEventListener('click', e => {
@@ -1252,6 +1310,7 @@ Date: 2026-12-25
   const boot = setInterval(() => { if (!wb.board) return; clearInterval(boot); sync(); }, 200);
   // Live events say when an agent did something; the slow check covers what they miss. Hidden tabs stay quiet.
   let soon = null;
+  document.addEventListener('plovane:presence', redraw);  // an agent came online, went away or started working (agent-studio.js)
   document.addEventListener('plovane:event', ({ detail }) => { if (detail.kind !== 'agent') return; clearTimeout(soon); soon = setTimeout(sync, 400); });
   // An agent placed or gone with an undo, or deleted on the board, raises no event of its own.
   let shown = '';

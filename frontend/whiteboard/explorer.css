@@ -1,111 +1,10 @@
 /*
-Input: The overlay bar, the start card and the arrow overlay layer from explorer.js
-Output: Their look: a row of chips under the toolbar, a centred dark-accented card, numbered arrows and a legend
+Input: The menus of the side nav, the start card and the arrow overlay layer from explorer.js (the list of overlays itself is in side-nav.css)
+Output: Their look: a centred dark-accented card, numbered arrows and a legend
 Processing: Styles that sit on top of the whiteboard without moving anything it already draws
 Changed by: Claude Code
-Date: 2026-12-25
+Date: 2026-12-26
 */
-
-/* ---------------------------------------------------------------- Overlay bar */
-.ex-bar {
-    position:absolute;
-    z-index:4;
-    left:0;
-    right:0;
-    display:flex;
-    align-items:center;
-    gap:6px;
-    padding:7px 18px;
-    background:#ffffffe6;
-    backdrop-filter:blur(12px);
-    border-bottom:1px solid var(--line);
-}
-.ex-bar[hidden] { display:none; }
-.ex-bar:has(.ex-menu) { z-index:60; }
-/* The overlays, side by side. When they need more room than there is they scroll sideways, and fade out at the end where more are. */
-.ex-chips {
-    --l:0px;
-    --r:0px;
-    flex:0 1 auto;
-    min-width:0;
-    display:flex;
-    align-items:center;
-    gap:6px;
-    margin:-4px;
-    padding:4px; /* room for the ring of the one with the keyboard */
-    overflow-x:auto;
-    scrollbar-width:none;
-    scroll-padding:0 30px;
-    -webkit-mask-image:linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
-    mask-image:linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
-}
-.ex-chips::-webkit-scrollbar { display:none; }
-.ex-chips.more-left { --l:28px; }
-.ex-chips.more-right { --r:28px; }
-.ex-end { flex:none; display:flex; align-items:center; gap:6px; margin-left:4px; }
-.ex-label {
-    flex:none;
-    margin-right:4px;
-    color:var(--muted);
-    font-size:11px;
-    font-weight:600;
-    letter-spacing:.3px;
-    text-transform:uppercase;
-}
-.ex-group {
-    flex:none;
-    display:flex;
-    gap:6px;
-    padding-right:8px;
-    margin-right:2px;
-    border-right:1px solid var(--line);
-}
-.ex-chip {
-    --c:#1a73e8;
-    flex:none;
-    display:inline-flex;
-    align-items:center;
-    gap:6px;
-    height:28px;
-    padding:0 11px;
-    border:1px solid var(--line);
-    border-radius:999px;
-    background:#fff;
-    color:var(--ink);
-    font:500 12px var(--font-ui);
-    cursor:pointer;
-    transition:background .15s, border-color .15s;
-}
-.ex-chip:hover { border-color:color-mix(in srgb, var(--c) 45%, var(--line)); }
-.ex-chip .ex-dot {
-    width:8px;
-    height:8px;
-    border-radius:50%;
-    border:1.5px solid var(--c);
-}
-.ex-chip.on {
-    border-color:color-mix(in srgb, var(--c) 55%, transparent);
-    background:color-mix(in srgb, var(--c) 10%, #fff);
-}
-.ex-chip.on .ex-dot { background:var(--c); }
-.ex-chip.focused { box-shadow:inset 0 0 0 1px var(--c); }
-.ex-chip b {
-    min-width:18px;
-    padding:1px 6px;
-    border-radius:999px;
-    background:var(--c);
-    color:#fff;
-    font-size:10.5px;
-    text-align:center;
-}
-.ex-chip.broken { opacity:.75; }
-.ex-chip.ex-ai {
-    border-style:dashed;
-    border-color:#c9bff7;
-    color:color-mix(in srgb, var(--accent) 50%, var(--ink)); /* readable for every accent */
-    background:var(--accent-soft);
-}
-.ex-chip.ex-ai[disabled] { cursor:progress; opacity:.7; }
 
 /* ----------------------------------------------------------------- Start card */
 .ex-start {
@@ -220,7 +119,7 @@ Date: 2026-12-25
     bottom:84px;
     width:260px;
     max-width:calc(100% - 92px);
-    max-height:min(46%, calc(100% - var(--focus-top, 104px) - 140px));
+    max-height:min(46%, calc(100% - var(--focus-top, 56px) - 140px));
     overflow:auto;
     padding:10px;
     border:1px solid var(--line);
@@ -269,17 +168,10 @@ Date: 2026-12-25
 /* The File explorer tab stands out a little from ordinary whiteboard tabs. */
 .board-tab.explorer button { font-weight:600; }
 
-/* With the overlay bar showing, the focus bar sits below it; on an empty board only the start card shows. */
-/* The bar that says where you are sits just under the view bar, however tall the bars are (explorer.js placeFocusBar). */
-.ex-has-bar .focus-bar { top:var(--focus-top, 104px); }
-.ex-empty #blocks, .ex-empty #connections, .ex-empty .focus-bar, .ex-empty .canvas-hint { visibility:hidden; }
+/* On an empty board only the start card shows. */
+.ex-empty #blocks, .ex-empty #connections, .ex-empty .focus-bar:not(:has(.crumb)), .ex-empty .canvas-hint { visibility:hidden; }
 
 /* ------------------------------------------------------------------ Dark theme */
-body[data-theme="dark"] .ex-bar { background:#22252de6; border-bottom-color:#383c47; }
-body[data-theme="dark"] .ex-group { border-right-color:#383c47; }
-body[data-theme="dark"] .ex-chip { background:#2a2d36; border-color:#383c47; color:#e5e7ee; }
-body[data-theme="dark"] .ex-chip.on { background:color-mix(in srgb, var(--c) 22%, #2a2d36); border-color:color-mix(in srgb, var(--c) 60%, transparent); }
-body[data-theme="dark"] .ex-chip.ex-ai { background:#2b2840; border-color:#5b4fb0; color:#b8acff; }
 body[data-theme="dark"] .ex-card { background:#22252d; border-color:#383c47; box-shadow:0 24px 60px #0008; }
 body[data-theme="dark"] .ex-card header p, body[data-theme="dark"] .ex-card li > span { color:#a3a9b6; }
 body[data-theme="dark"] .ex-card li { border-top-color:#383c47; }
@@ -302,9 +194,8 @@ body[data-theme="dark"] .ex-menu { background:#252932; border-color:#3a3f4b; }
 body[data-theme="dark"] .ex-menu button { color:#e8eaf0; }
 body[data-theme="dark"] .ex-menu button:hover { background:#33364a; }
 
-/* --------------------------------------------------------------- Base and ⋯, at the end of the row */
+/* --------------------------------------------------------------- Base and ⋯, beside the title of the nav */
 .ex-pop { position:relative; display:inline-flex; flex:none; }
-.ex-chip.ex-dots { padding:0 10px; font-weight:700; letter-spacing:1px; }
 .ex-menu.wide { min-width:280px; max-height:min(70vh, 520px); overflow-y:auto; }
 .ex-menu em { display:block; padding:8px 10px 4px; font-style:normal; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
 .ex-menu button b { display:block; font-weight:600; }

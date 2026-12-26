@@ -110,24 +110,8 @@ body.collab-readonly [data-action^="delete-"], body.collab-readonly [data-action
 body.collab-readonly #block-tray, body.collab-readonly .tray-toggle, body.collab-readonly .attach-btn,
 body.collab-readonly #send-prompt { display:none !important; }
 
-/* Narrow windows (about 900px): one avatar and "+N", and room made so the account chip stays on screen: the project
-   name (the board's tab says it) and the agents strip (the Agents panel lists them) step aside first. */
-@media (max-width: 1100px) {
-    .collab-avatar:not([data-i="0"]) { display:none; }
-    .collab-more { display:inline-grid; }
-    .collab-more.collab-more-wide { display:none; }
-    .collab-share-btn { padding:0 10px; }
-    .top-right .project-name { display:none; }
-    .top-right .pv-account, .top-right .pv-account-button { flex:none; }
-    .top-right .pv-account-email { max-width:120px; }
-}
-@media (max-width: 1000px) {
-    .top-right .agent-strip { display:none; }
-    .collab-readonly-pill { padding:0 7px; font-size:11px; }
-    .top-right .pv-account-email { max-width:96px; }
-}
-@media (max-width: 760px) {
-    .collab-share-btn { font-size:0; gap:0; padding:0 9px; }
-    .collab-share-btn span { font-size:13px; }
-    .top-right .pv-account-email { display:none; }
-}
+/* When the top bar is short of room (top-bar.js): one avatar and "+N". */
+.topbar[data-short] .collab-avatar:not([data-i="0"]) { display:none; }
+.topbar[data-short] .collab-more { display:inline-grid; }
+.topbar[data-short] .collab-more.collab-more-wide { display:none; }
+.topbar[data-short] .collab-readonly-pill { padding:0 7px; font-size:11px; }

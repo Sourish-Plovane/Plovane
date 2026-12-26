@@ -259,7 +259,7 @@ body[data-theme="dark"] .fd-file-icon.badge { color:#15171c; }
     --fd-band-2:#fbfaff;
     position:absolute;
     z-index:75; /* above the Atlas invite (z 70), which covered the file name of the Plain English panel */
-    top:56px;
+    top:8px;
     right:12px;
     bottom:12px;
     width:min(700px, 58%);
@@ -666,4 +666,5 @@ body[data-theme="dark"] .cv-flash { animation-name:cv-flash-dark; }
 .cv-fold.doc > .cv-doc-head:hover .cv-doc-text { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--fd-line); }
 body[data-theme="dark"] .cv-fold.doc > .cv-doc-head { color:#a3a9b6; }
 /* With editor tabs open, the reader sits under their strip so the tabs stay reachable */
+body.wb-has-tabs .code-panel { top:48px; }
 body.wb-has-tabs .code-panel.reading { top:40px; }

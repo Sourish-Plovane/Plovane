@@ -81,29 +81,26 @@ body.block-moving, body.block-moving * { cursor:grabbing !important; user-select
 #move-pick small { color:var(--muted,#6b7280); line-height:1.35; }
 
 /* Block tray: drag new blocks onto the board. */
-/* It opens beside the palette and below the bars, and scrolls when the canvas is short, so it never covers another control. */
-.block-tray { position:absolute; left:12px; right:calc(12px + var(--panel-room, 0px)); container:tray / inline-size; top:calc(var(--focus-top, 58px) + 46px); bottom:44px; z-index:31; display:flex; flex-direction:column-reverse; align-items:flex-start; gap:6px; font-size:12px; pointer-events:none; }
+/* It opens at the bottom of the board, beside the palette and below the bars, and scrolls when the board is short, so it never covers another control. */
+.block-tray { position:absolute; left:12px; right:calc(12px + var(--panel-room, 0px)); container:tray / size; top:calc(var(--focus-top, 10px) + 46px); bottom:44px; z-index:31; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; font-size:12px; pointer-events:none; }
+.nav-closed .block-tray, .canvas-viewport:has(> .ex-legend:not([hidden])) .block-tray { bottom:79px; } /* over its button, which is on the board then, and over the legend of an overlay */
 .block-tray > * { pointer-events:auto; }
-.block-tray .tray-toggle { border:1px solid var(--line,#e3e5ea); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; font:inherit; font-weight:600; box-shadow:0 1px 4px #0001; }
+.tray-toggle { flex:none; border:1px solid var(--line,#e3e5ea); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; font:inherit; font-size:12px; font-weight:600; white-space:nowrap; box-shadow:0 1px 4px #0001; }
 .block-tray .tray-items { display:none; min-height:0; box-sizing:border-box; width:min(258px, 100% - 64px); margin-left:64px; overflow-y:auto; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:4px; background:#fff; border:1px solid var(--line,#e3e5ea); border-radius:10px; padding:8px; box-shadow:0 8px 24px #0002; }
 .block-tray.open .tray-items { display:grid; }
 /* The open detail panel leaves the board too little room for it (open-view.js place). */
 .canvas-area.panel-tray .block-tray, .canvas-area.tray-map .minimap { visibility:hidden; }
 .block-tray .tray-views { grid-column:1 / -1; }
 @media (max-height:700px) { .block-tray .tray-items { margin-left:0; width:min(258px, 100% - 115px); } } /* the palette is at the bottom right then */
-/* Little room above the button: open beside it, down to the canvas edge, and end before the palette, the map and the zoom
-   buttons. What counts is the board's own width, not the window's: the side bar and the detail panel take some of it. */
-@media (max-height:700px) {
-  @container tray (min-width:480px) { .block-tray .tray-items { position:absolute; left:92px; bottom:-32px; max-height:calc(100% + 32px); width:min(380px, 100% - 207px); } }
-}
-@media (min-height:701px) and (max-height:840px) {
-  @container tray (min-width:760px) { .block-tray .tray-items { position:absolute; left:92px; bottom:-32px; max-height:calc(100% + 32px); margin-left:0; width:min(380px, 100% - 370px); } }
+/* Little height for it over its button: it opens beside the agents, down to the edge of the board, and ends before the map. */
+@container tray (max-height:170px) and (min-width:660px) {
+    .nav-closed .block-tray .tray-items { position:absolute; left:calc(var(--foot-room, 0px) + 4px); bottom:-67px; max-height:calc(100% + 67px); margin-left:0; width:min(380px, 100% - var(--foot-room, 0px) - 300px); }
 }
 .block-tray .tray-item { padding:6px 10px; border:1px solid var(--line,#e3e5ea); border-radius:7px; cursor:grab; user-select:none; background:#fafbfc; }
 .block-tray .tray-item:hover { border-color:var(--accent,#6c5ce7); }
 .block-tray .tray-views { margin-top:4px; border:1px dashed var(--line,#e3e5ea); background:none; border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; text-align:left; }
 
-body[data-theme="dark"] .connect-pick, body[data-theme="dark"] .block-tray .tray-items, body[data-theme="dark"] .block-tray .tray-toggle { background:#22252d; border-color:#383c47; color:#e5e7ee; }
+body[data-theme="dark"] .connect-pick, body[data-theme="dark"] .block-tray .tray-items, body[data-theme="dark"] .tray-toggle { background:#22252d; border-color:#383c47; color:#e5e7ee; }
 body[data-theme="dark"] .block-tray .tray-item { background:#2a2e38; border-color:#383c47; }
 body[data-theme="dark"] .nest-code.with-english .en { color:#cfd3dd; border-left-color:#383c47; }
 
@@ -120,10 +117,6 @@ body[data-theme="dark"] .nest-code.with-english .en { color:#cfd3dd; border-left
 button.api-badge.fail { cursor:pointer; font:inherit; font-size:.55em; font-weight:700; font-family:var(--font-ui); }
 button.api-badge.fail:hover { background:#b3261e; color:#fff; }
 .nest-tile button.api-badge.fail { font-size:1em; }
-
-/* Dot grid on its own GPU layer (whiteboard.js updateGrid): zooming moves it instead of repainting it. */
-#grid-layer { position:absolute; left:0; top:0; width:200%; height:200%; pointer-events:none; transform-origin:0 0; will-change:transform; z-index:0; }
-#grid-layer[hidden] { display:none; }
 
 [data-action="home"][hidden] { display:none !important; }
 .focus-bar .degree .degree-note { align-self:center; padding:0 9px; font-size:11px; color:var(--muted,#6b7280); white-space:nowrap; }

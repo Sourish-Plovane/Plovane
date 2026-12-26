@@ -792,7 +792,7 @@ Date: 2026-12-25
   // Output: Promise<void>
   // Processing: Keep the reader on its file: read it again when its text changed, follow it to its new name (a rename changes a block's path, never its id), and close when it was deleted.
   // Changed by: Claude Code
-  // Date: 2026-12-24
+  // Date: 2026-12-26
   async function follow() {
     const path = panel.path
     if (!path || !panel.el || panel.el.hidden || panel.editing || document.hidden) return
@@ -831,6 +831,7 @@ Date: 2026-12-25
     panel.el.hidden = false
     panel.el.classList.toggle('editing', panel.editing)
     panel.el.classList.toggle('reading', !panel.editing && panel.tab === 'code')
+    document.body.classList.toggle('cv-reading', !panel.editing && panel.tab === 'code')
     const refocus = keepFocus(panel.el), reselect = keepSelection()
     panel.el.innerHTML = `<header class="cp-head">${badgeHTML(path)}<div class="fd-title"><b>${esc(block?.name || path.split('/').pop())}</b>
         <span class="fd-muted">${esc(path)} · ${status}</span></div><button class="cp-close" data-fd="close" aria-label="Close code panel">×</button></header>
@@ -927,6 +928,7 @@ Date: 2026-12-25
   function close() {
     if (!canLeave()) return
     if (panel.el) panel.el.hidden = true
+    document.body.classList.remove('cv-reading')
     Object.assign(panel, { path: null, editing: false, draft: null, notice: '' })
   }
 

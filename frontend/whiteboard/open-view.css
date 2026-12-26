@@ -12,7 +12,7 @@ Date: 2026-11-23
 .nest-icon .lang-icon, .nest-icon .kind-icon { color:initial; }
 
 /* ---------- API diagram toggle and overlay ---------- */
-.ov-toggle { height:32px; margin-left:10px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); font:600 12.5px var(--font-ui); cursor:pointer; white-space:nowrap; }
+.ov-toggle { height:31px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); font:600 12.5px var(--font-ui); cursor:pointer; white-space:nowrap; }
 .ov-toggle:hover { border-color:var(--accent); }
 .ov-toggle.on { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
 .canvas-area { overflow:hidden; overflow:clip; } /* clip: nothing, not even a focused control outside it, can scroll the board sideways */
@@ -50,10 +50,10 @@ Date: 2026-11-23
 .ov-more { position:absolute; bottom:10px; transform:translateX(-50%); color:var(--muted); font-size:12px; font-weight:600; }
 
 /* ---------- Open panel ---------- */
-.op-panel { position:absolute; right:12px; bottom:calc(12px + var(--dock-over, 0px)); z-index:38; width:min(460px, calc(100% - 24px)); display:flex; flex-direction:column; border:1px solid var(--line); border-radius:16px; background:#fff; box-shadow:0 24px 60px -18px #1a1d2b40; transform:translateX(calc(100% + 24px)); transition:transform .32s cubic-bezier(.3,1.15,.5,1), visibility 0s .32s; color:var(--ink); visibility:hidden; }
+.op-panel { position:absolute; right:12px; bottom:calc(12px + var(--dock-over, 0px)); z-index:38; width:min(460px, max(320px, 45%), calc(100% - 24px)); display:flex; flex-direction:column; border:1px solid var(--line); border-radius:16px; background:#fff; box-shadow:0 24px 60px -18px #1a1d2b40; transform:translateX(calc(100% + 24px)); transition:transform .32s cubic-bezier(.3,1.15,.5,1), visibility 0s .32s; color:var(--ink); visibility:hidden; }
 .op-panel.show { transform:none; visibility:visible; transition:transform .32s cubic-bezier(.3,1.15,.5,1), visibility 0s; } /* closed, Tab must not reach into it: that slid the whole board sideways */
 /* The board's controls make room for the open panel (open-view.js place sets --panel-room and these classes). */
-.panel-over :is(.zoom-controls, .minimap), .panel-full :is(.studio-palette, .block-tray, .agent-layer), .panel-tight :is(.canvas-hint, .ex-legend) { visibility:hidden; }
+.panel-over :is(.zoom-controls, .minimap), .panel-full :is(.studio-palette, .block-tray, .tray-toggle, .agent-row), .panel-tight :is(.canvas-hint, .ex-legend) { visibility:hidden; }
 @media (max-height:700px) { .panel-over .studio-palette { visibility:hidden; } }
 .op-head { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; gap:12px; align-items:start; padding:16px 16px 12px; border-bottom:1px solid var(--line); }
 .op-icon { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--accent-soft); font-size:24px; }

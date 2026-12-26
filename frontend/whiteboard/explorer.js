@@ -1,13 +1,13 @@
 /*
 Input: The whiteboard API (window.PlovaneWhiteboard) and the board reply's overlay state
-Output: The overlay bar (every overlay as a button of its own in one row), the start card on an empty whiteboard (Plovane's AI), and the
+Output: The list of overlays in the side nav (side-nav.js), the start card on an empty whiteboard (Plovane's AI), and the
   numbered arrows drawn by arrow overlays (API requests and the custom ones Plovane's AI defines)
 Processing: Switches overlays with /overlay on|off, asks Plovane's AI for new ones with /overlay suggest, offers
   Plovane's AI on an empty whiteboard, and draws arrow overlays over the board: one arrow per pair of blocks with the
   number of requests on it, split into numbered arrows (one per API request) once you zoom in far enough or click it.
   Outside AI tools get no whiteboard controls: only Plovane changes the whiteboard.
 Changed by: Claude Code
-Date: 2026-12-25
+Date: 2026-12-26
 */
 
 (() => {
@@ -40,16 +40,11 @@ Date: 2026-12-25
   // The colour of a built-in check that is not on this board yet; the board's own .plo gives it once it is.
   const NOT_YET = { code_vulnerabilities: 'red', leaked_secrets: 'red', log_errors: 'red', unauthenticated_endpoints: 'orange' }
 
-  // --------------------------------------------------------------- Overlay bar -----
+  // --------------------------------------------------------------- Overlays in the side nav -----
 
-  const area = $('.canvas-area'), viewport = $('#canvas-viewport'), toolbar = $('.canvas-toolbar')
-  if (!area || !viewport) return
-  const bar = document.createElement('div')
-  bar.className = 'ex-bar'; bar.hidden = true
-  bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Overlays on this whiteboard')
-  bar.innerHTML = '<span class="ex-label">Overlays</span><span class="ex-chips"></span><span class="ex-end"></span>'
-  const strip = $('.ex-chips', bar), end = $('.ex-end', bar), drawn = new Map()
-  area.append(bar)
+  const area = $('.canvas-area'), viewport = $('#canvas-viewport'), nav = $('#side-nav')
+  if (!area || !viewport || !nav) return
+  const list = $('.nav-list', nav), menus = $('.nav-menus', nav), drawn = new Map()
 
   /**
    * Input: id (string), r (object)
@@ -73,106 +68,109 @@ Date: 2026-12-25
   /**
    * Input: none
    * Output: void
-   * Processing: Keep the open menu of the bar inside the board: it hangs from its button, and moves left as far as it has to on a narrow screen.
+   * Processing: Keep the open menu of the nav inside the window: it hangs from its button, and moves left as far as it has to in a narrow window.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
   function fitMenu() {
-    const menu = bar.querySelector('.ex-menu')
+    const menu = $('.ex-menu', menus)
     if (!menu) return
-    const B = bar.getBoundingClientRect()
-    menu.style.left = ''; menu.style.maxWidth = `${Math.round(B.width - 16)}px`
-    const M = menu.getBoundingClientRect(), over = Math.min(M.right - (B.right - 8), M.left - (B.left + 8))
+    menu.style.left = ''; menu.style.maxWidth = `${innerWidth - 16}px`
+    const M = menu.getBoundingClientRect(), over = Math.min(M.right - (innerWidth - 8), M.left - 8)
     if (over > 0) menu.style.left = `${-Math.round(over)}px`
   }
   window.addEventListener('resize', fitMenu)
 
   /**
-   * Input: node (Element: a part of the bar), html (string)
+   * Input: node (Element: a part of the nav), html (string)
    * Output: void
-   * Processing: Fill a part of the bar only when it changed, so a click is never lost. What had the keyboard gets it back, and the row stays scrolled where it was.
+   * Processing: Fill a part of the nav only when it changed, so a click is never lost. What had the keyboard gets it back, and the list stays scrolled where it was.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function fill(node, html) {
     if (drawn.get(node) === html) return
     drawn.set(node, html)
-    const at = node.contains(document.activeElement) ? document.activeElement.dataset : null, left = node.scrollLeft
+    const at = node.contains(document.activeElement) ? document.activeElement.dataset : null, top = node.scrollTop
     const key = at && ['exOverlay', 'exFocus', 'exPop'].find(k => at[k]), value = key && at[key]
     node.innerHTML = html
-    node.scrollLeft = left
+    node.scrollTop = top
     if (key) [...node.querySelectorAll('button')].find(b => b.dataset[key] === value)?.focus({ preventScroll: true })
   }
 
+  // The grounds an overlay's name is read on (side-nav.css): the nav, and its darkest or lightest line under the mouse.
+  const PAPER = { light: ['#fffdf8', '#f7f2e7'], dark: ['#22252d', '#2a2d36'] }
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+  const luminance = c => c.map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0)
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05) }
+  const inked = new Map()
+
   /**
-   * Input: none
-   * Output: void
-   * Processing: Fade the end of the row where more overlays are out of sight.
+   * Input: hex (string: an overlay's colour)
+   * Output: string (CSS custom properties: --on and --off, and --on-dark and --off-dark for the dark theme)
+   * Processing: The colours of an overlay's name. On: its colour, as dark (on a dark ground as light) as it must be to be read on its tinted line. Off: with less than half the saturation, and as close to the ground as can still be read.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
-  function fadeEnds() {
-    strip.classList.toggle('more-left', strip.scrollLeft > 1)
-    strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+  function inks(hex) {
+    if (inked.has(hex)) return inked.get(hex)
+    const c = rgb(hex), [r, g, b] = c.map(v => v / 255), top = Math.max(r, g, b), low = Math.min(r, g, b), span = top - low, light = (top + low) / 2
+    const hue = !span ? 0 : top === r ? ((g - b) / span + 6) % 6 : top === g ? (b - r) / span + 2 : (r - g) / span + 4
+    const full = span ? span / (1 - Math.abs(2 * light - 1)) : 0
+    const paint = (s, l) => { const k = n => (n + hue * 2) % 12, a = s * Math.min(l, 1 - l); return [0, 8, 4].map(n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))))) }
+    // From one lightness step by step away from the ground, until it can be read.
+    const readable = (s, from, step, ground, least) => { let l = from; while (l > 0 && l < 1 && contrast(paint(s, l), ground) < least) l += step; return `rgb(${paint(s, Math.min(1, Math.max(0, l))).join(' ')})` }
+    const tinted = (ground, by) => rgb(ground).map((v, i) => v * (1 - by) + c[i] * by)
+    const css = `--on:${readable(full, light, -.01, tinted(PAPER.light[0], .15), 6.4)};--off:${readable(full * .45, .99, -.01, rgb(PAPER.light[1]), 4.6)};`
+      + `--on-dark:${readable(full, light, .01, tinted(PAPER.dark[0], .24), 6.4)};--off-dark:${readable(full * .34, .01, .01, rgb(PAPER.dark[1]), 4.6)}`
+    inked.set(hex, css)
+    return css
   }
-  strip.addEventListener('scroll', fadeEnds, { passive: true })
-  new ResizeObserver(fadeEnds).observe(strip)
-  // A mouse wheel only turns up and down: over the row it goes sideways.
-  strip.addEventListener('wheel', e => {
-    if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth) return
-    e.preventDefault()
-    strip.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1)
-  }, { passive: false })
 
   /**
    * Input: s (object, the overlay state), view (object: what the board shows now)
    * Output: string
-   * Processing: Every overlay as a button that switches it on or off: the built-in checks first, the security ones as a group of
-   *   their own, also those not on this board yet (pressing one adds it), then the board's own. One that is on is filled with its colour and
+   * Processing: Every overlay as a line of its own that switches it on or off: the built-in checks first, the security ones as a group of
+   *   their own, also those not on this board yet (pressing one adds it), then the board's own. Its name has its colour (inks). One that is on is tinted and
    *   says how many places it found. "New overlay with AI" comes last.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
-  function chips(s, view) {
+  function lines(s, view) {
     const own = Object.keys(s.defs).filter(id => s.defs[id].source !== 'group' && !SHORT[id])
-    const chip = id => {
+    const line = id => {
       const spec = s.defs[id], on = s.active.includes(id), n = on ? found(spec, s.results?.[id]) : 0, focused = on && view.focus?.includes(id), broken = s.unavailable?.[id]
-      const tip = [spec?.description || nameOf(id), focused ? 'Only what this overlay is about is shown (⋯ menu)' : '', broken ? `Can't run: ${broken}` : ''].filter(Boolean).join('\n')
-      return `<button class="ex-chip${on ? ' on' : ''}${focused ? ' focused' : ''}${broken ? ' broken' : ''}" data-ex-overlay="${esc(id)}" aria-pressed="${on}" title="${esc(tip)}" style="--c:${spec ? colorOf(spec) : COLORS[NOT_YET[id] || 'blue']}"><span class="ex-dot"></span>${esc(nameOf(id))}${n ? `<b>${n}</b>` : ''}</button>`
+      const tip = [spec?.description || nameOf(id), focused ? 'Only what this overlay is about is shown (⋯ menu)' : '', broken ? `Can't run: ${broken}` : ''].filter(Boolean).join('\n'), color = spec ? colorOf(spec) : COLORS[NOT_YET[id] || 'blue']
+      return `<button class="nav-item${on ? ' on' : ''}${focused ? ' focused' : ''}${broken ? ' broken' : ''}" data-ex-overlay="${esc(id)}" aria-pressed="${on}" title="${esc(tip)}" style="--c:${color};${inks(color)}"><span>${esc(nameOf(id))}</span>${n ? `<b>${n}</b>` : ''}</button>`
     }
     const safe = FIRST.filter(id => SECURITY.includes(id)), rest = [...FIRST.filter(id => !SECURITY.includes(id)), ...own]
-    return `<span class="ex-group" role="group" aria-label="Cyber security">${safe.map(chip).join('')}</span>${rest.map(chip).join('')}`
-      + `<button class="ex-chip ex-ai" data-ex-suggest ${st.suggesting ? 'disabled' : ''} title="Have the AI look at this project and design an overlay for it">${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button>`
+    return `<div class="nav-group" role="group" aria-label="Cyber security">${safe.map(line).join('')}</div>${rest.map(line).join('')}`
+      + `<button class="nav-item new" data-ex-suggest ${st.suggesting ? 'disabled' : ''} title="Have the AI look at this project and design an overlay for it">${st.suggesting ? 'Designing…' : '✦ New overlay with AI'}</button>`
   }
 
   /**
    * Input: none
    * Output: none
-   * Processing: Draw the view bar: every overlay side by side, then the base you look at and a ⋯ menu (agent memory, presets,
-   *             showing only what one overlay is about, View layer components, set up my view, link a .plo file). Shown on File explorer always, on other whiteboards once they have blocks;
-   *             when it appears or goes, the level is shaped and fitted again for the room left (whiteboard.js refit).
+   * Processing: Draw the side nav's list: every overlay under the other, and beside the title the base you look at and a ⋯ menu (agent memory, presets,
+   *             showing only what one overlay is about, View layer components, set up my view, link a .plo file). On File explorer always, on other whiteboards once they have blocks;
+   *             until then the list says so.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
-  function renderBar() {
+  function renderNav() {
     const s = overlayState(), onFiles = wb.plo === FILES
-    const hasBlocks = Object.values(boardBlocks()).some(b => b.kind !== 'agent')
-    bar.hidden = !s || !(onFiles || hasBlocks)
-    const had = viewport.classList.contains('ex-has-bar')
-    viewport.classList.toggle('ex-has-bar', !bar.hidden)
-    const top = toolbar ? toolbar.offsetTop + toolbar.offsetHeight : 48
-    if (!bar.hidden) bar.style.top = `${top}px`
-    placeFocusBar(top)
-    // The bar takes room from the top of the canvas: the level drawn for the room without it is shaped and fitted again.
-    if (had === bar.hidden && wb.refit) requestAnimationFrame(() => wb.refit())
-    if (bar.hidden) return
+    placeFocusBar($('.wb-tabs')?.offsetHeight || 0) // the open files' tabs, just under the top bar
+    if (!s || !(onFiles || Object.values(boardBlocks()).some(b => b.kind !== 'agent'))) {
+      st.pop = null
+      fill(list, s ? '<p class="nav-none">This whiteboard is empty. Its overlays show here once it has blocks.</p>' : '')
+      return fill(menus, '')
+    }
     const B = wb.board?.bases, view = B?.view || {}, base = B?.bases?.[view.base]
     const setup = view.setup ? B?.setups?.[view.setup] : null
-    const baseButton = onFiles || !B ? '' : `<span class="ex-pop"><button class="ex-chip ex-drop" data-ex-pop="base" aria-expanded="${st.pop === 'base'}" aria-label="Base: ${esc(base?.label || 'none')}" title="What the board shows: ${esc(base?.label || 'its base')}${setup ? ` (preset: ${esc(setup.label)})` : ''}">▦ ▾</button>${st.pop === 'base' ? baseMenu(B) : ''}</span>`
-    const moreButton = `<span class="ex-pop"><button class="ex-chip ex-dots" data-ex-pop="more" aria-expanded="${st.pop === 'more'}" aria-label="More about this view" title="Agent memory, presets and more">⋯</button>${st.pop === 'more' ? moreMenu(s, view) : ''}</span>`
-    fill(strip, chips(s, view))
-    fill(end, baseButton + moreButton)
-    fadeEnds()
+    const baseButton = onFiles || !B ? '' : `<span class="ex-pop"><button class="nav-btn" data-ex-pop="base" aria-expanded="${st.pop === 'base'}" aria-label="Base: ${esc(base?.label || 'none')}" title="What the board shows: ${esc(base?.label || 'its base')}${setup ? ` (preset: ${esc(setup.label)})` : ''}">▦ ▾</button>${st.pop === 'base' ? baseMenu(B) : ''}</span>`
+    const moreButton = `<span class="ex-pop"><button class="nav-btn" data-ex-pop="more" aria-expanded="${st.pop === 'more'}" aria-label="More about this view" title="Agent memory, presets and more">⋯</button>${st.pop === 'more' ? moreMenu(s, view) : ''}</span>`
+    fill(list, lines(s, view))
+    fill(menus, baseButton + moreButton)
     fitMenu()
   }
 
@@ -212,12 +210,12 @@ Date: 2026-12-25
   /**
    * Input: top (number)
    * Output: void
-   * Processing: Keep the "Up / where you are" bar just under the toolbar and overlay bar, however many bars are open.
+   * Processing: Keep the "Up / where you are" bar just under the top bar, or under the tabs of the open files.
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-26
    */
   function placeFocusBar(top) {
-    const below = `${top + (bar.hidden ? 0 : bar.offsetHeight) - viewport.offsetTop + 10}px`
+    const below = `${top - viewport.offsetTop + 10}px`
     if (viewport.style.getPropertyValue('--focus-top') === below) return
     viewport.style.setProperty('--focus-top', below)
     document.dispatchEvent(new CustomEvent('plovane:bars'))
@@ -269,13 +267,13 @@ Date: 2026-12-25
    * Date: 2026-12-23
    */
   async function design(focus) {
-    st.suggesting = true; renderBar()
+    st.suggesting = true; renderNav()
     try {
       const reply = await command(`/overlay suggest ${focus.trim()}`.trim())
       const added = reply?.result?.added || reply?.data?.result?.added || []
       wb.toast(added.length ? `Added ${added.map(a => a.label || a.overlay).join(', ')}.` : 'No new overlays.')
       return ''
-    } catch (e) { return e.message } finally { st.suggesting = false; renderBar() }
+    } catch (e) { return e.message } finally { st.suggesting = false; renderNav() }
   }
 
   // ------------------------------------------------------- Start card (empty board) -----
@@ -525,9 +523,9 @@ Date: 2026-12-25
 
   function queueDraw() {
     queueArrows()
-    if (st.barQueued) return
-    st.barQueued = true
-    requestAnimationFrame(() => { st.barQueued = false; renderBar(); renderStart() })
+    if (st.navQueued) return
+    st.navQueued = true
+    requestAnimationFrame(() => { st.navQueued = false; renderNav(); renderStart() })
   }
 
   /**
@@ -550,25 +548,25 @@ Date: 2026-12-25
   const blocksHost = $('#blocks')
   if (blocksHost) new MutationObserver(queueDraw).observe(blocksHost, { childList: true })
   window.addEventListener('resize', queueDraw)
-  document.addEventListener('plovane:bars', () => { if (!st.barQueued) queueDraw() })
+  document.addEventListener('plovane:bars', () => { if (!st.navQueued) queueDraw() })
 
   // ------------------------------------------------------------------ Events -----
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-ex-overlay],[data-ex-pop],[data-ex-base],[data-ex-setup],[data-ex-focus],[data-ex-ask],[data-ex-components],[data-ex-link],[data-ex-suggest],[data-ex-draw],[data-ex-files],[data-ex-expand],[data-ex-endpoint],[data-ex-go],[data-ex-memory]')
-    if (!t) { if (st.pop && !e.target.closest('.ex-pop')) { st.pop = null; renderBar() } return }
+    if (!t) { if (st.pop && !e.target.closest('.ex-pop')) { st.pop = null; renderNav() } return }
     const d = t.dataset
     e.stopPropagation()
-    if (d.exPop) { st.pop = st.pop === d.exPop ? null : d.exPop; return renderBar() }
+    if (d.exPop) { st.pop = st.pop === d.exPop ? null : d.exPop; return renderNav() }
     if (d.exOverlay) return toggle(d.exOverlay)
     if (d.exFocus) return run(`/overlay focus ${d.exFocus}${wb.board?.bases?.view?.focus?.includes(d.exFocus) ? ' --off' : ''}`)
     if (d.exBase) { st.pop = null; return run(`/base use ${d.exBase}`) }
     if (d.exSetup) { st.pop = null; return run(`/setup use ${d.exSetup}`) }
-    if (d.exAsk !== undefined) { st.pop = null; renderBar(); return window.PlovaneViewSetup?.ask() }
-    if (d.exComponents !== undefined) { st.pop = null; renderBar(); return window.PlovaneViewSetup?.components() }
-    if (d.exLink !== undefined) { st.pop = null; renderBar(); return window.PlovaneViewSetup?.link() }
+    if (d.exAsk !== undefined) { st.pop = null; renderNav(); return window.PlovaneViewSetup?.ask() }
+    if (d.exComponents !== undefined) { st.pop = null; renderNav(); return window.PlovaneViewSetup?.components() }
+    if (d.exLink !== undefined) { st.pop = null; renderNav(); return window.PlovaneViewSetup?.link() }
     if (d.exSuggest !== undefined) { st.pop = null; return suggest() }
-    if (d.exMemory !== undefined) { st.pop = null; renderBar(); return window.PlovaneMemory?.open() }
+    if (d.exMemory !== undefined) { st.pop = null; renderNav(); return window.PlovaneMemory?.open() }
     if (d.exDraw !== undefined) return drawFromCode()
     if (d.exFiles !== undefined) return wb.switchBoard?.(FILES)
     if (d.exExpand) { st.expanded.has(d.exExpand) ? st.expanded.delete(d.exExpand) : st.expanded.add(d.exExpand); return drawArrows() }
@@ -580,10 +578,10 @@ Date: 2026-12-25
   /**
    * Input: none
    * Output: void
-   * Processing: Close the view bar's open menu.
+   * Processing: Close the nav's open menu.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
-  function closeMenu() { if (st.pop) { st.pop = null; renderBar() } }
+  function closeMenu() { if (st.pop) { st.pop = null; renderNav() } }
   window.PlovaneExplorer = { redraw: queueDraw, closeMenu, nameOf, FILES }
 })()

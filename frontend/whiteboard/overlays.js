@@ -2,7 +2,7 @@
 Input: The overlay state in each board reply (definitions, roles, the person's view and per-block results)
 Output: Overlay marks on cards, tiles and the frame, faded cards outside a focused overlay, and arrow colours
 Processing: Draws each switched-on overlay with its channel (fill, border, badge, port, icon, and arrow colours from
-  rule overlays) at the detail its appearance gives for the block's zoom level; the view bar (explorer.js) switches them
+  rule overlays) at the detail its appearance gives for the block's zoom level; the side nav (explorer.js) switches them
 Changed by: Claude Code
 Date: 2026-11-25
 */
@@ -239,7 +239,7 @@ Date: 2026-11-25
    * Input: none
    * Output: void
    * Processing: After each draw: colour arrows from rule overlays and apply readable text (readable.js). Overlays are
-   *   switched from the view bar (explorer.js) and described in View layer components (view-setup.js).
+   *   switched from the side nav (explorer.js) and described in View layer components (view-setup.js).
    * Changed by: Claude Code
    * Date: 2026-12-15
    */

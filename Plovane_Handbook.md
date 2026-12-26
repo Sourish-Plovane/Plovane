@@ -1745,7 +1745,7 @@ Atlas, the whiteboard AI, writes this language with `/plo run`. Boards start wit
 - an **overlay** is a filter that shows one aspect of the code; a *focused* overlay fades everything it is not about;
 - a **setup** is a premade base with overlays.
 
-Built-in bases: `code`, `overview`, `files`. Built-in setups: `developer`, `security`, `reviewer`, `newcomer`, `product`. Atlas assembles a setup by asking questions: the role, a follow-up for that role, then how much detail. Each question has options and accepts a typed answer (`/setup ask`). `link "file.plo"` pulls another file's overlays, bases and setups into a board (`/plo link`). The overlay bar shows every overlay side by side, then a base picker and a ⋯ menu with the presets and View layer components. Code: `backend/whiteboard/bases.py`, `ops/bases.py`, `frontend/whiteboard/view-setup.js`.
+Built-in bases: `code`, `overview`, `files`. Built-in setups: `developer`, `security`, `reviewer`, `newcomer`, `product`. Atlas assembles a setup by asking questions: the role, a follow-up for that role, then how much detail. Each question has options and accepts a typed answer (`/setup ask`). `link "file.plo"` pulls another file's overlays, bases and setups into a board (`/plo link`). The side nav lists every overlay, with a base picker and a ⋯ menu with the presets and View layer components beside its title. Code: `backend/whiteboard/bases.py`, `ops/bases.py`, `frontend/whiteboard/view-setup.js`.
 
 The full command reference for files (`/boards`, `/board new|save|load|make`) is in `backend/whiteboard/README.md`.
 
@@ -1833,7 +1833,7 @@ Each person and each agent has their own **view**: a role plus the overlays they
 - Switching overlays or roles is undoable and updates the board live.
 
 Two ways to use them:
-- **Desktop app:** the view bar under the toolbar shows every overlay side by side (press one to switch it on or off; a built-in check not on the board yet is added), then the base picker and a ⋯ menu with Agent memory, the presets (setups), focusing one overlay, View layer components, "Set up my view with Atlas" and linking a .plo file. (The old top-bar Overlays button and side-bar tab were removed on 15 December 2026.)
+- **Desktop app:** the side nav on the left lists every overlay, one per line (press one to switch it on or off; a built-in check not on the board yet is added), with the base picker and a ⋯ menu beside its title. Drag its border to resize or close it. Under the list are the agents, the overview map, "+ Blocks" and the zoom buttons. The ⋯ menu has Agent memory, the presets (setups), focusing one overlay, View layer components, "Set up my view with Atlas" and linking a .plo file. (The old top-bar Overlays button and side-bar tab were removed on 15 December 2026.)
 - **Commands:** `/overlay list`, `/overlay on|off <id>`, `/role list` and `/role use <id>`. Plovane's AI uses the same commands; outside AI tools have no whiteboard tools.
 
 **Overlays and purpose-built whiteboards.** `/board make structure|api|security|frontend` builds a separate whiteboard for one purpose. Overlays stack on any whiteboard, including those. Both stay: a purpose-built board is a separate drawing, while an overlay is extra information on whichever board you're looking at.

@@ -75,8 +75,7 @@ assert.match(CSS, /\.nest-brief p, \.nest-brief pre \{[^}]*overflow-wrap:normal;
 assert.match(CSS, /body:has\(\.code-panel\.reading:not\(\[hidden\]\)\) \.busy-pill \{ top:auto; bottom:16px;/);
 assert.match(OV, /readFromPanel && st\.open && panel\.classList\.contains\('show'\)[\s\S]{0,200}back\.focus\(\{ preventScroll: true \}\)/, 'focus returns to the panel');
 assert.match(OV, /if \(!readFromPanel && panel\.classList\.contains\('show'\)\) hide\(\)/, 'a reader opened elsewhere closes the panel behind it');
-assert.match(OV, /:scope > \.ex-bar, :scope > \.vs-invite\.vs-docked/, 'the panel starts below the view bar');
-assert.match(CSS, /body \.ex-legend:not\(:hover\):not\(:focus-within\) \{ left:96px; bottom:44px;[^}]*height:29px;/);
+assert.match(CSS, /body \.ex-legend:not\(:hover\):not\(:focus-within\) \{ left:calc\(var\(--foot-room, 0px\) \+ 14px\); bottom:44px;[^}]*height:29px;/);
 
 // -- zoom QA and sync -------------------------------------------------------------------------------------------------
 assert.match(WB, /\{if\(nest\.stack\.length>1&&blendOK\(\)\)flyBack\(nest\.stack\.length-2\);else if\(leave\(\)\)fit\(true\)\}/, 'Esc goes up with the blend');

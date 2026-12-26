@@ -118,22 +118,21 @@ Date: 2026-12-25
   /**
    * Input: none
    * Output: void
-   * Processing: Put the invite where it covers no control and no card: in the empty right end of the overlay bar when it
-   *   fits there, else on a line of its own under the board's name. The questions themselves open at the bottom, above the prompt panel when that lies over the board, no taller than the room under the bars (in a very low window they may cover the bars, never the prompt).
-   *   Placed again whenever the bar or that panel shows, hides or resizes, or the board's width changes. The board and the agents make room for it
+   * Processing: Put the invite where it covers no control and no card: on a line of its own under the board's name. The questions themselves open at the bottom, above the prompt panel when that lies over the board, no taller than the room under the bars (in a very low window they may cover the bars, never the prompt).
+   *   Placed again whenever the bars or that panel show, hide or resize, or the board's width changes. The board makes room for it
    *   (plovane:invite).
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function dock() {
-    const bar = document.querySelector('.ex-bar'), area = card.parentElement, invite = !card.hidden && card.classList.contains('vs-invite')
-    if (!dock.watched) { dock.watched = true; new ResizeObserver(() => dock()).observe(area); for (const moved of ['plovane:bars', 'plovane:dock']) document.addEventListener(moved, () => dock()) }  // the bar can appear after the invite
-    const told = () => { const now = invite ? `${card.style.top} ${card.offsetHeight} ${card.classList.contains('vs-docked')}` : ''; if (now !== (dock.was || '')) { dock.was = now; document.dispatchEvent(new CustomEvent('plovane:invite')) } }
+    const area = card.parentElement, invite = !card.hidden && card.classList.contains('vs-invite')
+    if (!dock.watched) { dock.watched = true; new ResizeObserver(() => dock()).observe(area); for (const moved of ['plovane:bars', 'plovane:dock']) document.addEventListener(moved, () => dock()) }  // the board's name can appear after the invite
+    const told = () => { const now = invite ? `${card.style.top} ${card.offsetHeight}` : ''; if (now !== (dock.was || '')) { dock.was = now; document.dispatchEvent(new CustomEvent('plovane:invite')) } }
     if (invite) card.style.maxHeight = ''  // the questions keep theirs, and with it how far they are scrolled
     if (!invite) {
-      card.classList.remove('vs-docked'); card.style.top = ''
+      card.style.top = ''
       if (!card.hidden) { // the questions open from the bottom up to the last bar, and scroll in a short window
-        const A = area.getBoundingClientRect(), bars = [...area.querySelectorAll('.canvas-toolbar, .ex-bar, #focus-bar')].filter(n => n.offsetHeight).map(n => n.getBoundingClientRect().bottom)
+        const A = area.getBoundingClientRect(), bars = [...area.querySelectorAll('.wb-tabs, #focus-bar')].filter(n => n.offsetHeight).map(n => n.getBoundingClientRect().bottom)
         const panel = document.querySelector('.prompt-dock'), over = panel?.offsetHeight ? Math.max(0, Math.round(A.bottom - panel.getBoundingClientRect().top)) : 0
         card.style.setProperty('--dock-over', `${over}px`)
         const room = A.height - (parseFloat(getComputedStyle(card).bottom) || 24) - 8 // up to the top of the board
@@ -141,12 +140,8 @@ Date: 2026-12-25
       }
       return told()
     }
-    const last = bar && !bar.hidden && bar.offsetHeight > 0 ? [...bar.children].filter(n => n.offsetWidth).pop() : null
-    card.classList.toggle('vs-docked', !!last)
-    if (last && bar.getBoundingClientRect().right - last.getBoundingClientRect().right >= card.offsetWidth + 24) { card.style.top = `${bar.offsetTop + Math.max(0, (bar.offsetHeight - 32) / 2)}px`; return told() }
-    card.classList.remove('vs-docked')
-    const name = document.querySelector('#focus-bar'), from = name?.offsetHeight ? name : bar
-    card.style.top = from ? `${from.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8}px` : ''
+    const name = document.querySelector('#focus-bar')
+    card.style.top = name?.offsetHeight ? `${name.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8}px` : ''
     told()
   }
 
@@ -321,7 +316,7 @@ Date: 2026-12-25
    * Date: 2026-12-15
    */
   function maybeAskFirstTime() {
-    if (ask.invite) requestAnimationFrame(dock)  // after the overlay bar has drawn for this render
+    if (ask.invite) requestAnimationFrame(dock)  // after the bars have drawn for this render
     const B = wb.board?.bases
     if (!B || localStorage.getItem(ASKED_KEY) || ask.step || ask.busy) return
     if (B.view?.setup || Object.keys(B.view?.answers || {}).length) return

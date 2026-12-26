@@ -3,8 +3,8 @@ Input: The whiteboard page (index.html) and GET /api/v1/whiteboard/me
 Output: Signed in: a chip in the top bar with the email and a "Sign out" menu. Otherwise: the "Sign in" button
 Processing: Asks the local server who is signed in; adds auth.css and the chip next to the top-right buttons; Sign out
   posts /api/v1/whiteboard/auth/logout (the server ends the session and clears its cookie) and reloads into the sign-in page.
-Changed by: Claude Opus 5.6
-Date: 2026-12-25
+Changed by: Claude Code
+Date: 2026-12-26
 */
 (function () {
   'use strict';
@@ -27,6 +27,14 @@ Date: 2026-12-25
     }
   }
 
+  // Input: email (string)  Output: string  Processing: The address with its name cut to four letters and three dots, for when the top bar is short of room; a name of four or fewer stays whole.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function shorten(email) {
+    const at = email.lastIndexOf('@');
+    return at > 4 ? `${email.slice(0, 4)}...${email.slice(at)}` : email;
+  }
+
   // Input: user ({id, email})  Output: none  Processing: Put the account chip and its menu in the top bar.
   function mount(user) {
     const sheet = document.createElement('link');
@@ -37,14 +45,16 @@ Date: 2026-12-25
     const wrap = document.createElement('div');
     wrap.className = 'pv-account';
     const email = String(user.email || 'Signed in');
-    wrap.innerHTML = '<button type="button" class="pv-account-button" aria-haspopup="true" aria-expanded="false"><span class="pv-account-initial"></span><span class="pv-account-email"></span></button>'
+    wrap.innerHTML = '<button type="button" class="pv-account-button" aria-haspopup="true" aria-expanded="false"><span class="pv-account-initial"></span><span class="pv-account-email"></span><span class="pv-account-short" aria-hidden="true"></span></button>'
       + '<div class="pv-account-menu" role="menu" hidden><small>Signed in as</small><b></b><button type="button" role="menuitem" data-pv-signout>Sign out</button></div>';
     wrap.querySelector('.pv-account-initial').textContent = email.charAt(0);
     wrap.querySelector('.pv-account-email').textContent = email;
+    wrap.querySelector('.pv-account-short').textContent = shorten(email);
     wrap.querySelector('.pv-account-menu b').textContent = email;
     const button = wrap.querySelector('.pv-account-button');
     const menu = wrap.querySelector('.pv-account-menu');
     button.title = `Signed in as ${email}`;
+    button.setAttribute('aria-label', button.title);
     document.body.append(menu); // above the board's own layers, whatever stacking the top bar has
     // Input: open (boolean)  Output: none  Processing: Show or hide the menu, placed under the chip.
     const setOpen = open => {

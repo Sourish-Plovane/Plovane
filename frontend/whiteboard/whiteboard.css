@@ -20,7 +20,6 @@ Date: 2026-12-14
     --sidebar-visible-width:240px;
     --prompt-height:190px;
     --cli-height:clamp(150px, calc(100vh - var(--topbar-h) - var(--prompt-height) - var(--chat-h, 0px) - 220px), 280px); /* less in a short window, so the board and the side bar keep some room */
-    --corner-overlap:0px;
     --font-ui:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
     --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
     font-family:var(--font-ui);
@@ -59,17 +58,6 @@ button,textarea {
 button {
     color:inherit;
     cursor:pointer;
-}
-.topbar {
-    height:var(--topbar-h);
-    background:#fff;
-    border-bottom:1px solid #eceef2;
-    display:flex;
-    align-items:center;
-    padding:0 22px;
-    gap:34px;
-    position:relative;
-    z-index:12;
 }
 .brand {
     display:flex;
@@ -155,21 +143,7 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
     color:var(--muted);
     font-size:10px;
 }
-.top-right {
-    margin-left:auto;
-    display:flex;
-    align-items:center;
-    gap:9px;
-}
-.project-name {
-    display:flex;
-    align-items:center;
-    gap:7px;
-    margin-right:13px;
-    color:#656c77;
-    font-size:11px;
-}
-.project-name i,.live-pill i {
+.live-pill i {
     width:7px;
     height:7px;
     background:#36b27c;
@@ -211,7 +185,7 @@ body[data-theme="dark"] .logo-dark { display:inline-block; }
     font-weight:600;
     text-decoration:none;
 }
-.top-right .sign-in-btn[hidden] { display:none; } /* account.js shows it when nobody is signed in */
+.sign-in-btn[hidden] { display:none; } /* account.js shows it when nobody is signed in */
 .sign-in-btn:hover { background:var(--accent-soft); }
 .sign-in-btn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 .workspace {
@@ -226,7 +200,6 @@ body.cli-open .workspace {
 }
 .sidebar {
     width:var(--sidebar-width);
-    margin-bottom:calc(-1 * var(--corner-overlap));
     background:#fff;
     border-right:1px solid #eceef2;
     display:flex;
@@ -260,7 +233,7 @@ body:not(.dock-auto) .side-resize { right:0; } /* inside the side bar, which cut
 }
 .prompt-reopen {
     position:fixed;
-    left:50%;
+    left:calc(50% + var(--left-room) / 2);
     bottom:14px;
     z-index:30;
     transform:translateX(-50%);
@@ -509,21 +482,6 @@ body[data-theme="dark"] .prompt-reopen { background:#1f2229; border-color:#33363
     min-width:0;
     position:relative;
 }
-.canvas-toolbar {
-    position:absolute;
-    z-index:4;
-    top:0;
-    left:0;
-    right:0;
-    height:48px;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    padding:0 18px;
-    background:#ffffffdb;
-    backdrop-filter:blur(12px);
-    border-bottom:1px solid #eff0f2;
-}
 .breadcrumbs {
     display:flex;
     align-items:center;
@@ -553,14 +511,8 @@ body[data-theme="dark"] .prompt-reopen { background:#1f2229; border-color:#33363
     width:5px;
     height:5px;
 }
-.canvas-actions {
-    display:flex;
-    align-items:center;
-    gap:5px;
-}
-.toolbar-extra { display:flex; align-items:center; gap:5px; }
 .board-tabs[hidden], .breadcrumbs[hidden], .breadcrumbs:empty, .focus-bar[hidden] { display:none; }
-body[data-theme="dark"] :is(.project-name, .sidebar .library-link, .zoom-controls button, .zoom-controls span, .side-section-title button) { color:var(--muted); }
+body[data-theme="dark"] :is(.sidebar .library-link, .zoom-controls button, .zoom-controls span, .side-section-title button) { color:var(--muted); }
 /* The logo is gold on white; the dark theme uses the same mark with a transparent background. */
 .brand-logo-dark { display:none; }
 body[data-theme="dark"] .brand-logo-light { display:none; }
@@ -577,23 +529,8 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 .tool-button span {
     font-size:10px;
 }
-.history-control {
-    display:grid;
-    justify-items:center;
-    gap:0;
-}
-.history-control small {
-    color:var(--muted);
-    font-size:8px;
-    line-height:1;
-}
 .tool-button:hover {
     background:#f2f1f8;
-}
-.tool-divider {
-    height:16px;
-    border-left:1px solid #e9eaf0;
-    margin:0 4px;
 }
 .share-button {
     height:28px;
@@ -610,9 +547,6 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     overflow:hidden;
     touch-action:none;
     background-color:#fbfcfd;
-    background-image:radial-gradient(circle,#e6e9ef .8px,transparent .9px);
-    background-size:20px 20px;
-    background-position:0 0;
     cursor:grab;
 }
 .canvas-viewport.panning {
@@ -851,7 +785,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     pointer-events:none;
 }
 /* A file's code fills the canvas: the hint and the agents would print over it. */
-.leaf-view .canvas-hint,.leaf-view .agent-layer {
+.leaf-view .canvas-hint,.leaf-view .agent-row {
     display:none;
 }
 /* A file's code drawn on the canvas runs to the bottom edge: the hint line would sit over its lines. */
@@ -862,10 +796,8 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     border-radius:50%;
     background:var(--accent);
 }
+/* Where these two stand is in side-nav.css: under the overlays, or along the bottom of the board. */
 .zoom-controls {
-    position:absolute;
-    right:calc(17px + var(--panel-room, 0px)); /* left of the open detail panel */
-    bottom:15px;
     background:#fff;
     border:1px solid #e9eaf0;
     border-radius:8px;
@@ -873,7 +805,6 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     display:flex;
     align-items:center;
     height:31px;
-    z-index:3;
 }
 .zoom-controls button {
     width:30px;
@@ -892,18 +823,13 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     font-size:9px;
     color:var(--muted);
 }
-/* Bottom right, beside the zoom buttons: in the strip fit() already keeps clear (whiteboard.js freeRoom), never over a level's title. */
 .minimap {
-    position:absolute;
-    right:calc(134px + var(--panel-room, 0px));
-    bottom:15px;
-    width:150px;
+    position:relative;
     height:56px;
     border:1px solid #e7e8ec;
     border-radius:3px;
     background:#f6f7f9;
     box-shadow:0 5px 18px #20242c16;
-    z-index:2;
     overflow:hidden;
     cursor:pointer;
     touch-action:none;
@@ -919,8 +845,6 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 .mini-inner {
     position:absolute;
     inset:15px 6px 4px;
-    background:radial-gradient(circle,#ececf1 .7px,transparent .8px);
-    background-size:7px 7px;
 }
 .mini-connections {
     position:absolute;
@@ -1001,7 +925,6 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 /* The minimap names the level it shows and jumps the camera where you click (whiteboard.js miniJump). */
 .minimap { cursor:pointer; }
 .mini-label { right:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-@media (max-height:560px) { .minimap { display:none; } }
 .selection-popup {
     display:none;
     position:absolute;
@@ -1029,14 +952,13 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 }
 .prompt-dock {
     height:var(--prompt-height);
-    width:calc(100% + var(--corner-overlap));
-    margin-left:calc(-1 * var(--corner-overlap));
+    margin-left:var(--left-room); /* right of the side bar and the side nav (side-nav.css) */
     position:relative;
     z-index:8;
     background:#fff;
     border-top:1px solid #e9eaf0;
     box-shadow:0 -7px 24px #20242c07;
-    padding:13px max(24px,calc((100vw - 1120px)/2)) 9px;
+    padding:13px max(24px,calc((100vw - var(--left-room) - 1440px)/2)) 9px max(38px,calc((100vw - var(--left-room) - 1440px)/2));
     flex-shrink:0;
 }
 .prompt-dock.cli-open {
@@ -1109,36 +1031,6 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 .bottom-resize:active span {
     opacity:1;
 }
-.corner-resize {
-    position:absolute;
-    z-index:14;
-    top:-7px;
-    left:calc(var(--sidebar-width) + var(--corner-overlap) / 2);
-    width:16px;
-    height:16px;
-    cursor:ew-resize;
-    touch-action:none;
-}
-.corner-resize span {
-    display:block;
-    width:100%;
-    height:100%;
-    border:1px solid #dedee6;
-    border-radius:4px;
-    background:#fff;
-    opacity:0;
-}
-.corner-resize:hover span,
-.corner-resize:active span {
-    opacity:1;
-}
-.prompt-top {
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    height:24px;
-    margin-bottom:9px;
-}
 .prompt-close {
     position:absolute;
     top:4px;
@@ -1151,23 +1043,9 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     font-size:15px;
     line-height:1;
 }
-.prompt-title {
-    display:flex;
-    align-items:center;
-    gap:8px;
-}
 .sparkle {
     color:var(--accent);
     font-size:14px;
-}
-.prompt-title b {
-    font-size:11px;
-    font-weight:600;
-}
-.prompt-subtitle {
-    font-size:10px;
-    color:var(--muted);
-    margin-left:3px;
 }
 .prompt-meta {
     display:flex;
@@ -1186,7 +1064,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     font-size:13px;
 }
 .prompt-box {
-    height:calc(69px + var(--prompt-grow, 0px)); /* a taller panel gives its room to the text */
+    min-height:0; /* it takes the height the panel has left (agent-chat.css) */
     display:flex;
     align-items:flex-start;
     padding:12px 12px 10px;
@@ -1211,7 +1089,7 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
     border:0;
     flex:1;
     height:44px;
-    min-height:var(--prompt-grow, 0px);
+    min-height:100%;
     max-height:100%; /* more lines scroll inside the frame */
     font-size:12px;
     color:#383d47;
@@ -1285,7 +1163,9 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 .prompt-tools button span {
     margin-left:3px;
 }
-.approval-note {
+.prompt-tools { flex:0 0 auto; max-width:100%; overflow-x:auto; scrollbar-width:none; }
+.prompt-footer-right { min-width:0; overflow:hidden; white-space:nowrap; }
+.chat-hint, .approval-note {
     font-size:9px;
     color:var(--muted);
 }
@@ -1302,9 +1182,9 @@ body[data-theme="dark"] .brand-logo-dark { display:block; background:transparent
 .autocomplete {
     position:fixed;
     z-index:46;
-    left:calc(var(--sidebar-visible-width) + 16px);
+    left:calc(var(--left-room) + 16px);
     bottom:calc(var(--prompt-height) - 8px);
-    width:min(510px,calc(100vw - var(--sidebar-visible-width) - 32px));
+    width:min(510px,calc(100vw - var(--left-room) - 32px));
     background:white;
     border:1px solid #e9eaf0;
     border-radius:9px;
@@ -1558,10 +1438,8 @@ body[data-theme="dark"] {
     color:#e5e7ee;
     background:#17191f;
 }
-body[data-theme="dark"] .topbar,
 body[data-theme="dark"] .sidebar,
 body[data-theme="dark"] .prompt-dock,
-body[data-theme="dark"] .canvas-toolbar,
 body[data-theme="dark"] .menu-pop,
 body[data-theme="dark"] .modal {
     background:#22252d;
@@ -1593,7 +1471,6 @@ body[data-theme="dark"] .code-card {
 }
 body[data-theme="dark"] .block-name,
 body[data-theme="dark"] .sidebar-heading strong,
-body[data-theme="dark"] .prompt-title b,
 body[data-theme="dark"] .breadcrumbs b,
 body[data-theme="dark"] .github-card b,
 body[data-theme="dark"] .service-card b,
@@ -1675,9 +1552,6 @@ body[data-code-theme="dark"] .modal-body pre {
     color:#d7d9e0;
     background:#191b22;
 }
-body[data-theme="dark"] .canvas-viewport {
-    background-image:radial-gradient(circle,#343842 .8px,transparent .9px);
-}
 body[data-theme="dark"] .minimap {
     background:#22252d;
     border-color:#414652;
@@ -1685,9 +1559,6 @@ body[data-theme="dark"] .minimap {
 }
 body[data-theme="dark"] .mini-label {
     color:#aab0bd;
-}
-body[data-theme="dark"] .mini-inner {
-    background:radial-gradient(circle,#454a56 .7px,transparent .8px);
 }
 body[data-theme="dark"] .workspace-name-note {
     color:#9299a7;
@@ -1713,96 +1584,16 @@ body[data-theme="dark"] .zoom-controls button:hover {
     font-weight:400;
     line-height:1;
 }
-/* A small window: names and the agent list give way before anything is pushed off screen. */
-@media(max-width:1000px) {
-    .topbar { gap:12px; }
-    .agent-strip, .project-name { display:none; }
-}
 @media(max-width:850px) {
-    .topbar { padding:0 12px; }
-    .top-right { gap:6px; }
-    .menu-trigger { padding-left:6px; padding-right:6px; }
     :root {
         --sidebar-width:195px;
-    }
-    .project-name {
-        display:none;
-    }
-    .minimap {
-        display:none;
-    }
-    .prompt-subtitle {
-        display:none;
     }
     .prompt-dock {
         padding-left:16px;
         padding-right:16px;
     }
 }
-/* With many agents on the board their names give up room first; the buttons keep theirs. */
-.top-right {
-    min-width:0;
-}
-.top-right > button,.top-right .sign-in-btn {
-    flex-shrink:0;
-    white-space:nowrap;
-}
-.top-right .agent-strip {
-    min-width:0; /* it scrolls sideways */
-}
 @media(max-width:760px) {
-    /* Two rows, so Settings, all whiteboards and the account stay on screen: the menus, then the buttons. */
-    :root {
-        --topbar-h:92px;
-    }
-    .topbar {
-        flex-wrap:wrap;
-        align-content:center;
-        padding:0 11px;
-        gap:2px 12px;
-    }
-    .menu-bar {
-        height:42px;
-    }
-    .menu-pop {
-        top:42px;
-        max-width:calc(100vw - 24px);
-    }
-    .menu-wrap:nth-child(n+3) .menu-pop {
-        left:auto;
-        right:0;
-    }
-    .menu-wrap:nth-child(3) .menu-pop {
-        right:-90px;
-    }
-    .brand {
-        font-size:0;
-    }
-    .menu-trigger {
-        padding:7px 6px;
-        font-size:11px;
-    }
-    .top-right {
-        gap:5px;
-        width:100%;
-        height:40px;
-        margin-left:0;
-        justify-content:flex-end;
-    }
-    .top-right .ov-open {
-        margin-right:auto;
-    }
-    .top-right .project-name {
-        display:none;
-    }
-    /* Nothing here may be wider than the window: the page would scroll sideways and take the top bar with it. */
-    .toolbar-left {
-        overflow-x:auto;
-        scrollbar-width:none;
-    }
-    .canvas-actions {
-        flex-shrink:0;
-    }
     .prompt-box .provider-select {
         min-width:0;
         max-width:92px;
@@ -1817,7 +1608,7 @@ body[data-theme="dark"] .zoom-controls button:hover {
     }
     .sidebar {
         position:absolute;
-        top:48px;
+        top:0;
         bottom:0;
         width:var(--sidebar-width);
         box-shadow:3px 0 14px #25294013;
@@ -1826,17 +1617,8 @@ body[data-theme="dark"] .zoom-controls button:hover {
     .sidebar.collapsed {
         width:0;
     }
-    .canvas-toolbar {
-        padding:0 10px;
-    }
-    .canvas-actions .tool-button span,.share-button span {
-        display:none;
-    }
     .prompt-dock {
         padding:10px;
-    }
-    .prompt-box {
-        height:64px;
     }
     .prompt-footer {
         height:30px;
@@ -1860,8 +1642,8 @@ body[data-theme="dark"] .zoom-controls button:hover {
         gap:4px;
     }
     .autocomplete {
-        left:calc(var(--sidebar-visible-width) + 10px);
-        width:calc(100vw - var(--sidebar-visible-width) - 20px);
+        left:calc(var(--left-room) + 10px);
+        width:calc(100vw - var(--left-room) - 20px);
     }
     .canvas-hint {
         font-size:8px;
@@ -1870,10 +1652,6 @@ body[data-theme="dark"] .zoom-controls button:hover {
         max-width:calc(100% - 134px); /* up to the zoom buttons */
         overflow:hidden;
         white-space:nowrap;
-    }
-    .zoom-controls {
-        right:calc(9px + var(--panel-room, 0px));
-        bottom:8px;
     }
 }
 
@@ -1968,12 +1746,12 @@ body[data-theme="dark"] .nest-brief code { background:#2c2f3a; border-color:#3a3
 .breadcrumbs .crumb { border:0; background:none; padding:2px 4px; border-radius:5px; color:var(--muted); font-weight:600; }
 .breadcrumbs .crumb:hover { background:var(--accent-soft); color:var(--accent); }
 .breadcrumbs .crumb.current { color:var(--ink); font-weight:800; }
-.focus-bar { flex-wrap:wrap; position:absolute; top:var(--focus-top, 58px); left:12px; z-index:30; display:flex; align-items:center; gap:6px; max-width:calc(100% - 24px); padding:5px 6px 5px 10px; border-radius:10px; background:#ffffffeb; border:1px solid var(--line); box-shadow:var(--shadow); backdrop-filter:blur(6px); }
+.focus-bar { flex-wrap:wrap; position:absolute; top:var(--focus-top, 10px); left:12px; z-index:30; display:flex; align-items:center; gap:6px; max-width:calc(100% - 24px); padding:5px 6px 5px 10px; border-radius:10px; background:#ffffffeb; border:1px solid var(--line); box-shadow:var(--shadow); backdrop-filter:blur(6px); }
 .focus-bar .focus-name { font-weight:800; font-family:var(--font-ui); margin-right:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:260px; }
 .focus-bar button { border:1px solid var(--line); background:#fff; border-radius:7px; padding:4px 9px; font-size:12px; white-space:nowrap; }
 .focus-bar button:hover { border-color:var(--accent); color:var(--accent); }
 .selection-popup { z-index:39; } /* above the open panel (38) when there is no room beside it */
-.code-editor { position:absolute; inset:58px 12px 12px; z-index:40; display:flex; flex-direction:column; border-radius:12px; background:#fff; border:1px solid var(--line); box-shadow:0 18px 48px #26324a33; overflow:hidden; }
+.code-editor { position:absolute; inset:10px 12px 12px; z-index:40; display:flex; flex-direction:column; border-radius:12px; background:#fff; border:1px solid var(--line); box-shadow:0 18px 48px #26324a33; overflow:hidden; }
 .code-editor[hidden] { display:none; }
 .code-editor header { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
 .code-editor .editor-path { font-family:var(--font-mono); font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -2052,21 +1830,17 @@ body[data-theme="dark"] .mc-label { fill:#e5e7ee; }
 .agent-chip.none { --hue:220; opacity:.6; background:transparent; }
 .nest-tile .agent-chips { font-size:.85em; opacity:clamp(0, calc((var(--w) * var(--z) - 90) / 70), 1); }
 .nest-frame > header .agent-chip { font-size:.5em; }
-.agent-strip { display:flex; gap:6px; align-items:center; max-width:42vw; overflow-x:auto; scrollbar-width:none; }
-.agent-strip .agent-chip { font-size:11.5px; padding:3px 9px; cursor:pointer; }
-.agent-strip .agent-chip:hover { filter:brightness(.97); box-shadow:0 1px 4px #26324a1f; }
-.agent-strip-empty { padding:3px 6px; border:0; border-radius:6px; background:none; font:inherit; font-size:11.5px; color:var(--muted); cursor:pointer; white-space:nowrap; }
-.agent-strip-empty:hover, .agent-strip-empty:focus-visible { background:var(--accent-soft); color:var(--accent); }
 body[data-theme="dark"] .agent-chip { background:hsl(var(--hue,250) 35% 20%); border-color:hsl(var(--hue,250) 40% 38%); color:hsl(var(--hue,250) 80% 82%); }
 body[data-theme="dark"] .agent-chip.ro, body[data-theme="dark"] .agent-chip.none { background:transparent; }
 
-/* Whiteboard tabs (#72): one per .plo file, at the left of the canvas toolbar. */
-.toolbar-left { display:flex; align-items:center; gap:14px; min-width:0; flex:1 1 auto; }
-/* A long path gives way to the buttons beside it, down to the room for one name: it scrolls to the others, and shows
-   the open one first (whiteboard.js showCrumb). */
-.toolbar-left > .ov-toggle, .canvas-actions { flex:none; }
-.breadcrumbs { flex:0 100 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; }
-.breadcrumbs:not(:empty) { min-width:64px; }
+/* Whiteboard tabs (#72): the main one and the File explorer, in the top bar (top-bar.css has the list with the others). */
+/* The path to the open level, in the box on the board (whiteboard.js renderFocusBar). A long one scrolls inside the box and shows the
+   open level first (showCrumb). It ends with the name of that level, so the name beside it goes. */
+.breadcrumbs { flex:0 1 auto; min-width:0; max-width:min(560px, 100%); gap:5px; font-size:12px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; }
+.focus-bar .breadcrumbs button { border:0; background:none; padding:3px 5px; }
+.focus-bar .breadcrumbs button.board-crumb { padding:2px 8px; background:var(--accent-soft); }
+.breadcrumbs:not(:empty) + .focus-name { display:none; }
+.focus-bar:not(:has(.focus-name)) { display:none; }  /* nothing to name yet: the project is still opening */
 .breadcrumbs::-webkit-scrollbar { display:none; }
 .breadcrumbs > * { flex:none; }
 .breadcrumbs > .crumb { max-width:180px; overflow:hidden; text-overflow:ellipsis; }
@@ -2075,12 +1849,6 @@ body[data-theme="dark"] .agent-chip.ro, body[data-theme="dark"] .agent-chip.none
 .board-tab button { min-width:0; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); padding:5px 10px; cursor:pointer; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .board-tab.active { border-color:var(--accent); background:var(--accent-soft); }
 .board-tab.active button { color:var(--accent); font-weight:600; }
-.board-tab-arrow { border:1px solid var(--line); background:none; border-radius:8px; height:26px; min-width:26px; padding:0 7px; color:var(--muted); cursor:pointer; font-size:14px; line-height:1; display:inline-flex; align-items:center; gap:4px; }
-.board-tab-arrow span { font-size:10px; font-weight:700; background:var(--accent-soft); color:var(--accent); border-radius:6px; padding:1px 5px; }
-.board-tab-arrow:hover, .board-tab-arrow.open { color:var(--accent); border-color:var(--accent); }
-body[data-theme="dark"] .board-tab-arrow { border-color:#3a3f4a; }
-.board-tab-add { border:1px dashed var(--line); background:none; border-radius:8px; width:26px; height:26px; color:var(--muted); cursor:pointer; font-size:15px; line-height:1; }
-.board-tab-add:hover { color:var(--accent); border-color:var(--accent); }
 .board-picks { display:grid; gap:6px; margin:12px 0; max-height:320px; overflow:auto; }
 .modal-body .board-pick { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; border:1px solid var(--line); border-radius:8px; background:none; padding:8px 12px; cursor:pointer; font:inherit; color:var(--ink); }
 .modal-body .board-pick small { color:color-mix(in srgb, currentColor 78%, transparent); }
@@ -2088,7 +1856,7 @@ body[data-theme="dark"] .board-tab-arrow { border-color:#3a3f4a; }
 body[data-theme="dark"] .board-tab { background:#2b2f38; border-color:#3a3f4a; }
 body[data-theme="dark"] .board-tab.active { background:#33294f; border-color:var(--accent); }
 body[data-theme="dark"] :is(.board-tab.active button, .side-tab.active) { color:color-mix(in srgb, var(--accent) 50%, #fff); } /* the plain theme colour is too dark to read here */
-body[data-theme="dark"] .board-pick, body[data-theme="dark"] .board-tab-add { border-color:#3a3f4a; }
+body[data-theme="dark"] .board-pick { border-color:#3a3f4a; }
 
 /* Shown while the server cannot be reached, so an old copy or the example is never taken for the project. */
 /* Under the top bar; the workspace starts below it (goOffline measures it), so nothing is covered. */
@@ -2096,7 +1864,7 @@ body[data-theme="dark"] .board-pick, body[data-theme="dark"] .board-tab-add { bo
 .offline-banner[hidden] { display:none; }
 .workspace { padding-top:var(--offline-room, 0px); }
 body:has(> #offline-banner:not([hidden])) .toast[popover] { top:calc(max(72px, var(--topbar-h)) + var(--offline-room, 0px)); } /* a message goes under the banner, not across it */
-@media (max-width:620px) { .sidebar { top:calc(48px + var(--offline-room, 0px)); } }
+@media (max-width:620px) { .sidebar { top:var(--offline-room, 0px); } }
 .offline-banner button { flex:none; padding:5px 11px; border:1px solid #ffffff66; border-radius:7px; background:transparent; color:#fff; font-size:12px; }
 .offline-banner button:hover { background:#ffffff22; }
 .ask-box { width:min(440px,calc(100vw - 32px)); }
@@ -2188,17 +1956,9 @@ body.relax.relax-idle .relax-exit { opacity:0; pointer-events:none; }
 body.relax.relax-idle, body.relax.relax-idle * { cursor:none !important; }
 body.relax .toast, body.relax #toast, body.relax .selection-popup, body.relax .canvas-hint { display:none !important; }
 @media (prefers-reduced-motion: reduce) { body.relax .relax-exit { transition:none; } }
-body.relax .studio-palette, body.relax .minimap, body.relax .zoom-controls, body.relax .focus-bar, body.relax .busy-pill { display:none !important; }
-body.relax .agent-layer, body.relax .widget-strip, body.relax .block-tray, body.relax .ex-bar { display:none !important; }
+body.relax .studio-palette, body.relax .focus-bar, body.relax .busy-pill { display:none !important; }
+body.relax .widget-strip, body.relax .block-tray { display:none !important; }
 
-/* The top bar's agents: a compact stack of faces matching their bubbles on the board. */
-.agent-strip { gap:0 !important; padding:4px 8px 6px 4px; overflow:visible !important; }
-.agent-face { position:relative; width:28px; height:28px; margin-left:-6px; border-radius:50%; border:2px solid var(--panel, #fff); background:linear-gradient(135deg, hsl(var(--hue) 75% 64%), hsl(var(--hue) 65% 48%)); color:#fff; font:700 10.5px var(--font-ui); cursor:pointer; transition:transform .15s ease, box-shadow .15s ease; }
-.agent-face:first-child { margin-left:0; }
-.agent-face:hover, .agent-face:focus-visible { transform:translateY(-2px); z-index:1; box-shadow:0 4px 10px #26324a33; }
-.agent-face.none { filter:saturate(.35); opacity:.75; }
-.agent-face i { position:absolute; right:-5px; bottom:-4px; min-width:14px; height:14px; padding:0 2px; border-radius:7px; background:var(--panel, #fff); color:#5b6170; font:normal 9px/14px var(--font-ui); box-shadow:0 0 0 1px #26324a1f; }
-.agent-face i:empty { display:none; }
 
 /* While a project opens: one calm card that says what is happening. */
 .board-loading { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); z-index:20; display:flex; align-items:center; gap:10px; padding:12px 18px; border-radius:12px; background:var(--panel, #fff); border:1px solid var(--line); box-shadow:0 12px 36px #1a1d2a1f; color:var(--ink); font:600 13.5px var(--font-ui); transition:opacity .35s ease; }
@@ -2211,7 +1971,6 @@ body:has(.board-loading:not(.done)) .busy-pill { display:none; }
 
 /* Quieter prompt dock: the input's placeholder already says what to do, and rarely used tools fold behind "More".
    Changed by: Claude Code. Date: 2026-12-16 */
-.prompt-title { visibility:hidden; }
 .prompt-tools:not(.open) > button:not(.tools-more):not(.active):not([aria-expanded="true"]) { display:none; }
 .prompt-tools .tools-more { color:var(--muted); }
 .prompt-tools.open .tools-more { color:var(--ink); }
@@ -2223,24 +1982,25 @@ body[data-theme="dark"] .prompt-box .provider-select:hover,body[data-theme="dark
 /* The busy pill ("Working…", live-view.css: top centre) never sits on the code panel's header: beside the side panel
    it centres over the board left of it; over the full-screen reader it goes to the bottom right corner, clear of the
    title, tabs and find bar. */
-body:has(.code-panel:not([hidden])) .busy-pill { left:calc((100vw - min(700px, 58vw) - 24px) / 2); }
+body:has(.code-panel:not([hidden])) .busy-pill { left:calc((100vw + var(--left-room) - min(700px, 58vw) - 24px) / 2); }
 body:has(.code-panel.reading:not([hidden])) .busy-pill { top:auto; bottom:16px; left:auto; right:20px; transform:none; }
 
 /* The overlay legend ("API requests", explorer.js) sat on the bottom-left cards (exponotif's top level and src). It is a
-   one-line pill in the row of "+ Blocks" (a row fitted levels already keep clear, whiteboard.js freeRoom) and opens
-   upward into its numbered list while pointed at or focused. */
-body .ex-legend:not(:hover):not(:focus-within) { left:96px; bottom:44px; width:auto; max-width:min(420px, calc(100% - 420px - var(--panel-room, 0px))); max-height:none; overflow:hidden; padding:0 12px; height:29px; box-sizing:border-box; display:flex; align-items:center; gap:10px; border-radius:8px; cursor:default; }
+   one-line pill over the hint line (a row fitted levels already keep clear, whiteboard.js freeRoom), beside the agents and
+   "+ Blocks" when those are there (--foot-room, side-nav.js), and opens upward into its numbered list while pointed at or focused. */
+body .ex-legend:not(:hover):not(:focus-within) { left:calc(var(--foot-room, 0px) + 14px); bottom:44px; width:auto; max-width:min(420px, calc(100% - var(--foot-room, 0px) - 28px - var(--panel-room, 0px))); max-height:none; overflow:hidden; padding:0 12px; height:29px; box-sizing:border-box; display:flex; align-items:center; gap:10px; border-radius:8px; cursor:default; }
 body .ex-legend:not(:hover):not(:focus-within)[hidden] { display:none; }
 body .ex-legend:not(:hover):not(:focus-within) > :not(.ex-legend-head) { display:none; }
 body .ex-legend:not(:hover):not(:focus-within) .ex-legend-head { display:flex; align-items:baseline; gap:6px; padding:0; white-space:nowrap; min-width:0; }
 body .ex-legend:not(:hover):not(:focus-within) .ex-legend-head small { overflow:hidden; text-overflow:ellipsis; }
-body .ex-legend:hover, body .ex-legend:focus-within { left:96px; bottom:44px; z-index:21; }
-/* No overview map beside it in a narrow window, so the pill can have that room; in a short one the palette is there instead. */
-@media(max-width:850px) { body .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, calc(100% - 110px)); } }
-@media(max-width:850px) and (max-height:700px) { body .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, calc(100% - 230px)); } }
+body .ex-legend:hover, body .ex-legend:focus-within { left:calc(var(--foot-room, 0px) + 14px); bottom:44px; z-index:21; }
+/* The overview map and the zoom buttons are on its right while the nav is closed (side-nav.js measures the gap, and puts it over
+   them all where that is too small, as on a phone); in a short window the palette is there. */
+.nav-closed .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, var(--foot-gap, 100%)) !important; }
+.nav-closed .foot-full > .ex-legend.ex-legend { left:14px; bottom:calc(var(--foot-top, 90px) + 8px); max-width:min(420px, calc(100% - 28px)) !important; }
+@media(max-height:700px) { body .ex-legend:not(:hover):not(:focus-within) { max-width:min(420px, calc(100% - var(--foot-room, 0px) - 230px - var(--panel-room, 0px))); } }
 
 /* An open menu is above everything on the board: the bar saying where you are, the block tray, a panel, an editor. */
-.topbar:has(.menu-wrap.open) { z-index:100; }
 
 /* Dialogs in a small window. The buttons that answer one stay at its bottom edge while its text scrolls, and a preview's
    names go above their values, so neither is squeezed to a few letters a line. */
@@ -2249,7 +2009,7 @@ body[data-theme="dark"] .modal-body > .modal-actions:last-child { background:#22
 body[data-theme="plovane"] .modal-body > .modal-actions:last-child { background:var(--pv-card); }
 /* A file open for editing fills the board, so the board's own controls wait behind it, and so does the invitation while the
    API diagram is open. */
-body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar, body.wb-editing .vs-invite,
+body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .vs-invite,
 .canvas-area:has(> .ov-structure:not([hidden])) .vs-invite { display:none; }
 @media(max-width:620px) {
     .result-fields > div { grid-template-columns:minmax(0, 1fr); gap:2px; }
@@ -2262,22 +2022,12 @@ body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar
 .under-dock { visibility:hidden; }
 /* The panel's close button has the corner to itself. */
 @media (max-width:1200px) { .prompt-dock { padding-left:38px; } }
-/* A phone's width: what is typed has a row of its own above the buttons, not the few letters left between them, and the
-   shrunk bar keeps its room for the text too. The bars over the board drop their label or take a second row, so
-   none of their buttons ends outside the window. */
-@media (max-width:620px) {
-    .prompt-box { height:auto; min-height:64px; flex-wrap:wrap; row-gap:4px; padding:8px 10px; }
-    .prompt-box textarea { order:-1; flex:1 0 100%; max-height:52px; }
-    .prompt-box .provider-select { margin-left:auto; }
-    body.dock-slim .prompt-box { flex-wrap:nowrap; min-height:0; }
-    body.dock-slim .prompt-box textarea { order:0; flex:1 1 0; min-width:0; }
-    body.dock-slim .prompt-box .provider-select { display:none; }
-    .ex-bar .ex-label { display:none; }
-    .ov-toggle .ov-word { display:none; } /* room for the path (.breadcrumbs) */
-    .toolbar-left { gap:8px; }
-    .toolbar-left > .ov-toggle { margin-left:0; }
-    .canvas-actions, .toolbar-extra { gap:1px; }
-    .toolbar-extra .tool-divider { display:none; }
-    .canvas-actions .relax-button { margin-right:0; }
-    .board-tab { flex-shrink:1; }
-}
+/* A phone's width, or as little beside a wide side nav (body.dock-tight, side-nav.js): what is typed has a row of its own above
+   the buttons, not the few letters left between them, and the shrunk bar keeps its room for the text too. */
+body.dock-tight .prompt-box { height:auto; min-height:64px; flex-wrap:wrap; row-gap:4px; padding:8px 10px; }
+body.dock-tight .prompt-box textarea { order:-1; flex:1 0 100%; min-height:0; max-height:52px; }
+body.dock-tight .prompt-box .provider-select { margin-left:auto; }
+body.dock-tight.dock-slim .prompt-box { flex-wrap:nowrap; min-height:0; }
+body.dock-tight.dock-slim .prompt-box textarea { order:0; flex:1 1 0; min-width:0; }
+body.dock-tight.dock-slim .prompt-box .provider-select { display:none; }
+@media (max-width:620px) { body.dock-slim:not(.nav-closed) .prompt-box :is(.dc-to span:not(.dc-avatar), .attach-btn) { display:none; } }

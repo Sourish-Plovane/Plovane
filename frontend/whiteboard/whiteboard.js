@@ -20,7 +20,7 @@ Date: 2026-11-14
   // Whiteboards (#72): every .plo file in the project is one. The page always opens on the main one,
   // whiteboard.plo; the arrow beside its tab shows the others.
   const MAIN_BOARD='whiteboard.plo',FILE_EXPLORER='whiteboards/files.plo';
-  const tabs={all:[MAIN_BOARD],active:MAIN_BOARD,expanded:false};
+  const tabs={all:[MAIN_BOARD],active:MAIN_BOARD};
   /**
    * Input: key (string), fallback (any)
    * Output: any
@@ -33,13 +33,11 @@ Date: 2026-11-14
   const ACTIVE_TAB_KEY=`plovane-active-board:${API}`;try{const last=localStorage.getItem(ACTIVE_TAB_KEY);if(last&&last!==MAIN_BOARD&&/\.plo$/.test(last)){tabs.active=last;tabs.all.push(last)}}catch(_){}
   const SHARED_PREFIX='shared/';  // boards joined from an invite (collab.py join) live under shared/
   const state = { data:null, commands:[], scale:.86, x:170, y:105, selected:null, tab:'files', online:false, lastPrompt:'', log:[], viewLevel:1, demo:false, drag:null, planning:false, runTask:null };
-  const layout = { sideWidth:240, bottomHeight:190, overlap:0, sideOpen:false, bottomOpen:true, ...store('plovane-whiteboard-layout',{}), sideOpen:false };
+  const layout = { sideWidth:240, bottomHeight:190, sideOpen:false, bottomOpen:true, ...store('plovane-whiteboard-layout',{}), sideOpen:false };
   // The prompt panel needs room for its header, the box and its footer; older builds let a drag shut it
   // with no visible way back, so layouts saved before version 2 open it again once.
   const PROMPT_MIN=150,PROMPT_FULL=190;layout.bottomHeight=Math.max(PROMPT_MIN,layout.bottomHeight||190);layout.bottomOpen=true;layout.version=3  // the prompt is how you use Plovane: it always opens with the page
-  const preferences = { gridVisible:true, gridSpacing:20, gridContrast:1, zoomSensitivity:1, panMode:'drag', codeFontSize:12, codeTheme:'auto', ...store('plovane-whiteboard-preferences',{}) };
-  // The grid shows by default. A build briefly turned it off; settings saved then get it back once (Settings › Show grid).
-  if(preferences.gridVersion===2){preferences.gridVisible=true;delete preferences.gridVersion}
+  const preferences = { zoomSensitivity:1, panMode:'drag', codeFontSize:12, codeTheme:'auto', ...store('plovane-whiteboard-preferences',{}) };
   let spacePressed=false;
   // Live activity feed, AI runs by id, blocks to highlight after the next redraw, providers with keys.
   const activity=[];const runs={};let flashIds=new Set(),refreshTimer=null,providerList=[];
@@ -237,7 +235,7 @@ Date: 2026-11-14
   function isEditing(target){return !!target?.closest?.('input,textarea,select,[contenteditable="true"]')}
   // What opens above the board, each with how to close it. The first list takes the keyboard while it is open. The second sits beside the board, which stays in use (⌘Z right after switching an overlay in its menu); true marks what only Back closes. Escape and Back both close the top one through closeTop, and nothing else listens for them, so one press never closes two.
   const POPUPS=[['.ov-pop',n=>n.remove()],['.menu-wrap.open',()=>closeMenus()],['.dc-menu',n=>{n.hidden=true}],['.connect-pick',n=>n.remove()],['.grant-pop',n=>n.remove()],['.sp-name',n=>tellEscape($('input',n))],['.lib-sheet',()=>window.PlovaneLibrary?.close()],['.studio-sheet',n=>{if(!tellEscape(n.contains(document.activeElement)?document.activeElement:n))window.PlovaneStudio?.close()}],['.quick-open',()=>window.PlovaneCodeView?.closeQuick()],['#mission-control',()=>closeMissionControl()],['#memory-board.shown',()=>window.PlovaneMemory?.back()]];
-  const PANELS=[['.ex-menu',()=>window.PlovaneExplorer?.closeMenu?.()],['#autocomplete',()=>{$('#autocomplete').hidden=true}],['#collab-panel',()=>window.PlovaneShare?.close?.()],['.secret-box',()=>window.PlovaneSecretBox?.close?.()],['.vs-ask:not(.vs-invite)',()=>window.PlovaneViewSetup?.close?.()],['.ov-structure',()=>closeDiagram()],['.op-panel.show',()=>window.PlovaneOpen?.close?.()],['.code-panel',()=>window.PlovaneCodeView?.close()],['#code-editor',()=>closeEditor()],['.workbench',()=>window.PlovaneWorkbench?.show(false),true],['.block-tray.open .tray-items',()=>$('#block-tray').classList.remove('open')],['#cli-panel.open',()=>menuClick('toggle-cli'),true]];
+  const PANELS=[['.agent-rest',()=>window.PlovaneStudio?.closeRest?.()],['.ex-menu',()=>window.PlovaneExplorer?.closeMenu?.()],['#autocomplete',()=>{$('#autocomplete').hidden=true}],['#collab-panel',()=>window.PlovaneShare?.close?.()],['.secret-box',()=>window.PlovaneSecretBox?.close?.()],['.vs-ask:not(.vs-invite)',()=>window.PlovaneViewSetup?.close?.()],['.ov-structure',()=>closeDiagram()],['.op-panel.show',()=>window.PlovaneOpen?.close?.()],['.code-panel',()=>window.PlovaneCodeView?.close()],['#code-editor',()=>closeEditor()],['.workbench',()=>window.PlovaneWorkbench?.show(false),true],['.block-tray.open .tray-items',()=>$('#block-tray').classList.remove('open')],['#cli-panel.open',()=>menuClick('toggle-cli'),true]];
   const isShown=n=>!n.hidden&&n.getClientRects().length>0;
   /**
    * Input: none
@@ -299,21 +297,14 @@ Date: 2026-11-14
   function styleFor(b){return state.data?.block_styles?.[b.id]||{}}
   function savePreferences(){localStorage.setItem('plovane-whiteboard-preferences',JSON.stringify(preferences))}
   function applyCodePreferences(){document.documentElement.style.setProperty('--code-font-size',`${preferences.codeFontSize}px`);document.body.dataset.codeTheme=preferences.codeTheme}
-  const gridPaint={anchor:0,period:0,key:''};
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the dot grid on its own layer. The pattern is painted once per zoom range and then only
-   *   moved and scaled with a GPU transform, so zooming and panning never repaint the whole canvas.
+   * Processing: Show the current zoom in the toolbar, as a percentage.
    * Changed by: Claude Code
-   * Date: 2026-11-21
+   * Date: 2026-12-26
    */
-  function updateGrid(){const v=$('#canvas-viewport');$('#zoom-label').textContent=`${Math.round(state.scale*100)}%`;let layer=$('#grid-layer');if(!layer){layer=document.createElement('div');layer.id='grid-layer';layer.setAttribute('aria-hidden','true');v.prepend(layer)}v.style.backgroundImage='none';
-    if(!preferences.gridVisible){layer.hidden=true;return}layer.hidden=false;const dark=document.body.dataset.theme==='dark',key=`${document.body.dataset.theme}|${preferences.gridSpacing}|${preferences.gridContrast}`;let k=state.scale/(gridPaint.anchor||state.scale);
-    if(!gridPaint.anchor||k<.85||k>1.25||gridPaint.key!==key){const z=state.scale,base=Math.max(8,Math.min(48,preferences.gridSpacing*z)),major=base*5,fade=Math.max(.25,Math.min(1,preferences.gridContrast)),warm=document.body.dataset.theme==='plovane',minorColor=dark?`rgba(120,128,145,${.34*fade})`:warm?`rgba(176,146,98,${.32*fade})`:`rgba(140,148,162,${.28*fade})`,majorColor=dark?`rgba(95,103,120,${.34*fade})`:warm?`rgba(196,170,126,${.30*fade})`:`rgba(160,168,182,${.28*fade})`;
-      layer.style.backgroundImage=`radial-gradient(circle, ${minorColor} ${Math.max(.55,z*.8)}px, transparent ${Math.max(.8,z*.95)}px),linear-gradient(to right, transparent ${major-1}px,${majorColor} ${major-1}px,${majorColor} ${major}px,transparent ${major}px),linear-gradient(to bottom, transparent ${major-1}px,${majorColor} ${major-1}px,${majorColor} ${major}px,transparent ${major}px)`;layer.style.backgroundSize=`${base}px ${base}px,${major}px ${major}px,${major}px ${major}px`;
-      Object.assign(gridPaint,{anchor:z,period:major,key});k=1}
-    const P=gridPaint.period*k,tx=((state.x%P)+P)%P-P,ty=((state.y%P)+P)%P-P;layer.style.transform=`translate(${tx}px,${ty}px) scale(${k})`}
+  function updateZoomLabel(){$('#zoom-label').textContent=`${Math.round(state.scale*100)}%`}
   /* ---- Nested zoom: the project as boxes inside boxes ----
    * The canvas always looks at one block (the focus, or the whole project).
    * Its children are cards; each card already shows its own children as
@@ -789,20 +780,6 @@ Date: 2026-11-14
     const extra=who.length>max?`<span class="agent-chip more" title="${esc(who.slice(max).map(([n,m])=>`${n}: ${m}`).join(', '))}">+${who.length-max}</span>`:'';
     return `<span class="agent-chips">${who.slice(0,max).map(chip).join('')}${extra}</span>`}
   /**
-   * Input: none
-   * Output: void
-   * Processing: The top bar's agents connected to this whiteboard: one small face each, in the colour of its bubble, marked with what it may do.
-   * Changed by: Claude Code
-   * Date: 2026-12-16
-   */
-  function renderAgentStrip(){const host=$('#agent-strip');if(!host)return;const agents=(state.data?.board||state.data||{}).agents||{},names=Object.keys(agents).sort();
-    if(!names.length){host.innerHTML='<button class="agent-strip-empty" data-action="agent-new" title="Add an AI agent">No agents</button>';return}
-    host.innerHTML=names.map(name=>{const a=agents[name],grants=(a.grants||[]).filter(g=>g.mode!=='none'),rw=grants.some(g=>g.mode==='read-write')||(a.regions||[]).some(r=>r.mode==='read-write'),any=grants.length||(a.regions||[]).length;
-      const where=[...grants.map(g=>`${g.mode} ${g.path==='.'||!g.path?'whole project':g.path}`),...(a.regions||[]).map(r=>`${r.mode} region on layer ${r.layer??'any'}`)].join('\n')||'no access yet';
-      const studio=window.PlovaneStudio,hue=studio?.hueOf?studio.hueOf(name):agentHue(name),ini=studio?.initials?studio.initials(name):name.slice(0,2).toUpperCase();
-      const access=any?(rw?'can read and change files':'can read files'):'has no access yet';
-      return `<button class="agent-face ${any?(rw?'rw':'ro'):'none'}" style="--hue:${hue}" data-action="agent-access" data-agent="${esc(name)}" title="${esc(name)} ${access}\n${esc(where)}\nClick to change" aria-label="${esc(name)}: ${access}">${esc(ini)}<i aria-hidden="true">${any?(rw?'✎':'👁'):''}</i></button>`}).join('')}
-  /**
    * Input: b (object), r (object)
    * Output: string
    * Processing: A small tile for a block seen inside its parent's card.
@@ -987,7 +964,7 @@ Date: 2026-11-14
     top.leaf=!!leafCode;$('#canvas-viewport').classList.toggle('leaf-view',top.leaf);$('#canvas-viewport')?.classList.toggle('leaf-code',top.leaf);  // whiteboard.css hides the hint line over code
     const title=focus?`${iconOf(focus)} ${esc(focus.name||focus.id)}`:`▰ ${esc(projectName())}`,sub=focus?summaryOf(focus):'Double-click a block, or scroll over it, to zoom in';
     $('#blocks').innerHTML=`<section class="nest-frame ${leafCode?'code-frame':''}" style="width:${frame.w}px;height:${frame.h}px"><header style="height:${inner.head}px;font-size:${inner.head*.3}px"><b>${title}</b>${focus?badgeOf(focus)+overlayOf(focus).html+agentChips(focus.id,5):''}<small>${esc(sub)}</small></header></section>${html}`;
-    drawArrows(frame);bindCards();kbMark();renderAgentStrip();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();if(byLine)growCode(top,inner);window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();window.PlovaneViewSetup?.afterRender?.();
+    drawArrows(frame);bindCards();kbMark();renderCrumbs();renderFocusBar();renderMinimap();renderSidebar();applyCamera();window.PlovaneLive?.afterRender?.();if(byLine)growCode(top,inner);window.PlovaneOverlays?.afterRender?.();window.PlovaneWidgets?.renderStrip?.();window.PlovaneViewSetup?.afterRender?.();
     $('#change-count').textContent=state.log.length?`${state.log.length} recent ${state.log.length===1?'change':'changes'}`:'No changes yet';if(turned)fit();notePlace()}
   /**
    * Input: top (object: the level shown), inner (object: the part of it below the title)
@@ -1107,21 +1084,21 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: void
-   * Processing: Scroll the path so the open level's name is in view, also when the bar gets narrower; the wheel scrolls to the levels above it.
+   * Processing: Scroll the path so the open level's name is in view, also when its box gets narrower; the wheel scrolls to the levels above it.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
   function showCrumb(){const path=$('#breadcrumbs');path.scrollLeft=path.scrollWidth;if(showCrumb.watching)return;showCrumb.watching=true;
     new ResizeObserver(()=>{path.scrollLeft=path.scrollWidth}).observe(path);path.addEventListener('wheel',e=>{path.scrollLeft+=e.deltaY},{passive:true})}
   /**
    * Input: none
    * Output: void
-   * Processing: The bar over the canvas naming the focus and offering what can be done with it (not opening the sub-whiteboard that is already open).
+   * Processing: The bar over the canvas with the path to the focus, or its name at the top level, and offering what can be done with it (not opening the sub-whiteboard that is already open).
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
-  function renderFocusBar(){const top=nest.stack[nest.stack.length-1],b=top?.id?boardBlocks()[top.id]:null,bar=$('#focus-bar');if(!bar)return;const src=b&&(b.path||b.meta?.file),code=b&&(codeSource(b)||b.kind==='file'),folderSub=b&&b.kind==='folder'&&subboardFor(b.id);const canLeave=nest.stack.length>1||!!currentBoard().parent;
-    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (kept in this browser). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub&&folderSub.id!==boards.active?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b&&!b.meta?.virtual?'<button data-action="focus-info">ⓘ</button>':''}`}
+  function renderFocusBar(){const top=nest.stack[nest.stack.length-1],b=top?.id?boardBlocks()[top.id]:null,bar=$('#focus-bar'),path=$('#breadcrumbs');if(!bar)return;const src=b&&(b.path||b.meta?.file),code=b&&(codeSource(b)||b.kind==='file'),folderSub=b&&b.kind==='folder'&&subboardFor(b.id);const canLeave=nest.stack.length>1||!!currentBoard().parent;
+    bar.innerHTML=`${canLeave?'<button data-action="zoom-up" title="Up one level (Esc)">↑ Up</button>':''}<span class="focus-name">${b?`${iconOf(b)} ${esc(b.name)}`:'▰ '+esc(rootTitle())}</span>${b&&b.kind==='folder'&&!folderSub?'<button data-action="make-subboard" title="Turn this folder into its own whiteboard (kept in this browser). Zoom in to open it; zoom out past the root to leave.">▦ Make sub-whiteboard</button>':''}${folderSub&&folderSub.id!==boards.active?`<button data-action="open-subboard" data-board="${esc(folderSub.id)}" title="Open the sub-whiteboard for this folder">▦ Open ${esc(folderSub.name)}</button>`:''}${b&&src&&b.kind!=='folder'?'<button data-action="generate-blocks" title="Let Claude or DeepSeek group this code into blocks">✦ AI blocks</button>':''}${b&&b.kind==='folder'?'<button data-action="generate-blocks" title="Outline every file in this folder">✦ AI blocks for folder</button>':''}${b&&b.kind==='file'?'<button data-action="split-functions" title="One block per function, no AI needed">ƒ Functions</button>':''}${code?'<button data-action="edit-code" title="Open the code to read or edit">✎ Edit code</button>':''}${b&&!b.meta?.virtual?'<button data-action="focus-info">ⓘ</button>':''}`;$('.focus-name',bar).before(path);showCrumb()}
   /**
    * Input: none
    * Output: object
@@ -1139,7 +1116,7 @@ Date: 2026-11-14
    * Changed by: Claude Code
    * Date: 2026-12-24
    */
-  function applyCamera(fresh=false){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale,fresh===true);tileSummaries();updateGrid();updateMiniView();placeSelection();nest.blendSync?.()}
+  function applyCamera(fresh=false){const world=$('#canvas-world');world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;world.style.setProperty('--z',state.scale);window.PlovaneLod?.apply(state.scale,fresh===true);tileSummaries();updateZoomLabel();updateMiniView();placeSelection();nest.blendSync?.()}
   /**
    * Input: none
    * Output: void
@@ -1318,13 +1295,14 @@ Date: 2026-11-14
    *   (nest.anchor) enters a card; the camera gliding to fit does not. While one scroll goes on, the card entered is the
    *   one holding what was pointed at when it began (nest.aim), whatever a new level's layout put under the pointer.
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-26
    */
   function checkDepth(dir){const v=viewSize(),top=focusEntry(),canLeave=nest.stack.length>1||!!currentBoard().parent;
     if(dir<0&&canLeave&&top.w*state.scale<LEAVE_AT*v.w&&(top.leaf||top.h*state.scale<LEAVE_AT*v.h)){if(!(nest.stack.length>1&&blendOK()&&blendOut(nest.stack.length-2,true)))leave();return}
     if(dir<=0||!nest.anchor)return;
     const wx=(nest.anchor[0]-state.x)/state.scale,wy=(nest.anchor[1]-state.y)/state.scale;let best=null,bestGap=Infinity;
-    for(const [id,it] of nest.items){if(it.level!==1)continue;const r=it.rect,gap=Math.hypot(Math.max(r.x-wx,0,wx-r.x-r.w),Math.max(r.y-wy,0,wy-r.y-r.h));if(gap<bestGap&&gap<r.w/2){best=[id,r];bestGap=gap}}
+    for(const [id,it] of nest.items){if(it.level!==1)continue;const r=it.rect,gap=Math.hypot(Math.max(r.x-wx,0,wx-r.x-r.w),Math.max(r.y-wy,0,wy-r.y-r.h));if(gap<bestGap){best=[id,r];bestGap=gap}}
+    if(best&&bestGap>=best[1].w/2)best=null;  // the nearest card is not beside the pointer: a wide one further away is not what was meant
     const aimed=nest.aim&&aimedItem(1);if(aimed)best=[aimed.id,aimed.it.rect];
     if(best&&enterable(best[0])&&(best[1].w*state.scale>ENTER_AT*v.w||best[1].h*state.scale>ENTER_AT*v.h)){nest.anchor=null;enter(...best);nest.hold=!!focusEntry().leaf}
   }
@@ -1397,19 +1375,19 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: number
-   * Processing: Pixels at the top of the board covered by the toolbar, overlay bar and editor tabs.
+   * Processing: Pixels at the top of the board covered by the editor tabs and the bar that says where you are.
    * Changed by: Claude Code
-   * Date: 2026-12-22
+   * Date: 2026-12-26
    */
-  function headRoom(){return Math.max(104,(parseFloat($('#canvas-viewport').style.getPropertyValue('--focus-top'))||0)+3)}
+  function headRoom(){return Math.max(56,(parseFloat($('#canvas-viewport').style.getPropertyValue('--focus-top'))||0)+3)}
   /**
    * Input: none
    * Output: number
-   * Processing: Pixels at the top of the board the Atlas invitation takes when it has a line of its own (view-setup.js dock); 0 when it is in the overlay bar or away.
+   * Processing: Pixels at the top of the board the Atlas invitation takes (view-setup.js dock); 0 when it is away.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
-  function inviteRoom(){const card=$('.vs-invite:not(.vs-docked)');return card&&isShown(card)?Math.ceil(card.getBoundingClientRect().bottom-$('#canvas-viewport').getBoundingClientRect().top+10):0}
+  function inviteRoom(){const card=$('.vs-invite');return card&&isShown(card)?Math.ceil(card.getBoundingClientRect().bottom-$('#canvas-viewport').getBoundingClientRect().top+10):0}
   for(const kind of ['plovane:bars','plovane:invite'])document.addEventListener(kind,()=>{if(state.data&&state.fitted&&headRoom()+inviteRoom()!==fit.head)fit()});
   function fit(animate=false){if(!state.data)return;state.fitted=true;nest.anchor=null;fit.head=headRoom()+inviteRoom();if(reducedMotion())animate=false;const goal=fitGoal();
     if(animate){nest.target=goal;if(!nest.anim)nest.anim=requestAnimationFrame(stepCamera)}else{nest.target=null;Object.assign(state,goal);applyCamera(true)}}
@@ -1424,11 +1402,10 @@ Date: 2026-11-14
   /**
    * Input: none
    * Output: number
-   * Processing: Pixels at the top of the canvas kept clear for the toolbars and the focus bar, so a zoomed-in level's
-   *   title is never drawn under them (the overlay bar pushes the focus bar down by 46 px): at least 104 (150 under the
-   *   overlay bar), more when the focus bar as drawn reaches lower (a long name, extra buttons), 6 px under its bottom.
-   * Changed by: Claude
-   * Date: 2026-12-22
+   * Processing: Pixels at the top of the canvas kept clear for the focus bar, so a zoomed-in level's title is never drawn
+   *   under it: at least 56, more when the focus bar as drawn reaches lower (a long name, extra buttons), 6 px under its bottom.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
    */
   /**
    * Input: none
@@ -1442,18 +1419,19 @@ Date: 2026-11-14
    * Input: none
    * Output: {l, t, r, b} (pixels)
    * Processing: The margins of the canvas that floating controls cover, so a fitted level is drawn in the free area
-   *   only: the bars at the top (topRoom), the tool palette on the left (a row at the bottom in a short window), the block tray, hint line, minimap, Tasks chip and zoom
+   *   only: the bars at the top (topRoom), the tool palette on the left (a row at the bottom in a short window), the hint line, Tasks chip and (while the side nav is closed) the agents, "+ Blocks", minimap and zoom
    *   buttons at the bottom, and the chat dock where it overlaps the canvas (not while it shrinks to one line as you work); the sides also keep room for arrow lanes and labels
    *   drawn just outside the cards.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function freeRoom(){const vp=$('#canvas-viewport'),relax=document.body.classList.contains('relax'),out={l:28,t:relax?28:topRoom(),r:28,b:16};if(!vp||relax)return out;const V=vp.getBoundingClientRect(),shown=e=>e&&e.offsetParent&&e.getBoundingClientRect().width>0;
     const pal=$('.studio-palette');if(shown(pal)){const r=pal.getBoundingClientRect();if(r.height>r.width)out.l=Math.max(out.l,r.right-V.left+16);else out.b=Math.max(out.b,V.bottom-r.top+10)}  // a short window has it as a row at the bottom; an open panel moves it to the left there
     const slimDock=document.body.classList.contains('dock-auto');  // the prompt panel opens over the board only while you type (agent-chat.js): fit for the board as you work on it
-    for(const sel of ['#block-tray .tray-toggle','.canvas-hint','.zoom-controls','#minimap','#task-chip',...(slimDock?[]:['.prompt-dock'])]){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
+    for(const sel of ['.tray-toggle','.agent-row','.canvas-hint','.zoom-controls','#minimap','#task-chip',...(slimDock?[]:['.prompt-dock'])]){const e=$(sel);if(!shown(e))continue;const r=e.getBoundingClientRect();if(r.left<V.right&&r.right>V.left&&r.top<V.bottom&&r.bottom>V.top+V.height*.6)out.b=Math.max(out.b,V.bottom-r.top+10)}
+    if(vp.classList.contains('foot-full')&&shown($('.ex-legend')))out.b=Math.max(out.b,(parseFloat(vp.style.getPropertyValue('--foot-top'))||0)+47);  // the overlay legend is over the agents there (side-nav.js)
     return out}
-  function topRoom(){const vp=$('#canvas-viewport'),base=Math.max(headRoom(),inviteRoom(),vp?.classList.contains('ex-has-bar')?150:104),bar=$('#focus-bar');if(!vp||!bar||!bar.offsetParent)return base;const b=bar.getBoundingClientRect();return b.height?Math.max(base,Math.ceil(b.bottom-vp.getBoundingClientRect().top+6)):base}
+  function topRoom(){const vp=$('#canvas-viewport'),base=Math.max(headRoom(),inviteRoom()),bar=$('#focus-bar');if(!vp||!bar||!bar.offsetParent)return base;const b=bar.getBoundingClientRect();return b.height?Math.max(base,Math.ceil(b.bottom-vp.getBoundingClientRect().top+6)):base}
   /**
    * Input: id (string)
    * Output: boolean
@@ -2035,25 +2013,25 @@ Date: 2026-11-14
   /**
    * Input: none (reads layout)
    * Output: void
-   * Processing: Set the side bar, prompt panel and corner sizes from the saved layout and remember it. A side bar dragged wide is drawn narrower in a narrow window, so its buttons and handle stay in reach, and wide again when there is room. The prompt's part of the panel is only made taller while the chat is not in it; the text box takes that room.
+   * Processing: Set the side bar and prompt panel sizes from the saved layout and remember it. A side bar dragged wide is drawn narrower in a narrow window, so its buttons and handle stay in reach, and wide again when there is room. The prompt's part of the panel is only made taller while the chat is not in it; the text box takes that room.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
-  function applyLayout(){const root=document.documentElement,side=`min(${layout.sideWidth}px, max(180px, 100vw - 56px))`;root.style.setProperty('--sidebar-width',side);root.style.setProperty('--sidebar-visible-width',layout.sideOpen?side:'0px');const tall=$('.prompt-dock').classList.contains('has-chat')?Math.min(PROMPT_FULL,layout.bottomHeight):layout.bottomHeight;root.style.setProperty('--prompt-height',`${layout.bottomOpen?tall:0}px`);root.style.setProperty('--prompt-grow',`${layout.bottomOpen?Math.max(0,tall-PROMPT_FULL):0}px`);root.style.setProperty('--corner-overlap',`${layout.sideOpen&&layout.bottomOpen?layout.overlap:0}px`);$('#sidebar').classList.toggle('collapsed',!layout.sideOpen);$('.prompt-dock').classList.toggle('closed',!layout.bottomOpen);const reopen=$('#prompt-reopen');if(reopen)reopen.hidden=layout.bottomOpen;if(!layout.bottomOpen){$('#cli-panel').classList.remove('open');$('.prompt-dock').classList.remove('cli-open');document.body.classList.remove('cli-open');const button=$('[data-action="toggle-cli"]');button.classList.remove('active');button.setAttribute('aria-expanded','false')}localStorage.setItem('plovane-whiteboard-layout',JSON.stringify(layout))}
+  function applyLayout(){const root=document.documentElement,side=`min(${layout.sideWidth}px, max(180px, 100vw - 56px))`;root.style.setProperty('--sidebar-width',side);root.style.setProperty('--sidebar-visible-width',layout.sideOpen?side:'0px');const tall=$('.prompt-dock').classList.contains('has-chat')?Math.min(PROMPT_FULL,layout.bottomHeight):layout.bottomHeight;root.style.setProperty('--prompt-height',`${layout.bottomOpen?tall:0}px`);$('#sidebar').classList.toggle('collapsed',!layout.sideOpen);$('.prompt-dock').classList.toggle('closed',!layout.bottomOpen);const reopen=$('#prompt-reopen');if(reopen)reopen.hidden=layout.bottomOpen;if(!layout.bottomOpen){$('#cli-panel').classList.remove('open');$('.prompt-dock').classList.remove('cli-open');document.body.classList.remove('cli-open');const button=$('[data-action="toggle-cli"]');button.classList.remove('active');button.setAttribute('aria-expanded','false')}localStorage.setItem('plovane-whiteboard-layout',JSON.stringify(layout))}
   function toggleSide(){layout.sideOpen=!layout.sideOpen;applyLayout()}
   function toggleBottom(){layout.bottomOpen=!layout.bottomOpen;applyLayout()}
-  // setTheme: Input theme name (light, dark or plovane). Output none. Processing marks the body, remembers the choice, gives the Plovane theme its gold accent and repaints the grid. Changed by: Claude Code. Date: 2026-12-16
-  function setTheme(theme){if(!['light','dark','plovane'].includes(theme))theme='light';document.body.dataset.theme=theme;localStorage.setItem('plovane-theme',theme);if(theme==='plovane')setAccent('gold');else if(localStorage.getItem('plovane-accent')==='gold')setAccent('purple');gridPaint.key='';updateGrid();$$('[data-theme-pick]').forEach(b=>{const on=b.dataset.themePick===theme;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))})}
+  // setTheme: Input theme name (light, dark or plovane). Output none. Processing marks the body, remembers the choice and gives the Plovane theme its gold accent. Changed by: Claude Code. Date: 2026-12-26
+  function setTheme(theme){if(!['light','dark','plovane'].includes(theme))theme='light';document.body.dataset.theme=theme;localStorage.setItem('plovane-theme',theme);if(theme==='plovane')setAccent('gold');else if(localStorage.getItem('plovane-accent')==='gold')setAccent('purple');$$('[data-theme-pick]').forEach(b=>{const on=b.dataset.themePick===theme;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))})}
   // Each theme color: itself, its pale version, and the text on it where white cannot be read.
   const accents={red:['#D94A4A','#FCE8E6'],white:['#B7BDC8','#F2F3F5','#20242c'],orange:['#E77928','#FFF0E3'],yellow:['#FCCE03','#FFF6CC','#20242c'],green:['#25845F','#E7F5ED'],blue:['#397BD1','#E8F1FE'],purple:['#7357E8','#F0EDFF'],tan:['#A87845','#F5EBDD'],gold:['#B0852F','#F6EDD9']};
   function setAccent(name){const colors=accents[name]||accents.purple;document.documentElement.style.setProperty('--accent',colors[0]);document.documentElement.style.setProperty('--accent-soft',colors[1]);document.documentElement.style.setProperty('--on-accent',colors[2]||'#fff');localStorage.setItem('plovane-accent',name)}
-  function openSettings(){const theme=document.body.dataset.theme||'light',selected=localStorage.getItem('plovane-accent')||'purple';openModal('Settings',`<button class="library-link" data-action="connections">AI providers and API keys…</button><div class="settings-section"><b>Appearance</b><small>Plovane is warm paper and gold, like the logo.</small><div class="theme-picks">${[['light','Light'],['dark','Dark'],['plovane','Plovane']].map(([k,l])=>`<button type="button" class="theme-pick ${theme===k?'selected':''}" data-theme-pick="${k}" aria-pressed="${theme===k}"><i class="tp-${k}"></i>${l}</button>`).join('')}</div></div><div class="settings-section"><b>Theme color</b><small>Choose your accent color.</small><div class="theme-colors">${Object.entries(accents).map(([name,colors])=>`<button class="theme-color ${selected===name?'selected':''}" type="button" data-theme-color="${name}" aria-pressed="${selected===name}" title="${name[0].toUpperCase()+name.slice(1)}"><span style="--swatch:${colors[0]}"></span>${name[0].toUpperCase()+name.slice(1)}</button>`).join('')}</div></div><div class="settings-section"><b>Grid</b><label class="settings-row" for="grid-toggle"><span>Show grid</span><input class="theme-switch" id="grid-toggle" type="checkbox" ${preferences.gridVisible?'checked':''}></label><label class="settings-control">Spacing <output>${preferences.gridSpacing}px</output><input id="grid-spacing" type="range" min="12" max="36" step="2" value="${preferences.gridSpacing}"></label><label class="settings-control">Contrast <output>${Math.round(preferences.gridContrast*100)}%</output><input id="grid-contrast" type="range" min="25" max="100" step="5" value="${Math.round(preferences.gridContrast*100)}"></label></div><div class="settings-section"><b>Canvas behavior</b><label class="settings-control">Zoom sensitivity <output>${Math.round(preferences.zoomSensitivity*100)}%</output><input id="zoom-sensitivity" type="range" min="50" max="200" step="10" value="${Math.round(preferences.zoomSensitivity*100)}"></label><label class="settings-control">Pan gesture<select id="pan-mode"><option value="drag" ${preferences.panMode==='drag'?'selected':''}>Drag canvas</option><option value="space" ${preferences.panMode==='space'?'selected':''}>Space + drag</option></select></label></div><div class="settings-section"><b>Code display</b><label class="settings-control">Font size <output>${preferences.codeFontSize}px</output><input id="code-font-size" type="range" min="10" max="20" step="1" value="${preferences.codeFontSize}"></label><label class="settings-control">Syntax theme<select id="code-theme"><option value="auto" ${preferences.codeTheme==='auto'?'selected':''}>Match appearance</option><option value="light" ${preferences.codeTheme==='light'?'selected':''}>Light</option><option value="dark" ${preferences.codeTheme==='dark'?'selected':''}>Dark</option></select></label></div>`,'')}
+  function openSettings(){const theme=document.body.dataset.theme||'light',selected=localStorage.getItem('plovane-accent')||'purple';openModal('Settings',`<button class="library-link" data-action="connections">AI providers and API keys…</button><div class="settings-section"><b>Appearance</b><small>Plovane is warm paper and gold, like the logo.</small><div class="theme-picks">${[['light','Light'],['dark','Dark'],['plovane','Plovane']].map(([k,l])=>`<button type="button" class="theme-pick ${theme===k?'selected':''}" data-theme-pick="${k}" aria-pressed="${theme===k}"><i class="tp-${k}"></i>${l}</button>`).join('')}</div></div><div class="settings-section"><b>Theme color</b><small>Choose your accent color.</small><div class="theme-colors">${Object.entries(accents).map(([name,colors])=>`<button class="theme-color ${selected===name?'selected':''}" type="button" data-theme-color="${name}" aria-pressed="${selected===name}" title="${name[0].toUpperCase()+name.slice(1)}"><span style="--swatch:${colors[0]}"></span>${name[0].toUpperCase()+name.slice(1)}</button>`).join('')}</div></div><div class="settings-section"><b>Canvas behavior</b><label class="settings-control">Zoom sensitivity <output>${Math.round(preferences.zoomSensitivity*100)}%</output><input id="zoom-sensitivity" type="range" min="50" max="200" step="10" value="${Math.round(preferences.zoomSensitivity*100)}"></label><label class="settings-control">Pan gesture<select id="pan-mode"><option value="drag" ${preferences.panMode==='drag'?'selected':''}>Drag canvas</option><option value="space" ${preferences.panMode==='space'?'selected':''}>Space + drag</option></select></label></div><div class="settings-section"><b>Code display</b><label class="settings-control">Font size <output>${preferences.codeFontSize}px</output><input id="code-font-size" type="range" min="10" max="20" step="1" value="${preferences.codeFontSize}"></label><label class="settings-control">Syntax theme<select id="code-theme"><option value="auto" ${preferences.codeTheme==='auto'?'selected':''}>Match appearance</option><option value="light" ${preferences.codeTheme==='light'?'selected':''}>Light</option><option value="dark" ${preferences.codeTheme==='dark'?'selected':''}>Dark</option></select></label></div>`,'')}
   function bottomResizeBounds(){const header=$('.topbar').getBoundingClientRect().height,chat=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chat-h'))||0,available=Math.max(0,innerHeight-header-chat),min=Math.min(PROMPT_MIN,Math.max(80,available*.45)),canvasMin=Math.min(220,Math.max(0,available-min));return{min,max:Math.max(min,available-canvasMin)}}
   function bindBottomResize(handle){let drag=null;const stop=e=>{if(!drag||(e?.pointerId!=null&&e.pointerId!==drag.id))return;drag=null;document.body.classList.remove('dock-resizing');window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',stop,true);window.removeEventListener('pointercancel',stop,true);window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',onVisibility)};const move=e=>{if(!drag||e.pointerId!==drag.id)return;if(!(e.buttons&1)){stop();return}drag.lastY=e.clientY;const bounds=bottomResizeBounds();layout.bottomOpen=true;layout.bottomHeight=Math.max(bounds.min,Math.min(bounds.max,drag.height+drag.y-e.clientY));applyLayout()};const onVisibility=()=>{if(document.hidden)stop()};const resize=()=>{const height=bottomResizeBounds(),next=Math.max(height.min,Math.min(height.max,layout.bottomHeight));if(next!==layout.bottomHeight){layout.bottomHeight=next;if(drag){drag.height=next;drag.y=drag.lastY}applyLayout()}};handle.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();drag={id:e.pointerId,y:e.clientY,lastY:e.clientY,height:layout.bottomHeight};document.body.classList.add('dock-resizing');try{handle.setPointerCapture(e.pointerId)}catch(_){}window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',stop,true);window.addEventListener('pointercancel',stop,true);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',onVisibility)});window.addEventListener('resize',resize);new ResizeObserver(resize).observe($('.workspace'));resize()}
-  function bindPanelResize(handle,kind){if(kind==='bottom'){bindBottomResize(handle);return}let start=null;handle.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();start={x:e.clientX,y:e.clientY,width:$('#sidebar').getBoundingClientRect().width||layout.sideWidth,height:layout.bottomHeight,overlap:layout.overlap};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!start)return;if(!(e.buttons&1)){stop();return}if(kind==='side'){const width=start.width+e.clientX-start.x;if(width<80){layout.sideOpen=false}else{layout.sideOpen=true;layout.sideWidth=Math.max(180,Math.min(440,width))}}else{layout.overlap=Math.max(0,Math.min(180,start.overlap+start.x-e.clientX))}applyLayout()});const stop=()=>{start=null};handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);window.addEventListener('blur',stop)}
+  function bindPanelResize(handle,kind){if(kind==='bottom'){bindBottomResize(handle);return}let start=null;handle.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();start={x:e.clientX,y:e.clientY,width:$('#sidebar').getBoundingClientRect().width||layout.sideWidth};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!start)return;if(!(e.buttons&1)){stop();return}const width=start.width+e.clientX-start.x;if(width<80){layout.sideOpen=false}else{layout.sideOpen=true;layout.sideWidth=Math.max(180,Math.min(440,width))}applyLayout()});const stop=()=>{start=null};handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);window.addEventListener('blur',stop)}
   // In a low window the side bar scrolls as a whole, and its edge stays beside it. When it stops doing so (the prompt panel shrinks, the CLI closes) it goes back to its top without a scroll event. Its buttons at the end take one line when the window is low or the panel leaves it little height, so that files stay in sight.
   {const side=$('#sidebar'),follow=()=>{const over=side.style.getPropertyValue('--dock-over'),room=side.clientHeight-(parseFloat(over)||0);if(room)side.classList.toggle('low',(over||!document.body.classList.contains('dock-auto'))&&(innerHeight<=700||room<430));const by=side.scrollTop,to=by?`translateY(${by}px)`:'',edge=$('#side-resize');if(edge.style.transform!==to)edge.style.transform=to};side.addEventListener('scroll',follow,{passive:true});new ResizeObserver(follow).observe(side);document.addEventListener('plovane:dock',follow)}
-  bindPanelResize($('#side-resize'),'side');bindPanelResize($('#bottom-resize'),'bottom');bindPanelResize($('#corner-resize'),'corner');applyLayout();document.addEventListener('plovane:chatplace',applyLayout);{const picked=localStorage.getItem('plovane-accent');setTheme(localStorage.getItem('plovane-theme')||'light');setAccent(picked||localStorage.getItem('plovane-accent')||'purple')}applyCodePreferences();$('#workspace-name').textContent=localStorage.getItem('plovane-workspace-name')||'Workspace';
+  bindPanelResize($('#side-resize'),'side');bindPanelResize($('#bottom-resize'),'bottom');applyLayout();document.addEventListener('plovane:chatplace',applyLayout);{const picked=localStorage.getItem('plovane-accent');setTheme(localStorage.getItem('plovane-theme')||'light');setAccent(picked||localStorage.getItem('plovane-accent')||'purple')}applyCodePreferences();$('#workspace-name').textContent=localStorage.getItem('plovane-workspace-name')||'Workspace';
   function setTab(tab){state.tab=tab;$$('.side-tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));renderSidebar()}
   /**
    * Input: none
@@ -2139,7 +2117,14 @@ Date: 2026-11-14
    * Date: 2026-12-25
    */
   function closeMenus(){ const at=document.activeElement;if(at?.closest('.menu-wrap.open .menu-pop')&&at.matches(':focus-visible'))$('.menu-trigger',at.closest('.menu-wrap')).focus();$$('.menu-wrap').forEach(w=>{w.classList.remove('open');$('.menu-trigger',w).setAttribute('aria-expanded','false')}) }
-  function openMenu(wrap){closeMenus();wrap.classList.add('open');$('.menu-trigger',wrap).setAttribute('aria-expanded','true')}
+  /**
+   * Input: wrap (HTMLElement: a .menu-wrap)
+   * Output: none
+   * Processing: Open a menu of the top bar. The list of whiteboards is read again, so one made elsewhere is in it.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function openMenu(wrap){closeMenus();wrap.classList.add('open');$('.menu-trigger',wrap).setAttribute('aria-expanded','true');if(wrap.id==='board-more')loadBoards()}
   document.addEventListener('focusout',e=>{const menu=e.target.closest?.('.menu-wrap.open');if(menu&&e.relatedTarget&&!menu.contains(e.relatedTarget))closeMenus()});  // Tab past the last item closes the menu
   document.addEventListener('click',e=>{const trigger=e.target.closest('.menu-trigger');if(trigger){const wrap=trigger.closest('.menu-wrap');if(wrap.classList.contains('open'))closeMenus();else openMenu(wrap);return}if(!e.target.closest('.menu-wrap')||e.target.closest('.menu-pop button'))closeMenus();const tab=e.target.closest('.side-tab');if(tab)setTab(tab.dataset.tab);const action=e.target.closest('[data-action],[data-command],[data-run-example]');if(action?.matches('a[href="#"]'))e.preventDefault();if(action)handleAction(action);if(e.target.id==='canvas-viewport'||e.target.id==='connections'||e.target.id==='blocks'){hidePopup();state.selected=null;render()}});
   // The panel grows when it wakes, after the first letters are typed: keep the command list on top of the prompt box as it moves.
@@ -2152,8 +2137,8 @@ Date: 2026-11-14
   (()=>{const row=$('.prompt-tools'),more=$('[data-tools-more]');if(!row||!more)return;const set=open=>{row.classList.toggle('open',open);more.setAttribute('aria-expanded',String(open));more.querySelector('span').textContent=open?'Less':'More';localStorage.setItem('plovane-tools-open',open?'1':'')};set(!!localStorage.getItem('plovane-tools-open'));more.addEventListener('click',()=>set(!row.classList.contains('open')))})();
   document.addEventListener('change',e=>{if(e.target.id==='theme-toggle')setTheme(e.target.checked?'dark':'light')});
   $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))$('#modal').close()});
-  $('#modal-body').addEventListener('input',e=>{const id=e.target.id;if(id==='grid-spacing'){preferences.gridSpacing=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.gridSpacing}px`;updateGrid()}else if(id==='grid-contrast'){preferences.gridContrast=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`;updateGrid()}else if(id==='zoom-sensitivity'){preferences.zoomSensitivity=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`}else if(id==='code-font-size'){preferences.codeFontSize=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.codeFontSize}px`;applyCodePreferences()}if(['grid-spacing','grid-contrast','zoom-sensitivity','code-font-size'].includes(id))savePreferences()});
-  $('#modal-body').addEventListener('change',e=>{const id=e.target.id;if(id==='grid-toggle'){preferences.gridVisible=e.target.checked;updateGrid()}else if(id==='pan-mode')preferences.panMode=e.target.value;else if(id==='code-theme'){preferences.codeTheme=e.target.value;applyCodePreferences()}if(['grid-toggle','pan-mode','code-theme'].includes(id))savePreferences()});
+  $('#modal-body').addEventListener('input',e=>{const id=e.target.id;if(id==='zoom-sensitivity'){preferences.zoomSensitivity=Number(e.target.value)/100;e.target.previousElementSibling.value=`${e.target.value}%`}else if(id==='code-font-size'){preferences.codeFontSize=Number(e.target.value);e.target.previousElementSibling.value=`${preferences.codeFontSize}px`;applyCodePreferences()}if(['zoom-sensitivity','code-font-size'].includes(id))savePreferences()});
+  $('#modal-body').addEventListener('change',e=>{const id=e.target.id;if(id==='pan-mode')preferences.panMode=e.target.value;else if(id==='code-theme'){preferences.codeTheme=e.target.value;applyCodePreferences()}if(['pan-mode','code-theme'].includes(id))savePreferences()});
   $('#modal-body').addEventListener('click',e=>{const pick=e.target.closest('[data-theme-pick]');if(pick){setTheme(pick.dataset.themePick);const acc=localStorage.getItem('plovane-accent');$$('[data-theme-color]',$('#modal-body')).forEach(item=>{const on=item.dataset.themeColor===acc;item.classList.toggle('selected',on);item.setAttribute('aria-pressed',String(on))});return}const button=e.target.closest('[data-theme-color]');if(!button)return;setAccent(button.dataset.themeColor);$$('[data-theme-color]',$('#modal-body')).forEach(item=>{const selected=item===button;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected))})});
   $$('.menu-wrap').forEach(wrap=>wrap.addEventListener('pointerenter',()=>{
     if($$('.menu-wrap.open').length)openMenu(wrap)
@@ -2172,7 +2157,7 @@ Date: 2026-11-14
   const SELECTABLE='input,textarea,select,[contenteditable],.code-editor,.cv-root,.cv-line,.op-reader,pre,code';
   viewport.addEventListener('mousedown',e=>{if(e.detail>1&&!e.target.closest(SELECTABLE))e.preventDefault()},true);
   viewport.addEventListener('dblclick',e=>{if(e.target.closest(SELECTABLE))return;const s=getSelection();if(s&&!s.isCollapsed&&(viewport.contains(s.anchorNode)||viewport.contains(s.focusNode)))s.removeAllRanges()},true);
-  viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.zoom-controls,.minimap,.selection-popup,.focus-bar,button,.code-editor,.block-tray,.ex-legend,[draggable="true"]')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
+  viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.nav-foot > *,.selection-popup,.focus-bar,button,.code-editor,.block-tray,.ex-legend,[draggable="true"]')||(preferences.panMode==='space'&&!spacePressed))return;state.drag={x:e.clientX,y:e.clientY,sx:state.x,sy:state.y,id:e.pointerId,moved:false}});
   viewport.addEventListener('pointermove',e=>{const d=state.drag;if(!d)return;if(!(e.buttons&1)){endPan();return}if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;if(!d.moved){d.moved=true;state.fitted=false;viewport.classList.add('panning');viewport.setPointerCapture(d.id);hidePopup()}state.x=d.sx+e.clientX-d.x;state.y=d.sy+e.clientY-d.y;clampLeaf(state);applyTransform()});
   viewport.addEventListener('pointerup',()=>{if(state.drag?.moved){const stop=ev=>{ev.stopPropagation();ev.preventDefault()};window.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',stop,{capture:true}),0)}endPan()});
   /**
@@ -2194,7 +2179,7 @@ Date: 2026-11-14
   function miniGo(e){const m=nest.mini,box=$('.mini-inner').getBoundingClientRect(),top=focusEntry(),v=viewSize();if(!m?.k)return;endBlend();const x=Math.max(0,Math.min(top.w,(e.clientX-box.left-m.ox)/m.k)),y=Math.max(0,Math.min(top.h,(e.clientY-box.top-m.oy)/m.k));
     state.fitted=false;nest.anchor=null;nest.pendingEnter=null;nest.target=null;hidePopup();Object.assign(state,clampLeaf({x:v.w/2-x*state.scale,y:v.h/2-y*state.scale,scale:state.scale}));applyCamera()}
   const minimap=$('#minimap');minimap.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();try{minimap.setPointerCapture(e.pointerId)}catch(_){}miniGo(e)});
-  minimap.addEventListener('pointermove',e=>{if((e.buttons&1)&&minimap.hasPointerCapture?.(e.pointerId))miniGo(e)});minimap.addEventListener('dblclick',e=>e.stopPropagation());
+  minimap.addEventListener('pointermove',e=>{if((e.buttons&1)&&minimap.hasPointerCapture?.(e.pointerId))miniGo(e)});minimap.addEventListener('dblclick',e=>e.stopPropagation());document.addEventListener('plovane:nav',()=>{if(state.data)renderMinimap()});  // it is as wide as the side nav
   viewport.addEventListener('click',e=>{if(!e.target.closest('.nest-card,.nest-tile,.selection-popup,.focus-bar,.minimap')){state.selected=null;$$('#blocks .nest-card.selected').forEach(x=>x.classList.toggle('selected',false));hidePopup()}});
   /**
    * Input: none (watches the canvas size)
@@ -2570,15 +2555,20 @@ Date: 2026-11-14
   // Whiteboards (#72): each is a .plo file (JSON full of commands) in its own tab; download, open, create.
   async function saveBoardFile(){try{const data=await request('board/file');const blob=new Blob([JSON.stringify(data.file,null,1)+'\n'],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=data.name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast(`Saved ${data.file.commands.length} commands to ${data.name}.`)}catch(e){toast(e.message,true)}}
   function boardLabel(file){return file===MAIN_BOARD?'Whiteboard':file===FILE_EXPLORER?'▤ File explorer':file.replace(/\.plo$/,'').split('/').pop()}
-  function renderTabs(){const box=$('#board-tabs');if(!box)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f)),shared=others.filter(f=>f.startsWith(SHARED_PREFIX)),own=others.filter(f=>!f.startsWith(SHARED_PREFIX));
-    const shown=tabs.expanded?[...fixed,...others]:[...fixed,...(fixed.includes(tabs.active)?[]:[tabs.active])];
-    box.innerHTML=shown.map(f=>`<span class="board-tab ${f===tabs.active?'active':''} ${f===MAIN_BOARD?'main':''} ${f===FILE_EXPLORER?'explorer':''}" role="tab" aria-selected="${f===tabs.active}"><button data-action="board-tab" data-board="${esc(f)}" title="${esc(f)}">${esc(boardLabel(f))}</button></span>`).join('')
-      +(tabs.expanded?(others.length?'<button class="board-tab-arrow open" data-action="board-arrow" aria-expanded="true" title="Hide the other whiteboards" aria-label="Hide the other whiteboards">‹</button>':'')
-        :(own.length?`<button class="board-tab-arrow" data-action="board-arrow" aria-expanded="false" title="Show the other whiteboards (${own.length})" aria-label="Show the other whiteboards">›<span>${own.length}</span></button>`:'')
-        +(shared.length?`<button class="board-tab-arrow shared-chip" data-action="board-arrow" aria-expanded="false" title="Show the shared whiteboards you joined (${shared.length})" aria-label="Show the shared whiteboards (${shared.length})">Shared (${shared.length})</button>`:''))
-      +(tabs.expanded?'<button class="board-tab-add" data-action="board-open" title="Open or create a whiteboard" aria-label="Open or create a whiteboard">+</button>':'')}
+  /**
+   * Input: none
+   * Output: void
+   * Processing: The main whiteboard and the File explorer as tabs in the top bar, and the others in the list of the button beside them, which counts them and names the one that is open. An open list is only redrawn when it changed, so it keeps the keyboard.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function renderTabs(){const box=$('#board-tabs'),more=$('#board-more');if(!box||!more)return;const fixed=[MAIN_BOARD,...(tabs.all.includes(FILE_EXPLORER)?[FILE_EXPLORER]:[])],others=tabs.all.filter(f=>!fixed.includes(f)),shared=others.filter(f=>f.startsWith(SHARED_PREFIX)),own=others.filter(f=>!f.startsWith(SHARED_PREFIX)),open=others.includes(tabs.active);
+    const list=$('.menu-pop',more),pick=f=>`<button data-action="board-tab" data-board="${esc(f)}" class="${f===tabs.active?'active':''}"${f===tabs.active?' aria-current="true"':''} title="${esc(f)}">${esc(boardLabel(f))}</button>`,trigger=$('.menu-trigger',more);
+    box.innerHTML=fixed.map(f=>`<span class="board-tab ${f===tabs.active?'active':''} ${f===MAIN_BOARD?'main':'explorer'}" role="tab" aria-selected="${f===tabs.active}"><button data-action="board-tab" data-board="${esc(f)}" title="${esc(f)}">${esc(boardLabel(f))}</button></span>`).join('');
+    more.hidden=!others.length;more.classList.toggle('on',open);trigger.title=`Your other whiteboards (${others.length})`;trigger.setAttribute('aria-label',`${open?`${boardLabel(tabs.active)} is open. `:''}Other whiteboards (${others.length})`);
+    trigger.innerHTML=`${open?`<b>${esc(boardLabel(tabs.active))}</b>`:''}› <span>${others.length}</span>`;
+    const html=`${own.map(pick).join('')}${shared.length?`<small>Shared with you (${shared.length})</small>${shared.map(pick).join('')}`:''}<hr><button data-action="board-open">Open or create a whiteboard…</button>`;if(list.drawn!==html||!more.classList.contains('open'))list.innerHTML=list.drawn=html}
   async function loadBoards(){try{tabs.all=(await request('boards')).boards||[MAIN_BOARD]}catch(_){}if(!tabs.all.includes(tabs.active)){tabs.active=MAIN_BOARD;rememberTab();forgetGroups()}renderTabs()}
-  async function toggleBoards(){tabs.expanded=!tabs.expanded;if(tabs.expanded)await loadBoards();else renderTabs()}
   /**
    * Input: none
    * Output: void
@@ -2588,15 +2578,23 @@ Date: 2026-11-14
    */
   function closeDiagram(){window.PlovaneOpen?.apis?.(false)}
   /**
+   * Input: none
+   * Output: boolean
+   * Processing: Put away the file open over the board, which stays in its tab with its text; true when there was one.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function leaveFile(){const was=!!window.PlovaneWorkbench?.shown;if(was)window.PlovaneWorkbench.show(false);return was}
+  /**
    * Input: file (string)
    * Output: Promise<void>
    * Processing: Show a whiteboard file from its top level, also when a sub-whiteboard of it is open; stay on the old one when it cannot be loaded.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
-  async function switchPlo(file){if(!file)return;closeDiagram();endBlend();if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);hidePopup();const before=tabs.active;if(file!==MAIN_BOARD)tabs.expanded=true;if(file!==before)forgetGroups();tabs.active=file;renderTabs();if(!await refresh()){if(tabs.active===file){tabs.active=before;forgetGroups();renderTabs()}return}if(tabs.active!==file)return;rememberTab();boards.active='main';delete boards.views.main;saveBoards();nest.stack=[];nest.code={};state.selected=null;render();fit()}
+  async function switchPlo(file){if(!file)return;closeDiagram();endBlend();if($('#modal').open)$('#modal').close();if(!tabs.all.includes(file))tabs.all.push(file);hidePopup();const before=tabs.active;if(file!==before)forgetGroups();tabs.active=file;renderTabs();if(!await refresh()){if(tabs.active===file){tabs.active=before;forgetGroups();renderTabs()}return}if(tabs.active!==file)return;rememberTab();boards.active='main';delete boards.views.main;saveBoards();nest.stack=[];nest.code={};state.selected=null;render();fit()}
   function rememberTab(){try{localStorage.setItem(ACTIVE_TAB_KEY,tabs.active)}catch(_){}}
-  async function openBoardMenu(){let known=[];try{known=(await request('boards')).boards||[]}catch(e){toast(e.message,true);return}tabs.all=known;const rows=known.map(f=>`<button class="board-pick ${f===tabs.active?'open':''}" data-action="board-tab" data-board="${esc(f)}"><b>${esc(boardLabel(f))}</b><small>${esc(f)}${f===MAIN_BOARD?' · main':''}${f===tabs.active?' · showing':''}</small></button>`).join('');openModal('Open a whiteboard',`<p>Each whiteboard is a .plo file in the project. The main one, whiteboard.plo, opens first; the arrow beside it shows the others. They share the project's code and agents.</p><div class="board-picks">${rows}</div><div class="modal-actions"><button class="secondary" data-action="board-import">Import a .plo file…</button><button data-action="board-new">New whiteboard…</button></div>`,'WHITEBOARDS')}
+  async function openBoardMenu(){let known=[];try{known=(await request('boards')).boards||[]}catch(e){toast(e.message,true);return}tabs.all=known;const rows=known.map(f=>`<button class="board-pick ${f===tabs.active?'open':''}" data-action="board-tab" data-board="${esc(f)}"><b>${esc(boardLabel(f))}</b><small>${esc(f)}${f===MAIN_BOARD?' · main':''}${f===tabs.active?' · showing':''}</small></button>`).join('');openModal('Open a whiteboard',`<p>Each whiteboard is a .plo file in the project. The main one, whiteboard.plo, opens first; the › button in the top bar lists the others. They share the project's code and agents.</p><div class="board-picks">${rows}</div><div class="modal-actions"><button class="secondary" data-action="board-import">Import a .plo file…</button><button data-action="board-new">New whiteboard…</button></div>`,'WHITEBOARDS')}
   /**
    * Input: fromMission (boolean)
    * Output: Promise<void>
@@ -2611,7 +2609,7 @@ Date: 2026-11-14
    * Output: boolean
    * Processing: Handle the agent, AI, connection, scan and template-pick buttons; true when handled. Security scan runs /security scan, whose weak spots show as badges; picking a template starts /template apply in the prompt. What writes in the prompt box opens a hidden bottom bar first.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function extraAction(node){const a=node.dataset.action,d=node.dataset;if(!a)return false;
     if(a==='library'&&window.PlovaneLibrary){window.PlovaneLibrary.open();return true}
@@ -2620,9 +2618,7 @@ Date: 2026-11-14
     if(a==='board-open'){openBoardMenu();return true}
     if(a==='board-new'){newBoard();return true}
     if(a==='board-import'){importBoardFile();return true}
-    if(a==='board-tab'){switchPlo(d.board);return true}
-    if(a==='board-arrow'){toggleBoards();return true}
-    if(a==='agent-access'){if(!layout.sideOpen){layout.sideOpen=true;applyLayout()}setTab('agents');return true}
+    if(a==='board-tab'){if(leaveFile()&&d.board===tabs.active)return true;switchPlo(d.board);return true}
     if(a==='ai-run'){showRunDialog();return true}
     if(a==='ai-run-start'){startRun();return true}
     if(a==='connections'){if($('#modal').open&&$('#run-task'))keepTask($('#run-task').value.trim());showConnections();return true}  // from the AI run dialog: the task is kept for when it is opened again

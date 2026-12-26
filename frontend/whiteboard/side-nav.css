@@ -1,0 +1,153 @@
+/*
+Input: the side nav of index.html (side-nav.js sets --nav-w and moves .nav-foot) and the list explorer.js draws in it
+Output: the overlays as a list beside the board, with the agents, the overview, "+ Blocks" and the zoom buttons under it
+Processing: The nav stands right of the side bar over the whole height; the board and the prompt panel start at its right border. Closed, what was under it stands along the bottom of the board
+Changed by: Claude Code
+Date: 2026-12-26
+*/
+:root {
+    --nav-w:240px;
+    --left-room:calc(var(--sidebar-visible-width, 0px) + var(--nav-w)); /* what the side bar and the nav take from the window */
+}
+.side-nav {
+    position:fixed;
+    z-index:46; /* an agent's name opens over the board and the prompt panel */
+    top:calc(var(--topbar-h) + var(--offline-room, 0px));
+    bottom:0;
+    left:var(--sidebar-visible-width, 0px);
+    width:var(--nav-w);
+    box-sizing:border-box;
+    display:flex;
+    flex-direction:column;
+    background:#fff;
+    border-right:1px solid var(--line);
+}
+.side-nav[hidden], .nav-reopen[hidden] { display:none; }
+.canvas-area { margin-left:var(--nav-w); }
+.workspace:has(> .dock-chat[data-place="left"]) .canvas-area { margin-left:0; } /* the chat stands between them */
+.dock-chat[data-place="left"] { margin-left:var(--nav-w); }
+.prompt-dock { margin-left:var(--left-room); }
+body:has(.code-panel.reading:not([hidden])) .nav-reopen { z-index:76; } /* the reader fills the board: it stays in reach */
+body.relax :is(.side-nav, .nav-reopen, .nav-foot) { display:none; }
+body.nav-resizing, body.nav-resizing * { cursor:col-resize !important; user-select:none; }
+
+/* ------------------------------------------------------------------------ The list */
+.nav-top {
+    position:relative;
+    flex:none;
+    display:flex;
+    align-items:center;
+    gap:4px;
+    padding:10px 8px 6px 16px;
+}
+.nav-title { flex:1; min-width:0; color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.3px; text-transform:uppercase; }
+.nav-menus { flex:none; display:flex; gap:4px; }
+.nav-btn { height:26px; min-width:28px; padding:0 7px; border:0; border-radius:7px; background:none; color:var(--ink); font:600 12px var(--font-ui); cursor:pointer; }
+.nav-btn:hover, .nav-btn[aria-expanded="true"] { background:var(--accent-soft); }
+.nav-list { flex:0 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; padding:0 8px 8px; scrollbar-width:thin; }
+.nav-group { padding-bottom:5px; margin-bottom:5px; border-bottom:1px solid var(--line); }
+/* explorer.js inks() gives each overlay its colours: on and off, for a light and for a dark ground. */
+.nav-item {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    width:100%;
+    min-height:30px;
+    padding:4px 8px;
+    border:0;
+    border-radius:7px;
+    background:none;
+    color:var(--off);
+    font:500 13px/1.3 var(--font-ui);
+    text-align:left;
+    cursor:pointer;
+}
+.nav-item + .nav-item { margin-top:2px; }
+.nav-item > span { min-width:0; overflow-wrap:anywhere; }
+.nav-item:hover { background:#f4f5f8; }
+.nav-item.on { background:color-mix(in srgb, var(--c) 11%, transparent); color:var(--on); font-weight:600; }
+.nav-item.on:hover { background:color-mix(in srgb, var(--c) 15%, transparent); }
+.nav-item b { flex:none; margin-left:auto; font-weight:700; font-variant-numeric:tabular-nums; }
+.nav-item.focused { box-shadow:inset 0 0 0 1px var(--c); }
+.nav-item.broken { font-style:italic; }
+.nav-item.new { margin-top:5px; color:color-mix(in srgb, var(--accent) 50%, var(--ink)); /* readable for every accent */ }
+.nav-item[disabled] { cursor:progress; opacity:.75; }
+.nav-none { margin:4px 8px; color:var(--muted); font-size:12.5px; line-height:1.45; }
+.nav-btn:focus-visible, .nav-item:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+
+/* ---------------------------------------------------------------- The border, and ▸ while closed */
+.nav-resize { position:absolute; z-index:2; top:0; right:-5px; bottom:0; width:8px; cursor:col-resize; touch-action:none; }
+.nav-resize::after { content:""; position:absolute; inset:0 3px; background:var(--accent); opacity:0; transition:opacity .12s; }
+.nav-resize:is(:hover, :focus-visible)::after, body.nav-resizing .nav-resize::after { opacity:.7; }
+.nav-resize:focus-visible { outline:none; }
+.nav-reopen {
+    position:fixed;
+    z-index:29; /* under the bar that says where you are */
+    left:var(--sidebar-visible-width, 0px);
+    top:calc(var(--topbar-h) + var(--offline-room, 0px) + 96px);
+    width:16px;
+    height:48px;
+    padding:0;
+    border:1px solid var(--line);
+    border-left:0;
+    border-radius:0 7px 7px 0;
+    background:#fff;
+    color:var(--ink);
+    font-size:16px;
+    line-height:1;
+    box-shadow:0 2px 8px #20242c14;
+    cursor:pointer;
+}
+.nav-reopen::before { content:""; position:absolute; inset:-6px -8px -6px 0; } /* easier to hit than it looks */
+.nav-reopen:hover { background:var(--accent-soft); color:var(--accent); }
+
+/* ------------------------------------------------------------------------ Under the list */
+.nav-foot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.side-nav > .nav-foot { flex:none; margin-top:auto; padding:10px 12px 12px; border-top:1px solid var(--line); }
+.nav-foot > .zoom-controls { margin-left:auto; }
+.nav-foot > [inert] { opacity:.45; }
+.side-nav .agent-row { flex:1 0 100%; }
+.side-nav .minimap { flex:1 0 100%; box-sizing:border-box; max-width:320px; }
+/* Closed: along the bottom of the board, the agents and "+ Blocks" over the hint line. The gaps let the board through. */
+.canvas-viewport > .nav-foot { container:foot / inline-size; position:absolute; z-index:4; left:12px; right:calc(17px + var(--panel-room, 0px)); bottom:15px; flex-wrap:nowrap; align-items:flex-end; pointer-events:none; }
+.canvas-viewport > .nav-foot > * { pointer-events:auto; }
+.canvas-viewport > .nav-foot:has(.agent-rest:not([hidden]), .agent-bubble:is(:hover, :focus-within)) { z-index:32; } /* what opens there is over the palette */
+.canvas-viewport > .nav-foot > .tray-toggle { order:-2; margin-bottom:29px; }
+.canvas-viewport > .nav-foot > .agent-row { order:-1; flex-wrap:nowrap; margin-bottom:22px; }
+.canvas-viewport > .nav-foot > .minimap { flex:none; width:150px; margin-left:auto; }
+.canvas-viewport > .nav-foot > .minimap ~ .zoom-controls { margin-left:0; }
+@container foot (max-width:640px) {
+    .canvas-viewport > .nav-foot > .minimap { display:none; }
+    .canvas-viewport > .nav-foot > .minimap ~ .zoom-controls { margin-left:auto; }
+}
+@container foot (max-width:400px) { /* the agents over the other two */
+    .canvas-viewport > .nav-foot > .agent-row { position:absolute; left:0; bottom:64px; margin:0; }
+}
+@media (max-width:620px) { .canvas-viewport > .nav-foot { right:calc(9px + var(--panel-room, 0px)); bottom:8px; } }
+@media (max-height:560px) { .nav-foot > .minimap { display:none; } .canvas-viewport > .nav-foot > .minimap ~ .zoom-controls { margin-left:auto; } }
+
+body:not(.nav-closed) .task-chip { bottom:15px; } /* no map and zoom buttons under it */
+@media (max-height:700px) { body:not(.nav-closed) .task-chip { right:17px; } }
+
+/* ------------------------------------------------------------------------ The side bar, left of the nav */
+@media (min-width:621px) {
+    .sidebar { height:calc(100vh - var(--topbar-h) - var(--offline-room, 0px)); } /* the prompt panel starts beside it: it has the whole height */
+}
+@media (max-width:620px) { /* there it opens over the board, and over the nav */
+    :root { --left-room:var(--nav-w); }
+    .side-nav, .nav-reopen { left:0; }
+    .workspace > .sidebar { z-index:47; }
+}
+
+/* ------------------------------------------------------------------------ Themes */
+body[data-theme="dark"] .side-nav { background:#22252d; border-right-color:#383c47; }
+body[data-theme="dark"] .side-nav > .nav-foot, body[data-theme="dark"] .nav-group { border-color:#383c47; }
+body[data-theme="dark"] .nav-btn { color:#e5e7ee; }
+body[data-theme="dark"] :is(.nav-btn:hover, .nav-btn[aria-expanded="true"]) { background:#33364a; }
+body[data-theme="dark"] .nav-item { color:var(--off-dark); }
+body[data-theme="dark"] .nav-item:hover { background:#2a2d36; }
+body[data-theme="dark"] .nav-item.on { background:color-mix(in srgb, var(--c) 20%, transparent); color:var(--on-dark); }
+body[data-theme="dark"] .nav-item.new { color:#b8acff; }
+body[data-theme="dark"] .nav-reopen { background:#2a2d36; border-color:#414652; color:#e5e7ee; }
+body[data-theme="plovane"] .side-nav, body[data-theme="plovane"] .nav-reopen { background:var(--pv-card); border-color:var(--pv-edge); }
+body[data-theme="plovane"] .nav-item:not(.on):hover { background:#f7f2e7; }

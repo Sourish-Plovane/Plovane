@@ -38,7 +38,7 @@
     --wb-line:21px;
     position:absolute;
     inset:0;
-    z-index:20; /* above the canvas's own overlays (focus chip, palette, agent bubbles) */
+    z-index:20; /* above the canvas's own overlays (focus chip, palette) */
     display:flex;
     flex-direction:column;
     background:#fff;
@@ -63,7 +63,6 @@
     scrollbar-width:none;
 }
 .wb-tabs[hidden] { display:none; }
-body.wb-has-tabs .canvas-toolbar { top:40px; }
 body.wb-has-tabs .workbench { top:40px; }
 .wb-tab {
     display:flex;

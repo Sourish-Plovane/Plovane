@@ -1,0 +1,103 @@
+/*
+Input: the top bar of index.html, with the parts share.js, projects.js, account.js and open-view.js add to it
+Output: one bar with every control: menus, whiteboards, sharing, project links, board tools
+Processing: One row when it fits. top-bar.js tries the steps in order and sets data-rows (1 to 3), data-short (icons for
+  labels) and data-tiny (a phone) on the bar, and data-top-rows on the page, which gives the bar its height
+Changed by: Claude Code
+Date: 2026-12-26
+*/
+:root[data-top-rows="2"] { --topbar-h:92px; }
+:root[data-top-rows="3"] { --topbar-h:130px; }
+.topbar {
+    height:var(--topbar-h);
+    box-sizing:border-box;
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    align-content:center;
+    gap:0 14px;
+    padding:0 14px;
+    position:relative;
+    z-index:12;
+    background:#fff;
+    border-bottom:1px solid #eceef2;
+}
+.topbar:has(.menu-wrap.open) { z-index:100; }
+/* The groups keep their width, so the bar can tell what fits; each is one line high, however tall its parts are. */
+.topbar > * { flex:none; height:39px; }
+.top-boards, .top-right, .top-links, .board-tools { display:flex; align-items:center; gap:6px; }
+.top-right { margin-left:auto; }
+.top-right > *, .top-links > *, .board-tools > * { flex:none; white-space:nowrap; }
+.top-break { display:none; }
+.topbar .menu-bar { gap:0; }
+
+/* The whiteboards: the main one and the file explorer, then a list with the others. */
+.topbar .menu-pop { top:41px; }
+.board-more[hidden] { display:none; }
+.board-more > .menu-trigger { display:inline-flex; align-items:center; gap:5px; height:27px; padding:0 7px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--muted); font-size:12px; line-height:1; white-space:nowrap; }
+.board-more > .menu-trigger b { max-width:120px; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+.board-more > .menu-trigger span { padding:1px 5px; border-radius:6px; background:var(--accent-soft); color:var(--accent); font-size:10px; font-weight:700; line-height:1.4; }
+.board-more > .menu-trigger:hover, .board-more.on > .menu-trigger, .board-more.open > .menu-trigger { border-color:var(--accent); color:var(--accent); }
+.board-more.on > .menu-trigger { background:var(--accent-soft); }
+.board-more .menu-pop { width:250px; max-height:min(420px, calc(100vh - 80px)); overflow-y:auto; }
+.board-more .menu-pop small { display:block; padding:7px 10px 3px; color:var(--muted); font-size:10.5px; font-weight:700; }
+.board-more .menu-pop button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.board-more .menu-pop button.active { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+
+/* Undo, redo, fit, snapshot and full screen. They change the board, so they wait while a file is open over it. */
+.board-tools { gap:4px; transition:opacity .15s ease; }
+.board-tools[inert] { opacity:.38; }
+.board-tools .tool-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+.board-tools .straight-arrow { flex-direction:column; gap:1px; min-width:30px; height:34px; line-height:.9; }
+.board-tools .straight-arrow small { color:var(--muted); font-size:8px; line-height:1; }
+
+/* Icons for labels, when the bar would not fit otherwise. */
+.topbar[data-short] { gap:0 10px; padding:0 12px; }
+.topbar[data-short] :is(.top-boards, .top-right, .top-links) { gap:4px; }
+.topbar[data-short] .board-tools { gap:2px; }
+.topbar[data-short] .menu-bar .menu-trigger { padding-left:7px; padding-right:7px; }
+.topbar[data-short] .collab-share-btn { padding:0 9px; }
+.topbar[data-short] :is(.board-tools small, .board-tools span, .ov-word) { display:none; }
+.topbar[data-short] .board-tools .straight-arrow { height:30px; }
+.topbar[data-short] .board-tools .share-button { padding:0 9px; font-size:14px; }
+.topbar[data-short] .board-tools .tool-button:not(.straight-arrow) { font-size:18px; }
+
+/* Two rows: the menus and the whiteboards, then the rest. */
+.topbar:is([data-rows="2"], [data-rows="3"]) .top-break { display:block; flex-basis:100%; height:0; }
+.topbar[data-rows="2"] .top-right { margin-left:0; }
+.topbar[data-rows="2"] .board-tools { margin-left:auto; }
+/* Three rows, a small window: the menus; sharing and the links; the whiteboards and the board's tools. */
+.topbar[data-rows="3"]::after { content:''; order:1; flex-basis:100%; height:0; }
+.topbar[data-rows="3"] .top-right { margin-left:0; }
+.topbar[data-rows="3"] .top-links { margin-left:auto; }
+.topbar[data-rows="3"] .top-boards { order:2; }
+.topbar[data-rows="3"] .board-tools { order:3; margin-left:auto; }
+/* A phone: the names shorten before a button leaves the window. */
+.topbar[data-tiny] .brand span { display:none; }
+.topbar[data-tiny] .top-boards { flex:1 1 0; min-width:0; }
+.topbar[data-tiny] :is(.board-tabs, .board-tab) { min-width:0; }
+.topbar[data-tiny] .board-tab { flex:0 1 auto; }
+.topbar[data-tiny] .board-tab button { padding:5px 6px; }
+.topbar[data-tiny] .ov-api { display:none; }
+.topbar[data-tiny] .ov-toggle { padding:0 8px; }
+.topbar[data-tiny] .board-more > .menu-trigger b { max-width:46px; }
+.topbar[data-tiny] .collab-share-btn { gap:0; font-size:0; }
+.topbar[data-tiny] .collab-share-btn span { font-size:13px; }
+.topbar[data-tiny] .top-right { flex:1 1 0; min-width:0; }
+.topbar[data-tiny] .git-chip { flex:0 1 auto; min-width:30px; max-width:104px; overflow:hidden; }
+.topbar[data-tiny] :is(.square-btn, .avatar) { width:29px; }
+.topbar[data-tiny] :is(.pv-account-email, .pv-account-short) { display:none; }
+.topbar[data-tiny] .pv-account-button { padding-right:4px; }
+@media (max-width:760px) { /* a menu opens to the side with room */
+    .topbar .menu-pop { max-width:calc(100vw - 24px); }
+    .topbar .menu-wrap:nth-child(n+3) .menu-pop { left:auto; right:0; }
+    .topbar .menu-bar .menu-wrap:nth-child(3) .menu-pop { right:-90px; }
+}
+
+body[data-theme="dark"] .topbar { background:#22252d; border-color:#383c47; color:#e5e7ee; }
+body[data-theme="dark"] .topbar .square-btn { border-color:#3a3e49; }
+body[data-theme="dark"] .pv-account-button { background:#262a33; border-color:#3a3e49; color:#e5e7ee; }
+body[data-theme="dark"] .board-more > .menu-trigger { background:#2b2f38; border-color:#3a3f4a; }
+body[data-theme="dark"] .board-more:is(.on, .open) > .menu-trigger { border-color:var(--accent); color:color-mix(in srgb, var(--accent) 50%, #fff); }
+body[data-theme="dark"] .board-more .menu-pop button.active { background:#33294f; color:color-mix(in srgb, var(--accent) 50%, #fff); }
+@media (prefers-reduced-motion:reduce) { .board-tools { transition:none; } }

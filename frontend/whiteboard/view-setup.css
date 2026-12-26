@@ -4,11 +4,7 @@
 .vs-ask[hidden] { display:none; }
 .vs-ask.vs-invite { display:flex; align-items:center; gap:10px; z-index:41; left:12px; right:12px; bottom:auto; transform:none; width:fit-content; max-width:calc(100% - 24px); box-sizing:border-box; margin:0 auto; padding:8px 10px 8px 12px; border-radius:999px; font-size:13px; white-space:nowrap; }
 /* Under a side bar opened over the board, an open sheet and the detail panel; with the panel or the block tray open there is no line free for it. */
-.canvas-area:has(.op-panel.show, .block-tray.open) > .vs-invite:not(.vs-docked) { visibility:hidden; }
-/* Docked in the overlay bar's right end (view-setup.js sets top), so it covers no cards. */
-.vs-ask.vs-invite.vs-docked { left:auto; right:12px; margin:0; flex-wrap:nowrap; bottom:auto; transform:none; animation:none; height:32px; padding:0 4px 0 6px; gap:8px; font-size:12px; box-shadow:0 4px 14px rgba(30, 20, 70, .12); }
-.vs-ask.vs-invite.vs-docked .vs-avatar { width:20px; height:20px; font-size:11px; }
-.vs-ask.vs-invite.vs-docked button { padding:3px 10px; }
+.canvas-area:has(.op-panel.show, .block-tray.open) > .vs-invite { visibility:hidden; }
 .vs-ask.vs-invite button { padding:5px 12px; border-radius:999px; font:inherit; cursor:pointer; }
 .vs-ask header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
 .vs-avatar { width:24px; height:24px; display:inline-grid; place-items:center; border-radius:50%; background:var(--accent); color:var(--on-accent, #fff); font-size:13px; }
@@ -76,7 +72,7 @@ body[data-theme="dark"] .vs-ask.vs-invite { background:color-mix(in srgb, #1b1e2
 
 /* In a narrow window the invite wraps, and the questions open above the buttons at the bottom of the board and scroll. */
 @media (max-width:900px) {
-  .vs-ask.vs-invite:not(.vs-docked) { flex-wrap:wrap; justify-content:center; border-radius:16px; white-space:normal; }
+  .vs-ask.vs-invite { flex-wrap:wrap; justify-content:center; border-radius:16px; white-space:normal; }
   .vs-ask:not(.vs-invite) { bottom:max(82px, 24px + var(--dock-over, 0px)); } /* above the buttons at the bottom, and above the prompt panel when that lies over the board */
 }
 @media (max-width:900px) and (max-height:700px) { .canvas-area:has(> .vs-ask:not(.vs-invite):not([hidden])) .studio-palette { visibility:hidden; } }

@@ -648,14 +648,25 @@
   /**
    * Input: none
    * Output: void
-   * Processing: The block tray: kinds to drag onto the board, or to press with the mouse, Enter or Space. A block goes in the folder or service it is dropped on (a file means the folder around it), else in the one zoomed into.
+   * Processing: The block tray: kinds to drag onto the board, or to press with the mouse, Enter or Space. It opens on the board; its button stands under the side nav (side-nav.js), and hands the keyboard over to it. A block goes in the folder or service it is dropped on (a file means the folder around it), else in the one zoomed into.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function addTray () {
     const view = $('#canvas-viewport')
     if (!view || $('#block-tray')) return
-    view.insertAdjacentHTML('beforeend', `<div id="block-tray" class="block-tray"><button class="tray-toggle" data-live="tray" title="Drag new blocks onto the board">＋ Blocks</button><div class="tray-items">${KINDS.map(([kind, icon, label]) => `<div class="tray-item" role="button" tabindex="0" draggable="true" data-live="tray-add" data-kind="${kind}" title="Click, or drag onto the board or into a block">${icon} ${label}</div>`).join('')}<button class="tray-views" data-live="views" title="Whiteboards built for one job">▦ Make a whiteboard…</button></div></div>`)
+    view.insertAdjacentHTML('beforeend', `<div id="block-tray" class="block-tray"><div class="tray-items" id="tray-items">${KINDS.map(([kind, icon, label]) => `<div class="tray-item" role="button" tabindex="0" draggable="true" data-live="tray-add" data-kind="${kind}" title="Click, or drag onto the board or into a block">${icon} ${label}</div>`).join('')}<button class="tray-views" data-live="views" title="Whiteboards built for one job">▦ Make a whiteboard…</button></div></div>`)
+    $('#nav-foot .zoom-controls').insertAdjacentHTML('beforebegin', '<button class="tray-toggle" data-live="tray" aria-expanded="false" aria-controls="tray-items" title="Drag new blocks onto the board">＋ Blocks</button>')
+    // Opened with the keyboard, the kinds have it, and their button gets it back.
+    let keyed = false
+    new MutationObserver(() => {
+      const open = $('#block-tray').classList.contains('open'), toggle = $('.tray-toggle'), at = document.activeElement
+      if (toggle.getAttribute('aria-expanded') === String(open)) return
+      toggle.setAttribute('aria-expanded', open)
+      if (open) keyed = at === toggle && toggle.matches(':focus-visible')
+      if (open && keyed) $('.tray-item').focus()
+      if (!open && keyed && (!at || at === document.body || at.closest('#block-tray'))) toggle.focus()
+    }).observe($('#block-tray'), { attributes: true, attributeFilter: ['class'] })
     view.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/plovane-kind')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } })
     view.addEventListener('drop', e => {
       const kind = e.dataTransfer?.getData('text/plovane-kind')

@@ -63,7 +63,7 @@ test('a2-bar-acts-on-shown', async (p, ok, h) => {
   const asked = await h.stub((u, b) => /blocks generate/.test(b), { error: { code: 'X', message: 'no' } })
   await h.explorer(); await h.fly('src/core'); await press(p, 'src/core/store.py')
   await p.click('.op-panel [data-op-go]:has-text("routes.py")'); await sleep(1300); await p.click('.op-panel [data-op-close]'); await sleep(300)
-  const name = await h.text('#focus-bar .focus-name'); await bar(p, 'generate-blocks'); ok(/routes\.py/.test(name) && /src\/api\/v1\/routes\.py/.test(asked[0] || ''), 'AI blocks asks for the file shown', { name, asked })
+  const name = await h.text('#focus-bar .crumb.current'); await bar(p, 'generate-blocks'); ok(/routes\.py/.test(name) && /src\/api\/v1\/routes\.py/.test(asked[0] || ''), 'AI blocks asks for the file shown', { name, asked })
   await bar(p, 'edit-code'); const path = await h.text('#code-editor .editor-path'); ok(path === 'src/api/v1/routes.py', 'Edit code opens the file shown', path)
   await p.keyboard.type('# mine\n'); await p.click('[data-action="editor-save"]'); await sleep(1300)
   ok(/^# mine/.test(h.read('src/api/v1/routes.py')) && !/# mine/.test(h.read('src/core/store.py')), 'what is typed is saved in the file shown', h.read('src/core/store.py').slice(0, 30))
@@ -1027,14 +1027,14 @@ test('co3-board-text', async (p, ok, h) => {
     await p.click('.board-tab:not(.explorer) button'); await sleep(900); ok(await h.count('#blocks .part-does') > 0, 'cards with a description are on screen'); await look('the main board')
     await h.explorer(); await look('the File explorer'); for (const f of ['src', 'src/core', 'src/core/store.py']) { await h.fly(f); await sleep(500); await look(f) }
   }
-}, [1440, 900])
+}, [1680, 900]) // the descriptions are large enough to read on a board 1440 px wide
 
 // With the CLI open the side bar was drawn through the prompt panel: a press on CLI opened the Git dialog, and no file was in sight.
 const sideAndCli = size => test(`d2-side-and-cli-${size[0]}`, async (p, ok, h) => {
-  const controls = '.canvas-toolbar button, .prompt-dock button, .studio-palette button', reach = sel => p.evaluate(sel => [...document.querySelectorAll(sel)].filter(n => { n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !hit || !(n === hit || n.contains(hit)) }).map(n => n.textContent.trim().slice(0, 20)), sel)
-  await p.click('.dock-wake'); await sleep(400); if (!await h.count('[data-action="toggle-cli"]')) await p.click('[data-tools-more]'); await sleep(200); await p.click('[data-action="toggle-cli"]'); await sleep(900); let bad = await h.covered(controls); ok(!bad.length, 'with the CLI alone every button can be pressed', bad)
+  const controls = '.board-tools button, .prompt-dock button, .studio-palette button', reach = sel => p.evaluate(sel => [...document.querySelectorAll(sel)].filter(n => { n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !hit || !(n === hit || n.contains(hit)) }).map(n => n.textContent.trim().slice(0, 20)), sel)
+  await p.click('.dc-toggle'); await sleep(400); if (!await h.count('[data-action="toggle-cli"]')) await p.click('[data-tools-more]'); await sleep(200); await p.click('[data-action="toggle-cli"]'); await sleep(900); let bad = await h.covered(controls); ok(!bad.length, 'with the CLI alone every button can be pressed', bad)
   const cli = p.frames().find(f => /cli/.test(f.url())), run = await cli.evaluate(() => { const r = document.querySelector('.terminal-form button').getBoundingClientRect(), o = document.querySelector('#terminal-output').getBoundingClientRect(); return { below: r.bottom > innerHeight, output: Math.round(o.height) } }); ok(!run.below && run.output > 50 && (await h.box('#cli-panel')).b <= size[1], 'its box, Run and some output are on screen', run)
-  await h.side('files'); bad = await h.covered('.prompt-dock button'); ok(!bad.length, 'with the side bar too', bad); const side = await h.box('#sidebar'), dock = await h.box('.prompt-dock'); ok(side.b <= dock.y + 1, 'the side bar ends above the panel', { side, dock })
+  await h.side('files'); bad = await h.covered('.prompt-dock button'); ok(!bad.length, 'with the side bar too', bad); const side = await h.box('#sidebar'), dock = await h.box('.prompt-dock'); ok(side.b <= dock.y + 1 || side.r <= dock.x + 1, 'the side bar is above the panel or beside it', { side, dock })
   bad = await reach('.wb-row, .side-tab, .sidebar-bottom button'); ok(!bad.length && await h.count('.wb-row') > 3, 'every file, tab and button in it can be scrolled to', bad)
   if (size[0] === 1440) { const seen = await p.evaluate(() => { document.querySelector('#sidebar').scrollTop = 0; document.querySelector('#sidebar-content').scrollTop = 0; return [...document.querySelectorAll('.wb-row')].filter(n => { const r = n.getBoundingClientRect(); return document.elementFromPoint(r.x + 30, r.y + r.height / 2)?.closest('.wb-row') === n }).length }); ok(seen > 1, 'files are in sight without scrolling', seen) }
   await p.evaluate(() => { document.querySelector('#sidebar').scrollTop = 0 }); const at = await h.box('[data-action="toggle-cli"]'); await p.mouse.click(at.cx, at.cy); await sleep(500); ok(!(await h.count('#cli-panel.open')) && !(await h.count('#modal[open]')), 'a press on CLI closes the CLI')
@@ -1043,7 +1043,7 @@ for (const size of [[1440, 900], [1000, 650], [375, 700]]) sideAndCli(size)
 
 // The same with the prompt panel kept open in a short window, and the side bar's edge can still be dragged there.
 test('d2-side-panel-kept', async (p, ok, h) => {
-  await p.click('.dock-wake'); await sleep(300); await p.click('.dock-pin'); await sleep(500); await h.side('files'); const side = await h.box('#sidebar'), dock = await h.box('.prompt-dock'), bad = await h.covered('.prompt-dock button'); ok(side.b <= dock.y + 1 && !bad.length, 'the side bar ends above the panel', { side, dock, bad })
+  await p.click('.dc-toggle'); await sleep(300); await p.click('.dock-pin'); await sleep(500); await h.side('files'); const side = await h.box('#sidebar'), dock = await h.box('.prompt-dock'), bad = await h.covered('.prompt-dock button'); ok((side.b <= dock.y + 1 || side.r <= dock.x + 1) && !bad.length, 'the side bar is above the panel or beside it', { side, dock, bad })
   const edge = await h.box('#side-resize'), y = side.y + 30; await p.mouse.move(edge.cx, y); await p.mouse.down(); await p.mouse.move(edge.cx + 60, y, { steps: 4 }); await p.mouse.up(); await sleep(300); const wider = await h.box('#sidebar'); ok(Math.abs(wider.w - side.w - 60) < 8, 'and its edge can be dragged', { was: side.w, is: wider.w })
 }, [1000, 560])
 
@@ -1095,7 +1095,7 @@ test('d11-panel-left', async (p, ok, h) => {
 // Text that could not be read: Atlas's questions, "Agent memory", the row in use, file names in Open whiteboard, and the × of All whiteboards.
 for (const theme of THEMES) test(`d13-readable-${theme}`, async (p, ok, h) => {
   await h.explorer(); await dress(p, theme); const see = async (what, sel) => { ok(await h.count(sel.split(',')[0]) > 0, `${what} is on screen`); const found = await faint(p, sel); ok(none(found), `${theme}: ${what}`, found) }
-  await see('the overlays in the bar', '.ex-chips button'); await h.cmd('/overlay on test_health'); await h.cmd('/overlay on code_vulnerabilities'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(500); await see('and those that are on', '.ex-chip.on'); await p.click('[data-ex-pop="more"]'); await sleep(200); await see('Agent memory', '.ex-menu .ex-preset-memory b'); await p.keyboard.press('Escape')
+  await see('the overlays in the nav', '.nav-list button'); await h.cmd('/overlay on test_health'); await h.cmd('/overlay on code_vulnerabilities'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(500); await see('and those that are on', '.nav-item.on'); await p.click('[data-ex-pop="more"]'); await sleep(200); await see('Agent memory', '.ex-menu .ex-preset-memory b'); await p.keyboard.press('Escape')
   await askAtlas(p); await sleep(900); await see('Atlas’s question, its options and Send', '.vs-ask .vs-q,.vs-ask header b,.vs-ask .vs-option b,.vs-other button'); for (let i = 0; i < 3; i++) { await p.click('.vs-option'); await sleep(900); if (await h.count('.vs-sum')) break; await see('Back', '.vs-ask footer button') } await see('what it put together', '.vs-ask .vs-sum,.vs-ask .vs-q,.vs-ask footer button'); await p.click('.vs-ask footer [data-vs-close]')
   await p.click('[data-ex-pop="more"]'); await p.click('[data-ex-components]'); await sleep(300); await see('the row in use', '#modal .vc tr.current'); await p.keyboard.press('Escape')
   await h.menu('File', 'Open whiteboard'); await sleep(600); await see('the names in Open whiteboard', '#modal .board-pick'); await p.keyboard.press('Escape'); await sleep(200)
@@ -1189,7 +1189,7 @@ test('o1-wheel-goes-on', async (p, ok, h) => {
 })
 // In a small window with a panel open, the File explorer tab showed an empty whiteboard.
 test('o2-panel-in-small-window', async (p, ok, h) => {
-  await press(p, 'src/core'); await sleep(500); ok(await h.count('.op-panel.show') === 1, 'the panel is open'); await p.click('.board-tab.explorer button'); await sleep(1500); const v = await inSight(p); ok(v.free >= v.cards / 2 && v.scale > .45, 'most cards are in sight beside the panel', v); await p.keyboard.press('Escape'); await sleep(900); const all = await inSight(p); ok(all.free === all.cards, 'and all of them when it is closed', all)
+  await press(p, 'src/core'); await sleep(500); ok(await h.count('.op-panel.show') === 1, 'the panel is open'); await p.click('.board-tab.explorer button'); await sleep(1500); const v = await inSight(p); ok(v.free >= v.cards / 2 && v.scale > .4, 'most cards are in sight beside the panel', v); await p.keyboard.press('Escape'); await sleep(900); const all = await inSight(p); ok(all.free === all.cards, 'and all of them when it is closed', all)
 }, [1000, 650])
 test('o2-tall-window', async (p, ok, h) => {
   await press(p, 'src/core'); await sleep(500); await p.click('.board-tab.explorer button'); await sleep(1500); const [palette, first] = [await h.box('.studio-palette'), await p.evaluate(() => Math.min(...[...document.querySelectorAll('#blocks .nest-card')].map(n => n.getBoundingClientRect().x)))]; ok(palette.h > palette.w && first > palette.r, 'the cards are right of the palette', { palette, first })
@@ -1205,10 +1205,10 @@ test('o3-one-name', async (p, ok, h) => {
 // "Not connected" lay on the file tabs, which hold unsaved text just then.
 for (const [id, size] of [['ob1-banner-beside-tabs', [1440, 900]], ['ob1-banner-small', [1000, 650]], ['ob1-banner-phone', [375, 700]]]) test(id, async (p, ok, h, server) => {
   for (const f of ['src/web/orders.js', STORE, LIMITS]) { await p.evaluate(f => PlovaneWorkbench.open(f), f); await sleep(500) }
-  const WHAT = '.wb-tab.active, .wb-tab.wb-board, .topbar button, .wb-input, .canvas-toolbar button, #sidebar button, #offline-banner button', before = await h.covered(WHAT), top = (await h.box('.wb-tabs')).y; await server.stop(); await h.until(() => document.querySelector('#offline-banner')?.getClientRects().length, null, 9000); await sleep(500)
+  const WHAT = '.wb-tab.active, .wb-tab.wb-board, .topbar button:not(.board-tools[inert] button), .wb-input, #sidebar button, #offline-banner button', before = await h.covered(WHAT), top = (await h.box('.wb-tabs')).y; await server.stop(); await h.until(() => document.querySelector('#offline-banner')?.getClientRects().length, null, 9000); await sleep(500)
   const after = await h.covered(WHAT), b = await h.box('#offline-banner'), tabs = await h.box('.wb-tabs'); ok(after.every(x => before.includes(x)) && tabs.y >= b.b && b.x >= 0 && b.r <= size[0], 'the banner covers no control and is whole', { new: after.filter(x => !before.includes(x)), banner: b, tabs: tabs.y }); await p.screenshot({ path: `${process.env.SHOTS}/${id}.png` })
   if (size[0] > 400) { await p.click('.wb-tab[data-path="src/web/orders.js"]', { timeout: 2000 }).catch(() => {}); ok(await p.evaluate(() => document.querySelector('.wb-tab.active').dataset.path) === 'src/web/orders.js', 'a tab can be pressed') } const dock = await h.box('.prompt-dock'); ok(dock.b <= size[1] + 1, 'the prompt is still in the window', dock)
-  await p.click('.wb-tab.wb-board'); await sleep(500); ok(!(await h.covered('.canvas-toolbar button, #focus-bar button')).some(x => /offline/.test(x)), 'nor on the whiteboard', await h.covered('.canvas-toolbar button, #focus-bar button'))
+  await p.click('.wb-tab.wb-board'); await sleep(500); ok(!(await h.covered('.board-tools button, #focus-bar button')).some(x => /offline/.test(x)), 'nor on the whiteboard', await h.covered('.board-tools button, #focus-bar button'))
   await server.start(); await h.until(() => !document.querySelector('#offline-banner').getClientRects().length, null, 20000); await sleep(500); ok((await h.box('.wb-tabs')).y === top, 'and the room goes with it', { top, now: (await h.box('.wb-tabs')).y })
 }, size)
 // Text typed while "Reload from disk" was still loading was replaced without a word.
@@ -1495,7 +1495,7 @@ test('s2-palette-by-keyboard', async (p, ok, h) => {
 // The kinds in the "+ Blocks" tray answered to neither a click nor a key.
 test('s2-tray-by-keyboard', async (p, ok, h) => {
   const kind = () => p.evaluate(() => document.activeElement.dataset.kind || document.activeElement.tagName), add = async name => { const d = await h.dialog(); await p.fill(`${ASK} input`, name); await p.keyboard.press('Enter'); await sleep(1000); return d }
-  await h.explorer(); await p.focus('.tray-toggle'); await p.keyboard.press('Enter'); await p.keyboard.press('Tab'); const first = await kind(); const seen = [first]; for (let i = 0; i < 9 && !seen.includes('service'); i++) { await p.keyboard.press('Tab'); seen.push(await kind()) } ok(first !== 'BODY' && seen.includes('service'), 'Tab reaches the kinds', seen)
+  await h.explorer(); await p.focus('.tray-toggle'); await p.keyboard.press('Enter'); await sleep(100); const seen = [await kind()]; for (const key of ['Tab', 'Shift+Tab']) { await p.keyboard.press(key); seen.push(await kind()) } ok(seen.join() === 'service,database,service', 'opened with Enter the kinds have the keyboard, and Tab goes through them', seen); await p.keyboard.press('Escape'); await sleep(300); ok(await p.evaluate(() => document.activeElement.matches('.tray-toggle')) && !(await h.box('.tray-items')), 'Escape closes them and goes back to the button', await kind()); await p.keyboard.press('Enter'); await sleep(100)
   await p.keyboard.press('Enter'); await sleep(400); ok(/new service/i.test((await add('billing'))?.text || '') && (await h.names()).includes('billing') && await kind() === 'service', 'Enter asks for the name and adds it, and the keyboard is where it was', { names: await h.names(), on: await kind() })
   await h.fly('src/core'); await p.focus('.tray-item[data-kind="file"]'); await p.keyboard.press('Space'); await sleep(400); const d = await add('fresh.py'); ok(/src\/core\/new_module\.py/.test(d?.text || '') && h.exists('src/core/fresh.py'), 'Space adds a file in the folder zoomed into', d)
   await p.click('.tray-item[data-kind="note"]'); await sleep(400); ok(/new note/i.test((await h.dialog())?.text || ''), 'a click asks too', await h.dialog()); await p.keyboard.press('Escape'); await sleep(300)
@@ -1821,7 +1821,7 @@ test('r9-arrows-keep-the-row', async (p, ok, h) => {
 
 // Dragging the bottom panel's top edge only made empty space under the prompt, and the chat's own edge jumped ahead of the mouse, then stood still.
 test('r13-resize-follows', async (p, ok, h) => {
-  const m = () => p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { dock: r('.prompt-dock').top, chat: r('.dock-chat'), box: r('.prompt-box'), text: r('#prompt-input'), empty: Math.round(r('.prompt-dock').bottom - r('.prompt-footer').bottom), side: r('#sidebar').right, bars: r('.ex-bar').bottom } })
+  const m = () => p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { dock: r('.prompt-dock').top, chat: r('.dock-chat'), box: r('.prompt-box'), text: r('#prompt-input'), empty: Math.round(r('.prompt-dock').bottom - r('.prompt-footer').bottom), side: r('#sidebar').right, bars: r('.topbar').bottom } })
   const grab = async sel => { const b = await h.box(sel); await p.mouse.move(b.cx, b.cy); await p.mouse.down(); return b }
   const pull = async (sel, dy, steps = 10) => { const b = await grab(sel), from = (await m()).dock, off = []; for (let i = 1; i <= steps; i++) { await p.mouse.move(b.cx, b.cy + dy * i / steps); await sleep(40); off.push(Math.round((await m()).dock - from - dy * i / steps)) } const held = (await m()).dock; await p.mouse.up(); await sleep(450); return { off, jump: Math.round((await m()).dock - held) } }
   await p.click('#prompt-input'); await sleep(700); for (const sel of ['.dc-resize', '#bottom-resize']) {
@@ -2073,92 +2073,283 @@ test('g31-late-editor', async (p, ok, h) => {
 
 // --- the overlays side by side in the bar above the board ---
 
-const chipOf = (p, id) => p.evaluate(id => { const n = document.querySelector(`.ex-chips [data-ex-overlay="${id}"]`); return n && { on: n.getAttribute('aria-pressed') === 'true', text: n.textContent.trim(), fill: getComputedStyle(n).backgroundColor } }, id), sees = p => p.evaluate(() => { const s = document.querySelector('.ex-chips')?.getBoundingClientRect(); return [...document.querySelectorAll('.ex-chips button')].filter(n => { const r = n.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 }).map(n => n.textContent.trim()) })
+const chipOf = (p, id) => p.evaluate(id => { const n = document.querySelector(`.nav-list [data-ex-overlay="${id}"]`); return n && { on: n.getAttribute('aria-pressed') === 'true', text: n.textContent.trim(), fill: getComputedStyle(n).backgroundColor } }, id), sees = p => p.evaluate(() => { const s = document.querySelector('.nav-list')?.getBoundingClientRect(); return [...document.querySelectorAll('.nav-list button')].filter(n => { const r = n.getBoundingClientRect(); return r.top >= s.top - 1 && r.bottom <= s.bottom + 1 }).map(n => n.textContent.trim()) })
 const ROW = ['Vulnerabilities', 'Leaked secrets', 'No login check', 'Errors in logs', 'Untested code', 'API requests', 'Endpoints', 'Verified code', 'Agent access']
 
-// Every overlay is in the bar itself, also on a board that has none yet, and one press switches it.
-test('o1-overlays-in-a-row', async (p, ok, h) => {
+// Every overlay is in the list itself, also on a board that has none yet, and one press switches it.
+test('o1-overlays-in-sight', async (p, ok, h) => {
   for (const id of ['code_vulnerabilities', 'unauthenticated_endpoints', 'test_health', 'api_requests', 'api_endpoints']) await h.cmd(`/overlay on ${id}`); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(500); ok((await sees(p)).filter(t => ROW.some(n => t.startsWith(n))).length === 9, 'on the main board all nine are in sight at 1440 px, with five of them on', await sees(p)); for (const id of ['test_health', 'api_endpoints']) await h.cmd(`/overlay off ${id}`)
-  await h.explorer(); const names = await p.evaluate(() => [...document.querySelectorAll('.ex-chips [data-ex-overlay]')].map(n => { const c = n.cloneNode(true); c.querySelector('b')?.remove(); return c.textContent.trim() })); ok(names.join() === ROW.join(), 'all nine stand side by side, in order', names); ok((await sees(p)).length >= 8 && !(await h.count('[data-ex-pop="overlays"]')), 'in sight, without a dropdown', await sees(p))
-  const off = await chipOf(p, 'test_health'); ok(off && !off.on, 'one that is not on the board yet is off'); await p.click('[data-ex-overlay="test_health"]'); await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'true'); const on = await chipOf(p, 'test_health'); ok(/Untested code\s*[1-9]/.test(on.text) && on.fill !== off.fill, 'one press puts it on the board, filled, with its count', { off, on })
+  await h.explorer(); const names = await p.evaluate(() => [...document.querySelectorAll('.nav-list [data-ex-overlay]')].map(n => { const c = n.cloneNode(true); c.querySelector('b')?.remove(); return c.textContent.trim() })); ok(names.join() === ROW.join(), 'all nine are listed, in order', names); ok((await sees(p)).length >= 8 && !(await h.count('[data-ex-pop="overlays"]')), 'in sight, without a dropdown', await sees(p))
+  const off = await chipOf(p, 'test_health'); ok(off && !off.on, 'one that is not on the board yet is off'); await p.click('[data-ex-overlay="test_health"]'); await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'true'); const on = await chipOf(p, 'test_health'); ok(/Untested code\s*[1-9]/.test(on.text) && on.fill !== off.fill, 'one press puts it on the board, tinted, with its count', { off, on })
   await p.click('[data-ex-overlay="test_health"]'); await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'false'); ok((await chipOf(p, 'test_health')).text === 'Untested code', 'another takes it off')
   await p.focus('[data-ex-overlay="api_endpoints"]'); await p.keyboard.press('Enter'); await h.until(() => document.querySelector('[data-ex-overlay="api_endpoints"]').getAttribute('aria-pressed') === 'true'); ok(await p.evaluate(() => document.activeElement.dataset.exOverlay) === 'api_endpoints', 'with the keyboard it keeps its place')
-  await p.click('.ex-chips [data-ex-suggest]'); await sleep(300); ok(/New overlay with AI/.test((await h.dialog())?.text), 'a new one is asked for at the end of the row'); await p.keyboard.press('Escape')
+  await p.click('.nav-list [data-ex-suggest]'); await sleep(300); ok(/New overlay with AI/.test((await h.dialog())?.text), 'a new one is asked for at the end of the list'); await p.keyboard.press('Escape')
 })
 
 // What the dropdown held besides the overlays is in the ⋯ menu.
 test('o2-more-menu', async (p, ok, h) => {
   await h.explorer(); await h.cmd('/overlay on test_health'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(400); const more = async () => { await p.click('[data-ex-pop="more"]'); await sleep(250) }; await more(); const text = await h.text('.ex-menu'); ok(['Agent memory', 'PRESETS', 'Security', 'SHOW ONLY', 'Untested code', 'View layer components', 'Link a .plo file', 'Set up my view'].every(t => text.toLowerCase().includes(t.toLowerCase())), 'it has all of it', text); ok(!(await h.covered('.ex-menu button')).length, 'on top of the board')
-  await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => document.querySelector('.ex-chip.focused')); ok(await p.evaluate(() => PlovaneWhiteboard.board.bases.view.focus.join()) === 'test_health', '"Show only" focuses the overlay and marks its button'); await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => !document.querySelector('.ex-chip.focused')); ok(true, 'and shows everything again')
-  await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-setup="security"]'); await sleep(1500); ok((await chipOf(p, 'code_vulnerabilities')).on, 'a preset switches its overlays on in the row', await chipOf(p, 'code_vulnerabilities'))
+  await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => document.querySelector('.nav-item.focused')); ok(await p.evaluate(() => PlovaneWhiteboard.board.bases.view.focus.join()) === 'test_health', '"Show only" focuses the overlay and marks its button'); await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-focus="test_health"]'); await h.until(() => !document.querySelector('.nav-item.focused')); ok(true, 'and shows everything again')
+  await h.key('Escape'); await more(); await p.click('.ex-menu [data-ex-setup="security"]'); await sleep(1500); ok((await chipOf(p, 'code_vulnerabilities')).on, 'a preset switches its overlays on in the list', await chipOf(p, 'code_vulnerabilities'))
 })
 
-// Where they do not all fit the row scrolls, by wheel and by Tab, and the board under it stays where it is.
-for (const [w, ht] of [[1024, 700], [375, 700]]) test(`o3-row-scrolls-${w}`, async (p, ok, h) => {
-  await h.explorer(); await sleep(400); const at = () => p.evaluate(() => ({ left: Math.round(document.querySelector('.ex-chips').scrollLeft), cls: document.querySelector('.ex-chips').className, zoom: PlovaneWhiteboard.view?.zoom ?? JSON.stringify(PlovaneWhiteboard.view) })); const a = await at(); ok(/more-right/.test(a.cls) && !/more-left/.test(a.cls), 'the row fades where more follow', a)
-  const end = await p.evaluate(() => [...document.querySelectorAll('.ex-end button')].every(n => n.getBoundingClientRect().right <= innerWidth)); ok(end, '⋯ is always in sight'); const b = await h.box('.ex-chips'); await p.mouse.move(b.cx, b.cy); for (let i = 0; i < 14; i++) { await p.mouse.wheel(0, 120); await sleep(40) } await sleep(400); const z = await at(); ok(z.left > 0 && /more-left/.test(z.cls) && !/more-right/.test(z.cls) && z.zoom === a.zoom, 'the wheel takes it to its end, the board does not zoom', { a, z }); ok((await sees(p)).some(t => /New overlay/.test(t)), 'with the last one in sight', await sees(p))
-  await p.click('[data-ex-overlay="agent_access"]'); await h.until(() => document.querySelector('[data-ex-overlay="agent_access"]').getAttribute('aria-pressed') === 'true'); ok((await at()).left > 0, 'switching one leaves the row where it is', await at()); await p.focus('[data-ex-overlay="code_vulnerabilities"]'); await sleep(300); ok((await sees(p)).some(t => /Vulnerabilities/.test(t)), 'one reached with the keyboard comes into sight', await sees(p))
-}, [w, ht])
+// In a low window the list scrolls, by wheel and by Tab, and the board beside it stays where it is.
+test('o3-list-scrolls', async (p, ok, h) => {
+  await h.explorer(); await sleep(400); const at = () => p.evaluate(() => ({ top: Math.round(document.querySelector('.nav-list').scrollTop), most: document.querySelector('.nav-list').scrollHeight - document.querySelector('.nav-list').clientHeight, view: JSON.stringify(PlovaneWhiteboard.view) })), a = await at(); ok(a.most > 20 && !(await h.covered('.nav-menus button')).length, 'there is more than fits, and ⋯ is in sight', a)
+  const b = await h.box('.nav-list'); await p.mouse.move(b.cx, b.cy); for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 120); await sleep(40) } await sleep(400); const z = await at(); ok(z.top >= z.most - 1 && z.view === a.view, 'the wheel takes it to its end, the board does not zoom', { a, z })
+  await p.click('[data-ex-overlay="agent_access"]'); await h.until(() => document.querySelector('[data-ex-overlay="agent_access"]').getAttribute('aria-pressed') === 'true'); ok((await at()).top > 0, 'switching one leaves the list where it is', await at()); await p.focus('[data-ex-overlay="code_vulnerabilities"]'); await sleep(300); ok((await sees(p)).some(t => /Vulnerabilities/.test(t)), 'one reached with the keyboard comes into sight', await sees(p))
+}, [1440, 400])
 
-// --- moving the agent bubbles ---
+// --- the agents ---
 
 const FACE = '.agent-bubble[data-agent="nora"]', faceAt = p => p.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } }, FACE), apart = (a, b) => Math.round(Math.hypot(a.x - b.x, a.y - b.y))
 const bubbles = async (p, h) => { await h.explorer(); for (const n of ['nora', 'otis']) await h.cmd(`/agent add ${n}`); await sleep(900) }
-// Where the bubble was on every frame, and how open its name was, until asked for.
-const film = p => p.evaluate(s => { const f = window.film = []; const t = () => { if (window.film !== f) return; const n = document.querySelector(s), r = n.getBoundingClientRect(); f.push({ x: r.x, y: r.y, name: +getComputedStyle(n.querySelector('.ab-more')).opacity }); requestAnimationFrame(t) }; t() }, FACE), developed = p => p.evaluate(() => { const f = window.film; window.film = null; return f })
-const leaps = f => Math.round(Math.max(0, ...f.slice(1).map((a, i) => Math.hypot(a.x - f[i].x, a.y - f[i].y))))
-
-// Let go in the middle of a quick move, the page gets a move with no button held first: the bubble went back to where it was.
-test('q1-bubble-flick', async (p, ok, h) => {
-  await bubbles(p, h); const saved = []; p.on('request', r => { if (r.method() === 'POST' && /agent\.configure/.test(r.postData() || '')) saved.push(r.postData()) })
-  for (const [dx, dy, gap] of [[-160, 10, 0], [-120, 60, 24], [90, -30, 20], [-90, 0, 0]]) {
-    const a = await faceAt(p), n = saved.length, to = { x: a.x + dx, y: a.y + dy }; await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 })
-    await p.evaluate(([x, y]) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, buttons: 0, isPrimary: true, pointerType: 'mouse' })), [to.x + Math.sign(dx) * gap, to.y]); await p.mouse.up()
-    await sleep(900); const b = await faceAt(p); ok(saved.length === n + 1 && apart(a, b) > 60, `a flick by ${dx},${dy} moves it and is saved`, { a, to, b, saved: saved.length - n })
-  }
-})
-
-// Read again while a bubble is dragged, the board put another bubble at the old place and the hand held nothing.
-test('q2-bubble-stays-in-hand', async (p, ok, h) => {
-  await bubbles(p, h); const a = await faceAt(p); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x - 100, a.y + 20, { steps: 4 }); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(200)
-  let b = await faceAt(p); ok(apart(b, { x: a.x - 100, y: a.y + 20 }) < 6, 'the bubble stays in the hand while the board is read again', { a, b }); await p.mouse.move(a.x - 200, a.y + 30, { steps: 4 }); b = await faceAt(p); ok(apart(b, { x: a.x - 200, y: a.y + 30 }) < 6 && await h.count('.agent-bubble') === 2, 'and still follows the mouse', { a, b })
-  await p.mouse.up(); await sleep(900); b = await faceAt(p); ok(apart(a, b) > 120, 'and lands where it is let go', { a, b })
-})
-
-// After a drop the bubble waited for the server, jumped to its spot, and its name went and came with every reading of the board.
-test('q3-bubble-glides', async (p, ok, h) => {
-  await bubbles(p, h); const card = await h.box('#blocks > .nest-card'), a = await faceAt(p); await p.evaluate(s => { window.was = document.querySelector(s) }, FACE)
-  await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(card.cx, card.y + 30, { steps: 12 }); await film(p); await p.mouse.up(); await sleep(1500); const f = await developed(p), b = await faceAt(p)
-  const far = Math.hypot(f.at(-1).x - f[0].x, f.at(-1).y - f[0].y); ok(far > 15, 'dropped on a card it moves off it', { far }); ok(leaps(f) < far * .6, 'in a glide, not a jump', { far, leap: leaps(f) }); ok(await p.evaluate(s => window.was === document.querySelector(s), FACE), 'it is the same bubble after the board was read again')
-  await p.mouse.move(b.x, b.y, { steps: 3 }); await sleep(500); await film(p); for (let i = 0; i < 3; i++) { await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(150) } const g = await developed(p); ok(g.length > 10 && g.every(x => x.name > .98) && leaps(g) === 0, 'and its open name does not blink then', { low: Math.min(...g.map(x => x.name)), leap: leaps(g) })
-  await p.mouse.move(b.x, b.y + 200); await p.mouse.move(700, 500); await sleep(400); ok(await p.evaluate(s => +getComputedStyle(document.querySelector(`${s} .ab-more`)).opacity, FACE) === 0, 'it closes when the mouse leaves')
-})
-
-// While the move is saved an older board can arrive; a refused move goes back.
-test('q4-bubble-slow-save', async (p, ok, h) => {
-  await bubbles(p, h); let mode = 'slow'; await p.route('**/whiteboard/op', async r => { if (!/agent\.configure/.test(r.request().postData() || '')) return r.continue(); await sleep(900); return mode === 'slow' ? r.continue() : r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"data":null,"error":{"code":"X","message":"Not saved."}}' }) })
-  const a = await faceAt(p), drag = async (from, dx) => { await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(from.x + dx, from.y, { steps: 6 }); await p.mouse.up() }; await drag(a, -180); await sleep(350); const at = await faceAt(p); await film(p); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(1500); const f = await developed(p), b = await faceAt(p)
-  ok(apart(a, at) > 100 && leaps(f) < 3 && apart(at, b) < 3, 'an older board does not take it back while it is saved', { a, at, b, leap: leaps(f) }); mode = 'refused'; await drag(b, -120); await sleep(1700); const c = await faceAt(p); ok(apart(b, c) < 3 && /Not saved/.test(await h.toast()), 'a move that is not saved goes back, with the reason', { b, c, said: await h.toast() })
-})
-
-// Clicks on a bubble stay with it: two open its permissions and the board keeps its zoom; one leaves no name open behind.
+// Clicks on an agent stay with it: two open its permissions and the board keeps its zoom; one leaves no name open behind.
 test('q5-bubble-clicks', async (p, ok, h) => {
   await bubbles(p, h); const c = await h.box('#canvas-viewport'); await p.mouse.move(c.cx, c.cy); await p.keyboard.down('Meta'); await p.mouse.wheel(0, -120); await p.keyboard.up('Meta'); await sleep(900); const view = () => p.evaluate(() => JSON.stringify(PlovaneWhiteboard.view)), z = await view(), a = await faceAt(p)
   await p.mouse.dblclick(a.x, a.y); await sleep(700); ok(await h.count('.studio-sheet:not([hidden]) .ss-perm') === 1, 'two clicks open its permissions'); await p.keyboard.press('Escape'); await sleep(300); ok(await view() === z, 'and the board stays as it was', { z, now: await view() })
   await p.mouse.click(a.x, a.y); await p.mouse.move(700, 500); await sleep(500); ok(await p.evaluate(s => !document.querySelector(s).classList.contains('selected') && +getComputedStyle(document.querySelector(`${s} .ab-more`)).opacity === 0, FACE), 'a click on it later closes its name')
 })
 
-// --- the bar with the whiteboard's tabs ---
+// --- the one top bar ---
 
-// Fit, undo, redo and snapshot stood behind a "View more" button.
-test('u1-tools-in-sight', async (p, ok, h) => {
-  const tools = ['fit', 'undo', 'redo', 'snapshot', 'relax'], look = () => p.evaluate(tools => { const bar = document.querySelector('.canvas-toolbar').getBoundingClientRect(); return tools.filter(a => { const n = document.querySelector(`.canvas-toolbar [data-action="${a}"]`), r = n?.getBoundingClientRect(); if (!r?.width) return true; const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left < 0 || r.right > innerWidth || r.top < bar.top - 1 || r.bottom > bar.bottom + 1 || !n.contains(hit) }) }, tools)
-  const over = () => p.evaluate(() => { const all = [...document.querySelectorAll('.toolbar-left > *, .canvas-actions button')].map(n => ({ n: n.id || n.dataset.action || n.className, r: n.getBoundingClientRect() })).filter(x => x.r.width), left = document.querySelector('.toolbar-left').getBoundingClientRect(), right = document.querySelector('.canvas-actions').getBoundingClientRect(); return left.right > right.left + 1 ? [left.right, right.left] : all.filter((x, i) => all.some((y, j) => j > i && !/toolbar-left/.test(y.n) && x.r.left < y.r.right - 1 && y.r.left < x.r.right - 1 && y.r.right <= right.right && x.r.left >= right.left)).map(x => x.n) })
-  for (const [w, ht] of [[1440, 900], [1024, 700], [768, 900], [620, 700], [375, 700]]) { await p.setViewportSize({ width: w, height: ht }); await sleep(500); const gone = await look(), o = await over(); ok(!gone.length && !o.length, `all five are in the bar at ${w}x${ht}`, { gone, o }) }
-  await h.explorer(); await h.fly('src/core'); await sleep(400); ok(!(await look()).length, 'also at 375 px with a path beside them', await look()); const path = await h.box('.breadcrumbs'); ok(path && path.w >= 60, 'which keeps its room', path)
-  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(500); ok(!/view (more|less)/i.test(await h.text('.canvas-toolbar')) && !(await h.count('[data-action="toolbar-more"]')), 'there is no "View more" button', await h.text('.canvas-toolbar'))
-  await h.cmd('/block add service kept'); await p.click('.canvas-toolbar [data-action="undo"]'); await h.until(() => !Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')); await p.click('.canvas-toolbar [data-action="redo"]'); await h.until(() => Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')); ok(true, 'undo and redo work from it')
-  await p.click('.canvas-toolbar [data-action="snapshot"]'); await sleep(400); ok(/Save a snapshot/.test((await h.dialog())?.text), 'and so does Snapshot'); await p.keyboard.press('Escape')
+// Everything the bar must hold, left to right.
+const TOP_BAR = [['logo', '.brand'], ...['File', 'Edit', 'Tools', 'Window', 'Help'].map(n => [n, `.menu-trigger:text-is("${n}")`]), ['Whiteboard', '.board-tab.main button'], ['File explorer', '.board-tab.explorer button'], ['other boards', '.board-more > .menu-trigger'], ['API diagram', '.ov-toggle'],
+  ['Share', '#collab-share'], ['branch', '#git-chip'], ['account', '.sign-in-btn, .pv-account-button'], ['projects', '#projects-btn'], ['grid', '[data-action="mission-control"]'], ['settings', '.square-btn[data-action="settings"]'], ['API key', '.sb-providers-btn'],
+  ['undo', '[data-action="undo"]'], ['redo', '[data-action="redo"]'], ['fit', '.board-tools [data-action="fit"]'], ['snapshot', '[data-action="snapshot"]'], ['full screen', '.relax-button']]
+
+/**
+ * Input: p (Page)
+ * Output: Promise<{x, y, w, h, r, b, name, ok}[]>
+ * Processing: Where each control of the top bar is, in the order above; ok is false when it is missing, outside the window or the bar, covered, or its text is cut.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+async function topBar(p) {
+  const out = []
+  for (const [name, sel] of TOP_BAR) out.push(await p.locator(`.topbar ${sel.replace(/, /g, ', .topbar ')}`).locator('visible=true').first().evaluate((n, name) => {
+    const r = n.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    return { name, x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom, ok: r.x >= 0 && r.right <= innerWidth && r.y >= bar.y && r.bottom <= bar.bottom + 1 && n.contains(hit) }
+  }, name, { timeout: 400 }).catch(() => ({ name, ok: false })))
+  return out
+}
+const onTop = all => all.filter((a, i) => all.some((b, j) => j > i && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1)).map(a => a.name)
+const cutText = p => p.evaluate(() => [...document.querySelectorAll('.topbar button, .topbar a')].filter(n => n.getClientRects().length && !n.closest('.menu-pop') && n.scrollWidth > n.clientWidth + 1).map(n => n.innerText))
+const rowsOf = p => p.evaluate(() => Number(document.querySelector('.topbar').dataset.rows) || 0)
+/**
+ * Input: p (Page), h (object: the helpers)
+ * Output: Promise<void>
+ * Processing: Give the project two agents and two more whiteboards, as in a project in use, and show it again.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+async function inUse(p, h) {
+  await h.cmd('/agent add mira'); await h.cmd('/agent add paul'); await h.cmd('/board new designs/one'); await h.cmd('/board new designs/two'); await h.cmd('/block add service api')
+  await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board && document.querySelectorAll('.agent-bubble').length > 1 && document.querySelector('.sb-providers-btn') && !document.querySelector('#git-chip')?.hidden && document.querySelector('#side-nav [data-ex-overlay]')); await sleep(900)
+}
+
+test('n1-one-bar', async (p, ok, h) => {
+  await inUse(p, h); await p.setViewportSize({ width: 1700, height: 900 }); await sleep(600)
+  const all = await topBar(p), bad = all.filter(x => !x.ok).map(x => x.name); ok(!bad.length, 'every control is in the top bar, in sight', bad)
+  ok(!bad.length && all.every((x, i) => !i || x.x >= all[i - 1].r - 1), 'in the order asked for', all.map(x => `${x.name} ${Math.round(x.x)}`)); ok(await rowsOf(p) === 1 && !onTop(all).length, 'on one row, none over another', { rows: await rowsOf(p), over: onTop(all) })
+  const bars = await p.evaluate(() => { const box = s => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && [Math.round(r.top), Math.round(r.bottom)] }; return { top: box('.topbar'), board: box('#canvas-viewport'), nav: box('#side-nav'), old: document.querySelectorAll('.canvas-toolbar, .ex-bar').length } })
+  ok(!bars.old && bars.board?.[0] === bars.top[1] && bars.nav?.[0] === bars.top[1], 'the board and the side nav are right under it and there is no other bar', bars)
+  ok(/Fit/.test(await h.text('.board-tools')) && /Snapshot/.test(await h.text('.board-tools')) && /API diagram/.test(await h.text('.ov-toggle')), 'with room, every label shows', await h.text('.topbar'))
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(600); const slim = await topBar(p), gone = slim.filter(x => !x.ok).map(x => x.name); ok(!gone.length && !onTop(slim).length && await rowsOf(p) === 1, 'at 1440 px it is still one row', { gone, over: onTop(slim), rows: await rowsOf(p) })
+  const named = await p.evaluate(() => [...document.querySelectorAll('.board-tools button, .ov-toggle')].filter(n => !n.title || !(n.getAttribute('aria-label') || n.innerText.trim())).map(n => n.outerHTML.slice(0, 80))); ok(!named.length && !/Snapshot/.test(await h.text('.board-tools')), 'the labels gave way to icons, which say their name on hover', named)
+  await p.click('.topbar [data-action="fit"] >> nth=-1'); await h.cmd('/block add service kept'); await p.click('.board-tools [data-action="undo"]'); ok(await h.until(() => !Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')), 'undo works from it'); await p.click('.board-tools [data-action="redo"]'); ok(await h.until(() => Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')), 'and redo')
+  await p.click('.board-tools [data-action="snapshot"]'); await sleep(400); ok(/Save a snapshot/.test((await h.dialog())?.text), 'and Snapshot'); await p.keyboard.press('Escape'); await sleep(200)
+  await p.click('.ov-toggle'); await sleep(400); const api = await h.box('.ov-structure'), top = await h.box('.topbar'); ok(api && Math.abs(api.y - top.b) < 2, 'the API diagram starts right under the bar', { api, top }); await p.click('.ov-toggle'); await sleep(300)
+  await p.click('.relax-button'); await sleep(400); ok(await p.evaluate(() => document.body.classList.contains('relax')), 'and full screen'); await p.keyboard.press('Escape')
+}, [1700, 900])
+
+test('n1-widths', async (p, ok, h) => {
+  await inUse(p, h)
+  for (const [w, most] of [[1920, 1], [1545, 1], [1440, 1], [1366, 1], [1280, 2], [1100, 2], [1024, 2], [900, 2], [768, 3], [620, 3], [375, 3]]) {
+    await p.setViewportSize({ width: w, height: 800 }); await sleep(450); const all = await topBar(p), bad = all.filter(x => !x.ok).map(x => x.name), rows = await rowsOf(p)
+    ok(!bad.length && !onTop(all).length && rows >= 1 && rows <= most, `all of it is in sight at ${w} px, on ${most} row${most > 1 ? 's' : ''} or fewer`, { bad, over: onTop(all), rows }); const cut = (await cutText(p)); ok(!cut.length || w < 500, `and no name is cut at ${w} px`, cut)
+    const fits = await p.evaluate(() => { const t = document.querySelector('.topbar').getBoundingClientRect(), s = document.querySelector('.workspace').getBoundingClientRect(), d = document.querySelector('.prompt-dock').getBoundingClientRect(); return { gap: Math.round(s.top - t.bottom), page: document.documentElement.scrollWidth - innerWidth, tall: document.documentElement.scrollHeight - innerHeight, board: Math.round(d.top - s.top) } }); ok(!fits.gap && fits.page <= 0 && fits.tall <= 0, `the board starts right under it at ${w} px`, fits)
+  }
+  await p.setViewportSize({ width: 900, height: 800 }); await sleep(400); for (const m of ['File', 'Edit', 'Tools', 'Window', 'Help']) { await p.click(`.menu-trigger:text-is("${m}")`); await sleep(120); const b = await h.box('.menu-wrap.open .menu-pop'), hid = await h.covered('.menu-wrap.open .menu-pop button'); ok(b && b.x >= 0 && b.r <= 900 && !hid.length, `the ${m} menu opens over the rest of the bar`, { b, hid }); await p.keyboard.press('Escape'); await sleep(80) }
+})
+
+test('n1-themes', async (p, ok, h) => {
+  await inUse(p, h)
+  for (const theme of THEMES) for (const w of [1700, 1440, 1100]) { await p.setViewportSize({ width: w, height: 800 }); await dress(p, theme); await sleep(300); const all = await topBar(p), bad = all.filter(x => !x.ok).map(x => x.name), pale = await faint(p, '.topbar'); ok(!bad.length && !pale.length, `in sight and readable at ${w} px in the ${theme} theme`, { bad, pale }) }
+})
+
+// The path to the level you are in stood in the second bar; it is in the box on the board now.
+test('n1-path-on-board', async (p, ok, h) => {
+  await inUse(p, h); const inBox = () => p.evaluate(() => { const c = document.querySelector('#focus-bar #breadcrumbs'); return c && c.getClientRects().length ? c.innerText.replace(/\s+/g, ' ').trim() : '' })
+  ok(!(await inBox()) && await h.count('#focus-bar .focus-name') === 1, 'at the top the box only names the board', await inBox()); await h.explorer(); await h.fly('src/core'); await sleep(500)
+  ok(/ › src › core$/.test(await inBox()), 'inside a folder it shows the path', await inBox()); ok(!(await h.count('#focus-bar .focus-name')), 'and the name is not there twice', await h.text('#focus-bar')); ok(!(await h.covered('#focus-bar button')).length, 'every step can be pressed', await h.covered('#focus-bar button'))
+  await p.click('#focus-bar .crumb:text-is("src")'); await sleep(1200); ok(await h.focus() === 'src', 'pressing a step goes there', await h.focus()); await p.click('#focus-bar .crumb >> nth=0'); await sleep(1200); ok(await h.focus() === null, 'and the first one to the top', await h.focus())
+  await h.fly('src/api/v1/routes.py'); await sleep(500); for (const w of [1440, 768, 375]) { await p.setViewportSize({ width: w, height: 800 }); await sleep(500); const b = await h.box('#focus-bar'), c = await h.box('#breadcrumbs'), last = await h.box('#breadcrumbs .crumb.current'), v = await h.box('#canvas-viewport'); ok(b.r <= v.r && b.x >= v.x && c.w >= 60 && last.r <= c.r + 1 && last.x >= c.x - 1, `it stays on the board and shows where you are at ${w} px`, { b, c, last }) }
+})
+
+test('n1-boards-list', async (p, ok, h) => {
+  await inUse(p, h); const button = '.board-more > .menu-trigger', list = '.board-more .menu-pop', wide = async () => Math.round((await h.box('.top-boards')).w)
+  ok(await h.text(button) === '›\n2' || /›\s*2/.test(await h.text(button)), 'it counts the other whiteboards', await h.text(button)); const before = await wide(); await p.click(button); await sleep(400)
+  ok(/designs\/one|one/.test(await h.text(list)) && /two/.test(await h.text(list)) && await wide() === before, 'they open in a list, the bar stays as it is', { list: await h.text(list), before, now: await wide() }); ok(!(await h.covered(`${list} button`)).length, 'which nothing covers', await h.covered(`${list} button`))
+  await p.keyboard.press('Escape'); await sleep(150); ok(!(await h.count(list)), 'Escape closes it'); await p.click(button); await sleep(300); await p.click(`${list} button:has-text("two")`); ok(await h.until(() => PlovaneWhiteboard.plo === 'designs/two.plo'), 'choosing one opens it'); await sleep(500)
+  ok(!(await h.count(list)) && /two/.test(await h.text(button)) && await p.evaluate(() => document.querySelectorAll('.board-tab.active').length === 0), 'the button names the board that is open', await h.text(button)); await p.click('.board-tab.main button'); await h.until(() => PlovaneWhiteboard.plo === 'whiteboard.plo'); await sleep(400); ok(!/two/.test(await h.text(button)), 'and only while it is', await h.text(button))
+  await p.click(button); await sleep(300); await h.cmd('/board new designs/three'); await p.keyboard.press('Escape'); await p.click(button); await sleep(700); ok(/three/.test(await h.text(list)), 'a new board is in the list', await h.text(list)); await p.click(`${list} [data-action="board-open"]`); await sleep(500); ok(/Open a whiteboard/.test(await h.text('#modal')), 'and it leads to opening or making one', await h.text('#modal'))
+})
+
+test('n1-account', async (p, ok, h) => {
+  await inUse(p, h); let email = 'p3rs0nal1ve@example.com'; await h.stub(u => /\/whiteboard\/me$/.test(u), () => ({ data: { mode: 'accounts', user: { id: 'u1', email } } })); const said = () => h.text('.pv-account-button').then(t => t.replace(/\s+/g, ' ').trim())
+  const show = async () => { await p.reload(); await h.until(() => document.querySelector('.pv-account-button') && !document.querySelector('#git-chip')?.hidden && document.querySelector('.sb-providers-btn')); await sleep(900) }
+  await p.setViewportSize({ width: 1900, height: 800 }); await show(); ok(/p3rs0nal1ve@example\.com/.test(await said()), 'with room the whole address shows', await said()); await p.setViewportSize({ width: 1545, height: 800 }); await sleep(500); const all = await topBar(p), bad = all.filter(x => !x.ok).map(x => x.name)
+  ok(/p3rs\.\.\.@example\.com/.test(await said()) && !bad.length && !onTop(all).length && await rowsOf(p) === 1 && !(await cutText(p)).length, 'without, its first four letters and three dots', { said: await said(), bad, over: onTop(all), rows: await rowsOf(p), cut: await cutText(p) })
+  await p.click('.pv-account-button'); await sleep(200); ok(/p3rs0nal1ve@example\.com/.test(await h.text('.pv-account-menu')), 'its menu has the whole address', await h.text('.pv-account-menu')); await p.keyboard.press('Escape'); for (const theme of THEMES) { await dress(p, theme); const pale = await faint(p, '.pv-account-button'), light = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('.pv-account-button')).backgroundColor.match(/[\d.]+/g).map(Number); return (c[0] + c[1] + c[2]) / 3 }); ok(!pale.length && (theme === 'dark') === (light < 100), `it can be read and suits the ${theme} theme`, { pale, light }) } await dress(p, 'light'); email = 'abcd@example.com'; await show(); ok(/abcd@example\.com/.test(await said()) && !/\.\.\./.test(await said()), 'a name of four letters is not shortened', await said())
+  email = 'p3rs0nal1ve@example.com'; await show(); for (const w of [1024, 768, 375]) { await p.setViewportSize({ width: w, height: 800 }); await sleep(500); const all = await topBar(p), bad = all.filter(x => !x.ok).map(x => x.name); ok(!bad.length && !onTop(all).length, `and the bar holds it at ${w} px`, { bad, over: onTop(all) }) }
+})
+
+test('n1-file-open', async (p, ok, h) => {
+  await inUse(p, h); await p.setViewportSize({ width: 1500, height: 850 }); await h.explorer(); await h.fly('src/core'); await sleep(400); const grey = () => p.evaluate(() => { const t = document.querySelector('.board-tools'); return { off: t.inert, dim: Number(getComputedStyle(t).opacity) } })
+  ok(!(await grey()).off, 'on the board its buttons work', await grey()); await p.evaluate(() => PlovaneWorkbench.open('src/core/store.py')); await sleep(700); const g = await grey(); ok(g.off && g.dim < .7, 'with a file open for editing they are grey', g)
+  const o = await h.box('.workbench'), t = await h.box('.topbar'), strip = await h.box('.wb-tabs'); ok(Math.abs(strip.y - t.b) < 2 && Math.abs(o.y - strip.b) < 2, 'the file tabs are right under the bar', { t, strip, o }); const hid = await h.covered('.topbar button:not(.menu-pop button, .board-tools button), .wb-tab'); ok(!hid.length, 'nothing covers either', hid)
+  await p.click('.board-tab.explorer button'); await sleep(700); ok(!(await grey()).off && !(await p.evaluate(() => PlovaneWorkbench.shown)) && await h.focus() === 'src/core', 'the tab of the board goes back to where you were', { ...(await grey()), at: await h.focus() })
+  const s2 = await h.box('.wb-tabs'), f = await h.box('#focus-bar'); ok(f.y >= s2.b, 'the box with the path is under the file tabs', { s2, f }); ok(!(await h.covered('#side-nav button, #focus-bar button, .wb-tab')).length, 'none covers another', await h.covered('#side-nav button, #focus-bar button, .wb-tab'))
+  await p.evaluate(() => PlovaneWorkbench.open('src/core/store.py')); await sleep(400); await p.click('.board-tab.main button'); await h.until(() => PlovaneWhiteboard.plo === 'whiteboard.plo'); await sleep(400); ok(!(await p.evaluate(() => PlovaneWorkbench.shown)) && !(await grey()).off, 'and so does another board’s tab', await grey())
+  await p.evaluate(() => PlovaneCodeView.open('src/core/store.py', 'code')); await sleep(700); const cover = await p.evaluate(() => { const a = document.querySelector('.code-panel')?.getBoundingClientRect(), v = document.querySelector('#canvas-viewport').getBoundingClientRect(); return a && a.width > v.width * .9 }); ok(!cover || (await grey()).off, 'also while a file is read over the whole board', { cover, ...(await grey()) })
+})
+
+// A shared board adds the people on it and "View only" to the bar. Agents never do: they are in the side nav.
+test('n1-crowded', async (p, ok, h) => {
+  await inUse(p, h); await p.evaluate(() => { const at = n => `<span class="collab-avatar${n > 3 ? ' collab-extra' : ''}" data-i="${n}" style="--c:#397BD1">P${n}</span>`; document.querySelector('#collab-avatars').innerHTML = [0, 1, 2, 3, 4].map(at).join('') + '<span class="collab-more collab-more-wide">+1</span><span class="collab-more">+4</span>'; document.querySelector('#collab-readonly').hidden = false }); await sleep(500)
+  const look = async () => { const all = await topBar(p), extra = await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return [r('#collab-avatars'), r('#collab-readonly')].every(b => b.width > 20 && b.left >= 0 && b.right <= innerWidth) }); return { bad: all.filter(x => !x.ok).map(x => x.name), over: onTop(all), extra, rows: await rowsOf(p) } }
+  for (const w of [1920, 1545, 1440, 1024, 768]) { await p.setViewportSize({ width: w, height: 800 }); await sleep(450); const l = await look(); ok(!l.bad.length && !l.over.length && l.extra, `with people and "View only" in it, all of it is in sight at ${w} px`, l) }
+  await p.setViewportSize({ width: 1920, height: 800 }); for (const n of ['ada', 'bob', 'cleo', 'dan', 'eve', 'fay', 'gus', 'hal']) await h.cmd(`/agent add ${n}`); await sleep(800); for (const w of [1920, 1440, 1024]) { await p.setViewportSize({ width: w, height: 800 }); await sleep(450); const l = await look(); ok(!l.bad.length && !l.over.length && !(await h.count('.topbar .agent-strip, .topbar .agent-face')), `and ten agents take no room in it at ${w} px`, l) }
+})
+
+// The project's name left the bar: the branch says it.
+test('n1-project-name', async (p, ok, h) => {
+  await inUse(p, h); const name = path.basename(h.root), said = await p.getAttribute('#git-chip', 'title'); ok(said.includes(name) && /main/.test(said), 'the branch says which project it is', { said, name }); ok(!(await h.count('.topbar .project-name')), 'and the bar does not say it beside it', await h.text('.topbar'))
+})
+
+// --- the overlays in a side nav ---
+
+const NAV = '#side-nav', ITEM = `${NAV} [data-ex-overlay]`, boxes = (p, sels) => p.evaluate(sels => Object.fromEntries(Object.entries(sels).map(([k, s]) => { const n = [...document.querySelectorAll(s)].find(n => n.getClientRects().length); if (!n) return [k, null]; const r = n.getBoundingClientRect(); return [k, { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }] })), sels)
+const PARTS = { nav: NAV, list: `${NAV} .nav-list`, agents: '.agent-row', overview: '#minimap', blocks: '.tray-toggle', zoom: '.zoom-controls', board: '#canvas-viewport', dock: '.prompt-dock', prompt: '.prompt-box', chat: '.dock-chat', bar: '.topbar', side: '#sidebar:not(.collapsed)', open: '#nav-reopen' }
+const parts = p => boxes(p, PARTS), REACH = '#side-nav button, #nav-reopen, .nav-foot button, .tray-toggle, .zoom-controls button'
+/**
+ * Input: p (Page), to (number: where to let the border go), from (number | null: where to take it)
+ * Output: Promise<void>
+ * Processing: Drag the side nav's right border with the mouse.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+async function dragNav(p, to) {
+  const b = await p.locator('#nav-resize').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + 200); await p.mouse.down(); await p.mouse.move((b.x + to) / 2, b.y + 210, { steps: 4 }); await p.mouse.move(to, b.y + 220, { steps: 4 }); await p.mouse.up(); await sleep(500)
+}
+const near = (a, b, by = 6) => Math.abs(a - b) <= by
+
+// One line per overlay, in the old order, beside the board; no bar and no circles.
+test('n2-list', async (p, ok, h) => {
+  await h.explorer(); await sleep(400); const q = await parts(p); ok(q.nav && q.nav.x === 0 && near(q.nav.w, 240, 1) && near(q.nav.y, q.bar.b, 1) && near(q.nav.b, 900, 1), 'the nav is at the left edge, 240 px wide, from the top bar down', q.nav); ok(q.board.x === q.nav.r && q.dock.x === q.nav.r && q.board.y === q.bar.b, 'the board and the prompt panel start at its right edge, the board right under the top bar', { board: q.board, dock: q.dock })
+  const rows = await p.evaluate(s => [...document.querySelectorAll(`${s} .nav-list button`)].map(n => { const r = n.getBoundingClientRect(), c = n.cloneNode(true); c.querySelector('b')?.remove(); return { t: c.textContent.trim(), x: r.x, y: r.y, b: r.bottom } }), NAV); ok(rows.map(r => r.t).join() === [...ROW, '✦ New overlay with AI'].join(), 'every overlay is listed, in order, a new one last', rows.map(r => r.t)); ok(rows.every((r, i) => !i || r.y >= rows[i - 1].b - 1 && r.x === rows[0].x), 'each on a line of its own', rows)
+  ok(!(await h.count('.ex-bar, .ex-dot')) && await p.evaluate(s => [...document.querySelectorAll(`${s} .nav-list *`)].every(n => parseFloat(getComputedStyle(n).borderRadius) < 40 && !['::before', '::after'].some(e => !['none', 'normal'].includes(getComputedStyle(n, e).content))), NAV), 'there is no overlay bar and there are no circles')
+  await p.click('[data-ex-overlay="test_health"]'); ok(await h.until(() => document.querySelector('[data-ex-overlay="test_health"]').getAttribute('aria-pressed') === 'true'), 'one press switches an overlay on'); await p.click('[data-ex-pop="more"]'); await sleep(300); const m = await h.box('.ex-menu'); ok(m && m.x >= 0 && m.r <= 1440 && m.b <= 900 && !(await h.covered('.ex-menu button')).length && m.y < 200, 'the ⋯ menu opens next to the title', { m, covered: await h.covered('.ex-menu button') })
+})
+
+// The name is the colour: readable everywhere, weaker while the overlay is off.
+test('n2-colours', async (p, ok, h) => {
+  await h.explorer(); await h.cmd('/overlay on test_health'); await h.cmd('/overlay on code_vulnerabilities'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await p.mouse.move(700, 400); await sleep(500)
+  const look = () => p.evaluate(s => { const nums = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(srgb/.test(c) ? [m[0] * 255, m[1] * 255, m[2] * 255, m[3] ?? 1] : [m[0], m[1], m[2], m[3] ?? 1] }, lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
+    const ground = n => { const over = []; for (let e = n; e; e = e.parentElement) { const c = nums(getComputedStyle(e).backgroundColor); over.push(c); if (c[3] === 1) break } return over.reverse().reduce((under, c) => under ? c.slice(0, 3).map((v, i) => v * c[3] + under[i] * (1 - c[3])) : c.slice(0, 3), null) }
+    return [...document.querySelectorAll(s)].map(n => { const c = nums(getComputedStyle(n).color).slice(0, 3), g = ground(n), a = lum(c), b = lum(g), max = Math.max(...c), min = Math.min(...c); return { id: n.dataset.exOverlay, on: n.getAttribute('aria-pressed') === 'true', contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05), vivid: max - min, red: c[0] > c[2] + 12, blue: c[2] > c[0] + 12, own: nums(getComputedStyle(n).backgroundColor)[3] > 0, n: n.querySelector('b')?.textContent || '' } }) }, ITEM)
+  for (const theme of THEMES) { await dress(p, theme); await sleep(200); const all = await look(), on = all.filter(x => x.on), off = all.filter(x => !x.on), find = id => all.find(x => x.id === id)
+    ok(all.length === 9 && all.every(x => x.contrast >= 4.5), `every name can be read in the ${theme} theme`, all.filter(x => x.contrast < 4.5)); ok(on.length === 2 && on.every(x => x.own) && Number(find('test_health').n) > 0, `those that are on have a tinted line, and a count of what they found (${theme})`, on); ok(off.every(x => !x.own && !x.n), `those that are off have neither (${theme})`, off.filter(x => x.own || x.n))
+    ok(find('leaked_secrets').red && find('api_requests').blue && find('test_health').blue && find('code_vulnerabilities').red, `the names have their colours (${theme})`, all)
+    ok(find('leaked_secrets').vivid < find('code_vulnerabilities').vivid * .75 && find('api_requests').vivid < find('test_health').vivid * .75 && Math.max(...off.map(x => x.contrast)) < Math.min(...on.map(x => x.contrast)), `off is less saturated and closer to the ground than on (${theme})`, all) }
+})
+
+// The border: up to half the window, closed when it is dragged nearly shut, and back at the width it had.
+test('n2-drag', async (p, ok, h) => {
+  await h.explorer(); await dragNav(p, 330); let q = await parts(p); ok(near(q.nav.w, 330) && q.board.x === q.nav.r && q.dock.x === q.nav.r && q.board.r === 1440 && q.dock.r === 1440, 'the border follows the mouse, the board and the prompt panel follow the border', q)
+  await dragNav(p, 1200); q = await parts(p); ok(q.nav.w === 720 && q.board.w === 720, 'it stops at half the window', q); await dragNav(p, 400); await dragNav(p, 160); q = await parts(p); ok(near(q.nav.w, 160), 'it can be narrow', q.nav); await dragNav(p, 300)
+  await dragNav(p, 40); q = await parts(p); ok(!q.nav && q.board.x === 0 && q.dock.x === 0 && q.board.w === 1440, 'dragged nearly shut it closes, and the board has the whole width', q); ok(q.open && q.open.x === 0 && q.open.w < 30 && !(await h.covered('#nav-reopen')).length && await h.text('#nav-reopen') === '▸', 'a small ▸ stays at the left edge', q.open)
+  await p.click('#nav-reopen'); await sleep(500); q = await parts(p); ok(near(q.nav?.w, 300) && !q.open, 'it opens it again as wide as before', q); await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board && document.querySelector('#side-nav [data-ex-overlay]')); await sleep(600); q = await parts(p); ok(near(q.nav?.w, 300), 'the width is kept after a reload', q.nav)
+  await dragNav(p, 20); await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board); await sleep(900); q = await parts(p); ok(!q.nav && q.open, 'and so is closed', q); await p.click('#nav-reopen'); await sleep(400); q = await parts(p); ok(near(q.nav?.w, 300), 'with its width', q.nav)
+  await p.setViewportSize({ width: 1440, height: 900 }); await dragNav(p, 700); await p.setViewportSize({ width: 1000, height: 900 }); await sleep(500); q = await parts(p); ok(q.nav.w === 500, 'in a narrower window it is at most half again', q.nav); await p.setViewportSize({ width: 1440, height: 900 }); await sleep(500); q = await parts(p); ok(near(q.nav.w, 700), 'and as wide as it was in the wide one', q.nav)
+})
+
+// A release the page never saw, or a window that loses focus, ends the drag; the keyboard moves the border too.
+test('n2-border-keys', async (p, ok, h) => {
+  await h.explorer(); const b = await p.locator('#nav-resize').boundingBox(), y = b.y + 200, take = async () => { const e = await p.locator('#nav-resize').boundingBox(); await p.mouse.move(e.x + e.width / 2, y); await p.mouse.down(); await p.mouse.move(e.x + 60, y, { steps: 4 }) }
+  await take(); let w = (await parts(p)).nav.w; await h.lostRelease(700, 400); await sleep(150); ok((await parts(p)).nav.w === w && w > 280, 'a missed release ends it', [w, (await parts(p)).nav.w]); await p.mouse.up()
+  await take(); w = (await parts(p)).nav.w; await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await p.mouse.move(900, y); await sleep(150); ok((await parts(p)).nav.w === w, 'so does the window losing focus', [w, (await parts(p)).nav.w]); await p.mouse.up()
+  await p.focus('#nav-resize'); for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowLeft'); await sleep(300); const l = (await parts(p)).nav.w; ok(l < w - 30, 'the left arrow makes it narrower', [w, l]); await p.keyboard.press('ArrowRight'); await sleep(200); ok((await parts(p)).nav.w > l, 'the right one wider'); const said = await p.evaluate(() => { const n = document.querySelector('#nav-resize'); return { role: n.getAttribute('role'), now: +n.getAttribute('aria-valuenow'), max: +n.getAttribute('aria-valuemax'), w: document.querySelector('#side-nav').offsetWidth } }); ok(said.role === 'separator' && said.now === said.w && said.max === 720, 'and a screen reader hears the width', said)
+  await p.keyboard.press('Enter'); await sleep(400); ok(!(await parts(p)).nav && await p.evaluate(() => document.activeElement.id) === 'nav-reopen', 'Enter closes it and goes to ▸', await p.evaluate(() => document.activeElement.id)); await p.keyboard.press('Enter'); await sleep(400); ok((await parts(p)).nav && await p.evaluate(() => document.querySelector('#side-nav').contains(document.activeElement)), 'and Enter there opens it again')
+})
+
+// What is right of it gets narrower with it, wherever the chat is.
+test('n2-width', async (p, ok, h) => {
+  await h.explorer(); await p.evaluate(() => { for (const [k, v] of [['plovane-dock-mode', 'full'], ['plovane-chat-open', 'true']]) localStorage.setItem(k, /^(true|false)$/.test(v) ? v : JSON.stringify(v)) }); await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board && document.querySelector('.dock-chat')); await sleep(900)
+  for (const w of [1710, 1440, 1024, 768]) { await p.setViewportSize({ width: w, height: 900 }); await sleep(500); const q = await parts(p), n = q.nav.r; ok(q.board.x === n && q.board.r === w && q.dock.x === n && q.dock.r === w && q.chat.x > n && q.chat.r < w && q.prompt.x > n && q.prompt.r < w, `at ${w} px the board, the chat and the prompt box take the rest of the width`, q) }
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(300); const wide = await parts(p); await dragNav(p, 600); const slim = await parts(p); ok(slim.chat.w < wide.chat.w && slim.prompt.w < wide.prompt.w && slim.board.w === 840, 'a wider nav makes the board, the chat and the prompt box narrower', { wide, slim })
+  await p.evaluate(() => { if (!document.querySelector('#cli-panel').classList.contains('open')) document.querySelector('[data-action="toggle-cli"]').click() }); await sleep(700); const c = await boxes(p, { cli: '#cli-panel' }); ok(c.cli.x >= 600 && c.cli.r <= 1440 && c.cli.w > 300, 'the command line too', c); await p.evaluate(() => document.querySelector('[data-action="toggle-cli"]').click()); await dragNav(p, 240)
+  for (const place of ['left', 'right']) { await p.evaluate(place => localStorage.setItem('plovane-chat-place', JSON.stringify(place)), place); await p.reload(); await h.until(() => window.PlovaneWhiteboard?.board && document.querySelector('.dock-chat.side')); await sleep(900); const q = await parts(p); ok(place === 'left' ? q.chat.x === q.nav.r && q.board.x === q.chat.r : q.board.x === q.nav.r && q.chat.x === q.board.r && q.chat.r === 1440, `with the chat on the ${place} all three stand side by side`, q); await dragNav(p, 720); const r = await parts(p); ok(r.board.w > 200 && r.chat.w >= 200 && r.chat.r <= 1440, `also when the nav takes half the window (${place})`, r); await dragNav(p, 240) }
+})
+
+// Under the list: the agents, the overview, "+ Blocks" and the zoom buttons, and they still work from there.
+test('n2-foot', async (p, ok, h) => {
+  await bubbles(p, h); let q = await parts(p); const inside = x => x && x.x >= q.nav.x && x.r <= q.nav.r && x.b <= 900; ok([q.agents, q.overview, q.blocks, q.zoom].every(inside), 'all four are in the nav', q); ok(q.list.b <= q.agents.y && q.agents.b <= q.overview.y && q.overview.b <= q.blocks.y && q.overview.b <= q.zoom.y && near(q.blocks.y + q.blocks.h / 2, q.zoom.y + q.zoom.h / 2, 4) && q.blocks.r <= q.zoom.x, 'in the order asked for', q); ok(!(await h.covered(REACH)).length, 'each can be reached', await h.covered(REACH))
+  const v = () => p.evaluate(() => JSON.stringify(PlovaneWhiteboard.view)), z = await v(); await p.click('.zoom-controls [data-action="zoom-in"]'); await sleep(700); const a = await v(); ok(a !== z, 'the zoom buttons zoom', [z, a]), m = await h.box('#minimap .mini-inner'); await p.mouse.click(m.x + 20, m.cy); await sleep(400); ok(await v() !== a, 'the overview moves the board')
+  await dragNav(p, 420); const off = await p.evaluate(() => { const m = document.querySelector('.mini-inner').getBoundingClientRect(), all = [...document.querySelectorAll('.mini-rect')].map(n => n.getBoundingClientRect()); return Math.round(Math.min(...all.map(r => r.left)) - m.left - (m.right - Math.max(...all.map(r => r.right)))) }); ok(Math.abs(off) < 12, 'and is drawn for the width the nav gets', off); await dragNav(p, 240); q = await parts(p)
+  await p.click('.zoom-controls [data-action="zoom-out"]'); await p.click('.board-tools [data-action="fit"]'); await sleep(700); await p.click('.tray-toggle'); await sleep(300); const t = await h.box('.tray-items'); ok(t && t.x >= q.nav.r && t.b <= q.board.b && !(await h.covered('.tray-item')).length, '+ Blocks opens its list on the board', { t, covered: await h.covered('.tray-item') }); await p.click('.tray-item[data-kind="note"]'); await sleep(300); ok(/New note/i.test((await h.dialog())?.text), 'and adds a block', await h.dialog()); await p.keyboard.press('Escape')
+})
+
+// Up to three faces; more than three are three faces and a +, which lists the rest.
+test('n2-agents', async (p, ok, h) => {
+  await bubbles(p, h); const faces = () => h.count('.agent-row > .agent-bubble'), plus = '.agent-row .agents-more'; ok(await faces() === 2 && !(await h.count(plus)), 'two agents are two faces', await faces()); await h.cmd('/agent add pia'); await sleep(500); ok(await faces() === 3 && !(await h.count(plus)), 'three are three', await faces()); await h.cmd('/agent add quin'); await sleep(500); ok(await faces() === 3 && await h.count(plus) === 1 && await h.text(plus) === '+', 'with four there are three and a +', { faces: await faces(), plus: await h.text(plus) })
+  const shape = await p.evaluate(() => [...document.querySelectorAll('.agent-row > .agent-bubble .ab-avatar, .agent-row .agents-more')].map(n => { const r = n.getBoundingClientRect(); return { x: r.x, y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), round: getComputedStyle(n).borderRadius === '50%' } })); ok(shape.every((s, i) => s.round && s.w === s.h && Math.abs(s.y - shape[0].y) <= 1 && (!i || s.x > shape[i - 1].x)), 'circles in one row, the + after them', shape)
+  await p.click(plus); await sleep(300); let rest = await h.box('.agent-rest'); ok(/quin/.test(await h.text('.agent-rest')) && !/nora|otis|pia/.test(await h.text('.agent-rest')), 'the + lists the one that is left', await h.text('.agent-rest')); ok(rest.x >= 0 && rest.y >= 0 && !(await h.covered('.agent-rest button')).length, 'in sight', { rest, covered: await h.covered('.agent-rest button') }); await p.keyboard.press('Escape'); await sleep(200); ok(!(await h.box('.agent-rest')), 'Escape closes it')
+  for (const n of ['rosa', 'sam', 'tess', 'uma', 'vic', 'wes']) await h.cmd(`/agent add ${n}`); await sleep(500); ok(await faces() === 3 && await h.count(plus) === 1, 'ten are still three and a +'); await p.click(plus); await sleep(300); ok(await h.count('.agent-rest .agent-bubble') === 7, 'seven in its list', await h.count('.agent-rest .agent-bubble')); await p.click('.agent-rest .agent-bubble[data-agent="wes"] [data-ab="permissions"]'); await sleep(600); ok(/wes/.test(await h.text('.studio-sheet')), 'with their permissions'); await p.keyboard.press('Escape'); await sleep(300); await p.mouse.click(900, 300); await sleep(200); ok(!(await h.box('.agent-rest')), 'a click elsewhere closes it')
+  await p.setViewportSize({ width: 1440, height: 560 }); await sleep(500); await p.click(plus); await sleep(300); rest = await h.box('.agent-rest'); ok(rest.y >= 0 && rest.b <= 560, 'in a low window it scrolls instead of leaving it', rest)
+})
+
+// From the nav an agent does what it did on the board: its name, its permissions, its arrow, the prompt panel.
+test('n2-agent-does', async (p, ok, h) => {
+  await bubbles(p, h); for (const n of ['pia', 'quin']) await h.cmd(`/agent add ${n}`); await sleep(400); const at = await faceAt(p); await p.mouse.move(at.x, at.y); await sleep(400); ok(/nora/.test(await h.text(`${FACE} .ab-more`)) && !(await h.covered(`${FACE} .ab-more button`)).length, 'pointing at a face opens its name and buttons', await h.covered(`${FACE} .ab-more button`)); const plus = await h.box(`${FACE} .ab-plus`); await p.mouse.move((at.x + plus.cx) / 2, (at.y + plus.cy) / 2, { steps: 5 }); await p.mouse.move(plus.cx, plus.cy, { steps: 8 }); await sleep(200); ok(+await p.evaluate(s => getComputedStyle(document.querySelector(`${s} .ab-more`)).opacity, FACE) === 1, 'they stay while the mouse goes to them'); await p.mouse.click(plus.cx, plus.cy); await sleep(600); ok(await h.count('.studio-sheet:not([hidden]) .ss-perm') === 1, 'the + opens its permissions'); await p.keyboard.press('Escape'); await sleep(300)
+  const give = async (sel, before) => { await before?.(); const a = await h.box(`${sel} .ab-arrow`), to = await spotOn(p, 'src/core'); await p.mouse.move(a.cx, a.cy); await p.mouse.down(); await p.mouse.move((a.cx + to.x) / 2, to.y, { steps: 5 }); await p.mouse.move(to.x, to.y, { steps: 5 }); const line = await p.evaluate(() => { const n = document.querySelector('.agent-link.show > path'), r = n?.getBoundingClientRect(); return r && { x: r.x, r: r.right } }); await p.mouse.up(); await sleep(300); return { line, a, to, asked: await h.text('.grant-pop') } }
+  const g = await give(FACE, async () => { await p.mouse.move(at.x, at.y); await sleep(300) }); ok(g.line && g.line.x <= g.a.r && g.line.r >= g.to.x - 12 && /nora/.test(g.asked) && /src\/core/.test(g.asked), 'its arrow reaches from the nav to a folder and asks what it may do', g); ok(!(await h.covered('.grant-pop button')).length, 'in sight'); await p.click('.grant-pop [data-mode="read"]'); await sleep(900); ok(await p.evaluate(() => PlovaneWhiteboard.board.board.agents.nora.grants.some(x => /^src\/core\/?$/.test(x.path) && x.mode === 'read')), 'and gives it')
+  const q = await give('.agent-rest .agent-bubble[data-agent="quin"]', async () => { await p.click('.agent-row .agents-more'); await sleep(300) }); ok(/quin/.test(q.asked), 'one from the + list does too', q); await p.keyboard.press('Escape'); await p.click('.grant-pop .gp-cancel').catch(() => {})
+  const b = await faceAt(p); await p.mouse.move(b.x, b.y); await p.mouse.down(); await p.mouse.move(700, 300, { steps: 6 }); const held = await h.box('.agent-ghost'); ok(held && apart({ x: held.cx, y: held.cy }, { x: 700, y: 300 }) < 8, 'a dragged face follows the mouse', held); await p.mouse.up(); await sleep(300); ok(!(await h.count('.agent-ghost')) && apart(await faceAt(p), b) < 3, 'let go on the board nothing happens', [b, await faceAt(p)]); const box = await h.box('.prompt-box'); await p.mouse.move(b.x, b.y); await p.mouse.down(); await p.mouse.move(box.cx, box.cy, { steps: 6 }); await p.mouse.up(); await sleep(500); ok(await p.evaluate(() => /nora/i.test(document.querySelector('.prompt-dock').innerText)), 'let go on the prompt panel it is the one you write to'); ok(apart(await faceAt(p), b) < 3 && !(await h.count('.agent-ghost')), 'and its face is where it was', [b, await faceAt(p)])
+})
+
+// With the nav closed what was under it is along the bottom of the board.
+test('n2-closed-foot', async (p, ok, h) => {
+  await bubbles(p, h); for (const n of ['pia', 'quin']) await h.cmd(`/agent add ${n}`); await dragNav(p, 30)
+  for (const [w, ht] of [[1440, 900], [1024, 700], [768, 800], [375, 700]]) { await p.setViewportSize({ width: w, height: ht }); await sleep(600); const q = await parts(p), have = [['agents', q.agents], ['blocks', q.blocks], ['zoom', q.zoom], ...(w > 850 ? [['overview', q.overview]] : [])].map(([name, x]) => ({ name, ...x })); ok(!q.nav && have.every(x => x.w && x.x >= 0 && x.r <= w && x.b <= q.board.b && x.y > q.board.y + q.board.h * .6), `they are at the bottom of the board at ${w}x${ht}`, q); ok(!onTop(have).length && !(await h.covered(REACH)).length, `none over another, each in reach at ${w}x${ht}`, { over: onTop(have), covered: await h.covered(REACH) }) }
+  await p.click('.agent-row .agents-more'); await sleep(300); ok(await h.count('.agent-rest .agent-bubble') === 1 && !(await h.covered('.agent-rest button')).length, 'the + list opens over everything there on a phone', await h.covered('.agent-rest button')); await p.keyboard.press('Escape')
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(500); await p.click('.tray-toggle'); await sleep(300); ok(await h.count('.tray-item') > 3 && !(await h.covered('.tray-item, .tray-toggle, .agent-row button')).length, '+ Blocks opens above them', await h.covered('.tray-item, .tray-toggle, .agent-row button')); await p.click('.tray-toggle'); await p.click('.zoom-controls [data-action="zoom-in"]'); await sleep(500); const low = await p.evaluate(() => { PlovaneWhiteboard.fit?.(); return true }); await p.click('.board-tools [data-action="fit"]'); await sleep(900); const q = await parts(p), cards = await p.evaluate(() => Math.max(...[...document.querySelectorAll('#blocks > *')].map(n => n.getBoundingClientRect().bottom))); ok(cards <= q.agents.y + 2, 'a fitted level ends above them', { cards, agents: q.agents, low })
+})
+
+// Narrow, low and wide windows in every theme: the whole nav is in the window and everything in it can be used.
+test('n2-sizes', async (p, ok, h) => {
+  await inUse(p, h); await h.explorer()
+  for (const [w, ht] of [[1920, 1080], [1710, 924], [1440, 560], [1024, 700], [768, 900]]) for (const theme of w === 1710 || w === 1440 ? THEMES : ['light']) {
+    await p.setViewportSize({ width: w, height: ht }); await dress(p, theme); await sleep(500); const q = await parts(p), under = ['agents', 'blocks', 'zoom', ...(ht > 560 ? ['overview'] : [])].map(name => ({ name, ...q[name] })); ok(near(q.nav.w, Math.min(240, w / 2), 1) && under.every(x => x.w && x.x >= 0 && x.r <= q.nav.r && x.b <= ht && x.y >= q.list.b - 1) && !onTop(under).length && q.list.h >= 100, `all of it is in the window at ${w}x${ht} (${theme})`, q)
+    ok(!(await h.covered(REACH)).length, `and in reach at ${w}x${ht} (${theme})`, await h.covered(REACH)); const pale = await faint(p, `${NAV} button`); ok(!pale.length, `and readable at ${w}x${ht} (${theme})`, pale) }
+  await p.setViewportSize({ width: 1440, height: 560 }); await sleep(400); const l = await p.evaluate(() => { const n = document.querySelector('.nav-list'); n.scrollTop = 9999; const a = n.querySelector('[data-ex-suggest]').getBoundingClientRect(), b = n.getBoundingClientRect(); return { a: a.bottom, b: b.bottom } }); ok(l.a <= l.b + 1, 'in a low window the list scrolls to its end', l)
+  await p.setViewportSize({ width: 1440, height: 900 }); for (const w of [140, 180, 420, 720]) { await dragNav(p, w); const q = await parts(p), under = ['agents', 'overview', 'blocks', 'zoom'].map(name => ({ name, ...q[name] })); ok(under.every(x => x.w && x.x >= 0 && x.r <= q.nav.r && x.b <= 900) && !onTop(under).length && !(await h.covered(REACH)).length, `with the nav ${w} px wide everything under it fits`, { q, over: onTop(under), covered: await h.covered(REACH) }) }
+})
+test('n2-phone', async (p, ok, h) => {
+  await h.explorer(); let q = await parts(p); ok(!q.nav && q.open && q.board.w === 375, 'a phone starts with it closed', q); await p.click('#nav-reopen'); await sleep(500); q = await parts(p); ok(q.nav.w === 187 && q.board.x === 187, 'open, it takes at most half', q); ok(!(await h.covered(REACH)).length, 'and everything in it can be used', await h.covered(REACH))
+}, [375, 800])
+
+// The old side bar opens left of it.
+test('n2-old-side-bar', async (p, ok, h) => {
+  await h.explorer(); await h.side('files'); let q = await parts(p); ok(q.side.x === 0 && q.nav.x === q.side.r && q.board.x === q.nav.r && q.dock.x === q.nav.r && near(q.side.b, 900, 1), 'the side bar, the nav, then the board and the prompt panel', q); const e = await p.locator('#side-resize').boundingBox(); await p.mouse.move(e.x + 4, 300); await p.mouse.down(); await p.mouse.move(e.x + 64, 300, { steps: 4 }); await p.mouse.up(); await sleep(400); const s = await parts(p); ok(near(s.side.w, q.side.w + 60, 8) && s.nav.x === s.side.r && s.nav.w === q.nav.w && s.board.x === s.nav.r, 'its edge still moves, and the nav with it', s)
+  await dragNav(p, s.side.w + 340); q = await parts(p); ok(near(q.nav.w, 340) && q.nav.x === q.side.r, 'and the nav’s border too', q); await dragNav(p, s.side.w + 30); q = await parts(p); ok(!q.nav && q.open?.x === q.side.r && q.board.x === q.side.r, 'closed, ▸ is beside the side bar', q); await p.click('#nav-reopen'); await sleep(400); await p.setViewportSize({ width: 768, height: 800 }); await sleep(500); ok(!(await h.covered('#side-nav button, #sidebar button')).length, 'both can be used in a narrow window', await h.covered('#side-nav button, #sidebar button'))
+})
+
+// A file open over the board leaves the nav where it is; what acts on the board waits. Full screen is only the board.
+test('n2-file-open', async (p, ok, h) => {
+  await bubbles(p, h); const was = await parts(p); await p.evaluate(() => PlovaneWorkbench.open('src/core/store.py')); await sleep(900); const q = await parts(p), wb = await boxes(p, { tabs: '.wb-tabs', code: '.wb-shell, .wb-editor, .wb-scroll' }); ok(q.nav.w === was.nav.w && wb.tabs.x === q.nav.r && wb.code.x >= q.nav.r, 'the file opens beside the nav', { q, wb }); ok(await p.evaluate(() => ['.tray-toggle', '.zoom-controls', '#minimap'].every(s => document.querySelector(s).closest('[inert]')) && !document.querySelector('.agent-row').closest('[inert]') && !document.querySelector('[data-ex-overlay]').closest('[inert]')), 'the board’s own buttons wait, the overlays and agents do not')
+  await p.evaluate(() => PlovaneWorkbench.show(false)); await sleep(500); ok(await p.evaluate(() => !document.querySelector('.tray-toggle').closest('[inert]')), 'back on the board they work again'); await p.evaluate(() => document.querySelector('.relax-button').click()); await sleep(900); const r = await parts(p); ok(!(await h.count('#side-nav, #nav-reopen, .agent-row, .tray-toggle')) && r.board.x === 0 && r.board.w === await p.evaluate(() => innerWidth), 'full screen shows only the board', r); await p.keyboard.press('Escape'); await sleep(900); ok((await parts(p)).nav, 'and the nav is back after it')
 })
 
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })

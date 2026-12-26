@@ -421,16 +421,17 @@
    * Output: void
    * Processing: A shared board is called by its shared title, not this computer's project or file name: its tab, the
    *   level's header at the top, the focus bar, the project name and the browser tab.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Changed by: Claude Code
+   * Date: 2026-12-26
    */
   function applyTitle() {
     const title = S.status?.shared?.title, file = wb()?.plo;
     if (!applyTitle.base) applyTitle.base = document.title;
     if (!title || !file || S.status?.file !== file) { if (applyTitle.set) { document.title = applyTitle.base; applyTitle.set = false } return }
     const set = (el, text) => { if (el && el.textContent !== text) el.textContent = text };
-    const tab = document.querySelector(`#board-tabs button[data-board="${CSS.escape(file)}"]`);
+    const tab = document.querySelector(`.top-boards button[data-board="${CSS.escape(file)}"]`);
     if (tab) { set(tab, title); tab.title = `${title} (shared · ${file})` }
+    set($('#board-more.on .menu-trigger b'), title);
     if (!wb()?.focus) {
       set($('#blocks > .nest-frame > header > b'), `▰ ${title}`);
       set($('.focus-name'), `▰ ${title}`);
@@ -783,8 +784,8 @@
    * Input: none
    * Output: void
    * Processing: Start once the whiteboard API exists: mount, read status, then sync each second and keep cursors placed.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-22
+   * Changed by: Claude Code
+   * Date: 2026-12-26
    */
   function start() {
     if (!wb() || !$('.top-right')) return setTimeout(start, 200);
@@ -804,7 +805,7 @@
     requestAnimationFrame(follow);
     // A redraw replaces the cards: put the coloured outlines and the shared title back on.
     const blocks = $('#blocks'); if (blocks) new MutationObserver(() => { if (S.presence.length && !blocks.querySelector('.collab-picked')) drawPresence(); applyTitle() }).observe(blocks, { childList: true });
-    for (const sel of ['#board-tabs', '.project-name', '#focus-bar']) { const el = $(sel); if (el) new MutationObserver(applyTitle).observe(el, { childList: true, subtree: true, characterData: true }) }
+    for (const sel of ['.top-boards', '.project-name', '#focus-bar']) { const el = $(sel); if (el) new MutationObserver(applyTitle).observe(el, { childList: true, subtree: true, characterData: true }) }
     const focusName = $('.focus-name'); if (focusName?.parentElement) new MutationObserver(applyTitle).observe(focusName.parentElement, { childList: true, subtree: true });
   }
 

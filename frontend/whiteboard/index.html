@@ -3,7 +3,7 @@ Input: Browser request for the whiteboard page
 Output: Whiteboard interface structure and controls
 Processing: Loads the whiteboard markup, styles, and script
 Changed by: Claude Code
-Date: 2026-12-22
+Date: 2026-12-26
 -->
 
 <!doctype html>
@@ -15,7 +15,7 @@ Date: 2026-12-22
   <script>
     // Served by the whiteboard server under /whiteboard/, or opened straight from disk (file://).
     const whiteboardAssetRoot = location.protocol === 'file:' ? './' : '/whiteboard/';
-    for (const name of ['whiteboard', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'lod', 'explorer', 'widgets', 'view-setup', 'memory-board', 'plovane-theme', 'dark-surfaces']) {
+    for (const name of ['whiteboard', 'top-bar', 'agent-chat', 'code-view', 'workbench', 'agent-studio', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'lod', 'explorer', 'side-nav', 'widgets', 'view-setup', 'memory-board', 'plovane-theme', 'dark-surfaces']) {
       const sheet = document.createElement('link');
       sheet.rel = 'stylesheet';
       sheet.href = `${whiteboardAssetRoot}${name}.css`;
@@ -34,7 +34,11 @@ Date: 2026-12-22
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">Window</button><div class="menu-pop"><button data-action="fit">Fit project</button><button data-action="zoom-in">Zoom in</button><button data-action="zoom-out">Zoom out</button><hr><button data-action="memory-board">Agent memory…</button><button data-action="relax">Full screen view <kbd>F</kbd></button><hr><button data-action="toggle-sidebar">Show / hide side bar</button><button data-action="toggle-bottom-bar">Show / hide bottom bar</button></div></div>
       <div class="menu-wrap"><button class="menu-trigger" aria-expanded="false">Help</button><div class="menu-pop"><button data-action="commands">Command reference</button><button data-action="shortcuts">Keyboard shortcuts</button><button data-action="about">About Plovane</button></div></div>
     </div>
-    <div class="top-right"><div class="agent-strip" id="agent-strip" aria-label="Agents with access"></div><span class="project-name">Connecting…</span><a class="sign-in-btn" href="/auth/login.html" target="_blank" rel="noopener" hidden>Sign in</a><button class="square-btn" aria-label="Home" title="Home" data-action="home">⌂</button><button class="square-btn" aria-label="All whiteboards" title="All whiteboards (⌃⇧Space)" data-action="mission-control">⊞</button><button class="square-btn" aria-label="Settings" title="Settings" data-action="settings">⚙</button><button class="avatar" title="AI providers and connections" data-action="account">A</button></div>
+    <div class="top-boards"><div class="board-tabs" id="board-tabs" role="tablist" aria-label="Whiteboards"></div><div class="menu-wrap board-more" id="board-more" hidden><button class="menu-trigger" aria-expanded="false"></button><div class="menu-pop"></div></div></div>
+    <span class="top-break" aria-hidden="true"></span>
+    <div class="top-right"><span class="project-name" hidden>Connecting…</span><a class="sign-in-btn" href="/auth/login.html" target="_blank" rel="noopener" hidden>Sign in</a></div>
+    <div class="top-links"><button class="square-btn" aria-label="Home" title="Home" data-action="home">⌂</button><button class="square-btn" aria-label="All whiteboards" title="All whiteboards (⌃⇧Space)" data-action="mission-control">⊞</button><button class="square-btn" aria-label="Settings" title="Settings" data-action="settings">⚙</button><button class="avatar" title="AI providers and connections" data-action="account">A</button></div>
+    <div class="board-tools"><button class="tool-button straight-arrow" data-action="undo" title="Undo (⌘Z)" aria-label="Undo">←<small>undo</small></button><button class="tool-button straight-arrow" data-action="redo" title="Redo (⇧⌘Z)" aria-label="Redo">→<small>redo</small></button><button class="tool-button" data-action="fit" title="Fit project" aria-label="Fit project">⊡ <span>Fit</span></button><button class="share-button" data-action="snapshot" title="Save a named snapshot of the board" aria-label="Snapshot">↥ <span>Snapshot</span></button><button class="relax-button" data-action="relax" title="Full screen: just the whiteboard (F)" aria-label="Full screen view">⛶</button></div>
   </header>
   <!-- Project files and diagram (tree) -->
   <main class="workspace">
@@ -47,26 +51,34 @@ Date: 2026-12-22
     </aside>
     <section class="canvas-area">
       <!-- Server project graph -->
-      <div class="canvas-toolbar"><div class="toolbar-left"><div class="board-tabs" id="board-tabs" role="tablist" aria-label="Whiteboards"></div><div class="breadcrumbs" id="breadcrumbs"><span>Project</span><span class="crumb-sep">/</span><b>Architecture</b></div></div><div class="canvas-actions"><div class="toolbar-extra"><button class="tool-button" data-action="fit" title="Fit project">⊡ <span>Fit</span></button><span class="tool-divider"></span><div class="history-control"><button class="tool-button straight-arrow" data-action="undo" title="Undo" aria-label="Undo">←</button><small>undo</small></div><div class="history-control"><button class="tool-button straight-arrow" data-action="redo" title="Redo" aria-label="Redo">→</button><small>redo</small></div><span class="tool-divider"></span><button class="share-button" data-action="snapshot" title="Save a named snapshot of the board">↥ <span>Snapshot</span></button></div><button class="relax-button" data-action="relax" title="Full screen: just the whiteboard (F)" aria-label="Full screen view">⛶</button></div></div>
       <div id="canvas-viewport" class="canvas-viewport" tabindex="0" role="application" aria-label="Whiteboard. Arrow keys move between blocks, Enter shows details, Shift Enter zooms in, Escape goes up."><div class="board-loading" id="board-loading" role="status"><span class="busy-spin" aria-hidden="true"></span><span id="board-loading-text">Opening your project…</span></div>
         <div id="canvas-world" class="canvas-world"><svg id="connections" class="connections"></svg><div id="blocks"></div></div>
         <div class="canvas-hint">Click a block to see what it does <span>·</span> Scroll or double-click to zoom in <span>·</span> Esc goes up</div>
-        <button class="relax-exit" data-action="relax" title="Leave full screen (Esc)">Exit full screen <kbd>Esc</kbd></button><div class="focus-bar" id="focus-bar"></div>
-        <div class="zoom-controls"><button data-action="zoom-in" aria-label="Zoom in">+</button><span id="zoom-label">100%</span><button data-action="zoom-out" aria-label="Zoom out">−</button></div>
-        <div class="minimap" id="minimap"><div class="mini-label">OVERVIEW</div><div class="mini-inner"></div></div>
+        <button class="relax-exit" data-action="relax" title="Leave full screen (Esc)">Exit full screen <kbd>Esc</kbd></button><div class="focus-bar" id="focus-bar"><div class="breadcrumbs" id="breadcrumbs"></div></div>
         <div class="selection-popup" id="selection-popup"></div>
         <section class="code-editor" id="code-editor" hidden aria-label="Code editor"><header><span class="editor-path"></span><span class="editor-dirty">● unsaved</span><button data-action="editor-close" class="secondary">Close</button><button data-action="editor-save">Save <kbd>⌘ S</kbd></button></header><div class="editor-body"><pre class="editor-gutter" aria-hidden="true"></pre><textarea spellcheck="false" aria-label="File contents"></textarea></div></section>
       </div>
     </section>
   </main>
+  <!-- Side nav: the overlays (explorer.js), and under them the agents, the overview, "+ Blocks" and the zoom buttons (side-nav.js) -->
+  <aside class="side-nav" id="side-nav" aria-label="Overlays">
+    <div class="nav-top"><b class="nav-title">Overlays</b><span class="nav-menus"></span></div>
+    <div class="nav-list" role="group" aria-label="Overlays on this whiteboard"></div>
+    <div class="nav-foot" id="nav-foot">
+      <div class="minimap" id="minimap"><div class="mini-label">OVERVIEW</div><div class="mini-inner"></div></div>
+      <div class="zoom-controls"><button data-action="zoom-in" aria-label="Zoom in">+</button><span id="zoom-label">100%</span><button data-action="zoom-out" aria-label="Zoom out">−</button></div>
+    </div>
+    <div class="nav-resize" id="nav-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the overlays" title="Drag to resize or close"></div>
+  </aside>
+  <button class="nav-reopen" id="nav-reopen" title="Show the overlays" aria-label="Show the overlays" hidden>▸</button>
   <!-- Prompt builder/CLI (same backend)-->
   <section class="prompt-dock" aria-label="Prompt panel">
     <div class="bottom-resize" id="bottom-resize" role="separator" aria-orientation="horizontal" aria-label="Resize bottom bar" title="Drag to resize or close"><span></span></div>
-    <div class="corner-resize" id="corner-resize" role="separator" aria-orientation="vertical" aria-label="Adjust side and bottom bar overlap" title="Drag to adjust corner overlap"><span></span></div>
     <button class="icon-btn prompt-close" data-action="toggle-bottom-bar" aria-label="Close prompt panel" title="Close prompt panel">×</button>
-    <div class="prompt-top"><div class="prompt-title"><b>Build with Plovane</b><span class="prompt-subtitle">Describe what you want to build/change</span></div><div class="prompt-meta"><span id="live-status" data-kind="off" title="Live updates from the CLI and AI agents">○ Connecting…</span><span class="meta-dot">·</span><span id="token-count">0 tokens</span><span class="meta-dot">·</span><span id="change-count">No changes yet</span><button class="icon-btn history-toggle" data-action="history" title="Prompt history">◷</button></div></div>
     <div class="prompt-box"><textarea id="prompt-input" rows="1" placeholder="Ask Atlas what to show, e.g. “how does a request reach the database?”  (type / for commands)" aria-label="Describe a project change"></textarea><select id="provider-select" class="provider-select" aria-label="AI used for plain-English prompts" title="AI used for plain-English prompts"><option value="anthropic">Claude</option><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select><button class="attach-btn" data-action="attach" title="Attach context">＋</button><button class="send-btn" id="send-prompt" aria-label="Run prompt">↑</button></div>
-    <div class="prompt-footer"><div class="prompt-tools"><button class="tools-more" type="button" data-tools-more aria-expanded="false" title="Commands, verified code, templates, the CLI and the AI agent">⋯ <span>More</span></button><button data-action="command-list">⌘ <span>Commands</span></button><button data-action="find-code">✧ <span>Find verified code</span></button><button data-command="/template list">▦ <span>Templates</span></button><button data-action="toggle-cli" aria-expanded="false">›_ <span>CLI</span></button><button data-action="ai-run" title="Let Claude or DeepSeek write code; the whiteboard redraws from it">✦ <span>AI agent</span></button></div><div class="prompt-footer-right"><span class="approval-note"><span>●</span> Applies straight away · ⌘Z undoes</span><span class="shortcut">↵ to run</span></div></div>
+    <div class="prompt-footer"><div class="prompt-tools"><button class="tools-more" type="button" data-tools-more aria-expanded="false" title="Commands, verified code, templates, the CLI and the AI agent">⋯ <span>More</span></button><button data-action="command-list">⌘ <span>Commands</span></button><button data-action="find-code">✧ <span>Find verified code</span></button><button data-command="/template list">▦ <span>Templates</span></button><button data-action="toggle-cli" aria-expanded="false">›_ <span>CLI</span></button><button data-action="ai-run" title="Let Claude or DeepSeek write code; the whiteboard redraws from it">✦ <span>AI agent</span></button></div><div class="prompt-footer-right"><span class="chat-hint">^ shows or hides the conversation</span><span class="approval-note"><span>●</span> Applies straight away · ⌘Z undoes</span><span class="shortcut">↵ to run</span></div></div>
+    <!-- Beside the chat: its buttons, the open chats and the active agents (agent-chat.js), then the live status -->
+    <aside class="dc-controls" aria-label="Chats, agents and chat options"><div class="prompt-meta"><span id="live-status" data-kind="off" title="Live updates from the CLI and AI agents">○ Connecting…</span><span class="meta-dot">·</span><span id="token-count">0 tokens</span><span class="meta-dot">·</span><span id="change-count">No changes yet</span><button class="icon-btn history-toggle" data-action="history" title="Prompt history">◷</button></div></aside>
     <!-- CLI frontend loader -->
     <section class="cli-panel" id="cli-panel" aria-label="Plovane command line"><iframe src="about:blank" title="Plovane CLI" loading="lazy"></iframe></section>
     <script>
@@ -89,7 +101,7 @@ Date: 2026-12-22
   <dialog id="modal" class="modal"><div class="modal-head"><div><span class="eyebrow" id="modal-eyebrow">PLOVANE</span><h2 id="modal-title">Details</h2></div><button class="icon-btn" data-action="close-modal" aria-label="Close">×</button></div><div id="modal-body" class="modal-body"></div></dialog>
   <script>
     // editing.js (what the code editors share), naming.js, grouping.js, nested-view.js (zoom into /nested groups), functions-view.js (a file's functions as cards), arrows.js, lod.js, layout.js and zoom-blend.js (level changes as one zoom), then whiteboard.js: the others use the window.PlovaneWhiteboard API it defines.
-    for (const name of ['editing', 'naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'zoom-blend', 'code-blocks', 'whiteboard', 'code-view', 'editor-core', 'workbench', 'agent-studio', 'markdown', 'secret-box', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
+    for (const name of ['editing', 'naming', 'grouping', 'nested-view', 'functions-view', 'arrows', 'lod', 'layout', 'zoom-blend', 'code-blocks', 'whiteboard', 'top-bar', 'side-nav', 'code-view', 'editor-core', 'workbench', 'agent-studio', 'markdown', 'secret-box', 'agent-chat', 'library', 'live-view', 'overlays', 'readable', 'open-view', 'tasks', 'sections', 'explorer', 'widgets', 'view-setup', 'memory-board']) {
       const script = document.createElement('script');
       script.src = `${whiteboardAssetRoot}${name}.js`;
       script.async = false; // run in this order

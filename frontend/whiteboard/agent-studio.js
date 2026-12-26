@@ -1,7 +1,7 @@
-// Agent studio: an icon palette you drag onto the board, AI agents as bubbles above the canvas,
+// Agent studio: an icon palette you drag onto the board, AI agents as faces under the side nav,
 // a setup sheet (Plovane's AI with your API key), and a permissions sheet (instructions, files and folders, who can
 // approve access). Drag an agent's arrow onto any card to give it access to that folder or file.
-// Drop a bubble on the prompt panel to write your prompts to that agent (agent-chat.js).
+// Drop a face on the prompt panel to write your prompts to that agent (agent-chat.js).
 (() => {
   /**
    * Input: get ((signal) => Promise<object>: one presence request), onData ((object) => void), every (number, or a
@@ -80,7 +80,7 @@
   }
   const presencePoll = presencePoller({
     get: signal => wb.request ? wb.request('agents/presence', { signal }) : Promise.reject(new Error('no server')),
-    onData: d => { presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }; renderBubbles() },
+    onData: d => { presence = { list: d.presence || {}, at: Date.now(), active: d.active_seconds || 90 }; renderBubbles(); document.dispatchEvent(new CustomEvent('plovane:presence')) },
     hidden: () => document.hidden,
     every: () => wb.live ? 15000 : 4000,  // while live, an agent coming online arrives as an event (below)
   })
@@ -252,17 +252,22 @@
     })
   }
 
-  // ======================================================================== Agent bubbles =====
-  const layer = document.createElement('div')
-  layer.className = 'agent-layer'
-  viewport.append(layer)
+  // ======================================================================== Agents =====
+  // They stand under the side nav (side-nav.js): the first three as faces, the others in the list the + opens.
+  const FACES = 3
+  const row = document.createElement('div')
+  row.className = 'agent-row'
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-label', 'Agents')
+  row.innerHTML = '<button class="agents-more" aria-expanded="false" hidden>+</button><div class="agent-rest" role="group" aria-label="More agents" hidden></div>'
+  $('#nav-foot').prepend(row)
+  const more = $('.agents-more', row), rest = $('.agent-rest', row)
   const link = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   link.classList.add('agent-link')
   link.innerHTML = '<defs><marker id="agent-link-head" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker></defs><path/>'
-  viewport.append(link)
+  document.body.append(link) // it runs from the nav to the board
   let selected = null
-  const dropped = new Map() // agent name -> where it was just dropped, until the board that says so has been read
-  let tapped = { name: '', at: 0 }  // the last bubble clicked, and when
+  let tapped = { name: '', at: 0 }  // the last agent clicked, and when
 
   /**
    * Input: none
@@ -276,22 +281,21 @@
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the board's agents as bubbles. Each keeps its element and only what changed is redrawn, so a board that is read again neither blinks an open name nor takes a bubble out of the hand that drags it.
+   * Processing: Draw the board's agents, three as faces and the rest in the + list. Each keeps its element and only what changed is redrawn, so a board that is read again does not blink an open name.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function renderBubbles() {
-    const list = agents(), busy = workingNow(), had = new Map([...layer.children].map(n => [n.dataset.agent, n]))
+    const list = agents(), busy = workingNow(), had = new Map($$('.agent-bubble', row).map(n => [n.dataset.agent, n]))
     for (const [name, n] of had) if (!list.some(a => a.name === name)) n.remove()
     list.forEach((a, i) => {
       const conn = connectionOf(a), via = conn.text, reach = (a.grants || []).length + (a.regions || []).length
       let n = had.get(a.name)
       if (!n) { n = document.createElement('div'); n.className = 'agent-bubble'; n.dataset.agent = a.name; n.style.setProperty('--hue', hueOf(a.name)) }
-      if (layer.children[i] !== n) layer.insertBefore(n, layer.children[i] || null)
+      const home = i < FACES ? row : rest, before = home.children[i < FACES ? i : i - FACES] || null
+      if (before !== n) home.insertBefore(n, before)
       n.classList.toggle('selected', selected === a.name)
       n.classList.toggle('working', busy.has(a.name))
-      const place = dropped.get(a.name) || a.place
-      n.place = place && place.x != null ? place : { x: .9, y: .1 + i * .13 }
       const html = `
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
@@ -299,97 +303,70 @@
         <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>`
       if (n.drawn !== html) n.innerHTML = n.drawn = html
     })
-    fitBubbles()
+    const left = Math.max(0, list.length - FACES), said = `${left} more ${left === 1 ? 'agent' : 'agents'}`
+    row.hidden = !list.length
+    more.hidden = !left
+    more.title = said
+    more.setAttribute('aria-label', said)
+    if (!left) showRest(false)
+    fitNames()
   }
-
-  // Everything drawn over the board that a bubble must stay clear of, or it could not be picked up again.
-  const CONTROLS = '.canvas-toolbar, .ex-bar, .minimap, .zoom-controls, .widget-strip, .canvas-hint, #focus-bar, .studio-palette, .tray-toggle, .block-tray.open .tray-items, .task-chip, .ex-legend, .relax-exit, .vs-ask, .op-panel.show, .prompt-dock'
 
   /**
-   * Input: box ({x, y, w, h}), blocked (object[]), room ({l, t, r, b}: the area it may be in)
-   * Output: {x, y} | null
-   * Processing: The free spot nearest to a box: where it is, else against an edge of the room or of something in the way; null when there is none.
+   * Input: open (boolean)
+   * Output: void
+   * Processing: Open or close the list of the agents that have no face in the row. It stays under the top bar and scrolls when there are many.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-26
    */
-  function nearestFree(box, blocked, room) {
-    const free = (x, y) => !blocked.some(o => x < o.x + o.w && x + box.w > o.x && y < o.y + o.h && y + box.h > o.y)
-    const within = (v, lo, hi) => Math.min(Math.max(lo, v), Math.max(lo, hi)), maxX = room.r - box.w, maxY = room.b - box.h
-    const x0 = within(box.x, room.l, maxX), y0 = within(box.y, room.t, maxY)
-    if (free(x0, y0)) return { x: x0, y: y0 }
-    const xs = [x0, room.l, maxX, ...blocked.flatMap(o => [o.x - box.w, o.x + o.w])].filter(x => x >= room.l && x <= maxX)
-    const ys = [y0, room.t, maxY, ...blocked.flatMap(o => [o.y - box.h, o.y + o.h])].filter(y => y >= room.t && y <= maxY)
-    let best = null
-    for (const x of new Set(xs)) for (const y of new Set(ys)) {
-      const far = Math.hypot(x - box.x, y - box.y)
-      if ((!best || far < best.far) && free(x, y)) best = { x, y, far }
-    }
-    return best
+  function showRest(open) {
+    if (rest.hidden !== open) return
+    const inside = rest.contains(document.activeElement)
+    rest.hidden = !open
+    more.setAttribute('aria-expanded', open)
+    if (open) fitRest()
+    else if (inside) more.focus()
   }
+  const fitRest = () => { if (!rest.hidden) rest.style.maxHeight = `${Math.max(90, Math.round(row.getBoundingClientRect().top - $('.topbar').getBoundingClientRect().bottom - 20))}px` }
+  more.addEventListener('click', () => showRest(rest.hidden))
+  document.addEventListener('pointerdown', e => { if (!row.contains(e.target) && !sheet.contains(e.target)) showRest(false) }, true)
+  rest.addEventListener('wheel', e => e.stopPropagation(), { passive: true }) // it scrolls; the board under it does not zoom
 
   /**
    * Input: none
    * Output: void
-   * Processing: Draw each agent bubble in the nearest clear spot: inside the board, off every control and the cards on screen, and
-   *   not on top of another bubble (over a card when there is no other room, and over another bubble before a control). Only the drawn spot moves; the saved place stays as it is.
-   *   Nothing is placed while the bubbles are hidden (a file's code), since a hidden bubble has no size. Its name opens to the side with room, away from the other faces.
-   *   A bubble glides to its spot, but stays with the board while that changes size.
+   * Processing: Keep the name that opens over a face inside the window, or left of the open detail panel: it moves left as far as it has to.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
-  function fitBubbles() {
-    const v = viewport.getBoundingClientRect(), size = `${v.width}x${v.height}`
-    if (!v.width || !v.height || !layer.getClientRects().length) return
-    layer.classList.toggle('still', size !== fitBubbles.size)
-    fitBubbles.size = size
-    const pad = 10, room = { l: pad, t: pad, r: v.width - pad, b: v.height - pad }
-    const around = (r, by) => ({ x: r.left - v.left - by, y: r.top - v.top - by, w: r.width + 2 * by, h: r.height + 2 * by })
-    const onScreen = r => r.width > 1 && r.height > 1 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom
-    const controls = $$(CONTROLS).filter(el => {
-      if (!watched.has(el)) { watched.add(el); fitWatch.observe(el) }
-      return getComputedStyle(el).visibility !== 'hidden' && !el.matches('.ex-legend:hover, .ex-legend:focus-within') // the legend opens over the board while pointed at
-    }).map(el => el.getBoundingClientRect()).filter(onScreen).map(r => around(r, 6))
-    // Cards on screen are kept clear too, so a face never hides a block's name.
-    const cards = $$('#blocks > .nest-card').map(el => el.getBoundingClientRect()).filter(r => r.width > 20 && onScreen(r)).map(r => around(r, 4))
-    const placed = [], spots = []
-    layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
-      const home = { x: b.place.x * v.width, y: b.place.y * v.height, w: b.offsetWidth, h: b.offsetHeight }
-      const at = nearestFree(home, [...controls, ...cards, ...placed], room) || nearestFree(home, [...controls, ...placed], room) || nearestFree(home, controls, room) || home
-      placed.push({ x: at.x - 3, y: at.y - 3, w: home.w + 6, h: home.h + 6 })
-      spots.push({ b, at, home })
-      b.style.transform = `translate(${Math.round(at.x)}px,${Math.round(at.y)}px)`
-    })
-    // Its name opens to the right, or to the left near the right edge or when another agent's face is there.
-    for (const s of spots) {
-      const wide = s.b.querySelector('.ab-more').offsetWidth || 240, mid = s.at.y + s.home.h / 2
-      const meets = x => spots.some(o => o !== s && o.at.x < x + wide && o.at.x + o.home.w > x && Math.abs(o.at.y + o.home.h / 2 - mid) < o.home.h / 2 + 22)
-      const right = { fits: s.at.x + s.home.w + 240 <= v.width, meets: meets(s.at.x + s.home.w) }, left = { fits: s.at.x >= wide, meets: meets(s.at.x - wide) }
-      s.b.classList.toggle('flip', right.meets && !left.meets && left.fits || !right.fits && !(left.meets && !right.meets && s.at.x + s.home.w + wide <= v.width))
+  function fitNames() {
+    const end = innerWidth - 8
+    for (const n of row.querySelectorAll(':scope > .agent-bubble')) {
+      const name = $('.ab-more', n), over = n.getBoundingClientRect().left + name.offsetWidth - end
+      name.style.left = over > 0 ? `${-Math.round(over)}px` : ''
     }
   }
+
   /**
    * Input: none
    * Output: void
    * Processing: Hide the tool palette while the board is so low (the CLI open in a small window, the "Not connected" line) that it would lie over a button of the bars at the top.
    * Changed by: Claude Code
-   * Date: 2026-12-25
+   * Date: 2026-12-26
    */
   function fitPalette() {
-    const p = palette.getBoundingClientRect(), over = $$('.canvas-toolbar button, .ex-bar button, #focus-bar button').some(b => {
+    const p = palette.getBoundingClientRect(), over = $$('.wb-tabs button, #focus-bar button').some(b => {
       const r = b.getBoundingClientRect()
       return r.width > 1 && r.height > 1 && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top
     })
     palette.classList.toggle('no-room', over)
   }
-  // Re-fit when the board resizes or a bar it avoids appears, hides or changes size.
+  // Again when the board, or a bar at its top, changes size.
   let fitQueued = false
-  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitPalette(); fitBubbles() }) } }
-  const fitWatch = new ResizeObserver(fitSoon), watched = new WeakSet()
-  fitWatch.observe(viewport)
-  fitWatch.observe(layer)  // it shows again after a file's code, where it is hidden
-  document.addEventListener('plovane:bars', fitSoon)
-  document.addEventListener('plovane:dock', fitSoon)  // the prompt panel opened over the board, or shrank
-  document.addEventListener('plovane:invite', fitSoon)  // the Atlas invitation moved to another place
+  const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitPalette(); fitNames(); fitRest() }) } }
+  const fitWatch = new ResizeObserver(fitSoon)
+  for (const n of [viewport, $('#focus-bar'), row]) if (n) fitWatch.observe(n)
+  for (const kind of ['plovane:bars', 'plovane:dock', 'plovane:invite', 'plovane:nav']) document.addEventListener(kind, fitSoon)
 
   // Highlight the cards an agent can reach while you hover or select it.
   function showReach(name) {
@@ -404,60 +381,53 @@
       else if (mode === 'read') n.classList.add('reach-read')
     })
   }
-  layer.addEventListener('pointerover', e => { const b = e.target.closest('.agent-bubble'); if (b) showReach(b.dataset.agent) })
-  layer.addEventListener('pointerout', e => { if (!e.relatedTarget?.closest?.('.agent-bubble')) showReach(selected) })
+  row.addEventListener('pointerover', e => { const b = e.target.closest('.agent-bubble'); if (b) showReach(b.dataset.agent) })
+  row.addEventListener('pointerout', e => { if (!e.relatedTarget?.closest?.('.agent-bubble')) showReach(selected) })
 
-  layer.addEventListener('pointerdown', e => {
+  row.addEventListener('pointerdown', e => {
+    e.stopPropagation() // with the nav closed the row is on the board, which this must not drag
     const bubble = e.target.closest('.agent-bubble'), part = e.target.closest('[data-ab]')?.dataset.ab
     if (!bubble || e.button !== 0) return
-    e.stopPropagation()
     const name = bubble.dataset.agent
     if (part === 'arrow') return dragArrow(e, name, bubble)
-    if (part === 'permissions') return
-    // Drag the bubble to move it; a click selects it.
+    if (part !== 'select') return
+    // A click selects the agent; dragged onto the prompt panel, its face makes it the one you write to.
     e.preventDefault()
-    const start = { x: e.clientX, y: e.clientY }, v = viewport.getBoundingClientRect(), r = bubble.getBoundingClientRect()
-    const offset = { x: e.clientX - r.left, y: e.clientY - r.top }
-    const spot = ev => ({ x: ev.clientX - offset.x - v.left, y: ev.clientY - offset.y - v.top })
-    let moved = false
+    const face = $('.ab-avatar', bubble), r = face.getBoundingClientRect(), start = { x: e.clientX, y: e.clientY }
+    let ghost = null
     const move = ev => {
-      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
-      moved = true
-      bubble.classList.add('dragging')
-      const at = spot(ev)
-      bubble.style.transform = `translate(${at.x}px,${at.y}px)`
+      if (!ghost && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
+      if (!ghost) {
+        ghost = face.cloneNode(true)
+        ghost.classList.add('agent-ghost')
+        ghost.style.setProperty('--hue', hueOf(name))
+        ghost.setAttribute('aria-hidden', 'true')
+        document.body.append(ghost)
+        bubble.classList.add('dragging')
+      }
+      ghost.style.transform = `translate(${r.left + ev.clientX - start.x}px,${r.top + ev.clientY - start.y}px)`
       document.body.classList.toggle('agent-over-dock', overPrompt(ev))
     }
     const up = ev => {
+      ghost?.remove()
       bubble.classList.remove('dragging')
       document.body.classList.remove('agent-over-dock')
       if (bubble.contains(document.activeElement)) document.activeElement.blur() // or its name would stay open
-      if (!ev) { renderBubbles(); return } // the drag was lost: put it back
-      if (!moved) {
-        const twice = tapped.name === name && performance.now() - tapped.at < 450
-        tapped = twice ? { name: '', at: 0 } : { name, at: performance.now() }
-        selected = twice || selected !== name ? name : null
-        renderBubbles(); showReach(selected)
-        if (twice) permissions(name)
+      if (!ev) return
+      if (ghost) {
+        // Dropped on the prompt panel: write to this agent (agent-chat.js).
+        if (overPrompt(ev)) window.dispatchEvent(new CustomEvent('plovane:address-agent', { detail: { agent: name } }))
         return
       }
-      if (overPrompt(ev)) {
-        // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
-        renderBubbles()
-        window.dispatchEvent(new CustomEvent('plovane:address-agent', { detail: { agent: name } }))
-        return
-      }
-      // It goes to its spot at once, and an older board that arrives meanwhile does not take it back.
-      const at = spot(ev), place = { x: Math.min(.95, Math.max(0, at.x / v.width)), y: Math.min(.95, Math.max(0, at.y / v.height)) }
-      dropped.set(name, place)
-      renderBubbles()
-      op('agent.configure', { agent: name, place: [place.x, place.y] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
-        .finally(() => { if (dropped.get(name) === place) { dropped.delete(name); renderBubbles() } })
+      const twice = tapped.name === name && performance.now() - tapped.at < 450
+      tapped = twice ? { name: '', at: 0 } : { name, at: performance.now() }
+      selected = twice || selected !== name ? name : null
+      renderBubbles(); showReach(selected)
+      if (twice) permissions(name)
     }
     followDrag(e, move, up)
   })
-  layer.addEventListener('dblclick', e => e.stopPropagation()) // on the board it fits the view; here two clicks open the permissions
-  layer.addEventListener('click', e => {
+  row.addEventListener('click', e => {
     const part = e.target.closest('[data-ab]')?.dataset.ab, bubble = e.target.closest('.agent-bubble')
     if (part === 'permissions' && bubble) permissions(bubble.dataset.agent)
   })
@@ -483,13 +453,14 @@
   function dragArrow(e, name, bubble) {
     e.preventDefault()
     const v = viewport.getBoundingClientRect(), r = $('.ab-arrow', bubble).getBoundingClientRect()
-    const from = { x: r.left + r.width / 2 - v.left, y: r.top + r.height / 2 - v.top }
-    const path = $('path', link)
+    const from = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    const path = link.lastElementChild // the first path is the arrowhead's
     link.classList.add('show')
+    showRest(false) // the folder can be under the list
     showReach(name)
     let target = null
     const move = ev => {
-      const x = ev.clientX - v.left, y = ev.clientY - v.top, mid = (from.x + x) / 2
+      const x = ev.clientX, y = ev.clientY, mid = (from.x + x) / 2
       path.setAttribute('d', `M${from.x},${from.y} C${mid},${from.y} ${mid},${y} ${x},${y}`)
       const hit = cardAt(ev.clientX, ev.clientY)
       if (hit !== target) { target?.classList.remove('link-target'); target = hit; target?.classList.add('link-target') }
@@ -903,5 +874,5 @@
   // ======================================================================== Wiring =====
   renderBubbles()
   presencePoll.start()
-  window.PlovaneStudio = { newAgent, permissions, close: leaveSheet, hueOf, initials, refresh: renderBubbles }
+  window.PlovaneStudio = { newAgent, permissions, close: leaveSheet, closeRest: () => showRest(false), hueOf, initials, liveOf, refresh: renderBubbles }
 })()

@@ -125,19 +125,19 @@
    * Input: none
    * Output: boolean whether the controls were added
    * Processing: Add the stylesheet, the Projects button, the File menu entry, the branch chip and its popover.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
+   * Changed by: Claude Code
+   * Date: 2026-12-26
    */
   function mount() {
     const right = $('.top-right'); if (!right) return false;
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = `${ROOT}projects.css`; document.head.append(css);
     const btn = document.createElement('a'); btn.id = 'projects-btn'; btn.className = 'square-btn projects-btn'; btn.href = LIBRARY;
     btn.innerHTML = '<span aria-hidden="true">▤</span>'; btn.title = 'Your projects (all projects, branches and GitHub)'; btn.setAttribute('aria-label', 'Your projects');
-    const before = right.querySelector('[data-action="mission-control"]') || right.querySelector('[data-action="settings"]');
-    right.insertBefore(btn, before || null);
+    const links = $('.top-links') || right, before = links.querySelector('[data-action="mission-control"]') || links.querySelector('[data-action="settings"]');
+    links.insertBefore(btn, before || null);
     const chip = document.createElement('button'); chip.type = 'button'; chip.id = 'git-chip'; chip.className = 'git-chip'; chip.hidden = true;
     chip.setAttribute('aria-haspopup', 'dialog'); chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', 'git-pop');
-    right.insertBefore(chip, right.querySelector('.project-name')?.nextSibling || btn);
+    right.insertBefore(chip, right.querySelector('.project-name')?.nextSibling || null);
     const pop = document.createElement('section'); pop.id = 'git-pop'; pop.className = 'git-pop'; pop.hidden = true;
     pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'GitHub for this project');
     document.body.append(pop);
@@ -147,6 +147,7 @@
       menu.insertBefore(item, menu.firstChild); item.addEventListener('click', () => { location.href = LIBRARY });
     }
     chip.addEventListener('click', () => toggle(!S.open));
+    const name = $('.project-name'); if (name) new MutationObserver(drawChip).observe(name, { childList: true, characterData: true, subtree: true });
     pop.addEventListener('click', onClick);
     pop.addEventListener('submit', e => { e.preventDefault(); save(String(new FormData(e.target).get('message') || '')) });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) toggle(false) });
@@ -169,21 +170,30 @@
 
   /**
    * Input: none
+   * Output: string
+   * Processing: The project's name as the first line of the chip's hint, since the bar itself does not show it; empty while it is not known.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function projectLine() { const name = $('.project-name')?.textContent.trim(); return name && name !== 'Connecting…' ? `Project ${name}\n` : '' }
+
+  /**
+   * Input: none
    * Output: void
-   * Processing: The chip: the branch and how many changes are unsaved; hidden when the folder is not a repository.
-   * Changed by: Claude Opus 5.5
-   * Date: 2026-12-23
+   * Processing: The chip: the branch and how many changes are unsaved, with the project's name in its hint; hidden when the folder is not a repository.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
    */
   function drawChip() {
     const chip = $('#git-chip'), g = S.git;
     if (!chip) return;
     if (!g || g.error) { chip.hidden = true; return }
     chip.hidden = false;
-    if (!g.repo) { chip.innerHTML = `${BRANCH_SVG}<span>Not on GitHub</span>`; chip.title = 'Put this project on GitHub'; chip.className = 'git-chip is-off'; return }
+    if (!g.repo) { chip.innerHTML = `${BRANCH_SVG}<span>Not on GitHub</span>`; chip.title = `${projectLine()}Put this project on GitHub`; chip.className = 'git-chip is-off'; return }
     const pending = (g.changed || 0) + (g.ahead || 0);
     chip.className = `git-chip${pending ? ' is-pending' : g.remote ? ' is-saved' : ''}`;
     chip.innerHTML = `${BRANCH_SVG}<span class="git-name">${esc(g.branch || 'detached')}</span>${pending ? `<b>${pending}</b>` : g.remote ? '<span class="git-ok" aria-hidden="true">✓</span>' : ''}`;
-    chip.title = `Branch ${g.branch || '(detached)'}${g.changed ? `, ${g.changed} unsaved change${g.changed === 1 ? '' : 's'}` : ''}${g.ahead ? `, ${g.ahead} to push` : ''}${g.behind ? `, ${g.behind} new on GitHub` : ''}`;
+    chip.title = `${projectLine()}Branch ${g.branch || '(detached)'}${g.changed ? `, ${g.changed} unsaved change${g.changed === 1 ? '' : 's'}` : ''}${g.ahead ? `, ${g.ahead} to push` : ''}${g.behind ? `, ${g.behind} new on GitHub` : ''}`;
     chip.setAttribute('aria-label', chip.title);
   }
 

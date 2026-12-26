@@ -71,4 +71,6 @@
 .pv-account-menu b { display: block; margin: 2px 0 10px; overflow-wrap: anywhere; }
 .pv-account-menu button { width: 100%; min-height: 32px; border: 1px solid #dfe3ea; border-radius: 7px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .pv-account-menu button:hover { background: #f4f6f9; }
-@media (max-width: 900px) { .pv-account-email { display: none; } .pv-account-button { padding-right: 4px; } }
+.pv-account-short { white-space: nowrap; }
+.pv-account-short, .topbar[data-short] .pv-account-email { display: none; } /* top-bar.js: the bar is short of room */
+.topbar[data-short]:not([data-tiny]) .pv-account-short { display: inline; }

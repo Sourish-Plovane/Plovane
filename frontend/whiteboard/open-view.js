@@ -6,13 +6,13 @@ Processing: Shows what a clicked block does, its connections, risky lines, tests
   The risk scan covers only the clicked file or folder (the whole project only for the API overlay). What the panel
   says about a file is read again when the file's text changed (freshen)
 Changed by: Claude Code
-Date: 2026-12-24
+Date: 2026-12-26
 */
 
 // One diagram explains everything. Clicking a block opens a panel beside the board: what it does,
 // what it uses and what uses it, its risky lines, its tests, and (for a file) the code with plain
 // English under each line. Zooming still works as before (scroll, double-click, "Zoom in").
-// "API diagram" in the canvas toolbar is an overlay: it removes the folder and file tree and draws
+// "API diagram" in the top bar is an overlay: it removes the folder and file tree and draws
 // only the API connections, from the code that calls or serves them, through your endpoints and
 // services, to the outside APIs. Clicking anything in it opens the same panel.
 (() => {
@@ -58,14 +58,14 @@ Date: 2026-12-24
 
   // ------------------------------------------------------------------ Mount -----
 
-  const area = $('.canvas-area'), viewport = $('#canvas-viewport'), toolbar = $('.canvas-toolbar')
-  if (!area || !viewport || !toolbar) return
+  const area = $('.canvas-area'), viewport = $('#canvas-viewport'), boards = $('.top-boards')
+  if (!area || !viewport || !boards) return
   const toggle = document.createElement('button')
   toggle.className = 'ov-toggle'; toggle.dataset.ovApis = ''
-  toggle.title = 'Show only the API connections, without the folder and file tree'
-  toggle.innerHTML = '⇄ API<span class="ov-word"> diagram</span>'
-  const toolbarLeft = $('.toolbar-left', toolbar) || toolbar
-  toolbarLeft.append(toggle)
+  toggle.title = 'API diagram: show only the API connections, without the folder and file tree'
+  toggle.setAttribute('aria-label', 'API diagram')
+  toggle.innerHTML = '⇄<span class="ov-api"> API</span><span class="ov-word"> diagram</span>'
+  boards.append(toggle)
   const overlay = document.createElement('section')
   overlay.className = 'ov-pane ov-structure'; overlay.hidden = true
   overlay.innerHTML = '<div class="ov-inner"></div>'
@@ -77,20 +77,17 @@ Date: 2026-12-24
   /**
    * Input: none
    * Output: void
-   * Processing: Put the API diagram under the toolbar, and the open panel under the overlay bar too when the board shows it, so its chips stay in reach. The board's controls on the right move left of the open panel (--panel-room); in a board too narrow for that they are hidden until it closes (panel-over, panel-full), and the selection popup goes above it.
+   * Processing: Put the API diagram under the top bar and the file tabs, and the open panel too. The board's controls on the right move left of the open panel (--panel-room); in a board too narrow for that they are hidden until it closes (panel-over, panel-full), and the selection popup goes above it.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-26
    */
   let trayWatched = null
   function place() {
     // The tray opening or closing asks for this again, however it was opened.
     if ($('#block-tray') !== trayWatched) { trayWatched = $('#block-tray'); if (trayWatched) new MutationObserver(place).observe(trayWatched, { attributes: true, attributeFilter: ['class'] }) }
-    const top = Math.max(viewport.offsetTop, toolbar.offsetTop + toolbar.offsetHeight), bar = $('.ex-bar')
+    const top = Math.max(viewport.offsetTop, $('.wb-tabs')?.offsetHeight || 0)
     overlay.style.top = `${top}px`
-    // The panel also starts below the view bar (explorer.js .ex-bar) and the docked Atlas invite, which are drawn above
-    // it: its title and "Read code" were half under them. The full-width API panel covers them, so it stays at the top.
-    const A = area.getBoundingClientRect()
-    const below = st.apis ? [] : [...area.querySelectorAll(':scope > .ex-bar, :scope > .vs-invite.vs-docked')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom - A.top)
+    const A = area.getBoundingClientRect(), below = []
     const shown = panel.classList.contains('show'), room = A.width - panel.offsetWidth - 12, popup = $('#selection-popup.show'), over = popup && room < popup.offsetWidth + 16
     // The bar saying where you are, with "Up", stays free of both: they start under it when they would reach it.
     const where = $('#focus-bar'), W = !st.apis && where?.offsetHeight ? where.getBoundingClientRect() : null
@@ -106,9 +103,9 @@ Date: 2026-12-24
     const tray = $('#block-tray'), items = tray?.classList.contains('open') ? tray.querySelector('.tray-items') : null
     area.classList.remove('panel-tray')
     if (shown && items && items.getBoundingClientRect().right - A.left > room) area.classList.add('panel-tray')
-    // The map goes while the open tray, or its button, reaches it.
+    // The map goes while the open tray reaches it.
     const M = $('#minimap')?.getBoundingClientRect(), meets = T => T.width && M?.width && T.right > M.left && T.left < M.right && T.bottom > M.top && T.top < M.bottom
-    area.classList.toggle('tray-map', [items, $('.tray-toggle')].some(e => e && meets(e.getBoundingClientRect())))
+    area.classList.toggle('tray-map', !!items && meets(items.getBoundingClientRect()))
   }
 
   // --------------------------------------------------------------- Trace ----
@@ -747,7 +744,7 @@ Date: 2026-12-24
   setInterval(() => { if (!document.hidden && canFreshen()) wb.once('look at the file in the panel', freshen) }, 4000)
   window.addEventListener('resize', place)
   new ResizeObserver(place).observe(area) // the side bar or the chat beside the board changes its width
-  document.addEventListener('plovane:bars', place) // the overlay bar or the file tabs came, went or wrapped
+  document.addEventListener('plovane:bars', place) // the file tabs came, went or wrapped
 
   place()
   window.PlovaneOpen = { open, openEndpoint, close: hide, apis: setApis, scan }

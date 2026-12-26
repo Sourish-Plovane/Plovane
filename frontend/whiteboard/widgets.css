@@ -43,7 +43,7 @@ Date: 2026-12-14
 .nest-card.wg-glow { box-shadow:0 0 0 2px var(--wg-glow), 0 0 18px 4px color-mix(in srgb, var(--wg-glow) 45%, transparent); border-color:var(--wg-glow); }
 .nest-card.wg-glow-pulse { animation:wg-card-glow 1.6s ease-in-out infinite; }
 
-.widget-strip { position:absolute; top:140px; left:84px; z-index:20; display:flex; flex-direction:column; gap:8px; width:230px; max-height:calc(100% - 180px); overflow-y:auto; padding:2px; font-size:12px; scrollbar-width:thin; }
+.widget-strip { position:absolute; top:calc(var(--focus-top, 10px) + 42px); left:84px; z-index:20; display:flex; flex-direction:column; gap:8px; width:230px; max-height:calc(100% - var(--focus-top, 10px) - 82px); overflow-y:auto; padding:2px; font-size:12px; scrollbar-width:thin; }
 .widget-strip[hidden] { display:none; }
 .widget-strip .wg { flex:none; box-shadow:var(--shadow); }
 .widget-strip .wg[data-widget-on] { cursor:pointer; }

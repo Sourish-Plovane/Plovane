@@ -34,8 +34,8 @@
    "model": "",
    "name": "plovane",
    "place": {
-    "x": 0.9011,
-    "y": 0.1464
+    "x": 0.9081,
+    "y": 0.3011
    },
    "provider": "",
    "regions": []
@@ -27312,9 +27312,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "In accounts mode, a chip in the top bar",
+    "summary": "Signed in: a chip in the top bar",
     "summary_by": "parser",
-    "summary_hash": "d5446cd2bd70"
+    "summary_hash": "3135c817b7e6"
    },
    "name": "account.js",
    "parent": "frontend-whiteboard",
@@ -27400,9 +27400,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Lays out the chat, its tabs, roster, messages, drag zones and right-click menu",
+    "summary": "The conversation on top of the prompt box or beside the whiteboard",
     "summary_by": "parser",
-    "summary_hash": "d59b2e2e0ee0"
+    "summary_hash": "fc791bf65b63"
    },
    "name": "agent-chat.css",
    "parent": "frontend-whiteboard",
@@ -27422,9 +27422,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "One tabbed chat in the bottom panel with every agent and the whiteboard AI",
+    "summary": "One chat in the bottom panel with every agent and the whiteboard AI",
     "summary_by": "parser",
-    "summary_hash": "fe8489bfbae1"
+    "summary_hash": "8bc76c25950e"
    },
    "name": "agent-chat.js",
    "parent": "frontend-whiteboard",
@@ -27458,6 +27458,28 @@
    "w": 160,
    "x": 1628.0,
    "y": 788.0
+  },
+  "agent-chat-test-js": {
+   "h": 60,
+   "id": "agent-chat-test-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "Tests the column beside the chat: which chats and active agents it lists",
+    "summary_by": "parser",
+    "summary_hash": "6c5b43dce7d3"
+   },
+   "name": "agent-chat.test.js",
+   "parent": "frontend-whiteboard-tests",
+   "path": "frontend/whiteboard/tests/agent-chat.test.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 48.0
   },
   "agent-main": {
    "h": 60,
@@ -27500,9 +27522,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Agent studio: palette, agent bubbles, link arrow, and the setup and permissions sheets.",
+    "summary": "Agent studio: palette, the row of agents, link arrow, and the setup and permissions sheets.",
     "summary_by": "parser",
-    "summary_hash": "deebe5b84b3c"
+    "summary_hash": "ca323ee97bbb"
    },
    "name": "agent-studio.css",
    "parent": "frontend-whiteboard",
@@ -27524,7 +27546,7 @@
     "language": "javascript",
     "summary": "Agent studio: an icon palette you drag onto the board",
     "summary_by": "parser",
-    "summary_hash": "31baa8257b9a"
+    "summary_hash": "3cadc0131113"
    },
    "name": "agent-studio.js",
    "parent": "frontend-whiteboard",
@@ -27556,7 +27578,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 48.0
   },
   "agents": {
@@ -27978,7 +28000,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 48.0
   },
   "auth-bridge-py": {
@@ -28034,7 +28056,7 @@
     "language": "css",
     "summary": "Sign-in page (auth.html) and the signed-in account chip in the board (account.js).",
     "summary_by": "parser",
-    "summary_hash": "7918595d7981"
+    "summary_hash": "c0354fdc88b1"
    },
    "name": "auth.css",
    "parent": "frontend-whiteboard",
@@ -28088,7 +28110,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 48.0
   },
   "auth-html": {
@@ -28887,9 +28909,9 @@
    "layer": 3,
    "meta": {
     "language": "html",
-    "summary": "Web page: Book a demo | Plovane",
+    "summary": "Age and consent check first (book-demo.js), then the hosted scheduler from booking-config.js",
     "summary_by": "parser",
-    "summary_hash": "e568544adebc"
+    "summary_hash": "8d9f2ca601b1"
    },
    "name": "book-demo.html",
    "parent": "frontend-landing-film",
@@ -29260,8 +29282,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 48.0
+   "x": 20.0,
+   "y": 132.0
   },
   "code-py": {
    "h": 60,
@@ -29316,7 +29338,7 @@
     "language": "css",
     "summary": "Styled semantic code view and file detail panel",
     "summary_by": "parser",
-    "summary_hash": "2da3a82a72b0"
+    "summary_hash": "17135a548275"
    },
    "name": "code-view.css",
    "parent": "frontend-whiteboard",
@@ -29338,7 +29360,7 @@
     "language": "javascript",
     "summary": "Plain-English file blocks and the code reader panel",
     "summary_by": "parser",
-    "summary_hash": "fb13ee8f5b69"
+    "summary_hash": "f6f709912922"
    },
    "name": "code-view.js",
    "parent": "frontend-whiteboard",
@@ -29370,7 +29392,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 132.0
   },
   "codegen-py": {
@@ -29565,7 +29587,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 6820.0,
+   "x": 7596.0,
    "y": 3272.0
   },
   "connectors-py": {
@@ -29973,7 +29995,7 @@
     "language": "javascript",
     "summary": "Auth screens, session state, and whiteboard connection status",
     "summary_by": "parser",
-    "summary_hash": "48fb13977290"
+    "summary_hash": "7a4410b45356"
    },
    "name": "desktop.js",
    "parent": "frontend-desktop",
@@ -30146,7 +30168,7 @@
     "language": "javascript",
     "summary": "Window.PlovaneEditing: isText, NOT_TEXT, indentUnit, shiftLines, tabKey",
     "summary_by": "parser",
-    "summary_hash": "5abbd7cf17ab"
+    "summary_hash": "09c97379b8d6"
    },
    "name": "editing.js",
    "parent": "frontend-whiteboard",
@@ -30168,7 +30190,7 @@
     "language": "javascript",
     "summary": "Tests for which files may be edited, the indentation of a file",
     "summary_by": "parser",
-    "summary_hash": "d285d663c362"
+    "summary_hash": "77dd2dfb0902"
    },
    "name": "editing.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -30178,7 +30200,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 132.0
   },
   "editor-core-js": {
@@ -30222,7 +30244,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 132.0
   },
   "embedding-py": {
@@ -30780,9 +30802,9 @@
    "layer": 3,
    "meta": {
     "language": "css",
-    "summary": "Turns the overlay bar",
+    "summary": "Turns the menus of the side nav",
     "summary_by": "parser",
-    "summary_hash": "58d5f32f67ea"
+    "summary_hash": "0e7aca554b92"
    },
    "name": "explorer.css",
    "parent": "frontend-whiteboard",
@@ -30802,9 +30824,9 @@
    "layer": 3,
    "meta": {
     "language": "javascript",
-    "summary": "The overlay bar under File explorer, the start card on an empty whiteboard",
+    "summary": "The list of overlays in the side nav (side-nav.js)",
     "summary_by": "parser",
-    "summary_hash": "61211ca676eb"
+    "summary_hash": "74042632fc56"
    },
    "name": "explorer.js",
    "parent": "frontend-whiteboard",
@@ -31160,7 +31182,7 @@
    "status": "built",
    "style": {},
    "symbol": null,
-   "w": 1912.0,
+   "w": 2688.0,
    "x": 40.0,
    "y": 3272.0
   },
@@ -31229,8 +31251,8 @@
    "style": {},
    "symbol": null,
    "w": 752.0,
-   "x": 20.0,
-   "y": 368.0
+   "x": 1912.0,
+   "y": 48.0
   },
   "frontend-landing-admin": {
    "h": 296.0,
@@ -31280,11 +31302,11 @@
    "style": {},
    "symbol": null,
    "w": 752.0,
-   "x": 796.0,
-   "y": 368.0
+   "x": 20.0,
+   "y": 772.0
   },
   "frontend-whiteboard": {
-   "h": 1288.0,
+   "h": 1372.0,
    "id": "frontend-whiteboard",
    "kind": "folder",
    "layer": 2,
@@ -31297,8 +31319,8 @@
    "style": {},
    "symbol": null,
    "w": 1688.0,
-   "x": 20.0,
-   "y": 1092.0
+   "x": 796.0,
+   "y": 772.0
   },
   "frontend-whiteboard-next": {
    "h": 296.0,
@@ -31431,8 +31453,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 132.0
+   "x": 20.0,
+   "y": 216.0
   },
   "fusion-py": {
    "h": 60,
@@ -31673,7 +31695,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 216.0
   },
   "grouping-test-js": {
@@ -31695,7 +31717,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 216.0
   },
   "handlers-py": {
@@ -31927,7 +31949,7 @@
     "language": "html",
     "summary": "Web page: Plovane Desktop",
     "summary_by": "parser",
-    "summary_hash": "30def34511ea"
+    "summary_hash": "32974077790f"
    },
    "name": "index.html",
    "parent": "frontend-desktop",
@@ -31949,7 +31971,7 @@
     "language": "html",
     "summary": "Loads the whiteboard markup, styles, and script",
     "summary_by": "parser",
-    "summary_hash": "462817559f99"
+    "summary_hash": "3b8204edaa42"
    },
    "name": "index.html",
    "parent": "frontend-whiteboard",
@@ -32037,7 +32059,7 @@
     "language": "html",
     "summary": "The Plovane landing page",
     "summary_by": "parser",
-    "summary_hash": "e4b9b1494e3b"
+    "summary_hash": "748c4f0d9d99"
    },
    "name": "index.html",
    "parent": "frontend-landing-film",
@@ -32845,7 +32867,7 @@
     "language": "javascript",
     "summary": "Tests for real clicks",
     "summary_by": "parser",
-    "summary_hash": "5f0dd42717d0"
+    "summary_hash": "54a9308760fb"
    },
    "name": "issue-94.browser.js",
    "parent": "frontend-whiteboard-tests",
@@ -32855,7 +32877,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 216.0
   },
   "keyword-py": {
@@ -33031,8 +33053,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 216.0
+   "x": 20.0,
+   "y": 300.0
   },
   "layers-py": {
    "h": 60,
@@ -33097,7 +33119,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 300.0
   },
   "legibility-py": {
@@ -33263,7 +33285,7 @@
     "language": "css",
     "summary": "Live view (live-view.js): agents working, orchestration, API status, attacks, readable code, drawing tools.",
     "summary_by": "parser",
-    "summary_hash": "cfb19945dbd0"
+    "summary_hash": "556bba0611d0"
    },
    "name": "live-view.css",
    "parent": "frontend-whiteboard",
@@ -33285,7 +33307,7 @@
     "language": "javascript",
     "summary": "Live view for the whiteboard: what agents are doing, how requests are going",
     "summary_by": "parser",
-    "summary_hash": "719dce4b493f"
+    "summary_hash": "e2a8aa293ba4"
    },
    "name": "live-view.js",
    "parent": "frontend-whiteboard",
@@ -33471,7 +33493,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 300.0
   },
   "login-code-html": {
@@ -33549,7 +33571,7 @@
     "language": "javascript",
     "summary": "Starts the server process and handles desktop IPC requests",
     "summary_by": "parser",
-    "summary_hash": "c3d4bbd7cd14"
+    "summary_hash": "dd6ef605fad6"
    },
    "name": "main.js",
    "parent": "frontend-desktop",
@@ -33722,7 +33744,7 @@
     "language": "javascript",
     "summary": "Turns markdown text from an AI reply into safe HTML",
     "summary_by": "parser",
-    "summary_hash": "26c76dc77842"
+    "summary_hash": "8198530ef1fe"
    },
    "name": "markdown.js",
    "parent": "frontend-whiteboard",
@@ -33744,7 +33766,7 @@
     "language": "javascript",
     "summary": "Tests for code inside a list item stays one block with its own text",
     "summary_by": "parser",
-    "summary_hash": "fdd2868ac815"
+    "summary_hash": "8f88cbcae7d4"
    },
    "name": "markdown.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -33754,7 +33776,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 300.0
   },
   "matching-py": {
@@ -33854,7 +33876,7 @@
     "language": "css",
     "summary": "The config whiteboard (memory-board.js): the agents' memory as contexts on planes.",
     "summary_by": "parser",
-    "summary_hash": "18aa2f70d5c4"
+    "summary_hash": "a1b344596430"
    },
    "name": "memory-board.css",
    "parent": "frontend-whiteboard",
@@ -33876,7 +33898,7 @@
     "language": "javascript",
     "summary": "The config whiteboard: the agents' memory as contexts (squares) on planes, in 2D",
     "summary_by": "parser",
-    "summary_hash": "78597847a3ad"
+    "summary_hash": "9a6325ed524e"
    },
    "name": "memory-board.js",
    "parent": "frontend-whiteboard",
@@ -33898,7 +33920,7 @@
     "language": "javascript",
     "summary": "Tests for two edits of one .plc text end up in one",
     "summary_by": "parser",
-    "summary_hash": "4412e3d6ce56"
+    "summary_hash": "fcc396087e1f"
    },
    "name": "memory-merge.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -33908,8 +33930,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 300.0
+   "x": 20.0,
+   "y": 384.0
   },
   "mermaid-py": {
    "h": 60,
@@ -33991,7 +34013,7 @@
    "style": {},
    "symbol": null,
    "w": 3424.0,
-   "x": 1976.0,
+   "x": 2752.0,
    "y": 3272.0
   },
   "ml-evaluation": {
@@ -34395,7 +34417,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 384.0
   },
   "native-scan-py": {
@@ -34505,7 +34527,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 384.0
   },
   "next-css": {
@@ -34583,7 +34605,7 @@
     "language": "css",
     "summary": "A side panel showing what a block or endpoint does",
     "summary_by": "parser",
-    "summary_hash": "f24ea78f4f24"
+    "summary_hash": "6cba88136ca6"
    },
    "name": "open-view.css",
    "parent": "frontend-whiteboard",
@@ -34605,7 +34627,7 @@
     "language": "javascript",
     "summary": "The open panel (click a block or an API) and the API diagram overlay",
     "summary_by": "parser",
-    "summary_hash": "2bcb45468cbe"
+    "summary_hash": "083c62a1cdc7"
    },
    "name": "open-view.js",
    "parent": "frontend-whiteboard",
@@ -34869,7 +34891,7 @@
     "language": "javascript",
     "summary": "Overlay marks on cards, tiles and the frame, faded cards outside a focused overlay",
     "summary_by": "parser",
-    "summary_hash": "077177d6c681"
+    "summary_hash": "0f7998bff253"
    },
    "name": "overlays.js",
    "parent": "frontend-whiteboard",
@@ -35424,7 +35446,7 @@
    "style": {},
    "symbol": null,
    "w": 504.0,
-   "x": 5424.0,
+   "x": 6200.0,
    "y": 3272.0
   },
   "pizza-detector-backend": {
@@ -35575,7 +35597,7 @@
     "language": "css",
     "summary": "Plovane theme: warm paper and gold, matching the logo.",
     "summary_by": "parser",
-    "summary_hash": "17cc5c39538c"
+    "summary_hash": "4a093d4ccd05"
    },
    "name": "plovane-theme.css",
    "parent": "frontend-whiteboard",
@@ -35619,7 +35641,7 @@
     "language": "javascript",
     "summary": "Exposes limited Electron actions through the context bridge",
     "summary_by": "parser",
-    "summary_hash": "f06f9d6f71c2"
+    "summary_hash": "d0d65001b36b"
    },
    "name": "preload.js",
    "parent": "frontend-desktop",
@@ -35817,7 +35839,7 @@
     "language": "javascript",
     "summary": "The shared helpers of the projects library (window.PlovaneProjectsCore, also used by projects-page.js)",
     "summary_by": "parser",
-    "summary_hash": "91ce68ee87ab"
+    "summary_hash": "1341696ace2f"
    },
    "name": "projects.js",
    "parent": "frontend-whiteboard",
@@ -35915,7 +35937,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 384.0
   },
   "provenance-py": {
@@ -36003,7 +36025,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 7004.0,
+   "x": 7780.0,
    "y": 3272.0
   },
   "query-py": {
@@ -36746,7 +36768,7 @@
    "style": {},
    "symbol": null,
    "w": 600,
-   "x": 5952.0,
+   "x": 6728.0,
    "y": 3272.0
   },
   "secret-box-css": {
@@ -36758,7 +36780,7 @@
     "language": "css",
     "summary": "A small card above the prompt box: provider choice with how the agents work",
     "summary_by": "parser",
-    "summary_hash": "71f6253c75d6"
+    "summary_hash": "b1f283edd74f"
    },
    "name": "secret-box.css",
    "parent": "frontend-whiteboard",
@@ -36780,7 +36802,7 @@
     "language": "javascript",
     "summary": "Atlas's short line in the chat, then an app-drawn card: choose a provider",
     "summary_by": "parser",
-    "summary_hash": "2baff41f902f"
+    "summary_hash": "7b69bc85798b"
    },
    "name": "secret-box.js",
    "parent": "frontend-whiteboard",
@@ -36802,7 +36824,7 @@
     "language": "javascript",
     "summary": "Tests the masked key field never echoes (type password, no autocomplete/spellcheck)",
     "summary_by": "parser",
-    "summary_hash": "a11ca4425c93"
+    "summary_hash": "113f1799d5fd"
    },
    "name": "secret-box.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -36812,8 +36834,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 384.0
+   "x": 20.0,
+   "y": 468.0
   },
   "secret-store-py": {
    "h": 60,
@@ -36900,7 +36922,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 468.0
   },
   "sections-test-js": {
@@ -36922,7 +36944,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 468.0
   },
   "serve-py": {
@@ -37110,7 +37132,7 @@
     "language": "css",
     "summary": "Turns the elements share.js adds into the Share button and panel, presence avatars",
     "summary_by": "parser",
-    "summary_hash": "137bd1bfaaa4"
+    "summary_hash": "d5b27c94a882"
    },
    "name": "share.css",
    "parent": "frontend-whiteboard",
@@ -37132,7 +37154,7 @@
     "language": "javascript",
     "summary": "Polls collab/sync about once a second for a shared whiteboard; everything else is on demand.",
     "summary_by": "parser",
-    "summary_hash": "bd144c97ffe2"
+    "summary_hash": "673b86690f25"
    },
    "name": "share.js",
    "parent": "frontend-whiteboard",
@@ -37164,8 +37186,52 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 468.0
+  },
+  "side-nav-css": {
+   "h": 60,
+   "id": "side-nav-css",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "css",
+    "summary": "The overlays as a list beside the board, with the agents, the overview",
+    "summary_by": "parser",
+    "summary_hash": "9bbcccafcbe7"
+   },
+   "name": "side-nav.css",
+   "parent": "frontend-whiteboard",
+   "path": "frontend/whiteboard/side-nav.css",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 940.0,
+   "y": 1124.0
+  },
+  "side-nav-js": {
+   "h": 60,
+   "id": "side-nav-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "The nav at its width or closed",
+    "summary_by": "parser",
+    "summary_hash": "b95a45f32b92"
+   },
+   "name": "side-nav.js",
+   "parent": "frontend-whiteboard",
+   "path": "frontend/whiteboard/side-nav.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 1124.0,
+   "y": 1124.0
   },
   "similarity-py": {
    "h": 60,
@@ -37620,7 +37686,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
+   "x": 1308.0,
    "y": 1124.0
   },
   "tasks-js": {
@@ -37642,7 +37708,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
+   "x": 1492.0,
    "y": 1124.0
   },
   "tasks-py": {
@@ -40329,6 +40395,50 @@
    "x": 388.0,
    "y": 620.0
   },
+  "top-bar-css": {
+   "h": 60,
+   "id": "top-bar-css",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "css",
+    "summary": "One row when it fits.",
+    "summary_by": "parser",
+    "summary_hash": "9baeee82ff0c"
+   },
+   "name": "top-bar.css",
+   "parent": "frontend-whiteboard",
+   "path": "frontend/whiteboard/top-bar.css",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 20.0,
+   "y": 1208.0
+  },
+  "top-bar-js": {
+   "h": 60,
+   "id": "top-bar-js",
+   "kind": "file",
+   "layer": 3,
+   "meta": {
+    "language": "javascript",
+    "summary": "The bar on one row with its labels when it fits, else with icons",
+    "summary_by": "parser",
+    "summary_hash": "f555c10b7e2c"
+   },
+   "name": "top-bar.js",
+   "parent": "frontend-whiteboard",
+   "path": "frontend/whiteboard/top-bar.js",
+   "preset": "file",
+   "status": "built",
+   "style": {},
+   "symbol": null,
+   "w": 160,
+   "x": 204.0,
+   "y": 1208.0
+  },
   "trace-py": {
    "h": 60,
    "id": "trace-py",
@@ -40731,7 +40841,7 @@
     "language": "css",
     "summary": "\"Atlas asks\": the questions that assemble a setup, one at a time",
     "summary_by": "parser",
-    "summary_hash": "e76d3f4f5a05"
+    "summary_hash": "0f406f0b3068"
    },
    "name": "view-setup.css",
    "parent": "frontend-whiteboard",
@@ -40741,8 +40851,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1308.0,
-   "y": 1124.0
+   "x": 388.0,
+   "y": 1208.0
   },
   "view-setup-js": {
    "h": 60,
@@ -40753,7 +40863,7 @@
     "language": "javascript",
     "summary": "The \"Atlas asks\" card that assembles a setup from a few questions",
     "summary_by": "parser",
-    "summary_hash": "d75f182146b0"
+    "summary_hash": "53496d65e50f"
    },
    "name": "view-setup.js",
    "parent": "frontend-whiteboard",
@@ -40763,8 +40873,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1492.0,
-   "y": 1124.0
+   "x": 572.0,
+   "y": 1208.0
   },
   "views-py": {
    "h": 60,
@@ -40797,7 +40907,7 @@
     "language": "javascript",
     "summary": "Tests for real clicks, drags and key presses in Chrome for whiteboard bugs found",
     "summary_by": "parser",
-    "summary_hash": "8d7369134f67"
+    "summary_hash": "0b305a94f162"
    },
    "name": "whiteboard-bugs.browser.js",
    "parent": "frontend-whiteboard-tests",
@@ -40807,8 +40917,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
-   "y": 468.0
+   "x": 20.0,
+   "y": 552.0
   },
   "whiteboard-cards-test-js": {
    "h": 60,
@@ -40819,7 +40929,7 @@
     "language": "javascript",
     "summary": "Tests for guards the inner-level card fixes: a file card lists its top-level definitions",
     "summary_by": "parser",
-    "summary_hash": "6f1261f153b1"
+    "summary_hash": "2f0b4006b9f0"
    },
    "name": "whiteboard-cards.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -40829,7 +40939,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 204.0,
    "y": 552.0
   },
   "whiteboard-css": {
@@ -40841,7 +40951,7 @@
     "language": "css",
     "summary": "Defines whiteboard layout, themes, and responsive behavior",
     "summary_by": "parser",
-    "summary_hash": "80c712d1ec62"
+    "summary_hash": "ba0837e642cf"
    },
    "name": "whiteboard.css",
    "parent": "frontend-whiteboard",
@@ -40851,7 +40961,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 20.0,
+   "x": 756.0,
    "y": 1208.0
   },
   "whiteboard-helpers-py": {
@@ -40885,7 +40995,7 @@
     "language": "javascript",
     "summary": "Turns whiteboard actions and server project state into updated canvas, panels, and command results",
     "summary_by": "parser",
-    "summary_hash": "e6cba232af82"
+    "summary_hash": "d5d73dd48945"
    },
    "name": "whiteboard.js",
    "parent": "frontend-whiteboard",
@@ -40895,7 +41005,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 940.0,
    "y": 1208.0
   },
   "whiteboard-js-2": {
@@ -40917,8 +41027,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1732.0,
-   "y": 1092.0
+   "x": 2508.0,
+   "y": 772.0
   },
   "whiteboard-py": {
    "h": 60,
@@ -40951,7 +41061,7 @@
     "language": "javascript",
     "summary": "Tests for guards the queued fixes in the source",
     "summary_by": "parser",
-    "summary_hash": "e6510d7ebe8f"
+    "summary_hash": "76bca69e5b08"
    },
    "name": "whiteboard-queued.test.js",
    "parent": "frontend-whiteboard-tests",
@@ -40961,7 +41071,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 204.0,
+   "x": 388.0,
    "y": 552.0
   },
   "widgets-css": {
@@ -40973,7 +41083,7 @@
     "language": "css",
     "summary": "The look of widgets on cards and in the board's top strip",
     "summary_by": "parser",
-    "summary_hash": "7030a6ffb359"
+    "summary_hash": "5afd60924e7f"
    },
    "name": "widgets.css",
    "parent": "frontend-whiteboard",
@@ -40983,7 +41093,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 1124.0,
    "y": 1208.0
   },
   "widgets-js": {
@@ -40995,7 +41105,7 @@
     "language": "javascript",
     "summary": "Widgets on block cards",
     "summary_by": "parser",
-    "summary_hash": "9aa77093fabe"
+    "summary_hash": "cf52de7be6a0"
    },
    "name": "widgets.js",
    "parent": "frontend-whiteboard",
@@ -41005,7 +41115,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 572.0,
+   "x": 1308.0,
    "y": 1208.0
   },
   "widgets-py": {
@@ -41039,7 +41149,7 @@
     "language": "css",
     "summary": "Workbench: Explorer in the Files tab, and a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "f03cae6c019c"
+    "summary_hash": "d7b0fba32b65"
    },
    "name": "workbench.css",
    "parent": "frontend-whiteboard",
@@ -41049,7 +41159,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 756.0,
+   "x": 1492.0,
    "y": 1208.0
   },
   "workbench-js": {
@@ -41061,7 +41171,7 @@
     "language": "javascript",
     "summary": "Workbench: a VS Code-style editor over the canvas.",
     "summary_by": "parser",
-    "summary_hash": "99d183d0a436"
+    "summary_hash": "c88c0cb44d59"
    },
    "name": "workbench.js",
    "parent": "frontend-whiteboard",
@@ -41071,8 +41181,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 940.0,
-   "y": 1208.0
+   "x": 20.0,
+   "y": 1292.0
   },
   "worker": {
    "h": 140,
@@ -41088,7 +41198,7 @@
    "style": {},
    "symbol": null,
    "w": 220,
-   "x": 6576.0,
+   "x": 7352.0,
    "y": 3272.0
   },
   "worker-ts": {
@@ -41132,8 +41242,8 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 1124.0,
-   "y": 1208.0
+   "x": 204.0,
+   "y": 1292.0
   },
   "zoom-blend-test-js": {
    "h": 60,
@@ -41154,7 +41264,7 @@
    "style": {},
    "symbol": null,
    "w": 160,
-   "x": 388.0,
+   "x": 572.0,
    "y": 552.0
   },
   "zz-harness-html": {

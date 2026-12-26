@@ -288,7 +288,7 @@ Date: 2026-12-25
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the column of widgets on the left, under the overlay bar: every widget in full, each saying which block it is on (click it, or press Enter or Space on it, to go there). The keyboard stays on the widget it was on.
+   * Processing: Draw the column of widgets on the left, under the bar that says where you are: every widget in full, each saying which block it is on (click it, or press Enter or Space on it, to go there). The keyboard stays on the widget it was on.
    * Changed by: Claude Code
    * Date: 2026-12-25
    */

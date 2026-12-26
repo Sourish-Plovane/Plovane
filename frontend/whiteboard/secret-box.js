@@ -606,5 +606,5 @@ Date: 2026-12-25
   root.PlovaneSecretBox.refuseKey = refuseKey;
   root.PlovaneSecretBox.open = open;
   root.PlovaneSecretBox.close = close;
-  decorateProvidersButton($('.top-right button[data-action="account"]'));
+  decorateProvidersButton($('.top-links button[data-action="account"]'));
 })();
