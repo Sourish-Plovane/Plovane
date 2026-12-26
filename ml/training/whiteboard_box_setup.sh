@@ -10,6 +10,10 @@
 #   WB_EPOCHS    training epochs (default 3)
 #   WB_FLAGS     extra flags for train_whiteboard_lora.py (e.g. --four-bit for a 7B model)
 #   WB_MODE      "prefer": preference training (prefer_whiteboard.py) from the adapter at WB_ADAPTER_URL
+#                "full": fine-tune (WB_FLAGS), then draw versions with vLLM and preference-train
+#                (WB_PREFER_FLAGS) on the same box: one model download, one rental
+#   WB_PREFER_FLAGS  flags for prefer_whiteboard.py and sample_whiteboard_vllm.py (WB_MODE=full;
+#                in WB_MODE=prefer, WB_FLAGS is used as before)
 
 set -euo pipefail
 
@@ -66,8 +70,13 @@ if [ -n "${WB_ADAPTER_URL:-}" ]; then
   tar xzf /root/adapter.tar.gz -C /root && rm -f /root/adapter.tar.gz /root/adapter.tar.gz.enc
   ADAPTER_FLAG="--adapter /root/adapter"
 fi
-if [ "${WB_MODE:-}" = prefer ]; then
-  [ -n "$ADAPTER_FLAG" ] || { echo "preference training needs the adapter to start from (WB_ADAPTER_URL)" >&2; exit 2; }
+MODEL="${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}"
+ART=ml/artifacts/whiteboard_lora
+
+# Draw versions with vLLM from the adapter in $1, then preference-train from it with the flags in $2
+# (the sampler reads the same flags, so both see the same prompts, samples and temperature).
+prefer_from() {
+  local start="$1" flags="$2" extra="${3:-}"
   # Versions are drawn with vLLM, in its own environment (its libraries clash with the training ones):
   # plain transformers took three hours for 472 prompts. If vLLM fails the run stops. transformers is pinned: vLLM 0.10.1 breaks on newer releases
   # ("Qwen2Tokenizer has no attribute all_special_tokens_extended").
@@ -75,26 +84,38 @@ if [ "${WB_MODE:-}" = prefer ]; then
   # ("Failed to find C compiler").
   command -v gcc >/dev/null || { apt-get update -qq && apt-get install -y -qq gcc >/dev/null; }
   export CC=gcc
-  SAMPLES=ml/artifacts/whiteboard_lora/samples_raw.jsonl
-  LIMIT=$(python3 -c 'import sys; a=sys.argv[1:]; print(a[a.index("--limit-train")+1] if "--limit-train" in a else "")' ${WB_FLAGS:-})
-  if python3 -m venv /root/vllm-env && /root/vllm-env/bin/pip install -q "vllm==0.10.1.1" "transformers==4.56.2" \
+  SAMPLES=$ART/samples_raw.jsonl
+  # shellcheck disable=SC2086
+  if { [ -x /root/vllm-env/bin/python ] || { python3 -m venv /root/vllm-env \
+         && /root/vllm-env/bin/pip install -q "vllm==0.10.1.1" "transformers==4.56.2"; }; } \
       && /root/vllm-env/bin/python ml/training/sample_whiteboard_vllm.py \
-           --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" --adapter /root/adapter \
-           ${LIMIT:+--limit "$LIMIT"} --out "$SAMPLES"; then
+           --model "$MODEL" --adapter "$start" $flags --out "$SAMPLES"; then
     echo "vLLM drew the versions"
   else
     # The transformers fallback draws too few versions within any affordable time cap; stop now, cheaply.
     echo "vLLM sampling failed; stopping (see the error above)" >&2
     exit 4
   fi
-  python3 ml/training/prefer_whiteboard.py \
-    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" ${WB_FLAGS:-} $ADAPTER_FLAG --samples-file "$SAMPLES"
+  # shellcheck disable=SC2086
+  python3 ml/training/prefer_whiteboard.py --model "$MODEL" $flags --adapter "$start" --samples-file "$SAMPLES" $extra
+}
+
+if [ "${WB_MODE:-}" = prefer ]; then
+  [ -n "$ADAPTER_FLAG" ] || { echo "preference training needs the adapter to start from (WB_ADAPTER_URL)" >&2; exit 2; }
+  prefer_from /root/adapter "${WB_FLAGS:-}"
+elif [ "${WB_MODE:-}" = full ]; then
+  # Fine-tune first (held-out answers only if WB_FLAGS asks for them: the preference step scores the final adapter).
+  python3 ml/training/train_whiteboard_lora.py --model "$MODEL" --epochs "${WB_EPOCHS:-2}" ${WB_FLAGS:-}
+  rm -rf /root/adapter_sft && cp -r "$ART/adapter" /root/adapter_sft && cp "$ART/metrics.json" /root/metrics_sft.json
+  prefer_from /root/adapter_sft "${WB_PREFER_FLAGS:-}" "--start-metrics /root/metrics_sft.json"
+  # The fine-tuned starting adapter travels inside the released one (vast_run.py uploads adapter/ only).
+  cp -r /root/adapter_sft "$ART/adapter/sft_start"
 else
   python3 ml/training/train_whiteboard_lora.py \
-    --model "${WB_MODEL:-Qwen/Qwen2.5-Coder-1.5B-Instruct}" \
+    --model "$MODEL" \
     --epochs "${WB_EPOCHS:-3}" ${WB_FLAGS:-} $ADAPTER_FLAG
 fi
 
 echo
 echo "== done =="
-cat ml/artifacts/whiteboard_lora/metrics.json
+cat "$ART/metrics.json"

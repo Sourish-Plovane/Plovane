@@ -10,7 +10,7 @@ compares the board's parts and arrows with the authors' diagram.
 Scores per repository, then averaged:
 
 * parts recall / precision / F1 -- the diagram's boxes matched by blocks the AI drew (words in common);
-* arrow recall -- the diagram's arrows whose two ends were matched and joined on the board;
+* arrow recall / precision -- the diagram's arrows (each pair once) joined on the board between boxes alike to its two ends, one drawn arrow per diagram arrow; same-way recall also checks direction;
 * failed commands, duplicate names, share of the AI's arrows with a label, overlays switched on, long labels left;
 * tokens and seconds.
 
@@ -73,29 +73,158 @@ def checkout(entry: dict[str, Any]) -> Path | None:
     return target
 
 
+SYNONYMS = {
+    "db": "database", "dbs": "database", "databases": "database", "postgresql": "postgres", "pg": "postgres",
+    "psql": "postgres", "mongo": "mongodb", "k8s": "kubernetes", "authentication": "auth", "authn": "auth",
+    "authorization": "auth", "authz": "auth", "configuration": "config", "configurations": "config", "cfg": "config",
+    "conf": "config", "repository": "repo", "repositories": "repo", "msg": "message", "msgs": "message",
+    "svc": "service", "fe": "frontend", "be": "backend", "ws": "websocket", "websockets": "websocket",
+    "mq": "queue", "gui": "ui", "application": "app", "apps": "app", "infra": "infrastructure",
+    "administrator": "admin", "docs": "documentation", "doc": "documentation", "mgr": "manager", "img": "image",
+    "imgs": "image", "llms": "llm", "env": "environment", "envs": "environment", "notif": "notification",
+    "notifs": "notification", "util": "utils", "utilities": "utils", "utility": "utils", "eval": "evaluation",
+    "evals": "evaluation", "info": "information", "stats": "statistics", "ml": "machine learning",
+}
+"""Abbreviations and spellings that mean the same part (db / database, postgresql / postgres)."""
+IMPLIES = {
+    "database": {"postgres", "mysql", "sqlite", "mongodb", "mariadb", "dynamodb", "firestore", "supabase", "cassandra",
+                 "neo4j", "duckdb", "chromadb", "pinecone", "qdrant", "milvus", "prisma", "sql"},
+    "queue": {"kafka", "rabbitmq", "sqs", "nats", "pubsub", "celery", "bullmq", "redpanda"},
+    "cache": {"redis", "memcached", "valkey"},
+    "llm": {"openai", "claude", "gpt", "gemini", "anthropic", "llama", "ollama", "deepseek", "mistral", "qwen"},
+    "frontend": {"react", "vue", "svelte", "angular", "nextjs"},
+}
+"""A product name also says what kind of part it is, so "PostgreSQL" and "Database" are the same box (at the kind word's weight)."""
+KIND_OF = {product: kind for kind, products in IMPLIES.items() for product in products}
+FILLER_WORDS = frozenset("""the and for with from via into onto per its this that are of to in on at by or an as is
+service services server servers system systems layer layers module modules component components manager managers
+logic part parts box external internal src lib libs pkg handler handlers impl wrapper""".split())
+"""Words that say what kind of box it is, not which: two boxes sharing only these ("Auth service", "Payment service") are not the same."""
+GENERIC_WORDS = frozenset("""api apis data database cache queue frontend backend client clients ui web app store storage
+model models config worker workers gateway index page pages router routes route controller utils helper helpers
+interface platform network endpoint endpoints process processor pipeline job jobs task tasks main core file files log
+logs output input result results response request requests user users event events message tool tools agent agents
+script scripts http rest cli sdk local remote cloud browser admin dashboard engine node""".split())
+"""Words found in most projects' diagrams: they count half."""
+KNOWN_WHOLE = frozenset("""graphql mysql nosql mongodb dynamodb duckdb chromadb rabbitmq bullmq github gitlab openai
+javascript typescript websocket fastapi oauth youtube linkedin iot devops macos ios""".split())
+"""Mixed-case product names kept whole rather than cut at the capitals (FastAPI, GitHub, OAuth)."""
+SHORT_WORDS = frozenset("ai ui db s3 ml ci cd mq ws os vm pg io ux qa fe be gpt llm k8s ec2 rds sqs sns gcs r2".split())
+"""Two-letter (and other short) tokens that do name something; other one- and two-letter tokens are noise."""
+FRAMEWORK_JS = re.compile(r"\b(next|node|nuxt|express|three|vue|d3|chart|socket|nest)\.js\b", re.IGNORECASE)
+"""Next.js, Node.js: one product name, written "nextjs" by some."""
+SOURCE_EXTENSION = re.compile(r"\.(?:py|ts|tsx|js|jsx|mjs|cjs|go|rs|java|kt|rb|php|cs|cpp|cc|c|h|hpp|qml|vue|svelte|swift|m|mm|"
+                              r"scala|dart|ex|exs|sh|lua)\b", re.IGNORECASE)
+CJK_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]+")
+MARKUP = re.compile(r"<[^>]*>|\\n|\\r|\\t|&[a-z]+;", re.IGNORECASE)
+
+
+# Input: token (str)
+# Output: str
+# Processing: The stem of one lower-case word: synonyms mapped to one spelling, then a plural or -ing/-er/-ed/-ion ending dropped (profiler / profiling / profiles -> profil).
+# Changed by: Claude Code
+# Date: 2026-12-25
+def stem(token: str) -> str:
+    token = SYNONYMS.get(token, token)
+    if token in SHORT_WORDS or token in KIND_OF or token in GENERIC_WORDS or token in FILLER_WORDS or len(token) <= 4:
+        return token[:-1] if len(token) == 4 and token.endswith("s") and not token.endswith("ss") else token
+    for suffix, repl in (("ies", "y"), ("ations", ""), ("ation", ""), ("ings", ""), ("ing", ""), ("ers", ""), ("er", ""),
+                         ("ors", ""), ("or", ""), ("ions", ""), ("ion", ""), ("ed", ""), ("es", ""), ("s", "")):
+        if token.endswith(suffix) and len(token) - len(suffix) + len(repl) >= 3 and not token.endswith("ss"):
+            return token[: len(token) - len(suffix)] + repl
+    return token
+
+
+# Input: name (str)
+# Output: dict[str, float]
+# Processing: The weighted word stems of a part name: markup, emoji, file extensions and numbers dropped; camelCase, snake_case, kebab-case and paths split; synonyms joined; Chinese/Japanese/Korean runs cut into character pairs; filler words weigh 0.2, everyday words 0.5, a product's kind ("database" for PostgreSQL) 0.5, the rest 1.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def name_terms(name: str) -> dict[str, float]:
+    import unicodedata
+
+    text = SOURCE_EXTENSION.sub(" ", FRAMEWORK_JS.sub(r"\1js", MARKUP.sub(" ", name)))
+    out: dict[str, float] = {}
+    for run in CJK_RUN.findall(text):
+        for gram in ([run] if len(run) == 1 else [run[i:i + 2] for i in range(len(run) - 1)]):
+            out[gram] = 1.0
+    text = CJK_RUN.sub(" ", text)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    pieces: list[str] = []
+    for token in re.findall(r"[A-Za-z0-9]+", text):
+        whole = token.lower()
+        known = whole in SYNONYMS or whole in KIND_OF or whole in KNOWN_WHOLE  # PostgreSQL, GraphQL: one word
+        pieces.extend([token] if known else re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", token).split())
+    for piece in pieces:
+        low = piece.lower()
+        if low.isdigit() or (len(low) <= 2 and low not in SHORT_WORDS and low not in SYNONYMS):
+            continue
+        for word in SYNONYMS.get(low, low).split():
+            word = stem(word)
+            weight = 0.2 if word in FILLER_WORDS else 0.5 if word in GENERIC_WORDS else 1.0
+            out[word] = max(out.get(word, 0.0), weight)
+            kind = KIND_OF.get(word)
+            if kind and kind not in out:
+                out[kind] = 0.5
+    return out
+
+
+# Input: a (str), b (str)
+# Output: bool
+# Processing: Whether two stems are the same word: equal, or one the start of the other with at least four letters and most of the longer word (cach / cache, servic / service, but not port / portal).
+# Changed by: Claude Code
+# Date: 2026-12-25
+def same_stem(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    short, long = sorted((a, b), key=len)
+    return len(short) >= 4 and long.startswith(short) and len(short) >= 0.7 * len(long)
+
+
 # Input: a (str), b (str)
 # Output: float
-# Processing: How alike two part names are: shared words over the shorter name's words, on whole words and on camel-case pieces, whichever is higher (1.0 when one name contains the other).
+# Processing: How alike two part names are (0..1): 1.0 for the same characters ignoring case and punctuation; otherwise weighted shared stems averaged over the shorter and the longer name (so containment helps but extra words cost), 1.0 for the same words; halved when the names share only filler words.
 # Changed by: Claude Code
-# Date: 2026-11-26
+# Date: 2026-12-25
 def similarity(a: str, b: str) -> float:
-    a, b = EMOJI.sub(" ", a), EMOJI.sub(" ", b)
-    whole_a = {w.lower() for w in re.split(r"[^A-Za-z0-9]+", a) if len(w) > 2}
-    whole_b = {w.lower() for w in re.split(r"[^A-Za-z0-9]+", b) if len(w) > 2}
-    best = 0.0
-    for wa, wb in ((whole_a, whole_b), (words(a), words(b))):
-        if not wa or not wb:
+    plain_a, plain_b = (re.sub(r"[\W_]+", "", MARKUP.sub(" ", x)).lower() for x in (a, b))
+    if plain_a and plain_a == plain_b:
+        return 1.0  # the same name, however spaced or cased ("HR", "axfs--")
+    ta, tb = name_terms(a), name_terms(b)
+    if not ta or not tb:
+        return 0.0
+    if set(ta) == set(tb):
+        return 1.0
+    shared, specific, used_a, used_b = 0.0, False, set(), set()
+    for word, weight in sorted(ta.items(), key=lambda kv: -kv[1]):
+        other = word if word in tb and word not in used_b else next(
+            (w for w in tb if w not in used_b and same_stem(word, w)), None)
+        if other is None:
             continue
-        x, y = " ".join(sorted(wa)), " ".join(sorted(wb))
-        best = max(best, 1.0 if x in y or y in x else len(wa & wb) / min(len(wa), len(wb)))
-    return best
+        used_a.add(word)
+        used_b.add(other)
+        shared += min(weight, tb[other])
+        specific = specific or min(weight, tb[other]) > 0.2
+    for one, two, used_one, used_two in ((ta, tb, used_a, used_b), (tb, ta, used_b, used_a)):  # fast + api = "fastapi"
+        rest = [w for w in two if w not in used_two]
+        for word in [w for w in one if w not in used_one]:
+            joined = next(((x, y) for x in rest for y in rest if x != y and x + y == word), None)
+            if joined:
+                shared += min(one[word], two[joined[0]] + two[joined[1]])
+                specific = specific or one[word] > 0.2
+                rest = [w for w in rest if w not in joined]
+                used_one.add(word)
+                used_two.update(joined)
+    wa, wb = sum(ta.values()), sum(tb.values())
+    score = 0.5 * shared / min(wa, wb) + 0.5 * shared / max(wa, wb)
+    return round(min(1.0, score if specific else score * 0.5), 3)
 
 
 # Input: reference (dict[str, str]), drawn (dict[str, str])
 # Output: dict[str, str]
 # Processing: Pair diagram boxes with drawn blocks, best pairs first, one-to-one, keeping pairs at least half alike.
 # Changed by: Claude Code
-# Date: 2026-11-26
+# Date: 2026-12-25
 def match(reference: dict[str, str], drawn: dict[str, str]) -> dict[str, str]:
     pairs = sorted(((similarity(r, d), rid, did) for rid, r in reference.items() for did, d in drawn.items()), reverse=True)
     out: dict[str, str] = {}
@@ -109,11 +238,63 @@ def match(reference: dict[str, str], drawn: dict[str, str]) -> dict[str, str]:
     return out
 
 
+# Input: chart (dict[str, Any])
+# Output: list[tuple[str, str, bool]]
+# Processing: The diagram's arrows once each (from, to, both ways): self-loops, arrows to unknown boxes and repeats of the same pair dropped; a pair drawn both ways becomes one two-way arrow.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def reference_edges(chart: dict[str, Any]) -> list[tuple[str, str, bool]]:
+    nodes, seen = chart["nodes"], {}
+    for e in chart["edges"]:
+        a, b = e["from"], e["to"]
+        if a == b or a not in nodes or b not in nodes:
+            continue
+        key = frozenset((a, b))
+        if key in seen:
+            first = seen[key]
+            seen[key] = (first[0], first[1], first[2] or first[0] != a or bool(e.get("both")))
+        else:
+            seen[key] = (a, b, bool(e.get("both")))
+    return list(seen.values())
+
+
+# Input: reference (dict[str, str]), edges (list[tuple[str, str, bool]]), drawn (dict[str, str]), arrows (list[tuple[str, str]]), pairs (dict[str, str])
+# Output: dict[str, int]
+# Processing: Match the diagram's arrows with drawn arrows one-to-one, best first: an arrow counts when each end is the box paired with that diagram box or any drawn box at least half alike to it (a drawing may merge two boxes into one); also counts those drawn the same way round.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def match_arrows(reference: dict[str, str], edges: list[tuple[str, str, bool]], drawn: dict[str, str],
+                 arrows: list[tuple[str, str]], pairs: dict[str, str]) -> dict[str, int]:
+    ends = {e for edge in edges for e in edge[:2]}
+    near: dict[str, dict[str, float]] = {}
+    for rid in ends:
+        near[rid] = {did: s for did, d in drawn.items() if (s := similarity(reference[rid], d)) >= 0.5}
+        if rid in pairs:
+            near[rid][pairs[rid]] = max(near[rid].get(pairs[rid], 0.0), 1.0)  # its own pair always fits best
+    options = []
+    for i, (f, t, both) in enumerate(edges):
+        for j, (a, b) in enumerate(arrows):
+            forward = min(near[f].get(a, 0.0), near[t].get(b, 0.0))
+            backward = min(near[f].get(b, 0.0), near[t].get(a, 0.0))
+            if forward or backward:
+                options.append((max(forward, backward), forward > 0 or both, i, j))
+    hit = directed = 0
+    done_edges, done_arrows = set(), set()
+    for _, same_way, i, j in sorted(options, key=lambda o: (-o[0], not o[1])):
+        if i in done_edges or j in done_arrows:
+            continue
+        done_edges.add(i)
+        done_arrows.add(j)
+        hit += 1
+        directed += same_way
+    return {"hit": hit, "directed": directed}
+
+
 # Input: example (dict[str, Any]), ws (Workspace), result (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: Compare the board the AI built with the authors' diagram, and add the quality and cost measures.
+# Processing: Compare the board the AI built with the authors' diagram (arrows matched as in score_sketch), and add the quality and cost measures.
 # Changed by: Claude Code
-# Date: 2026-11-26
+# Date: 2026-12-25
 def score(example: dict[str, Any], ws: Any, result: dict[str, Any]) -> dict[str, Any]:
     from backend.whiteboard.engine import USER
     from backend.whiteboard.overlays import active
@@ -124,10 +305,10 @@ def score(example: dict[str, Any], ws: Any, result: dict[str, Any]) -> dict[str,
     pairs = match(reference, drawn)
     recall = len(pairs) / max(len(reference), 1)
     precision = len(pairs) / max(len(drawn), 1) if drawn else 0.0
-    joined = {frozenset((a.source, a.target)) for a in board.arrows.values()}
-    edges = [e for e in chart["edges"] if e["from"] != e["to"]]
-    hit = sum(1 for e in edges if e["from"] in pairs and e["to"] in pairs
-              and frozenset((pairs[e["from"]], pairs[e["to"]])) in joined)
+    joined = list(dict.fromkeys((a.source, a.target) for a in board.arrows.values()
+                                if a.source in drawn and a.target in drawn and a.source != a.target))
+    edges = reference_edges(chart)
+    hit = match_arrows(reference, edges, drawn, joined, pairs)["hit"]
     organise = result.get("organise") or {}
     commands = organise.get("commands") or []
     names = [n.lower() for n in drawn.values()]
@@ -160,12 +341,12 @@ SKETCH_ARROW = re.compile(r'^\s*"([^"]+)"\s*->\s*"([^"]+)"')
 
 # Input: text (str), chart (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: Score /sketch lines (a model's one-shot answer) against the authors' diagram, with no board: parts F1, arrow recall, and how many lines were not valid sketch.
+# Processing: Score /sketch lines (a model's one-shot answer) against the authors' diagram, with no board: parts F1, arrow recall (either way round), precision, F1 and same-way recall, and how many lines were not valid sketch.
 # Changed by: Claude Code
-# Date: 2026-11-26
+# Date: 2026-12-25
 def score_sketch(text: str, chart: dict[str, Any]) -> dict[str, Any]:
     drawn: dict[str, str] = {}
-    arrows: set[frozenset] = set()
+    arrows: list[tuple[str, str]] = []
     bad = 0
     lines = [line for line in text.splitlines() if line.strip() and not line.strip().startswith("```")]
     for line in lines:
@@ -175,20 +356,26 @@ def score_sketch(text: str, chart: dict[str, Any]) -> dict[str, Any]:
         elif arrow:
             for name in arrow.groups():
                 drawn.setdefault(name.lower(), name)
-            arrows.add(frozenset((arrow.group(1).lower(), arrow.group(2).lower())))
+            pair = (arrow.group(1).lower(), arrow.group(2).lower())
+            if pair[0] != pair[1] and pair not in arrows:
+                arrows.append(pair)
         else:
             bad += 1
     reference = {nid: n["label"] for nid, n in chart["nodes"].items()}
     pairs = match(reference, drawn)
     recall = len(pairs) / max(len(reference), 1)
     precision = len(pairs) / max(len(drawn), 1) if drawn else 0.0
-    edges = [e for e in chart["edges"] if e["from"] != e["to"]]
-    hit = sum(1 for e in edges if e["from"] in pairs and e["to"] in pairs
-              and frozenset((pairs[e["from"]], pairs[e["to"]])) in arrows)
+    edges = reference_edges(chart)
+    hits = match_arrows(reference, edges, drawn, arrows, pairs)
+    a_recall = hits["hit"] / len(edges) if edges else 0.0
+    a_precision = hits["hit"] / len(arrows) if arrows else 0.0
     return {"parts_recall": round(recall, 3), "parts_precision": round(precision, 3),
             "parts_f1": round(2 * recall * precision / (recall + precision), 3) if recall + precision else 0.0,
-            "arrow_recall": round(hit / max(len(edges), 1), 3), "bad_lines": bad, "lines": len(lines),
-            "drawn_parts": len(drawn), "reference_parts": len(reference)}
+            "arrow_recall": round(a_recall, 3), "arrow_precision": round(a_precision, 3),
+            "arrow_f1": round(2 * a_recall * a_precision / (a_recall + a_precision), 3) if a_recall + a_precision else 0.0,
+            "arrow_recall_directed": round(hits["directed"] / len(edges), 3) if edges else 0.0,
+            "bad_lines": bad, "lines": len(lines), "drawn_parts": len(drawn), "reference_parts": len(reference),
+            "reference_arrows": len(edges), "drawn_arrows": len(arrows)}
 
 
 # Input: provider (str), model (str), limit (int)

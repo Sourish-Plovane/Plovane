@@ -63,18 +63,28 @@ web session search pipeline theme postcss cli use docs button frontend backend d
 everyday ones (frontend, backend, database, ui). A box named only by these ("API", "Config") fits almost any
 project, so it earns half the credit of a box with a specific name ("Stripe payments", "Kafka consumer")."""
 CJK = re.compile(r"[^\x00-\x7f]{2,}")
+IMPORT_LINE = re.compile(r"^[ \t]*(?:import|from|use|using|require|require_relative|include|#include|#import|@import|mod|"
+                         r"export[^\n]*?\bfrom)\b[^\n]*$|(?:require|import)\(\s*['\"][^'\"]+['\"]\s*\)", re.MULTILINE)
+GO_IMPORTS = re.compile(r"^import\s*\(([^)]*)\)", re.MULTILINE)
+"""Lines that load other code (import, from .. import, require(), use, #include, Go import blocks): an arrow backed by one is a real dependency."""
+ARROW_CREDIT = {"import": 1.0, "import_generic": 0.6, "mention": 0.7, "mention_generic": 0.3, "outside": 0.4}
+"""What an arrow earns by its best evidence: an import line naming the other side (specific or generic word), the
+code only mentioning it, or two real things outside the code (a database and a queue)."""
+MAX_ARROWS_PER_BOX = 2.0
+"""More arrows than twice the boxes is a hairball, not an architecture: the arrows score shrinks in proportion beyond it."""
 
 
 # Input: root (Path)
 # Output: dict[str, Any]
-# Processing: What the checker knows about a project: the words of each source and config file (camel-case split, lower-cased) and of its path, the files' text (for names in Chinese and other scripts without spaces), and the words of its docs. Skipped folders (node_modules, .git) are never walked.
+# Processing: What the checker knows about a project: the words of each source and config file (camel-case split, lower-cased), of its import lines and of its path, the files' text (for names in Chinese and other scripts without spaces), and the words of its docs. Skipped folders (node_modules, .git) are never walked.
 # Changed by: Claude Code
-# Date: 2026-12-14
+# Date: 2026-12-25
 def facts(root: Path) -> dict[str, Any]:
     from backend.whiteboard.codegen import language_of
 
     files: dict[str, set[str]] = {}
     texts: dict[str, str] = {}
+    imports: dict[str, set[str]] = {}
     docs: list[str] = []
     found = []
     for folder, dirs, names in os.walk(root):  # skipped folders (node_modules, .git) are never entered
@@ -97,8 +107,10 @@ def facts(root: Path) -> dict[str, Any]:
         elif len(files) < MAX_FILES:
             files[rel.as_posix()] = words(text)
             texts[rel.as_posix()] = text.lower() if not text.isascii() else ""
+            loads = " ".join(m.group(0) for m in IMPORT_LINE.finditer(text)) + " " + " ".join(GO_IMPORTS.findall(text))
+            imports[rel.as_posix()] = words(loads) | set(CJK.findall(loads.lower()))
     doc_text = "\n".join(docs)
-    return {"files": files, "texts": texts, "code": set().union(*files.values()) if files else set(),
+    return {"files": files, "texts": texts, "imports": imports, "code": set().union(*files.values()) if files else set(),
             "paths": {p: words(p) | set(CJK.findall(p.lower())) for p in files},
             "docs": words(doc_text), "doc_text": doc_text.lower()}
 
@@ -218,36 +230,45 @@ def area_of(path: str) -> str | None:
 
 # Input: text (str), known (dict[str, Any])
 # Output: dict[str, Any]
-# Processing: Score one /sketch answer against a project's code: grounded boxes, arrows the code backs, coverage of its biggest areas, tidiness, and the weighted total.
+# Processing: Score one /sketch answer against a project's code: grounded boxes, arrows the code backs (an import line most, a mention less; repeats once; shrunk past two arrows per box), coverage of its biggest areas, tidiness, and the weighted total.
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-25
 def check(text: str, known: dict[str, Any]) -> dict[str, Any]:
     names, arrows, bad = parse(text)
     if not names:
         return {"score": 0.0, "grounded": 0.0, "arrows": 0.0, "coverage": 0.0, "tidy": 0.0, "parts": 0, "arrow_count": 0,
-                "invented": [], "unbacked": []}
+                "imported_arrows": 0, "invented": [], "unbacked": []}
     grounded = {n.lower(): ground(n, known) for n in names}
     files = {key: g[0] for key, g in grounded.items()}
 
-    # Arrows: one side's own code mentions the other. Files both boxes claim say nothing about the link.
-    credit, counted, unbacked = 0.0, 0, []
-    for a, b in arrows:
+    # Arrows: one side's own code loads (imports) or mentions the other. Files both boxes claim say nothing about the link.
+    credit, counted, unbacked, imported = 0.0, 0, [], 0
+    for a, b in dict.fromkeys(arrows):  # the same arrow drawn twice counts once
         if a == b or is_actor(a) or is_actor(b):
             continue
         counted += 1
         own_a, own_b = files[a] - files[b], files[b] - files[a]
+        loads = [t for t in terms(b) if any(used(t, known.get("imports", {}).get(f, set())) for f in own_a)]
+        loads += [t for t in terms(a) if any(used(t, known.get("imports", {}).get(f, set())) for f in own_b)]
         backing = [t for t in terms(b) if any(used(t, known["files"][f], known["texts"][f]) for f in own_a)]
         backing += [t for t in terms(a) if any(used(t, known["files"][f], known["texts"][f]) for f in own_b)]
-        if any(t not in GENERIC for t in backing):
-            credit += 1.0
+        if any(t not in GENERIC for t in loads):
+            credit += ARROW_CREDIT["import"]  # an import names the other side: a real dependency
+            imported += 1
+        elif loads:
+            credit += ARROW_CREDIT["import_generic"]
+        elif any(t not in GENERIC for t in backing):
+            credit += ARROW_CREDIT["mention"]  # the code mentions it, but not on an import line
         elif backing:
-            credit += 0.5  # only a generic word links them ("api", "data"): found in almost any code
+            credit += ARROW_CREDIT["mention_generic"]  # only a generic word links them ("api", "data"): found in almost any code
         elif not own_a and not own_b and grounded[a][1] == 1.0 and grounded[b][1] == 1.0:
-            credit += 0.5  # two real things outside the code (a database and a queue): plausible, not shown
+            credit += ARROW_CREDIT["outside"]  # two real things outside the code (a database and a queue): plausible, not shown
         else:
             unbacked.append(f"{a} -> {b}")
     things = sum(not is_actor(n) for n in names)
     wanted = max(counted, min(things - 1, 8), 1)
+    # Arrows between everything are not an architecture: beyond twice the boxes the score shrinks in proportion.
+    dense = min(1.0, MAX_ARROWS_PER_BOX * max(things, 1) / counted) if counted else 1.0
 
     # Coverage: the biggest areas of the code (by files), weighted by size.
     sizes: dict[str, int] = {}
@@ -273,10 +294,11 @@ def check(text: str, known: dict[str, Any]) -> dict[str, Any]:
     lines = count + len(arrows) + bad
     tidy = (size + (1 - (len(lowered) - len(set(lowered))) / count) + (1 - long_share) + (1 - bad / max(lines, 1))) / 4
 
-    parts = {"grounded": sum(g[1] for g in grounded.values()) / count, "arrows": credit / wanted,
+    parts = {"grounded": sum(g[1] for g in grounded.values()) / count, "arrows": credit / wanted * dense,
              "coverage": coverage, "tidy": tidy}
     return {"score": round(sum(WEIGHTS[k] * v for k, v in parts.items()), 3),
-            **{k: round(v, 3) for k, v in parts.items()}, "parts": count, "arrow_count": len(arrows),
+            **{k: round(v, 3) for k, v in parts.items()}, "parts": count, "arrow_count": len(set(arrows)),
+            "imported_arrows": imported,
             "invented": [n for n in names if grounded[n.lower()][1] == 0.0], "unbacked": unbacked[:6]}
 
 

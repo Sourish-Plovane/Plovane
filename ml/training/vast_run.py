@@ -458,9 +458,9 @@ def print_offers(offers: list[dict]) -> None:
 
 # Input: args (argparse.Namespace)
 # Output: int
-# Processing: Rent, wait for results, always destroy.
+# Processing: Rent, wait for results, always destroy; the whiteboard job can fine-tune and preference-train on one box (--full).
 # Changed by: Claude Code
-# Date: 2026-11-30
+# Date: 2026-12-25
 def run(args: argparse.Namespace) -> int:
     job = getattr(args, "job", "cross-encoder")
     offers = search_offers(job, gpu=getattr(args, "gpu", None), gpu_ram=getattr(args, "gpu_ram", None))
@@ -482,7 +482,8 @@ def run(args: argparse.Namespace) -> int:
         "onstart": build_onstart(run_id, max_hours=args.max_hours, job=job),
         "env": {"GH_TOKEN": secret("GH_RESULTS_TOKEN") or "<GH_RESULTS_TOKEN>",
                 **{k: v for k, v in (("WB_MODEL", getattr(args, "model", None)), ("WB_EPOCHS", getattr(args, "epochs", None)),
-                                     ("WB_FLAGS", getattr(args, "flags", None)))
+                                     ("WB_FLAGS", getattr(args, "flags", None)),
+                                     ("WB_PREFER_FLAGS", getattr(args, "prefer_flags", None)))
                    if v}},
     }
     if job == "whiteboard":
@@ -492,6 +493,8 @@ def run(args: argparse.Namespace) -> int:
         elif getattr(args, "prefer_from", None):  # preference training, starting from a trained adapter
             body["env"]["WB_ADAPTER_URL"] = adapter_release(args.prefer_from)[1]
             body["env"]["WB_MODE"] = "prefer"
+        elif getattr(args, "full", False):  # fine-tune, then preference-train, on one box
+            body["env"]["WB_MODE"] = "full"
     if args.dry_run:
         shown = dict(body, env={**body["env"], "GH_TOKEN": "<redacted>",
                                 **({"WB_KEY": "<redacted>"} if "WB_KEY" in body["env"] else {})})
@@ -759,8 +762,8 @@ def serve_status() -> int:
 # Input: none
 # Output: int
 # Processing: CLI entry point.
-# Changed by: Sourish
-# Date: 2026-10-16
+# Changed by: Claude Code
+# Date: 2026-12-25
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -778,6 +781,10 @@ def main() -> int:
                             help="whiteboard job: score this trained adapter release (e.g. whiteboard-lora-20261128T192134Z) instead of training")
     run_parser.add_argument("--prefer-from", default=None,
                             help="whiteboard job: preference training (DPO, ranked by the code checker) starting from this adapter release")
+    run_parser.add_argument("--full", action="store_true",
+                            help="whiteboard job: fine-tune (--flags) then preference-train (--prefer-flags) on one box")
+    run_parser.add_argument("--prefer-flags", default=None,
+                            help="whiteboard job with --full: flags for the preference step, e.g. \"--samples 6 --rpo-alpha 0.5\"")
     run_parser.add_argument("--yes", action="store_true", help="actually rent (costs money)")
     run_parser.add_argument("--dry-run", action="store_true", help="show the request, rent nothing")
     run_parser.add_argument("--max-price", type=float, default=0.20, help="$/hr cap (default 0.20)")

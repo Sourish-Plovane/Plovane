@@ -108,3 +108,25 @@ def test_pairs_take_best_and_worst() -> None:
     assert len(pairs) == 1 and pairs[0]["chosen"][0]["content"] == "b" and pairs[0]["rejected"][0]["content"] == "c"
     assert pairs[0]["gap"] == 0.7
     assert tidy("a\n\na\n b \n") == "a\nb"
+
+
+# Input: tmp_path (Path)
+# Output: None
+# Processing: Reward hacking costs: the same arrow repeated counts once, arrows between every pair of boxes score below the faithful few, and an arrow on an import line earns more than one the code only mentions.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def test_dense_and_repeated_arrows_do_not_pay(tmp_path: Path) -> None:
+    shop = known(tmp_path, SHOP)
+    once = check('service "Checkout"\nservice "Stripe payments"\n"Checkout" -> "Stripe payments"', shop)
+    repeated = check('service "Checkout"\nservice "Stripe payments"\n' + '"Checkout" -> "Stripe payments"\n' * 6, shop)
+    assert repeated["arrows"] == once["arrows"] and repeated["arrow_count"] == 1
+    boxes = ["Checkout", "Stripe payments", "Cart cache", "Redis", "Cart items"]
+    hairball = "\n".join([f'service "{b}"' for b in boxes] + [f'"{a}" -> "{b}"' for a in boxes for b in boxes if a != b])
+    assert check(hairball, shop)["arrows"] < check(DRAWING, shop)["arrows"]
+    assert check(DRAWING, shop)["imported_arrows"] == 3
+    mention = known(tmp_path / "mention", {"src/checkout/index.ts": "// charges go through stripe later\n",
+                                           "src/payments/stripe.ts": "export const charge = 1;\n"})
+    imported = known(tmp_path / "imported", {"src/checkout/index.ts": "import { charge } from '../payments/stripe';\n",
+                                             "src/payments/stripe.ts": "export const charge = 1;\n"})
+    arrow = 'service "Checkout"\nservice "Stripe payments"\n"Checkout" -> "Stripe payments"'
+    assert check(arrow, imported)["arrows"] > check(arrow, mention)["arrows"] > 0

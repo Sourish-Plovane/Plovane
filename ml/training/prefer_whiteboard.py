@@ -15,8 +15,15 @@ Runs on a rented GPU (``vast_run.py run --job whiteboard --prefer-from <release>
 Phases, each timed in ``metrics.json``: clone the projects at their pinned commits, draw
 ``--samples`` versions per training prompt, check them, build pairs, train, then answer
 the held-out prompts (greedy, as the whiteboard does) and score them with both the
-authors'-diagram scorer and the checker. Writes to ``ml/artifacts/whiteboard_lora/``:
+authors'-diagram scorer and the checker. Writes to ``ml/artifacts/whiteboard_lora/`` (or ``--out``):
 ``adapter/``, ``samples.jsonl``, ``predictions-<penalty>.jsonl`` and ``metrics.json``.
+
+Since 2026-12-25: ``--pairs-per-prompt`` takes more than one pair from a prompt's versions,
+``--rpo-alpha`` adds the chosen answers' own loss (best-of-N fine-tuning folded into DPO),
+``--best-file`` writes each prompt's best version as SFT rows for a rejection-sampling round.
+Defaults repeat the old recipe.
+
+    python ml/training/prefer_whiteboard.py --smoke --model Qwen/Qwen2.5-0.5B-Instruct --adapter /tmp/wb_smoke/adapter --out /tmp/wb_smoke_dpo
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "ml" / "training"))
 
-from train_whiteboard_lora import OUT, answer_all, read_rows  # noqa: E402
+from train_whiteboard_lora import OUT, answer_all, read_rows, shortest  # noqa: E402
 
 
 # Input: answer (str)
@@ -103,12 +110,27 @@ def sample_all(model, tokenizer, rows: list[dict], args: argparse.Namespace) -> 
     return drawn
 
 
-# Input: rows (list[dict]), drawn (list[dict]), roots (dict[str, Path])
-# Output: list[dict]
-# Processing: Check every drawn version against its project's code (each project read once) and keep the scores beside the answers.
+# Input: answer (str), chart (dict | None)
+# Output: float | None
+# Processing: How close an answer is to the authors' own diagram: the mean of parts F1 and arrow F1 (parts F1 alone when the diagram has no arrows); None without a diagram.
 # Changed by: Claude Code
-# Date: 2026-11-30
-def check_all(rows: list[dict], drawn: list[dict], roots: dict[str, Path]) -> list[dict]:
+# Date: 2026-12-26
+def gold_score(answer: str, chart: dict | None) -> float | None:
+    if not chart:
+        return None
+    from ml.whiteboard_data.evaluate import score_sketch
+
+    s = score_sketch(answer, chart)
+    return (s["parts_f1"] + s["arrow_f1"]) / 2 if s["reference_arrows"] else s["parts_f1"]
+
+
+# Input: rows (list[dict]), drawn (list[dict]), roots (dict[str, Path]), charts (dict | None), gold_weight (float)
+# Output: list[dict]
+# Processing: Score every drawn version: the code check (each project read once), mixed with closeness to the authors' diagram by gold_weight where one exists, since the check alone rates a star of top folders near the authors' drawing.
+# Changed by: Claude Code
+# Date: 2026-12-26
+def check_all(rows: list[dict], drawn: list[dict], roots: dict[str, Path], charts: dict | None = None,
+              gold_weight: float = 0.0) -> list[dict]:
     from ml.whiteboard_data.check import check, facts
 
     by_repo: dict[str, list[dict]] = {}
@@ -121,33 +143,53 @@ def check_all(rows: list[dict], drawn: list[dict], roots: dict[str, Path]) -> li
         known = facts(roots[repo])
         for item in items:
             row = rows[item["row"]]
-            checks = [check(a, known) for a in item["answers"]]
+            scores = [check(a, known)["score"] for a in item["answers"]]
+            chart = (charts or {}).get((repo, row["diagram"])) if gold_weight else None
+            if chart:
+                scores = [round((1 - gold_weight) * c + gold_weight * gold_score(a, chart), 4)
+                          for c, a in zip(scores, item["answers"])]
             checked.append({"repo": repo, "diagram": row["diagram"], "messages": row["messages"][:2],
-                            "answers": item["answers"], "scores": [c["score"] for c in checks]})
+                            "answers": item["answers"], "scores": scores})
     return checked
 
 
-# Input: checked (list[dict]), min_gap (float)
+# Input: checked (list[dict]), min_gap (float), per_prompt (int)
 # Output: list[dict]
-# Processing: One pair per prompt: its best-checked version as chosen, its worst as rejected, when they differ by at least min_gap.
+# Processing: Up to per_prompt pairs per prompt, matched from the outside in (best with worst, second best with second worst, ...), each kept when the two differ by at least min_gap and are different, non-empty answers.
 # Changed by: Claude Code
-# Date: 2026-11-30
-def make_pairs(checked: list[dict], min_gap: float) -> list[dict]:
+# Date: 2026-12-25
+def make_pairs(checked: list[dict], min_gap: float, per_prompt: int = 1) -> list[dict]:
     pairs = []
     for item in checked:
         ranked = sorted(zip(item["scores"], item["answers"]), key=lambda pair: pair[0])
-        (low, worst), (high, best) = ranked[0], ranked[-1]
-        if high - low >= min_gap and best.strip() and best != worst:
-            pairs.append({"prompt": item["messages"], "chosen": [{"role": "assistant", "content": best}],
-                          "rejected": [{"role": "assistant", "content": worst}], "gap": round(high - low, 3)})
+        for k in range(min(per_prompt, len(ranked) // 2)):
+            (low, worst), (high, best) = ranked[k], ranked[-1 - k]
+            if high - low >= min_gap and best.strip() and best != worst:
+                pairs.append({"prompt": item["messages"], "chosen": [{"role": "assistant", "content": best}],
+                              "rejected": [{"role": "assistant", "content": worst}], "gap": round(high - low, 3)})
     return pairs
+
+
+# Input: checked (list[dict]), floor (float)
+# Output: list[dict]
+# Processing: Each prompt's best-checked version, when it scores at least floor, as a chat row (system, user, assistant) for rejection-sampling fine-tuning.
+# Changed by: Claude Code
+# Date: 2026-12-25
+def best_rows(checked: list[dict], floor: float) -> list[dict]:
+    rows = []
+    for item in checked:
+        score, answer = max(zip(item["scores"], item["answers"]), key=lambda pair: pair[0])
+        if score >= floor and answer.strip():
+            rows.append({"repo": item["repo"], "diagram": item["diagram"], "check": score,
+                         "messages": item["messages"] + [{"role": "assistant", "content": answer}]})
+    return rows
 
 
 # Input: model (PeftModel), tokenizer, pairs (list[dict]), args (argparse.Namespace)
 # Output: tuple[PeftModel, float]
-# Processing: DPO on the pairs, within args.train_minutes: the "default" adapter learns, the "reference" copy of the starting adapter holds it close; save the learned adapter to OUT/adapter and return the model and its loss.
+# Processing: DPO on the pairs (plus the chosen answers' own loss when args.rpo_alpha is set), within args.train_minutes: the "default" adapter learns, the "reference" copy of the starting adapter holds it close; save the learned adapter to <args.out>/adapter and return the model and its loss.
 # Changed by: Claude Code
-# Date: 2026-12-01
+# Date: 2026-12-25
 def prefer(model, tokenizer, pairs: list[dict], args: argparse.Namespace):
     from datasets import Dataset
     from transformers import TrainerCallback
@@ -173,18 +215,19 @@ def prefer(model, tokenizer, pairs: list[dict], args: argparse.Namespace):
         model=model,
         processing_class=tokenizer,
         train_dataset=Dataset.from_list([{k: p[k] for k in ("prompt", "chosen", "rejected")} for p in pairs]),
-        args=DPOConfig(output_dir=str(OUT / "checkpoints"), beta=args.beta, learning_rate=args.lr,
+        args=DPOConfig(output_dir=str(args.out / "checkpoints"), beta=args.beta, learning_rate=args.lr,
                        num_train_epochs=args.epochs, per_device_train_batch_size=1,
-                       gradient_accumulation_steps=args.accumulate, max_length=args.max_length,
+                       gradient_accumulation_steps=1 if args.smoke else args.accumulate, max_length=args.max_length,
                        max_prompt_length=args.max_length - 800, bf16=not args.smoke, gradient_checkpointing=not args.smoke,
                        logging_steps=1 if args.smoke else 5, save_strategy="no", report_to=[],
                        lr_scheduler_type="cosine", warmup_ratio=0.1, max_steps=2 if args.smoke else -1,
-                       use_cpu=args.smoke, model_adapter_name="default", ref_adapter_name="reference"),
+                       use_cpu=args.smoke, model_adapter_name="default", ref_adapter_name="reference",
+                       rpo_alpha=args.rpo_alpha, seed=args.seed),
     )
     trainer.add_callback(Budget())
     result = trainer.train()
-    trainer.model.save_pretrained(OUT / "adapter", selected_adapters=["default"])
-    tokenizer.save_pretrained(OUT / "adapter")
+    trainer.model.save_pretrained(args.out / "adapter", selected_adapters=["default"])
+    tokenizer.save_pretrained(args.out / "adapter")
     trainer.model.config.use_cache = True
     return trainer.model, round(result.training_loss, 4)
 
@@ -207,9 +250,9 @@ def check_predictions(predictions: list[dict], roots: dict[str, Path]) -> dict[s
 
 # Input: argv (list[str] | None)
 # Output: int
-# Processing: Clone, sample (or read versions vLLM drew), check, pair, train with DPO, then score the held-out answers both ways and save adapter, samples, predictions and metrics.
+# Processing: Clone, sample (or read versions vLLM drew), check, pair, train with DPO, then score the held-out answers both ways and save adapter, samples, best-of-N rows, predictions and metrics under --out.
 # Changed by: Claude Code
-# Date: 2026-12-01
+# Date: 2026-12-26
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="Qwen/Qwen2.5-Coder-14B-Instruct")
@@ -220,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples-file", default=None,
                         help="versions already drawn (sample_whiteboard_vllm.py); without it they are drawn here, slowly")
     parser.add_argument("--sample-minutes", type=float, default=45, help="time budget for drawing here")
+    parser.add_argument("--gold-weight", type=float, default=0.0,
+                        help="share of the pair score from closeness to the authors' diagram (0 = code check only)")
     parser.add_argument("--min-gap", type=float, default=0.08, help="smallest checker gap between best and worst to make a pair")
     parser.add_argument("--beta", type=float, default=0.1)
     parser.add_argument("--lr", type=float, default=5e-6)
@@ -229,12 +274,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-length", type=int, default=5120)
     parser.add_argument("--eval-batch", type=int, default=8)
     parser.add_argument("--limit-train", type=int, default=None, help="use only this many training prompts")
+    parser.add_argument("--pairs-per-prompt", type=int, default=1,
+                        help="pairs taken from each prompt's versions, best with worst first (default 1, the old recipe)")
+    parser.add_argument("--rpo-alpha", type=float, default=None,
+                        help="weight of the chosen answers' own loss added to DPO (RPO); unset: plain DPO")
+    parser.add_argument("--best-file", default=None, help="write each prompt's best version here as SFT rows (JSONL)")
+    parser.add_argument("--best-floor", type=float, default=0.8, help="lowest check score a --best-file row may have")
+    parser.add_argument("--penalty", type=float, default=1.1, help="repetition penalty for the held-out answers")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--start-metrics", default=None,
+                        help="metrics.json of the fine-tuning that made --adapter, kept in this run's metrics as 'sft'")
+    parser.add_argument("--out", default=str(OUT), help="where adapter, samples, predictions and metrics go")
     parser.add_argument("--smoke", action="store_true", help="check the pipeline on a CPU: tiny model, few prompts, 2 steps")
     args = parser.parse_args(argv)
+    args.out = Path(args.out)
 
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
+
+    set_seed(args.seed)
 
     from ml.whiteboard_data.harvest import EXAMPLES
 
@@ -257,12 +316,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit_train:
         train_rows = train_rows[:args.limit_train]
     if args.smoke:
-        eval_rows = eval_rows[:2]
+        train_rows, eval_rows = shortest(train_rows, 3), shortest(eval_rows, 2)
     examples = read_rows(EXAMPLES)
     wanted = {r["repo"] for r in train_rows + eval_rows}
     roots = clone_all([e for e in examples if e["repo"] in wanted])
     charts = {(e["repo"], e["diagram"]): e["chart"] for e in examples}
-    OUT.mkdir(parents=True, exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=True)
     lap("clone")
 
     tokenizer = AutoTokenizer.from_pretrained(args.model)
@@ -286,11 +345,14 @@ def main(argv: list[str] | None = None) -> int:
         rows = [r for r in train_rows if r["repo"] in roots]
         drawn = sample_all(model, tokenizer, rows, args)
     lap("sample")
-    checked = check_all(rows, drawn, roots)
-    with (OUT / "samples.jsonl").open("w", encoding="utf-8") as handle:
+    checked = check_all(rows, drawn, roots, charts, args.gold_weight)
+    with (args.out / "samples.jsonl").open("w", encoding="utf-8") as handle:
         for item in checked:
             handle.write(json.dumps({k: item[k] for k in ("repo", "diagram", "answers", "scores")}) + "\n")
-    pairs = make_pairs(checked, args.min_gap)
+    best = best_rows(checked, args.best_floor)
+    if args.best_file:
+        Path(args.best_file).write_text("".join(json.dumps(r) + "\n" for r in best), encoding="utf-8")
+    pairs = make_pairs(checked, args.min_gap, args.pairs_per_prompt)
     lap("check")
     if not pairs:
         print("no pairs: every version checked the same; nothing to learn", flush=True)
@@ -303,22 +365,26 @@ def main(argv: list[str] | None = None) -> int:
 
     model.eval()
     tokenizer.padding_side = "left"
-    predictions = answer_all(model, tokenizer, eval_rows, charts, penalty=1.1, args=args)
+    predictions = answer_all(model, tokenizer, eval_rows, charts, penalty=args.penalty, args=args)
     keys = ("parts_recall", "parts_precision", "parts_f1", "arrow_recall", "bad_lines")
     held_out = {k: round(sum(p[k] for p in predictions) / len(predictions), 3) for k in keys} if predictions else {}
     held_out_check = check_predictions(predictions, roots)
     lap("score")
 
     flat = [s for item in checked for s in item["scores"]]
-    metrics = {"model": args.model, "method": "dpo", "settings": vars(args), "train_prompts": len(checked),
+    start = json.loads(Path(args.start_metrics).read_text()) if args.start_metrics and Path(args.start_metrics).is_file() else None
+    metrics = {"model": args.model, "method": "dpo", "settings": {**vars(args), "out": str(args.out)},
+               "train_prompts": len(checked), "best_rows": len(best),
                "projects_cloned": len(roots), "samples_checked": len(flat),
                "sample_check_mean": round(sum(flat) / len(flat), 3) if flat else None,
                "best_of_samples_mean": round(sum(max(i["scores"]) for i in checked) / len(checked), 3) if checked else None,
                "pairs": len(pairs), "pair_gap_mean": round(sum(p["gap"] for p in pairs) / len(pairs), 3),
                "train_loss": loss, "seconds": timings,
                "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-               "held_out": held_out, "held_out_check": held_out_check}
-    (OUT / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
+               "held_out": held_out, "held_out_check": held_out_check,
+               **({"sft": {k: start.get(k) for k in ("settings", "train_loss", "train_seconds", "eval_loss_by_epoch",
+                                                     "train_rows_over_max_length", "held_out", "held_out_v1")}} if start else {})}
+    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
     print(json.dumps(metrics), flush=True)
     return 0
 
