@@ -1719,6 +1719,9 @@ body[data-theme="dark"] .nest-card.kb-at { outline-color:color-mix(in srgb, var(
 .nest-code .more { color:var(--muted); padding-left:4.6em; }
 .nest-code.loading { color:var(--muted); background:transparent; border:0; }
 .code-frame .nest-code, .nest-frame ~ .nest-code { opacity:1; }
+/* A file's own code is text to select (whiteboard.js inCode); around it the hand still moves the board. */
+.leaf-code #blocks > .nest-code:not(.loading) { cursor:text; user-select:text; }
+.leaf-code #blocks > .nest-code :is(.more, .en) { user-select:none; }
 .nest-empty { position:absolute; z-index:2; text-align:center; color:var(--muted); }
 /* A file or function card on an inner level (whiteboard.js briefHTML): its summary and top-level definitions at about
    12.5px on screen, instead of a code preview too small to read. Lines break between words only. */

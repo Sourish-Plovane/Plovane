@@ -606,7 +606,7 @@ test('refused-boxes', async (p, ok, h) => {
 })
 
 test('lost-release-more', async (p, ok, h) => {
-  await h.cmd('/agent add helper'); await p.focus('#prompt-input'); await sleep(300); await p.evaluate(() => { if (!document.querySelector('.dc-grip')?.getClientRects().length) document.querySelector('[data-dc="toggle"]')?.click() }); await sleep(500)
+  await h.cmd('/agent add helper'); await p.focus('#prompt-input'); await sleep(300); await p.evaluate(() => { if (!document.querySelector('.dc-resize')?.getClientRects().length) document.querySelector('[data-dc="toggle"]')?.click() }); await sleep(500)
   for (const [what, sel] of [['chat panel’s grip', '.dc-grip'], ['chat panel’s edge', '.dc-resize']]) for (const how of ['a lost release', 'the window losing focus']) {
     const g = await h.box(sel); if (!g) { ok(false, `the ${what} is there`); continue } await p.mouse.move(g.cx, g.cy); await p.mouse.down(); await p.mouse.move(g.cx + 40, g.cy - 60, { steps: 4 }); const on = await p.evaluate(() => /dc-(dragging|resizing)/.test(document.body.className))
     if (how === 'a lost release') await p.evaluate(sel => document.querySelector(sel).dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300, clientY: 300, pointerId: 1, buttons: 0 })), sel); else await p.evaluate(() => window.dispatchEvent(new Event('blur')))
@@ -641,7 +641,7 @@ test('messages-ids', async (p, ok, h) => { await h.cmd('/block add service "iPho
 
 test('restart-token', async (p, ok, h, server) => {
   await h.menu('File', 'New file'); await p.fill(`${ASK} input`, 'src/after.py'); await server.stop(); await server.start(); await p.keyboard.press('Enter'); await sleep(2500); ok(h.exists('src/after.py') && !/Authorization|token/i.test((await h.dialog())?.error || '' + await h.toast()), 'a file made just after the server restarted is made, with no word about tokens', { d: await h.dialog(), toast: await h.toast() })
-  await p.context().setOffline(true); await h.cmd('/block add service x'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await h.until(() => document.querySelector('#offline-banner')?.getClientRects().length, null, 9000); ok(!/● Live/.test(await p.evaluate(() => document.querySelector('#live-status').textContent)), 'under the "Not connected" banner the status is not Live', await p.evaluate(() => document.querySelector('#live-status').textContent)); await p.context().setOffline(false)
+  await p.context().setOffline(true); await h.cmd('/block add service x'); await p.evaluate(() => PlovaneWhiteboard.refresh()); await h.until(() => document.querySelector('#offline-banner')?.getClientRects().length, null, 9000); ok(!/Live/.test(await p.evaluate(() => document.querySelector('#live-status').textContent)), 'under the "Not connected" banner the status is not Live', await p.evaluate(() => document.querySelector('#live-status').textContent)); await p.context().setOffline(false)
 })
 
 test('pins-small', async (p, ok, h) => {
@@ -779,7 +779,7 @@ test('script-colours', async (p, ok, h) => {
 })
 
 test('chat-drag', async (p, ok, h) => {
-  await h.cmd('/agent add helper'); await p.focus('#prompt-input'); await sleep(300); await p.evaluate(() => { if (!document.querySelector('.dc-grip')?.getClientRects().length) document.querySelector('[data-dc="toggle"]')?.click() }); await sleep(500)
+  await h.cmd('/agent add helper'); await p.focus('#prompt-input'); await sleep(300); await p.evaluate(() => { if (!document.querySelector('.dc-resize')?.getClientRects().length) document.querySelector('[data-dc="toggle"]')?.click() }); await sleep(500)
   for (const [what, sel] of [['grip', '.dc-grip'], ['edge', '.dc-resize']]) for (let i = 0; i < 2; i++) {
     const g = await h.box(sel); await p.mouse.move(g.cx, g.cy); await p.mouse.down(); await p.mouse.move(g.cx + 40, g.cy - 60, { steps: 4 }); const busy = () => p.evaluate(() => /dc-(dragging|resizing)/.test(document.body.className) || [...document.querySelectorAll('.dc-zones')].some(z => !z.hidden)), on = await busy()
     if (i) await p.evaluate(sel => { const n = document.querySelector(sel); try { n.releasePointerCapture(1) } catch (_) {} }, sel); await h.lostRelease(400, 300); await sleep(120); ok(on && !(await busy()), `a move over the board with no button held ends the drag of the chat’s ${what}`, { on, cls: await p.evaluate(() => document.body.className) }); await p.mouse.up(); await sleep(250)
@@ -1162,7 +1162,7 @@ async function main() {
   const chromium = playwright(); if (!chromium) { console.log('SKIP: Playwright is not installed'); return 0 }
   let browser; try { browser = await chromium.launch({ channel: 'chrome', headless: true }) } catch (e) { console.log(`SKIP: Chrome did not start (${e.message.split('\n')[0]})`); return 0 }
   let failed = 0; const queue = [...ids]
-  await Promise.all(Array.from({ length: Math.min(+process.env.JOBS || 3, ids.length) }, async () => { while (queue.length) failed += await run(browser, queue.shift()) }))
+  await Promise.all(Array.from({ length: Math.min(+process.env.JOBS || 3, ids.length) }, async () => { while (queue.length) { const bad = await run(browser, queue.shift()); failed += bad } }))
   await browser.close(); console.log(failed ? `${failed} checks failed` : 'All checks passed'); return failed ? 1 : 0
 }
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })

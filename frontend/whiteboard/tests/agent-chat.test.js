@@ -115,13 +115,13 @@ function parse(html) {
 }
 
 /**
- * Input: o ({wide, tall (numbers: the window's size), saved (object: what this browser kept), agents (object), live (object: name -> presence)})
+ * Input: o ({wide, tall (numbers: the window's size), panel (number: the height the prompt's part was given), saved (object: what this browser kept), agents (object), live (object: name -> presence)})
  * Output: object: the page and what a test needs of it
  * Processing: Start agent-chat.js in a stand-in page made of index.html's prompt panel, with a board that has these agents.
  * Changed by: Claude Code
  * Date: 2026-12-26
  */
-function start({ wide = 1440, tall = 900, saved = {}, agents = {}, live = {} } = {}) {
+function start({ wide = 1440, tall = 900, panel = 190, saved = {}, agents = {}, live = {} } = {}) {
   const document = new El('document'), body = new El('body'), html = new El('html'); document.append(html); html.append(body); document.body = body; document.documentElement = html;
   body.append(...parse('<header class="topbar"></header><main class="workspace"><aside class="sidebar" id="sidebar"></aside><section class="canvas-area"></section></main><aside class="side-nav" id="side-nav"></aside>'));
   const from = HTML.indexOf('  <section class="prompt-dock"'), to = HTML.indexOf('  <!-- Shown while the prompt panel is closed');
@@ -132,7 +132,7 @@ function start({ wide = 1440, tall = 900, saved = {}, agents = {}, live = {} } =
   const store = { ...Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)])) }, toasts = [], frames = [];
   const window = new Target();
   Object.assign(window, {
-    PlovaneWhiteboard: { board: { board: { agents, blocks: {} } }, commands: [], providers: [], toast: t => toasts.push(t), request: () => new Promise(() => {}), refresh: () => Promise.resolve(), quoteArg: v => v },
+    PlovaneWhiteboard: { board: { board: { agents, blocks: {} } }, commands: [], providers: [], toast: t => toasts.push(t), request: () => new Promise(() => {}), refresh: () => Promise.resolve(), quoteArg: v => v, bottomPanel: { full: 190, height: panel } },
     PlovaneStudio: { hueOf: () => 1, initials: n => n[0].toUpperCase(), liveOf: n => live[n] || null, newAgent: () => toasts.push('new agent') },
   });
   const page = { document, body, html, window, store, toasts, live };
@@ -163,7 +163,6 @@ const dock = p.$('.prompt-dock'), column = p.$('.dc-controls'), chat = p.$('.doc
 for (const s of ['[data-dc="autopilot"]', '[data-dc="clear"]', '[data-dc="place"]', '[data-dc="toggle"]', '[data-dc="add-tab"]', '.dc-grip', '.dc-chats', '.dc-agents', '#live-status', '#token-count', '#change-count', '[data-action="history"]', '.dock-pin']) assert.ok(column.querySelector(s), `the column has ${s}`);
 assert.equal(column.parentNode, dock, 'the column is part of the bottom panel');
 assert.ok(!chat.querySelector('[data-dc="toggle"]') && chat.querySelector('.dc-log') && chat.querySelector('.dc-head'), 'the conversation holds only its heading and messages');
-assert.equal(dock.children.indexOf(p.$('.prompt-box')), dock.children.indexOf(chat) + 1, 'the conversation is right above the prompt box');
 assert.equal(p.$('.chat-hint').textContent, '^ shows or hides the conversation');
 assert.ok(dock.querySelector('.prompt-footer').contains(p.$('.chat-hint')), 'the hint is in the line under the box');
 assert.deepEqual(p.names('.dc-tab'), ['All', 'Atlas']);
@@ -175,7 +174,9 @@ assert.equal(p.chatH(), '0px', 'folded, the conversation takes no height');
 assert.ok(p.slim(), 'the panel starts as one line');
 p.$('.dc-autopilot').click(); assert.ok(p.slim() && p.$('.dc-autopilot').classList.contains('on'), 'Autopilot turns on from the bar'); p.$('.dc-autopilot').click();
 assert.ok(!p.shows(), '⌃ says the conversation is hidden'); p.$('.dc-toggle').click();
-assert.ok(!p.slim() && p.shows() && p.chatH() === '230px' && dock.classList.contains('talking'), '⌃ opens the panel with the conversation in it');
+assert.ok(p.slim() && p.shows() && chat.classList.contains('side') && p.$('.workspace').contains(chat) && p.chatW() === '380px', '⌃ shows it beside the board: the bar has no room for it');
+p.$('#prompt-input').focus(); assert.ok(!p.slim() && p.shows() && p.chatH() === '230px' && dock.classList.contains('talking') && chat.parentNode === dock, 'open, the panel has the conversation in it');
+assert.equal(dock.children.indexOf(p.$('.prompt-box')), dock.children.indexOf(chat) + 1, 'the conversation is right above the prompt box');
 p.$('.dc-toggle').click(); assert.ok(!p.slim() && !p.shows() && p.chatH() === '0px' && chat.classList.contains('collapsed'), 'and again hides the conversation only');
 assert.equal(p.store['plovane-chat-open'], 'false', 'which is remembered');
 
@@ -201,8 +202,10 @@ p.$('.dc-toggle').click(); assert.deepEqual([p.chatW(), p.shows()], ['0px', fals
 assert.match(p.$('[data-dc="place"]').textContent, /Bottom/); p.$('[data-dc="place"]').click(); assert.equal(chat.parentNode, dock, 'and Bottom brings it back');
 assert.equal(dock.children.indexOf(p.$('.prompt-box')), dock.children.indexOf(chat) + 1);
 
-// A window too low for the conversation says so instead of doing nothing.
-const low = start({ tall: 480 }); low.$('#prompt-input').focus(); low.$('.dc-toggle').click();
+// A window too low for the conversation in the panel has it beside the board. With no room there either it says so instead of doing nothing.
+const beside = start({ tall: 480 }); beside.$('#prompt-input').focus(); beside.$('.dc-toggle').click();
+assert.ok(beside.chatH() === '0px' && beside.chatW() === '380px' && beside.shows() && beside.$('.dock-chat').classList.contains('side') && !beside.toasts.length, 'a low window shows it at the side');
+const low = start({ tall: 480, wide: 700 }); low.$('#prompt-input').focus(); low.$('.dc-toggle').click();
 assert.ok(low.chatH() === '0px' && !low.shows() && /too low/.test(low.toasts.at(-1)), 'a low window says why nothing shows');
 
 // The column becomes a row when the panel is narrow, the side nav counted.
@@ -210,6 +213,15 @@ for (const [wide, narrow] of [[1440, false], [1000, false], [999, true], [400, t
 
 // What was open last time is open again.
 const again = start({ agents, saved: { 'plovane-chat-tabs': ['bob'], 'plovane-chat-active': 'bob', 'plovane-chat-open': true, 'plovane-chat-height': 300 } });
-assert.deepEqual([again.names('.dc-tab'), again.$('.dc-tab.active').getAttribute('data-tab'), again.chatH()], [['All', 'Atlas', 'bob'], 'bob', '300px']);
+again.$('#prompt-input').focus(); assert.deepEqual([again.names('.dc-tab'), again.$('.dc-tab.active').getAttribute('data-tab'), again.chatH()], [['All', 'Atlas', 'bob'], 'bob', '300px']);
+
+
+// Where it is: in the panel while that has room for it, else beside the board.
+const { place } = p.window.PlovaneChatPanel;
+for (const [chosen, side, besides, below, want] of [['bottom', 'right', true, true, 'bottom'], ['bottom', 'right', true, false, 'right'], ['bottom', 'left', true, false, 'left'], ['left', 'left', true, true, 'left'], ['right', 'right', false, true, 'bottom'], ['bottom', 'right', false, false, 'bottom']]) assert.equal(place({ chosen, side, beside: besides, below }), want);
+const placeOf = o => start({ agents, ...o, saved: { 'plovane-dock-mode': 'full', 'plovane-chat-open': true, ...o.saved } }).$('.dock-chat').dataset.place;
+assert.equal(placeOf({}), 'bottom'); assert.equal(placeOf({ saved: { 'plovane-dock-mode': 'auto' } }), 'right', 'the one-line bar has no room for it');
+assert.equal(placeOf({ saved: { 'plovane-chat-place': 'left' } }), 'left', 'where it stood is kept'); assert.equal(placeOf({ panel: 269, saved: { 'plovane-chat-place': 'left' } }), 'left');
+assert.equal(placeOf({ panel: 270, saved: { 'plovane-chat-place': 'left' } }), 'bottom', 'a panel left tall enough gets it'); assert.equal(placeOf({ wide: 790, saved: { 'plovane-chat-place': 'right' } }), 'bottom', 'a narrow window has no room beside the board');
 
 console.log('agent-chat.js ok');

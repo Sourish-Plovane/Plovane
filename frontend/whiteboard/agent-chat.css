@@ -336,7 +336,7 @@ body[data-theme="dark"] .chat-error .dc-key:hover, body[data-theme="dark"] .chat
 
 /* -- Drop zones while dragging ---------------------------------------------- */
 .dc-zones { position:fixed; inset:0; z-index:60; pointer-events:none; }
-.dc-zones[hidden] { display:none; }
+.dc-zones[hidden], .dc-zone[hidden] { display:none; }
 .dc-zone {
     position:absolute;
     display:grid;
@@ -480,7 +480,7 @@ body[data-theme="plovane"] .chat-agent .md-code { --mc-bg:var(--pv-card); --mc-l
 body.dock-auto .workspace { height:calc(100vh - var(--topbar-h, 58px) - var(--dock-slim)); }
 body.dock-auto .prompt-dock { z-index:45; margin-top:calc(var(--dock-slim) - var(--prompt-height)); transition:margin-top .16s ease, height .16s ease; }
 body.dock-auto .prompt-dock.has-chat { margin-top:calc(var(--dock-slim) - var(--prompt-height) - var(--chat-h)); }
-body:is(.dc-resizing, .dock-resizing) .prompt-dock { transition:none; } /* the edge stays under the mouse */
+body.dc-resizing .prompt-dock { transition:none; } /* the edge stays under the mouse */
 body.dock-auto:not(.dock-slim) .prompt-dock { box-shadow:0 -10px 30px #20242c14; }
 body.dock-slim .prompt-dock,
 body.dock-slim .prompt-dock.has-chat { height:var(--dock-slim); margin-top:0; padding-top:5px; padding-bottom:5px; overflow:hidden; }

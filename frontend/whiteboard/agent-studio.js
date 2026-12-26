@@ -68,15 +68,22 @@
     const since = p.ago + (Date.now() - presence.at) / 1000
     return { ...p, since, online: p.busy || since < presence.active }
   }
-  // What the bubble says about how an agent is connected, and whether its dot is lit.
-  function connectionOf(a, long = false) {
-    const p = liveOf(a.name)
-    const saved = a.connection === 'api' ? (long ? `Runs with ${providerLabel(a.provider)}` : providerLabel(a.provider) || 'API key') : ''
-    if (p?.online) return { text: p.busy ? 'Working now' : 'Online', dot: 'on live', tip: p.doing || '' }
-    if (a.name === 'plovane') return { text: long ? 'Atlas, the built-in whiteboard AI · idle' : 'Atlas · idle', dot: 'on', tip: 'Atlas, Plovane\'s own whiteboard AI: it draws the board from the code' }
-    if (saved) return { text: saved, dot: 'on', tip: p ? `Last active ${ago(p.since)}` : '' }
-    if (p) return { text: `Seen ${ago(p.since)}`, dot: 'seen', tip: p.doing ? `Last: ${p.doing}` : '' }
-    return { text: long ? 'Not connected yet' : 'Not connected', dot: '', tip: '' }
+  /**
+   * Input: a (object: an agent)
+   * Output: {state (string), about (string), dot (string: classes of its dot)}
+   * Processing: What an agent is doing now and one line about it, for its card, its permissions sheet and screen readers. It is working when the server has a request of its open (presence) or its status light says so (a run with the person's key).
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function statusOf(a) {
+    const p = liveOf(a.name), light = (wb.board?.widgets || []).find(w => w.auto && w.id === `agent:${a.name}`), runs = a.connection === 'api' ? `Runs with ${providerLabel(a.provider) || 'your API key'}` : ''
+    if (p?.busy || light?.state === 'working') return { state: 'Working now', about: (light?.state === 'working' && light.text !== 'working' && light.text) || p?.doing || runs, dot: 'on live' }
+    if (p?.online) return { state: 'Online', about: p.doing ? `Last: ${p.doing}` : runs, dot: 'on live' }
+    if (light?.state === 'failed') return { state: 'Its last run failed', about: runs, dot: 'seen' }
+    if (a.name === 'plovane') return { state: 'Idle', about: 'Atlas, Plovane\'s own whiteboard AI. It draws the board from the code.', dot: 'on' }
+    if (runs) return { state: 'Ready', about: p ? `${runs} · last active ${ago(p.since)}` : runs, dot: 'on' }
+    if (p) return { state: 'Offline', about: `Last seen ${ago(p.since)}${p.doing ? `: ${p.doing}` : ''}`, dot: 'seen' }
+    return { state: 'Not connected', about: 'No AI works as this agent yet.', dot: '' }
   }
   const presencePoll = presencePoller({
     get: signal => wb.request ? wb.request('agents/presence', { signal }) : Promise.reject(new Error('no server')),
@@ -102,10 +109,18 @@
     return best ? best.mode : 'none'
   }
   const pathOf = b => b ? (b.path || b.meta?.file || '') : ''
-  const grantsSummary = a => {
-    const g = [...(a.grants || []), ...(a.regions || []).map(r => ({ path: `area ${r.area.join(',')}`, mode: r.mode }))]
-    if (!g.length) return 'No access yet'
-    return g.map(x => `${x.path === '.' ? 'Whole project' : x.path} · ${x.mode === 'read-write' ? 'can edit' : x.mode === 'read' ? 'can read' : 'blocked'}`).join(', ')
+  /**
+   * Input: a (object: an agent)
+   * Output: {where (string), can (string), mode (string)}[]
+   * Processing: Every place an agent was given or is kept out of, the whole project first, then by path. Atlas draws the whiteboard and the server refuses it every change to project files (engine.py), so its files say "Can read" whatever was given.
+   * Changed by: Claude Code
+   * Date: 2026-12-26
+   */
+  function reachOf(a) {
+    const atlas = a.name === 'plovane', can = { 'read-write': 'Can edit', read: 'Can read', none: 'Blocked' }
+    const files = [...(a.grants || [])].sort((x, y) => (y.path === '.') - (x.path === '.') || String(x.path).localeCompare(y.path)).map(g => ({ where: g.path === '.' ? 'Whole project' : g.path, mode: atlas && g.mode === 'read-write' ? 'read' : g.mode }))
+    const areas = (a.regions || []).map(r => ({ where: `The board, area ${r.area.join(',')}`, mode: r.mode }))
+    return [...(atlas ? [{ where: 'The whiteboard', mode: 'read-write' }] : []), ...files, ...areas].map(x => ({ ...x, can: can[x.mode] || x.mode }))
   }
 
   // ======================================================================== Palette =====
@@ -277,11 +292,13 @@
    * Date: 2026-12-16
    */
   const workingNow = () => new Set((wb.board?.widgets || []).filter(w => w.auto && w.state === 'working' && String(w.id).startsWith('agent:')).map(w => w.label))
+  const PLACES = 5 // how many places a card lists; the permissions sheet has them all
+  const write = (n, html) => { if (n.drawn !== html) n.innerHTML = n.drawn = html }
 
   /**
    * Input: none
    * Output: void
-   * Processing: Draw the board's agents, three as faces and the rest in the + list. Each keeps its element and only what changed is redrawn, so a board that is read again does not blink an open name.
+   * Processing: Draw the board's agents, three as faces and the rest in the + list. Pointing at one opens its card: its status, what it is doing and what it may read or edit. Each keeps its element and only what changed is redrawn, so a board that is read again does not blink an open card or take the keyboard off its buttons.
    * Changed by: Claude Code
    * Date: 2026-12-26
    */
@@ -289,19 +306,25 @@
     const list = agents(), busy = workingNow(), had = new Map($$('.agent-bubble', row).map(n => [n.dataset.agent, n]))
     for (const [name, n] of had) if (!list.some(a => a.name === name)) n.remove()
     list.forEach((a, i) => {
-      const conn = connectionOf(a), via = conn.text, reach = (a.grants || []).length + (a.regions || []).length
+      const now = statusOf(a), reach = reachOf(a), over = reach.length - PLACES
       let n = had.get(a.name)
       if (!n) { n = document.createElement('div'); n.className = 'agent-bubble'; n.dataset.agent = a.name; n.style.setProperty('--hue', hueOf(a.name)) }
       const home = i < FACES ? row : rest, before = home.children[i < FACES ? i : i - FACES] || null
       if (before !== n) home.insertBefore(n, before)
       n.classList.toggle('selected', selected === a.name)
       n.classList.toggle('working', busy.has(a.name))
-      const html = `
-        <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
-        <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
+      const dot = `<i class="ab-dot ${now.dot}"></i>`, says = `${a.name}: ${now.state}, ${reach.map(x => `${x.where}: ${x.can}`).join(', ') || 'No access yet'}`
+      if (!n.firstChild) n.innerHTML = `
+        <button class="ab-avatar" data-ab="select"></button>
+        <div class="ab-more"><div class="ab-label"></div><div class="ab-info"></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
         <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>`
-      if (n.drawn !== html) n.innerHTML = n.drawn = html
+      const face = $('.ab-avatar', n)
+      if (face.getAttribute('aria-label') !== says) face.setAttribute('aria-label', says)
+      write(face, `${esc(initials(a.name))}${dot}`)
+      write($('.ab-label', n), `<b>${esc(a.name)}</b><small class="ab-state">${dot}${esc(now.state)}</small>`)
+      write($('.ab-info', n), `${now.about ? `<p class="ab-about">${esc(now.about)}</p>` : ''}
+          <ul class="ab-reach" aria-label="What it can access">${reach.slice(0, PLACES).map(x => `<li data-mode="${esc(x.mode)}"><span>${esc(x.where)}</span><em>${esc(x.can)}</em></li>`).join('') || '<li><span>No access to any file yet</span></li>'}${over > 0 ? `<li class="ab-rest-of"><span>and ${over} more ${over === 1 ? 'place' : 'places'}</span></li>` : ''}</ul>`)
     })
     const left = Math.max(0, list.length - FACES), said = `${left} more ${left === 1 ? 'agent' : 'agents'}`
     row.hidden = !list.length
@@ -330,20 +353,21 @@
   const fitRest = () => { if (!rest.hidden) rest.style.maxHeight = `${Math.max(90, Math.round(row.getBoundingClientRect().top - $('.topbar').getBoundingClientRect().bottom - 20))}px` }
   more.addEventListener('click', () => showRest(rest.hidden))
   document.addEventListener('pointerdown', e => { if (!row.contains(e.target) && !sheet.contains(e.target)) showRest(false) }, true)
-  rest.addEventListener('wheel', e => e.stopPropagation(), { passive: true }) // it scrolls; the board under it does not zoom
+  row.addEventListener('wheel', e => { if (e.target.closest('.ab-more, .agent-rest')) e.stopPropagation() }, { passive: true }) // they scroll; the board under them does not zoom
 
   /**
    * Input: none
    * Output: void
-   * Processing: Keep the name that opens over a face inside the window, or left of the open detail panel: it moves left as far as it has to.
+   * Processing: Keep the card that opens over a face inside the window, or left of the open detail panel: it moves left as far as it has to, and scrolls when there is little room between the face and the top bar.
    * Changed by: Claude Code
    * Date: 2026-12-26
    */
   function fitNames() {
-    const end = innerWidth - 8
+    const end = innerWidth - 8, top = $('.topbar').getBoundingClientRect().bottom + 8
     for (const n of row.querySelectorAll(':scope > .agent-bubble')) {
       const name = $('.ab-more', n), over = n.getBoundingClientRect().left + name.offsetWidth - end
       name.style.left = over > 0 ? `${-Math.round(over)}px` : ''
+      name.style.maxHeight = `${Math.max(90, Math.floor(n.getBoundingClientRect().top - top))}px`
     }
   }
 
@@ -747,7 +771,7 @@
     // What Save would write, in the form settingsOf gives.
     const wantedNow = () => ({ instructions: draft.instructions.trim(), access: new Map(draft.grants.map(g => [g.path, g.mode])), approvers: people(draft.who === 'team' ? draft.approvers : []) })
     unsaved = () => { keep(); return !sameSettings(wantedNow(), opened) || draft.who === 'team' && !!draft.person.trim() }
-    const via = connectionOf(a, true).text
+    const now = statusOf(a), via = now.about ? `${now.state} · ${now.about}` : now.state
     // What the search finds, the best match first: that very path, then that very name, then the rest.
     const found = () => {
       const q = draft.query.trim().toLowerCase(), rank = o => { const path = o.path.toLowerCase(); return path === q ? 0 : path.endsWith(`/${q}`) ? 1 : 2 }

@@ -327,25 +327,43 @@ body[data-theme="dark"] .ss-warn { background:#3a2f1c; color:#f0cf96; }
     .sp-sep { width:1px; height:auto; margin:6px 4px; }
 }
 
-/* An agent is just its face; its actions and name open right over it. They wait a moment before they open and close, so the way to them can cross another face. */
-.ab-more { position:absolute; z-index:1; left:-1px; bottom:calc(100% + 1px); box-sizing:border-box; max-width:min(300px, 100vw - 20px); display:flex; align-items:center; gap:8px; padding:6px 14px 6px 8px; border-radius:999px; background:#fffffff5; border:1px solid hsl(var(--hue) 60% 88%); box-shadow:0 8px 24px #26324a1c; white-space:nowrap; opacity:0; visibility:hidden; transform:translateY(4px); transition:opacity .14s ease .24s, transform .14s ease .24s, visibility 0s linear .38s; }
-.ab-more .ab-label { order:3; }
+/* An agent is just its face; its card opens right over it: its name and status, what it is doing, what it may read or edit, and its two actions. They wait a moment before they open and close, so the way to them can cross another face. */
+.ab-more { position:absolute; z-index:1; left:-1px; bottom:calc(100% + 1px); box-sizing:border-box; width:max-content; min-width:210px; max-width:min(300px, 100vw - 20px); display:grid; grid-template:auto minmax(0, 1fr) / minmax(0, 1fr) auto auto; align-items:center; gap:8px 6px; padding:10px 10px 10px 14px; border-radius:14px; background:#fff; border:1px solid hsl(var(--hue) 60% 88%); box-shadow:0 8px 24px #26324a1c; white-space:nowrap; opacity:0; visibility:hidden; transform:translateY(4px); transition:opacity .14s ease .24s, transform .14s ease .24s, visibility 0s linear .38s; }
+.ab-more > .ab-label { grid-area:1 / 1; }
+.ab-more > .ab-plus { grid-area:1 / 2; }
+.ab-more > .ab-arrow { grid-area:1 / 3; }
+.ab-info { grid-area:2 / 1 / 3 / -1; align-self:start; max-height:100%; overflow-y:auto; white-space:normal; font-size:12px; line-height:1.4; }
+.ab-state { display:flex !important; align-items:center; gap:5px; color:var(--ink) !important; }
+.ab-state .ab-dot { position:static; flex:none; width:8px; height:8px; border:0; }
+.ab-about { margin:0 0 7px; color:var(--muted); overflow-wrap:anywhere; }
+.ab-reach { margin:0; padding:7px 0 0; border-top:1px solid var(--line); list-style:none; }
+.ab-reach li { display:flex; justify-content:space-between; gap:12px; padding:1px 0; color:var(--ink); }
+.ab-reach span { min-width:0; overflow-wrap:anywhere; }
+.ab-reach em { flex:none; font-style:normal; font-weight:600; color:#4a5160; }
+.ab-reach [data-mode="read-write"] em { color:#17724a; }
+.ab-reach [data-mode="none"] em { color:#a8392e; }
+.ab-reach .ab-rest-of { color:var(--muted); }
 .ab-more::after { content:""; position:absolute; inset:100% 0 -6px; } /* the way from the face to it */
 .agent-bubble:is(:hover, .selected, :focus-within) .ab-more { opacity:1; visibility:visible; transform:none; transition:opacity .14s ease .08s, transform .14s ease .08s, visibility 0s linear .08s; }
 .agent-bubble:is(:hover, :focus-within) .ab-more { z-index:2; }
-.agent-bubble.dragging .ab-more { visibility:hidden; }
+.agent-row:has(> .agent-bubble:hover) > .agent-bubble.selected:not(:hover) .ab-more, .agent-bubble.dragging .ab-more { opacity:0; visibility:hidden; } /* one card at a time */
 @media (prefers-reduced-motion:reduce) { .ab-more, .agent-bubble:is(:hover, .selected, :focus-within) .ab-more { transition-duration:0s; } }
 /* The agents without a face in the row: one a line, everything in sight. */
 .agent-rest { position:absolute; z-index:3; left:0; bottom:calc(100% + 8px); box-sizing:border-box; width:min(280px, 100vw - 20px); overflow-y:auto; padding:6px; border:1px solid var(--line); border-radius:14px; background:#fff; box-shadow:var(--shadow); }
 .agent-rest[hidden] { display:none; }
-.agent-rest .agent-bubble { display:flex; align-items:center; gap:8px; border-radius:10px; }
+.agent-rest .agent-bubble { display:flex; align-items:flex-start; gap:8px; border-radius:10px; }
 .agent-rest .agent-bubble:hover { background:var(--accent-soft); }
 .agent-rest .ab-avatar { flex:none; }
-.agent-rest .ab-more { position:static; flex:1; min-width:0; max-width:none; padding:0 4px 0 0; border:0; background:none; box-shadow:none; opacity:1; visibility:visible; transform:none; transition:none; }
-.agent-rest .ab-more .ab-label { order:0; flex:1; }
+.agent-rest .ab-more { position:static; flex:1; min-width:0; max-width:none; max-height:none !important; padding:4px 4px 4px 0; border:0; background:none; box-shadow:none; opacity:1; visibility:visible; transform:none; transition:none; }
 .agent-rest .ab-more::after { display:none; }
 body[data-theme="dark"] .agents-more { background:#2a2d36; border-color:#414652; color:#e5e7ee; }
 body[data-theme="dark"] .agents-more:is(:hover, [aria-expanded="true"]) { background:#33364a; border-color:var(--accent); }
 body[data-theme="dark"] .agent-rest { background:#22252d; border-color:#383c47; }
 body[data-theme="dark"] .agent-rest .agent-bubble:hover { background:#2e323c; }
-body[data-theme="dark"] .ab-more { background:#22252df5; }
+body[data-theme="dark"] .ab-more { background:#22252d; }
+body[data-theme="dark"] :is(.ab-reach li, .ab-more .ab-state) { color:#e5e7ee !important; }
+body[data-theme="dark"] :is(.ab-about, .ab-reach .ab-rest-of) { color:#a9afbd !important; }
+body[data-theme="dark"] .ab-reach { border-color:#383c47; }
+body[data-theme="dark"] .ab-reach em { color:#b3b8c4; }
+body[data-theme="dark"] .ab-reach [data-mode="read-write"] em { color:#6fd3a4; }
+body[data-theme="dark"] .ab-reach [data-mode="none"] em { color:#f0a69d; }

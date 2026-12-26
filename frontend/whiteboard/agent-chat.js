@@ -15,10 +15,12 @@ Date: 2026-12-26
  *   - Any agent can get its own chat there: press ＋, right-click the agent (here, on the canvas or in the
  *     Agents list) and choose "Open chat in new tab", or type /NAME on its own.
  *   - Under the chats: the agents working or connected now that have no open chat.
- *   - ⌃ shows or hides the conversation; in the one-line bar it opens the panel.
- *   - Drag the grip (⠿), or press Side, to move the conversation: drop it on the left or right edge to dock it
- *     beside the whiteboard, or at the bottom to put it back in the prompt panel. Its
- *     edge resizes it. The place and size are kept per browser.
+ *   - ⌃ shows or hides the conversation; in the one-line bar it opens the panel when there is no room beside the board.
+ *   - The conversation is in the panel while the panel is tall enough for it, and beside the whiteboard while it is
+ *     not: dragged low, in its one-line bar, closed, or in a low window (chatPlace). Dragging the panel's top edge
+ *     moves it from one to the other. A window too narrow for it beside the board keeps it in the panel.
+ *   - The grip (⠿) and Side / Bottom do the same in one step; the grip also chooses the left or the right side.
+ *     Its edge resizes it. The place and size are kept per browser.
  *
  * Who a prompt goes to:
  *   /deepseek-2 add a retry to payments   that agent (also @deepseek-2 …)
@@ -64,7 +66,20 @@ function chatHeight({ open, want, free, tall }) {
   return open && most >= chatHeight.LEAST ? Math.round(Math.max(chatHeight.LEAST, Math.min(want, most))) : 0;
 }
 chatHeight.LEAST = 80;
-window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
+
+/**
+ * Input: chosen ('bottom' | 'left' | 'right': where it goes while the panel is open), side ('left' | 'right': where it stood last beside the board), beside (boolean: the window has room for it there), below (boolean: the panel, as it is on screen now, has room for it)
+ * Output: 'bottom' | 'left' | 'right'
+ * Processing: Where the conversation is now: in the bottom panel while it was given the room there and has it, else beside the board, so that it stays in sight. Without room beside the board, in the panel, whether it shows there or not.
+ * Changed by: Claude Code
+ * Date: 2026-12-26
+ */
+function chatPlace({ chosen, side, beside, below }) {
+  if (!beside) return 'bottom';
+  if (chosen !== 'bottom') return chosen;
+  return below ? 'bottom' : side;
+}
+window.PlovaneChatPanel = { rows: chatRows, height: chatHeight, place: chatPlace };
 
 (() => {
   const wb = window.PlovaneWhiteboard;
@@ -95,6 +110,7 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     place: ['bottom', 'left', 'right'].includes(saved('plovane-chat-place', 'bottom')) ? saved('plovane-chat-place', 'bottom') : 'bottom',
     height: saved('plovane-chat-height', 230),  // at the bottom
     width: saved('plovane-chat-width', 380),    // at a side
+    side: saved('plovane-chat-side', saved('plovane-chat-place', 'right')) === 'left' ? 'left' : 'right',  // which one, when it leaves the panel
   };
   // Input: none
   // Output: boolean
@@ -481,32 +497,64 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     const auto = $('.dc-autopilot', controls);
     auto.setAttribute('aria-pressed', String(pilot.on));
     auto.classList.toggle('on', pilot.on);
-    const place = $('.dc-place', controls);
-    place.textContent = ui.place === 'bottom' ? '◧ Side' : '⬓ Bottom';
-    place.title = ui.place === 'bottom' ? 'Move the conversation beside the whiteboard' : 'Move the conversation back to the bottom';
     size();
   }
 
   // -- Where the chat sits ------------------------------------------------------
 
+  const panel = wb.bottomPanel; // the prompt's part of the bottom panel (whiteboard.js): how tall it is, and how tall it is with the conversation in the panel (full)
+  const BESIDE = 280; // px, the narrowest the conversation is beside the board
   // Input: none
-  // Output: void
-  // Processing: Put the conversation in the bottom panel or beside the whiteboard, as ui.place says. The column that controls it stays in the panel.
+  // Output: boolean
+  // Processing: Whether the window has room for the conversation beside the board, which keeps at least as much.
   // Changed by: Claude Code
   // Date: 2026-12-26
-  function mount() {
-    root.dataset.place = ui.place;
-    root.classList.toggle('side', ui.place !== 'bottom');
-    if (ui.place === 'bottom') dock.insertBefore(root, $('.prompt-box', dock));
+  const besideFits = () => innerWidth - leftRoom() >= BESIDE * 2;
+
+  // Input: none
+  // Output: 'bottom' | 'left' | 'right'
+  // Processing: Where the conversation belongs now (chatPlace): the one-line bar, a closed panel and a low window have no room for it.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  const placeNow = () => chatPlace({ chosen: ui.place, side: ui.side, beside: besideFits(), below: !document.body.classList.contains('dock-slim') && !dock.classList.contains('closed') && heightNow() > 0 });
+
+  // Input: place ('bottom' | 'left' | 'right')
+  // Output: void
+  // Processing: Put the conversation in the bottom panel or beside the whiteboard, with its messages scrolled as they were. The column that controls it stays in the panel.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function mount(place) {
+    const at = log.scrollTop, end = following;
+    root.dataset.place = place;
+    root.classList.toggle('side', place !== 'bottom');
+    if (place === 'bottom') dock.insertBefore(root, $('.prompt-box', dock));
     else {
       const workspace = $('.workspace');
-      if (ui.place === 'left') workspace.insertBefore(root, $('.canvas-area', workspace));
+      if (place === 'left') workspace.insertBefore(root, $('.canvas-area', workspace));
       else workspace.append(root);
     }
-    dock.classList.toggle('has-chat', ui.place === 'bottom');
+    dock.classList.toggle('has-chat', place === 'bottom');
     document.dispatchEvent(new CustomEvent('plovane:chatplace')); // whiteboard.js applyLayout: how tall the prompt's part is
     size();
+    log.scrollTop = end ? log.scrollHeight : at;
+    following = end;
   }
+
+  // While the mouse is down on the page, and for the time a second click has, the conversation does not come to the
+  // board's side: the board would get narrower under the pointer.
+  const press = { on: false, timer: null };
+  // Input: none
+  // Output: void
+  // Processing: The press is over: let the conversation move once a second click has had its time.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function pressOver() {
+    clearTimeout(press.timer);
+    press.timer = setTimeout(() => { press.on = false; press.timer = null; size(); clearDock(); }, 300);
+  }
+  addEventListener('pointerdown', () => { clearTimeout(press.timer); press.timer = null; press.on = true; }, true);
+  for (const kind of ['pointerup', 'pointercancel', 'blur']) addEventListener(kind, e => { if (press.on && (kind !== 'blur' || e.target === window)) pressOver(); }, true); // the window losing focus, not a field in it
+  addEventListener('pointermove', e => { if (press.on && !press.timer && !e.buttons) pressOver(); }, true); // the page never saw the release
 
   // How much room the chat takes, and the least the things around it keep.
   const MIN_BOARD = 170; // px of whiteboard always left above the chat and prompt, not counting the bars over it
@@ -518,10 +566,9 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
   // Date: 2026-12-26
   function roomLeft() {
     // The prompt box must always stay on screen: the chat history gives up height first in a short window.
-    const prompt = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--prompt-height')) || 190;
     const bars = $('.wb-tabs:not([hidden])')?.offsetHeight || 0;
     const cli = dock.classList.contains('cli-open') ? MIN_CLI : 0;
-    return innerHeight - ($('.topbar')?.offsetHeight || 58) - prompt - bars - cli - MIN_BOARD;
+    return innerHeight - ($('.topbar')?.offsetHeight || 58) - panel.full - bars - cli - MIN_BOARD;
   }
 
   // Input: none
@@ -542,13 +589,15 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
   const NARROW = 760; // px of panel under which the column has no room beside the chat and becomes a row under it (body.chat-narrow)
   // Input: none
   // Output: void
-  // Processing: Tell the page how much room the conversation takes: its height in the bottom panel, or its width at a side, where it leaves the board at least half of what the side bar and the side nav leave. Folded it takes none. Says also whether it shows (.collapsed, .talking) and whether the panel is narrow.
+  // Processing: Move the conversation to where it belongs now (placeNow), and tell the page how much room it takes: its height in the bottom panel, or its width at a side, where it leaves the board at least half of what the side bar and the side nav leave. Folded it takes none. Says also whether it shows (.collapsed, .talking) and whether the panel is narrow.
   // Changed by: Claude Code
   // Date: 2026-12-26
   function size() {
-    const style = document.documentElement.style, room = innerWidth - leftRoom(), atBottom = ui.place === 'bottom';
+    const belongs = placeNow(), wait = belongs !== 'bottom' && press.on && !document.body.classList.contains('dc-resizing');
+    if (belongs !== root.dataset.place && !wait) { mount(belongs); return; }
+    const style = document.documentElement.style, room = innerWidth - leftRoom(), atBottom = root.dataset.place === 'bottom';
     const height = atBottom && isOpen() && !dock.classList.contains('closed') ? heightNow() : 0;
-    const width = Math.round(Math.min(Math.max(ui.width, 280), room * 0.5));
+    const width = Math.round(Math.min(Math.max(ui.width, BESIDE), room * 0.5));
     style.setProperty('--chat-h', `${height}px`);
     style.setProperty('--chat-w', `${isOpen() ? width : 0}px`);
     root.classList.toggle('collapsed', atBottom ? !height : !isOpen());
@@ -559,30 +608,53 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
 
   // Input: none
   // Output: void
-  // Processing: Say on the ⌃ button whether the conversation shows: not in the one-line bar, unless it stands beside the board.
+  // Processing: Say on the ⌃ button whether the conversation shows (not in the one-line bar, unless it stands beside the board), and on the button next to it where it can go. Without room beside the board there is only one place.
   // Changed by: Claude Code
   // Date: 2026-12-26
   function renderToggle() {
-    const asleep = ui.place === 'bottom' && document.body.classList.contains('dock-slim');
+    const asleep = root.dataset.place === 'bottom' && document.body.classList.contains('dock-slim');
     $('.dc-toggle', controls).setAttribute('aria-expanded', String(!asleep && !root.classList.contains('collapsed')));
+    const place = $('.dc-place', controls), inPanel = root.dataset.place === 'bottom';
+    place.textContent = inPanel ? '◧ Side' : '⬓ Bottom';
+    place.title = inPanel ? 'Move the conversation beside the whiteboard' : 'Move the conversation to the bottom panel';
+    place.hidden = $('.dc-grip', controls).hidden = !besideFits();
   }
 
-  // Input: place (string)
+  // Input: place ('bottom' | 'left' | 'right')
   // Output: void
-  // Processing: Move the chat and remember where.
+  // Processing: Move the chat and remember where. In a window too low for it in the panel it stays at the side, and says so.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
   function moveTo(place) {
     ui.place = place;
+    if (place !== 'bottom') ui.side = place;
     ui.open = true;
-    save('plovane-chat-place', place);
-    save('plovane-chat-open', true);
-    mount();
+    press.on = false; // asked for: at once
+    keepPlace();
     render();
+    if (place === 'bottom' && !heightNow()) wb.toast('This window is too low to show the conversation at the bottom. Make it taller.');
+  }
+
+  // Input: none
+  // Output: void
+  // Processing: Remember where the conversation is, its size there and whether it is open.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function keepPlace() {
+    save('plovane-chat-place', ui.place);
+    save('plovane-chat-side', ui.side);
+    save('plovane-chat-height', ui.height);
+    save('plovane-chat-width', ui.width);
+    save('plovane-chat-open', ui.open);
   }
 
   // Input: x (number), y (number)
   // Output: string
-  // Processing: Which dock a pointer is over: the bottom band, else the nearer side.
+  // Processing: Which dock a pointer is over: the bottom band, else the nearer side when the window has room for it there.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
   function zoneAt(x, y) {
+    if (!besideFits()) return 'bottom';
     const bottom = innerHeight - dock.getBoundingClientRect().height - 60;
     if (y > Math.max(bottom, innerHeight * 0.62)) return 'bottom';
     return x < (innerWidth + leftRoom()) / 2 ? 'left' : 'right';
@@ -617,59 +689,74 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
   $('.dc-grip', controls).addEventListener('pointerdown', e => {
     const start = { x: e.clientX, y: e.clientY };
     let moved = false;
-    let zone = ui.place;
+    let zone = root.dataset.place;
     drag(e.currentTarget, e, ev => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
       moved = true;
       zones.hidden = false;
       document.body.classList.add('dc-dragging');
       zone = zoneAt(ev.clientX, ev.clientY);
-      $$('.dc-zone', zones).forEach(z => z.classList.toggle('on', z.dataset.zone === zone));
+      $$('.dc-zone', zones).forEach(z => { z.classList.toggle('on', z.dataset.zone === zone); z.hidden = z.dataset.zone !== 'bottom' && !besideFits(); });
     }, lost => {
       zones.hidden = true;
       document.body.classList.remove('dc-dragging');
-      if (moved && !lost && zone !== ui.place) moveTo(zone);
+      if (moved && !lost && zone !== root.dataset.place) moveTo(zone);
     });
   });
 
   // Input: event (PointerEvent on the edge being dragged)
   // Output: void
-  // Processing: Resize the chat by its own edge, or at the bottom by the panel's top edge: the edge stays under the mouse from the size on screen. At the bottom, pulled nearly shut it folds away, and pulled up from there it opens again. What is seen when the mouse is let go is what is kept.
+  // Processing: Resize the conversation beside the board by its inner edge, or the bottom panel by its top edge: the edge stays under the mouse from the size on screen. What is seen when the mouse is let go is what is kept.
   // Changed by: Claude Code
   // Date: 2026-12-26
   function resizeChat(event) {
     if (event.button !== 0) return;
-    const style = getComputedStyle(document.documentElement), start = { x: event.clientX, y: event.clientY, height: parseFloat(style.getPropertyValue('--chat-h')) || 0, width: parseFloat(style.getPropertyValue('--chat-w')) || ui.width };
+    const wide = root.dataset.place !== 'bottom' && event.currentTarget !== edge, right = root.dataset.place === 'right';
+    const style = getComputedStyle(document.documentElement), px = name => parseFloat(style.getPropertyValue(name)) || 0;
+    const start = { x: event.clientX, y: event.clientY, height: px('--prompt-height') + px('--chat-h'), width: px('--chat-w') || ui.width };
     let moved = false;
     document.body.classList.add('dc-resizing');
     drag(event.currentTarget, event, ev => {
       moved = true;
-      const was = isOpen();
-      if (ui.place === 'bottom') {
-        if (!heightNow()) return; // no room in this window: keep the size chosen in a taller one
-        const want = start.height + start.y - ev.clientY;
-        ui.open = want >= chatHeight.LEAST / 2;
-        if (ui.open) ui.height = heightNow(want);
-      } else {
-        ui.open = true;
-        ui.width = Math.round(Math.max(280, Math.min(start.width + (ui.place === 'right' ? start.x - ev.clientX : ev.clientX - start.x), innerWidth * 0.5)));
-      }
-      if (was === isOpen()) size(); else render();
+      if (wide) {
+        ui.width = Math.round(Math.max(BESIDE, Math.min(start.width + (right ? start.x - ev.clientX : ev.clientX - start.x), innerWidth * 0.5)));
+        size();
+      } else resizePanel(start.height + start.y - ev.clientY);
       clearDock();
     }, () => {
       document.body.classList.remove('dc-resizing');
       if (!moved) return;
-      save('plovane-chat-height', ui.height);
-      save('plovane-chat-width', ui.width);
-      save('plovane-chat-open', ui.open);
+      keepPlace();
       render();
       clearDock();
     });
   }
-  $('.dc-resize', root).addEventListener('pointerdown', resizeChat);
-  // With the chat in the bottom panel, the panel's own top edge is the chat's: it goes here before whiteboard.js, which
-  // would only make the prompt's part taller.
-  $('#bottom-resize').addEventListener('pointerdown', e => { if (ui.place !== 'bottom') return; e.stopImmediatePropagation(); resizeChat(e); }, true);
+
+  // Input: height (number: px, for the prompt's part and the conversation together)
+  // Output: void
+  // Processing: Give the bottom panel this height. Tall enough, the conversation is in it and takes what the prompt does not need; lower, the conversation goes beside the board and the prompt has the panel. With no room beside the board it folds away when pulled nearly shut. A window too low for the conversation only resizes the prompt's part, and keeps the size chosen in a taller one.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function resizePanel(height) {
+    const was = [root.dataset.place, isOpen()].join(), below = root.dataset.place === 'bottom', chat = height - panel.full;
+    if (!heightNow()) { panel.height = height; return; }
+    if (chat >= chatHeight.LEAST) {
+      ui.place = 'bottom';
+      ui.open = true;
+      if (!below) panel.height = panel.full;
+      ui.height = heightNow(chat);
+    } else if (besideFits()) {
+      ui.place = ui.side;
+      panel.height = height;
+    } else {
+      ui.open = chat >= chatHeight.LEAST / 2;
+      if (ui.open) ui.height = heightNow(chat);
+    }
+    size();
+    if (was !== [root.dataset.place, isOpen()].join()) render();
+  }
+  const edge = $('#bottom-resize');
+  for (const handle of [edge, $('.dc-resize', root)]) handle.addEventListener('pointerdown', resizeChat);
   // The bottom panel can be closed; the chat's room there goes with it.
   new MutationObserver(size).observe(dock, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', size);
@@ -712,7 +799,7 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     const auto = slim.mode === 'auto' && !dock.classList.contains('closed') && !dock.classList.contains('cli-open');
     document.body.classList.toggle('dock-auto', auto);
     document.body.classList.toggle('dock-slim', auto && !slim.awake);
-    renderToggle();
+    size();  // the one-line bar has no room for the conversation
     clearDock();
     clearTimeout(slim.settling);
     slim.settling = setTimeout(clearDock, 240);  // once it has slid to its place
@@ -726,6 +813,14 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     if (slim.awake === on) return;
     slim.awake = on;
     slimSync();
+  }
+  // Input: none
+  // Output: void
+  // Processing: Something new to read: open the panel for it, unless the conversation is in sight beside the board.
+  // Changed by: Claude Code
+  // Date: 2026-12-26
+  function reveal() {
+    if (root.dataset.place === 'bottom' || !isOpen()) setAwake(true);
   }
   slimSync();
   new MutationObserver(slimSync).observe(dock, { attributes: true, attributeFilter: ['class'] });
@@ -809,16 +904,16 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
 
   // Input: none
   // Output: void
-  // Processing: The ⌃ button: show or hide the conversation. From the one-line bar it opens the panel with the conversation in it. A window too low for it says so, since nothing would change.
+  // Processing: The ⌃ button: show or hide the conversation. From the one-line bar, with no room beside the board, it opens the panel with the conversation in it. A window too small for it says so, since nothing would change.
   // Changed by: Claude Code
   // Date: 2026-12-26
   function toggleChat() {
-    const atBottom = ui.place === 'bottom', asleep = atBottom && document.body.classList.contains('dock-slim');
+    const atBottom = root.dataset.place === 'bottom', asleep = atBottom && document.body.classList.contains('dock-slim');
     ui.open = asleep || root.classList.contains('collapsed');
     save('plovane-chat-open', ui.open);
     if (asleep) { setAwake(true); input.focus(); }
     render();
-    if (ui.open && atBottom && !heightNow()) wb.toast('This window is too low to show the conversation. Make it taller, or press Side.');
+    if (ui.open && root.classList.contains('collapsed')) wb.toast('This window is too low to show the conversation. Make it taller or wider.');
   }
 
   // -- Server -------------------------------------------------------------------
@@ -864,7 +959,7 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     const failed = c.typed && !data.running && fresh.filter(e => e.role && e.role !== 'user').pop();
     if (failed && failed.role === 'error' && restore(c.typed, name)) failed.text = backInBox(failed.text);
     if (!data.running && (failed || !c.posting)) c.typed = '';  // a look at the chat while it is being sent says nothing about it yet
-    if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) setAwake(true);  // a reply opens the panel (not the history loaded with the page)
+    if (c.loaded && fresh.some(e => e.role && e.role !== 'user')) reveal();  // a reply opens the panel (not the history loaded with the page)
     c.events.push(...fresh);
     c.next = data.next;
     c.running = data.running;
@@ -1019,7 +1114,7 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
       whiteboard.running = false;
       if (detail.key) ui.open = true;  // so the "Add a key…" button is on screen
     }
-    if (detail.status !== 'sent') setAwake(true);  // the answer opens the panel
+    if (detail.status !== 'sent') reveal();  // the answer opens the panel
     whiteboard.events = whiteboard.events.slice(-80);
     whiteboard.next = whiteboard.events.length;
     save('plovane-chat-whiteboard', whiteboard.events.filter(e => !e.run_id));
@@ -1247,7 +1342,7 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
       return;
     }
     if (action === 'toggle') toggleChat();
-    else if (action === 'place') moveTo(ui.place === 'bottom' ? 'right' : 'bottom');
+    else if (action === 'place') moveTo(root.dataset.place === 'bottom' ? ui.side : 'bottom');
     else if (action === 'clear') clear(ui.active === ALL ? WHITEBOARD : ui.active);
     else if (action === 'grant') wb.runCommand(`/agent grant ${wb.quoteArg(ui.active)} . --mode read-write`);
     else if (action === 'keys') wb.showConnections();
@@ -1305,7 +1400,13 @@ window.PlovaneChatPanel = { rows: chatRows, height: chatHeight };
     redraw();
   }
 
-  mount();
+  // A panel already tall enough for the conversation when it stood at the side gets it now.
+  if (ui.place !== 'bottom' && panel.height - panel.full >= chatHeight.LEAST) {
+    ui.place = 'bottom';
+    ui.height = panel.height - panel.full;
+    panel.height = panel.full;
+    keepPlace();
+  }
   render();
   const boot = setInterval(() => { if (!wb.board) return; clearInterval(boot); sync(); }, 200);
   // Live events say when an agent did something; the slow check covers what they miss. Hidden tabs stay quiet.
