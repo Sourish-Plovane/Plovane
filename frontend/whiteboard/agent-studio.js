@@ -122,14 +122,18 @@
     title="${esc(it.tip || `Drag onto the board to add a ${it.label.toLowerCase()}`)}" aria-label="Add ${esc(it.label)}"><span>${it.icon}</span><small>${esc(it.label)}</small></button>`).join('')
   viewport.append(palette)
 
+  const RELEASED_NEAR = 60 // px: how far a quick mouse gets between its last held move and its release
+
   /**
-   * Input: move ((PointerEvent) => void), end ((PointerEvent | null) => void)
+   * Input: start (PointerEvent: the press), move ((PointerEvent) => void), end ((PointerEvent | null) => void)
    * Output: void
-   * Processing: Follow the pointer until its button is released: end gets the release, or null when the drag was lost (a move with no button held because the page never saw the release, a cancelled pointer, the window losing focus), so nothing keeps following the mouse.
+   * Processing: Follow the pointer until its button is released: end gets the release, or null when the drag was lost (the page never saw the release and the pointer comes back somewhere else, a cancelled pointer, the window losing focus), so nothing keeps following the mouse.
+   *   Letting go in the middle of a quick move, the browser can send a move with no button held before the release: that close to the last held one, it is the release.
    * Changed by: Claude Code
-   * Date: 2026-12-23
+   * Date: 2026-12-25
    */
-  function followDrag(move, end) {
+  function followDrag(start, move, end) {
+    let held = start
     const stop = last => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', stop)
@@ -137,7 +141,10 @@
       window.removeEventListener('blur', lost)
       end(last)
     }
-    const lost = () => stop(null), onMove = ev => ev.buttons & 1 ? move(ev) : lost()
+    const lost = () => stop(null)
+    const onMove = ev => {
+      if (ev.buttons & 1) { held = ev; move(ev) } else stop(Math.hypot(ev.clientX - held.clientX, ev.clientY - held.clientY) <= RELEASED_NEAR ? ev : null)
+    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', stop)
     window.addEventListener('pointercancel', lost)
@@ -174,7 +181,7 @@
       } else { x = v.left + v.width / 2; y = v.top + v.height / 2 } // a click drops in the middle
       drop(kind, x, y)
     }
-    followDrag(move, up)
+    followDrag(e, move, up)
   })
 
   // Enter, Space or a screen reader press a button with no pointer (detail 0): the same as a click with the mouse, in the middle of the board.
@@ -254,7 +261,7 @@
   link.innerHTML = '<defs><marker id="agent-link-head" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker></defs><path/>'
   viewport.append(link)
   let selected = null
-  let lastKey = ''
+  const dropped = new Map() // agent name -> where it was just dropped, until the board that says so has been read
   let tapped = { name: '', at: 0 }  // the last bubble clicked, and when
 
   /**
@@ -266,22 +273,32 @@
    */
   const workingNow = () => new Set((wb.board?.widgets || []).filter(w => w.auto && w.state === 'working' && String(w.id).startsWith('agent:')).map(w => w.label))
 
+  /**
+   * Input: none
+   * Output: void
+   * Processing: Draw the board's agents as bubbles. Each keeps its element and only what changed is redrawn, so a board that is read again neither blinks an open name nor takes a bubble out of the hand that drags it.
+   * Changed by: Claude Code
+   * Date: 2026-12-25
+   */
   function renderBubbles() {
-    const list = agents(), busy = workingNow()
-    const key = JSON.stringify(list.map(a => [a.name, a.place, a.connection, a.provider, a.grants, a.regions, a.instructions && 1, connectionOf(a), busy.has(a.name)])) + selected
-    if (key === lastKey) return fitBubbles()
-    lastKey = key
-    layer.innerHTML = list.map((a, i) => {
-      const place = a.place && a.place.x != null ? a.place : { x: .9, y: .1 + i * .13 }
-      const conn = connectionOf(a), via = conn.text
-      const reach = (a.grants || []).length + (a.regions || []).length
-      return `<div class="agent-bubble${selected === a.name ? ' selected' : ''}${busy.has(a.name) ? ' working' : ''}" data-agent="${esc(a.name)}" style="left:${(place.x * 100).toFixed(2)}%;top:${(place.y * 100).toFixed(2)}%;--hue:${hueOf(a.name)}">
+    const list = agents(), busy = workingNow(), had = new Map([...layer.children].map(n => [n.dataset.agent, n]))
+    for (const [name, n] of had) if (!list.some(a => a.name === name)) n.remove()
+    list.forEach((a, i) => {
+      const conn = connectionOf(a), via = conn.text, reach = (a.grants || []).length + (a.regions || []).length
+      let n = had.get(a.name)
+      if (!n) { n = document.createElement('div'); n.className = 'agent-bubble'; n.dataset.agent = a.name; n.style.setProperty('--hue', hueOf(a.name)) }
+      if (layer.children[i] !== n) layer.insertBefore(n, layer.children[i] || null)
+      n.classList.toggle('selected', selected === a.name)
+      n.classList.toggle('working', busy.has(a.name))
+      const place = dropped.get(a.name) || a.place
+      n.place = place && place.x != null ? place : { x: .9, y: .1 + i * .13 }
+      const html = `
         <button class="ab-avatar" data-ab="select" aria-label="${esc(a.name)}: ${esc(via)}, ${esc(grantsSummary(a))}">${esc(initials(a.name))}<i class="ab-dot ${conn.dot}"></i></button>
         <div class="ab-more"><div class="ab-label"${conn.tip ? ` title="${esc(conn.tip)}"` : ''}><b>${esc(a.name)}</b><small>${esc(via)} · ${reach ? `${reach} ${reach === 1 ? 'place' : 'places'}` : 'no access'}</small></div>
         <button class="ab-plus" data-ab="permissions" title="Permissions, instructions and access" aria-label="Edit ${esc(a.name)}'s permissions">+</button>
-        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>
-      </div>`
-    }).join('')
+        <button class="ab-arrow" data-ab="arrow" title="Drag onto a folder or file to give access" aria-label="Drag to give ${esc(a.name)} access">↗</button></div>`
+      if (n.drawn !== html) n.innerHTML = n.drawn = html
+    })
     fitBubbles()
   }
 
@@ -316,12 +333,15 @@
    * Processing: Draw each agent bubble in the nearest clear spot: inside the board, off every control and the cards on screen, and
    *   not on top of another bubble (over a card when there is no other room, and over another bubble before a control). Only the drawn spot moves; the saved place stays as it is.
    *   Nothing is placed while the bubbles are hidden (a file's code), since a hidden bubble has no size. Its name opens to the side with room, away from the other faces.
+   *   A bubble glides to its spot, but stays with the board while that changes size.
    * Changed by: Claude Code
-   * Date: 2026-12-24
+   * Date: 2026-12-25
    */
   function fitBubbles() {
-    const v = viewport.getBoundingClientRect()
+    const v = viewport.getBoundingClientRect(), size = `${v.width}x${v.height}`
     if (!v.width || !v.height || !layer.getClientRects().length) return
+    layer.classList.toggle('still', size !== fitBubbles.size)
+    fitBubbles.size = size
     const pad = 10, room = { l: pad, t: pad, r: v.width - pad, b: v.height - pad }
     const around = (r, by) => ({ x: r.left - v.left - by, y: r.top - v.top - by, w: r.width + 2 * by, h: r.height + 2 * by })
     const onScreen = r => r.width > 1 && r.height > 1 && r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom
@@ -333,13 +353,11 @@
     const cards = $$('#blocks > .nest-card').map(el => el.getBoundingClientRect()).filter(r => r.width > 20 && onScreen(r)).map(r => around(r, 4))
     const placed = [], spots = []
     layer.querySelectorAll('.agent-bubble:not(.dragging)').forEach(b => {
-      // Layout offsets ignore the transform, so a bubble still easing to its last spot is measured from its saved one.
-      const home = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
+      const home = { x: b.place.x * v.width, y: b.place.y * v.height, w: b.offsetWidth, h: b.offsetHeight }
       const at = nearestFree(home, [...controls, ...cards, ...placed], room) || nearestFree(home, [...controls, ...placed], room) || nearestFree(home, controls, room) || home
       placed.push({ x: at.x - 3, y: at.y - 3, w: home.w + 6, h: home.h + 6 })
       spots.push({ b, at, home })
-      const dx = Math.round(at.x - home.x), dy = Math.round(at.y - home.y)
-      b.style.transform = dx || dy ? `translate(${dx}px,${dy}px)` : ''
+      b.style.transform = `translate(${Math.round(at.x)}px,${Math.round(at.y)}px)`
     })
     // Its name opens to the right, or to the left near the right edge or when another agent's face is there.
     for (const s of spots) {
@@ -400,40 +418,45 @@
     e.preventDefault()
     const start = { x: e.clientX, y: e.clientY }, v = viewport.getBoundingClientRect(), r = bubble.getBoundingClientRect()
     const offset = { x: e.clientX - r.left, y: e.clientY - r.top }
+    const spot = ev => ({ x: ev.clientX - offset.x - v.left, y: ev.clientY - offset.y - v.top })
     let moved = false
     const move = ev => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
       moved = true
-      bubble.style.transform = ''
       bubble.classList.add('dragging')
-      bubble.style.left = `${((ev.clientX - offset.x - v.left) / v.width * 100).toFixed(2)}%`
-      bubble.style.top = `${((ev.clientY - offset.y - v.top) / v.height * 100).toFixed(2)}%`
+      const at = spot(ev)
+      bubble.style.transform = `translate(${at.x}px,${at.y}px)`
       document.body.classList.toggle('agent-over-dock', overPrompt(ev))
     }
     const up = ev => {
       bubble.classList.remove('dragging')
       document.body.classList.remove('agent-over-dock')
-      if (!ev) { lastKey = ''; renderBubbles(); return } // the drag was lost: put it back
+      if (bubble.contains(document.activeElement)) document.activeElement.blur() // or its name would stay open
+      if (!ev) { renderBubbles(); return } // the drag was lost: put it back
       if (!moved) {
-        // Selecting redraws the bubble, so the browser never sends it a dblclick: two quick clicks are counted here.
         const twice = tapped.name === name && performance.now() - tapped.at < 450
         tapped = twice ? { name: '', at: 0 } : { name, at: performance.now() }
         selected = twice || selected !== name ? name : null
-        lastKey = ''; renderBubbles(); showReach(selected)
+        renderBubbles(); showReach(selected)
         if (twice) permissions(name)
         return
       }
       if (overPrompt(ev)) {
         // Dropped on the prompt panel: write to this agent (agent-chat.js) and put the bubble back.
-        lastKey = ''; renderBubbles()
+        renderBubbles()
         window.dispatchEvent(new CustomEvent('plovane:address-agent', { detail: { agent: name } }))
         return
       }
-      const x = (ev.clientX - offset.x - v.left) / v.width, y = (ev.clientY - offset.y - v.top) / v.height
-      op('agent.configure', { agent: name, place: [Math.min(.95, Math.max(0, x)), Math.min(.95, Math.max(0, y))] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
+      // It goes to its spot at once, and an older board that arrives meanwhile does not take it back.
+      const at = spot(ev), place = { x: Math.min(.95, Math.max(0, at.x / v.width)), y: Math.min(.95, Math.max(0, at.y / v.height)) }
+      dropped.set(name, place)
+      renderBubbles()
+      op('agent.configure', { agent: name, place: [place.x, place.y] }).then(() => wb.refresh()).catch(err => wb.toast(err.message, true))
+        .finally(() => { if (dropped.get(name) === place) { dropped.delete(name); renderBubbles() } })
     }
-    followDrag(move, up)
+    followDrag(e, move, up)
   })
+  layer.addEventListener('dblclick', e => e.stopPropagation()) // on the board it fits the view; here two clicks open the permissions
   layer.addEventListener('click', e => {
     const part = e.target.closest('[data-ab]')?.dataset.ab, bubble = e.target.closest('.agent-bubble')
     if (part === 'permissions' && bubble) permissions(bubble.dataset.agent)
@@ -480,7 +503,7 @@
       if (!filePath) { wb.toast(`${block?.name || 'That block'} has no files behind it. Drop the arrow on a folder or file.`, true); return }
       grantPopover(name, filePath, ev.clientX - v.left, ev.clientY - v.top)
     }
-    followDrag(move, up)
+    followDrag(e, move, up)
     move(e)
   }
 
@@ -507,7 +530,6 @@
       try {
         await op('agent.grant', { agent, path, mode }, true)
         await wb.refresh()
-        lastKey = ''
         wb.toast(`${agent} ${mode === 'read-write' ? 'can now edit' : 'can now read'} ${path}`)
       } catch (err) { wb.toast(err.message, true) }
     })
@@ -639,7 +661,6 @@
         await op('agent.configure', { agent: name, connection: 'api', provider: state.provider, ...(state.place ? { place: state.place } : {}) })
         if (key) wb.loadProviders()
         await wb.refresh()
-        lastKey = ''
         if (turn !== opening) { renderBubbles(); wb.toast(`${name} was added.`); return }
         selected = name
         await permissions(name, { created: true })
@@ -873,7 +894,6 @@
         await wb.request('op', { method: 'POST', headers, body: JSON.stringify({ ...(commands.length > 1 ? { op: 'batch', args: { commands } } : commands[0]), confirm: true }) })
         if (commands.length > 1) wb.nameBatch('/agent configure', from)
         await wb.refresh()
-        lastKey = ''
         if (turn === opening) closeSheet()
         wb.toast(`${name}'s permissions saved`)
       } catch (err) { wb.toast(err.message, true) } finally { if (turn === opening) working(false) }
@@ -883,5 +903,5 @@
   // ======================================================================== Wiring =====
   renderBubbles()
   presencePoll.start()
-  window.PlovaneStudio = { newAgent, permissions, close: leaveSheet, hueOf, initials, refresh: () => { lastKey = ''; renderBubbles() } }
+  window.PlovaneStudio = { newAgent, permissions, close: leaveSheet, hueOf, initials, refresh: renderBubbles }
 })()

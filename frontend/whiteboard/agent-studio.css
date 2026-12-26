@@ -140,8 +140,10 @@ body[data-theme="dark"] .sp-name-why { background:#3a2220; color:#f0a69d; }
 .ab-label b { font-size:13px; color:#20242c; white-space:nowrap; }
 .ab-label small { font-size:11px; color:var(--muted); white-space:nowrap; max-height:0; max-width:0; opacity:0; overflow:hidden; transition:max-height .18s ease, max-width .18s ease, opacity .18s ease; }
 .agent-bubble:hover .ab-label small, .agent-bubble.selected .ab-label small, .agent-bubble:focus-within .ab-label small { max-height:16px; max-width:260px; opacity:1; }
-.agent-bubble { transition:box-shadow .15s, border-color .15s; }
-.agent-bubble.dragging { transition:none; }
+.agent-bubble { left:0; top:0; transition:transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .15s, border-color .15s; } /* placed by its transform alone, so a move is one glide */
+.agent-bubble.dragging { transition:box-shadow .15s, border-color .15s; z-index:1; will-change:transform; }
+.agent-layer.still .agent-bubble { transition:none; }
+@media (prefers-reduced-motion:reduce) { .agent-bubble { transition:none; } }
 .ab-plus, .ab-arrow {
     width:26px;
     height:26px;

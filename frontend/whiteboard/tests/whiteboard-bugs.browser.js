@@ -1712,7 +1712,7 @@ test('r2-one-letter-blocked', async (p, ok, h) => {
   const r = await reaches(p, 'helper', ['a', 'ab', 'src']); ok(/no read access/.test(r.a) && r.ab === 'yes' && r.src === 'yes', 'the agent is refused in it, and only there', r)
 })
 
-// With the CLI open in a narrow, low window and the server away, the tool palette lay over "Full screen view" and "View more".
+// With the CLI open in a narrow, low window and the server away, the tool palette lay over the buttons at the right of the bar.
 test('r3-palette-low-board', async (p, ok, h, server) => {
   await p.setViewportSize({ width: 375, height: 700 }); await sleep(600); const under = async () => (await h.covered('.canvas-area button')).filter(c => /studio|sp-/.test(c)), palette = () => p.evaluate(() => getComputedStyle(document.querySelector('.studio-palette')).visibility)
   ok(await palette() === 'visible' && !(await under()).length, 'the palette is there and covers nothing', { p: await palette(), u: await under() })
@@ -2099,5 +2099,66 @@ for (const [w, ht] of [[1024, 700], [375, 700]]) test(`o3-row-scrolls-${w}`, asy
   const end = await p.evaluate(() => [...document.querySelectorAll('.ex-end button')].every(n => n.getBoundingClientRect().right <= innerWidth)); ok(end, '⋯ is always in sight'); const b = await h.box('.ex-chips'); await p.mouse.move(b.cx, b.cy); for (let i = 0; i < 14; i++) { await p.mouse.wheel(0, 120); await sleep(40) } await sleep(400); const z = await at(); ok(z.left > 0 && /more-left/.test(z.cls) && !/more-right/.test(z.cls) && z.zoom === a.zoom, 'the wheel takes it to its end, the board does not zoom', { a, z }); ok((await sees(p)).some(t => /New overlay/.test(t)), 'with the last one in sight', await sees(p))
   await p.click('[data-ex-overlay="agent_access"]'); await h.until(() => document.querySelector('[data-ex-overlay="agent_access"]').getAttribute('aria-pressed') === 'true'); ok((await at()).left > 0, 'switching one leaves the row where it is', await at()); await p.focus('[data-ex-overlay="code_vulnerabilities"]'); await sleep(300); ok((await sees(p)).some(t => /Vulnerabilities/.test(t)), 'one reached with the keyboard comes into sight', await sees(p))
 }, [w, ht])
+
+// --- moving the agent bubbles ---
+
+const FACE = '.agent-bubble[data-agent="nora"]', faceAt = p => p.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } }, FACE), apart = (a, b) => Math.round(Math.hypot(a.x - b.x, a.y - b.y))
+const bubbles = async (p, h) => { await h.explorer(); for (const n of ['nora', 'otis']) await h.cmd(`/agent add ${n}`); await sleep(900) }
+// Where the bubble was on every frame, and how open its name was, until asked for.
+const film = p => p.evaluate(s => { const f = window.film = []; const t = () => { if (window.film !== f) return; const n = document.querySelector(s), r = n.getBoundingClientRect(); f.push({ x: r.x, y: r.y, name: +getComputedStyle(n.querySelector('.ab-more')).opacity }); requestAnimationFrame(t) }; t() }, FACE), developed = p => p.evaluate(() => { const f = window.film; window.film = null; return f })
+const leaps = f => Math.round(Math.max(0, ...f.slice(1).map((a, i) => Math.hypot(a.x - f[i].x, a.y - f[i].y))))
+
+// Let go in the middle of a quick move, the page gets a move with no button held first: the bubble went back to where it was.
+test('q1-bubble-flick', async (p, ok, h) => {
+  await bubbles(p, h); const saved = []; p.on('request', r => { if (r.method() === 'POST' && /agent\.configure/.test(r.postData() || '')) saved.push(r.postData()) })
+  for (const [dx, dy, gap] of [[-160, 10, 0], [-120, 60, 24], [90, -30, 20], [-90, 0, 0]]) {
+    const a = await faceAt(p), n = saved.length, to = { x: a.x + dx, y: a.y + dy }; await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 })
+    await p.evaluate(([x, y]) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, buttons: 0, isPrimary: true, pointerType: 'mouse' })), [to.x + Math.sign(dx) * gap, to.y]); await p.mouse.up()
+    await sleep(900); const b = await faceAt(p); ok(saved.length === n + 1 && apart(a, b) > 60, `a flick by ${dx},${dy} moves it and is saved`, { a, to, b, saved: saved.length - n })
+  }
+})
+
+// Read again while a bubble is dragged, the board put another bubble at the old place and the hand held nothing.
+test('q2-bubble-stays-in-hand', async (p, ok, h) => {
+  await bubbles(p, h); const a = await faceAt(p); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x - 100, a.y + 20, { steps: 4 }); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(200)
+  let b = await faceAt(p); ok(apart(b, { x: a.x - 100, y: a.y + 20 }) < 6, 'the bubble stays in the hand while the board is read again', { a, b }); await p.mouse.move(a.x - 200, a.y + 30, { steps: 4 }); b = await faceAt(p); ok(apart(b, { x: a.x - 200, y: a.y + 30 }) < 6 && await h.count('.agent-bubble') === 2, 'and still follows the mouse', { a, b })
+  await p.mouse.up(); await sleep(900); b = await faceAt(p); ok(apart(a, b) > 120, 'and lands where it is let go', { a, b })
+})
+
+// After a drop the bubble waited for the server, jumped to its spot, and its name went and came with every reading of the board.
+test('q3-bubble-glides', async (p, ok, h) => {
+  await bubbles(p, h); const card = await h.box('#blocks > .nest-card'), a = await faceAt(p); await p.evaluate(s => { window.was = document.querySelector(s) }, FACE)
+  await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(card.cx, card.y + 30, { steps: 12 }); await film(p); await p.mouse.up(); await sleep(1500); const f = await developed(p), b = await faceAt(p)
+  const far = Math.hypot(f.at(-1).x - f[0].x, f.at(-1).y - f[0].y); ok(far > 15, 'dropped on a card it moves off it', { far }); ok(leaps(f) < far * .6, 'in a glide, not a jump', { far, leap: leaps(f) }); ok(await p.evaluate(s => window.was === document.querySelector(s), FACE), 'it is the same bubble after the board was read again')
+  await p.mouse.move(b.x, b.y, { steps: 3 }); await sleep(500); await film(p); for (let i = 0; i < 3; i++) { await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(150) } const g = await developed(p); ok(g.length > 10 && g.every(x => x.name > .98) && leaps(g) === 0, 'and its open name does not blink then', { low: Math.min(...g.map(x => x.name)), leap: leaps(g) })
+  await p.mouse.move(b.x, b.y + 200); await p.mouse.move(700, 500); await sleep(400); ok(await p.evaluate(s => +getComputedStyle(document.querySelector(`${s} .ab-more`)).opacity, FACE) === 0, 'it closes when the mouse leaves')
+})
+
+// While the move is saved an older board can arrive; a refused move goes back.
+test('q4-bubble-slow-save', async (p, ok, h) => {
+  await bubbles(p, h); let mode = 'slow'; await p.route('**/whiteboard/op', async r => { if (!/agent\.configure/.test(r.request().postData() || '')) return r.continue(); await sleep(900); return mode === 'slow' ? r.continue() : r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"data":null,"error":{"code":"X","message":"Not saved."}}' }) })
+  const a = await faceAt(p), drag = async (from, dx) => { await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(from.x + dx, from.y, { steps: 6 }); await p.mouse.up() }; await drag(a, -180); await sleep(350); const at = await faceAt(p); await film(p); await p.evaluate(() => PlovaneWhiteboard.refresh()); await sleep(1500); const f = await developed(p), b = await faceAt(p)
+  ok(apart(a, at) > 100 && leaps(f) < 3 && apart(at, b) < 3, 'an older board does not take it back while it is saved', { a, at, b, leap: leaps(f) }); mode = 'refused'; await drag(b, -120); await sleep(1700); const c = await faceAt(p); ok(apart(b, c) < 3 && /Not saved/.test(await h.toast()), 'a move that is not saved goes back, with the reason', { b, c, said: await h.toast() })
+})
+
+// Clicks on a bubble stay with it: two open its permissions and the board keeps its zoom; one leaves no name open behind.
+test('q5-bubble-clicks', async (p, ok, h) => {
+  await bubbles(p, h); const c = await h.box('#canvas-viewport'); await p.mouse.move(c.cx, c.cy); await p.keyboard.down('Meta'); await p.mouse.wheel(0, -120); await p.keyboard.up('Meta'); await sleep(900); const view = () => p.evaluate(() => JSON.stringify(PlovaneWhiteboard.view)), z = await view(), a = await faceAt(p)
+  await p.mouse.dblclick(a.x, a.y); await sleep(700); ok(await h.count('.studio-sheet:not([hidden]) .ss-perm') === 1, 'two clicks open its permissions'); await p.keyboard.press('Escape'); await sleep(300); ok(await view() === z, 'and the board stays as it was', { z, now: await view() })
+  await p.mouse.click(a.x, a.y); await p.mouse.move(700, 500); await sleep(500); ok(await p.evaluate(s => !document.querySelector(s).classList.contains('selected') && +getComputedStyle(document.querySelector(`${s} .ab-more`)).opacity === 0, FACE), 'a click on it later closes its name')
+})
+
+// --- the bar with the whiteboard's tabs ---
+
+// Fit, undo, redo and snapshot stood behind a "View more" button.
+test('u1-tools-in-sight', async (p, ok, h) => {
+  const tools = ['fit', 'undo', 'redo', 'snapshot', 'relax'], look = () => p.evaluate(tools => { const bar = document.querySelector('.canvas-toolbar').getBoundingClientRect(); return tools.filter(a => { const n = document.querySelector(`.canvas-toolbar [data-action="${a}"]`), r = n?.getBoundingClientRect(); if (!r?.width) return true; const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left < 0 || r.right > innerWidth || r.top < bar.top - 1 || r.bottom > bar.bottom + 1 || !n.contains(hit) }) }, tools)
+  const over = () => p.evaluate(() => { const all = [...document.querySelectorAll('.toolbar-left > *, .canvas-actions button')].map(n => ({ n: n.id || n.dataset.action || n.className, r: n.getBoundingClientRect() })).filter(x => x.r.width), left = document.querySelector('.toolbar-left').getBoundingClientRect(), right = document.querySelector('.canvas-actions').getBoundingClientRect(); return left.right > right.left + 1 ? [left.right, right.left] : all.filter((x, i) => all.some((y, j) => j > i && !/toolbar-left/.test(y.n) && x.r.left < y.r.right - 1 && y.r.left < x.r.right - 1 && y.r.right <= right.right && x.r.left >= right.left)).map(x => x.n) })
+  for (const [w, ht] of [[1440, 900], [1024, 700], [768, 900], [620, 700], [375, 700]]) { await p.setViewportSize({ width: w, height: ht }); await sleep(500); const gone = await look(), o = await over(); ok(!gone.length && !o.length, `all five are in the bar at ${w}x${ht}`, { gone, o }) }
+  await h.explorer(); await h.fly('src/core'); await sleep(400); ok(!(await look()).length, 'also at 375 px with a path beside them', await look()); const path = await h.box('.breadcrumbs'); ok(path && path.w >= 60, 'which keeps its room', path)
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(500); ok(!/view (more|less)/i.test(await h.text('.canvas-toolbar')) && !(await h.count('[data-action="toolbar-more"]')), 'there is no "View more" button', await h.text('.canvas-toolbar'))
+  await h.cmd('/block add service kept'); await p.click('.canvas-toolbar [data-action="undo"]'); await h.until(() => !Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')); await p.click('.canvas-toolbar [data-action="redo"]'); await h.until(() => Object.values(PlovaneWhiteboard.blocks()).some(b => b.name === 'kept')); ok(true, 'undo and redo work from it')
+  await p.click('.canvas-toolbar [data-action="snapshot"]'); await sleep(400); ok(/Save a snapshot/.test((await h.dialog())?.text), 'and so does Snapshot'); await p.keyboard.press('Escape')
+})
 
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1) })

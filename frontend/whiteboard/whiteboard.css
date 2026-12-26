@@ -558,24 +558,9 @@ body[data-theme="dark"] .prompt-reopen { background:#1f2229; border-color:#33363
     align-items:center;
     gap:5px;
 }
-/* Fit, undo, redo and snapshot stay folded behind "View more" (⌘Z and the Edit menu still undo). */
 .toolbar-extra { display:flex; align-items:center; gap:5px; }
-.toolbar-extra[hidden], .board-tabs[hidden], .breadcrumbs[hidden], .breadcrumbs:empty, .focus-bar[hidden] { display:none; }
-.view-more {
-    height:28px;
-    padding:0 11px;
-    border:1px solid var(--line);
-    border-radius:7px;
-    background:#fff;
-    font-size:11px;
-    font-weight:600;
-    color:#5d6370;
-    cursor:pointer;
-}
-.view-more span { font-size:9px; margin-left:2px; }
-.view-more:hover, .view-more[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+.board-tabs[hidden], .breadcrumbs[hidden], .breadcrumbs:empty, .focus-bar[hidden] { display:none; }
 body[data-theme="dark"] :is(.project-name, .sidebar .library-link, .zoom-controls button, .zoom-controls span, .side-section-title button) { color:var(--muted); }
-body[data-theme="dark"] .view-more { background:#1f2229; border-color:#3a3f4a; color:#c4c8d2; }
 /* The logo is gold on white; the dark theme uses the same mark with a transparent background. */
 .brand-logo-dark { display:none; }
 body[data-theme="dark"] .brand-logo-light { display:none; }
@@ -2288,8 +2273,11 @@ body.wb-editing .focus-bar, body.wb-editing .block-tray, body.wb-editing .ex-bar
     body.dock-slim .prompt-box textarea { order:0; flex:1 1 0; min-width:0; }
     body.dock-slim .prompt-box .provider-select { display:none; }
     .ex-bar .ex-label { display:none; }
-    .ov-toggle .ov-word, .view-more .vm-word { display:none; } /* room for the path (.breadcrumbs) */
+    .ov-toggle .ov-word { display:none; } /* room for the path (.breadcrumbs) */
     .toolbar-left { gap:8px; }
     .toolbar-left > .ov-toggle { margin-left:0; }
+    .canvas-actions, .toolbar-extra { gap:1px; }
+    .toolbar-extra .tool-divider { display:none; }
+    .canvas-actions .relax-button { margin-right:0; }
     .board-tab { flex-shrink:1; }
 }

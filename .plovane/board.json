@@ -13,7 +13,10 @@
    "instructions": "h\nOnly change files I gave you edit access to.",
    "model": "",
    "name": "Main",
-   "place": {},
+   "place": {
+    "x": 0.8195,
+    "y": 0.1573
+   },
    "provider": "",
    "regions": []
   },
@@ -31,8 +34,8 @@
    "model": "",
    "name": "plovane",
    "place": {
-    "x": 0.8988,
-    "y": 0.1646
+    "x": 0.9011,
+    "y": 0.1464
    },
    "provider": "",
    "regions": []
